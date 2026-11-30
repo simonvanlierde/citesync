@@ -64,14 +64,14 @@ from citesync.formats import (
     zenodo_gaps,
 )
 from citesync.jsonsplice import splice
-from citesync.mapping import DATASETS, PEOPLE, TERMS, Mapping, _parse, load_mapping, person_terms, relative
+from citesync.mapping import DATASETS, PEOPLE, TERMS, Mapping, load_mapping, parse_path, person_terms, relative
 
 # The @context of a codemeta.json write creates when codemeta-version is unset: the version
 # the project template renders and Software Heritage reads.
 NEW_CODEMETA_VERSION = "3.0"
 
 
-def write(  # noqa: C901, PLR0915 - preserve each format and create requested citation targets
+def write(  # noqa: C901, PLR0912, PLR0915 - preserve each format and create requested citation targets
     root: Path, config: Config, mapping: Mapping | None = None, *, dry_run: bool = False
 ) -> tuple[dict[str, str], dict[tuple[str, str], str], list[Finding], list[Finding]]:
     """Write every finding write may fix; return what it wrote and skipped, what it couldn't read, and what it fixed.
@@ -127,6 +127,11 @@ def write(  # noqa: C901, PLR0915 - preserve each format and create requested ci
             for term in fill_targets.get(doc.path, ())
             if doc is not source and doc.readable and ref.record.get(term) and not doc.record.get(term)
         ]
+        for term in fill_targets.get(doc.path, ()):
+            if doc is source:
+                skipped[doc.path, term] = "is the source"
+            elif doc.readable and not ref.record.get(term) and not doc.record.get(term):
+                skipped[doc.path, term] = "the source holds no value"
         if fill:
             terms = [term for term in terms if term not in fill]
         context = config.codemeta_version if (doc.path, "@context") in fix else None
@@ -500,7 +505,7 @@ def _fill_one(
             msg = f"{existing[1]} already has a value or needs a hand edit"
             raise CannotWrite(msg)
         fill_path = _cff_license_field(path, raw)
-    steps = _parse(fill_path)[0][0]
+    steps = parse_path(fill_path)[0][0]
     key, filter_key, filter_value, _ = steps[0]
     encoded = _fill_value(doc, source, term, mapping, keyword_key, zenodo_contributor_type)
     if zenodo_reads_cff and term == "license" and isinstance(encoded, list):

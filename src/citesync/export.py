@@ -17,7 +17,7 @@ from citesync.check import Finding
 from citesync.config import Config
 from citesync.errors import CheckError
 from citesync.formats import Doc, Person
-from citesync.mapping import _parse, load_mapping, person_terms, relative
+from citesync.mapping import load_mapping, parse_path, person_terms, relative
 
 # suffix: format; the longest suffix is tried first, so citation.csl.json is never plain JSON
 SUFFIXES = {
@@ -228,7 +228,7 @@ def _bibtex(rec: dict[str, Any], day: tuple[int, ...] | None, kind: str) -> str:
     for term, value in values.items():
         names = str(rows["bibtex", term] or "").split(" | ")
         for name in names if value else ():
-            text = value.replace("{", "%7B").replace("}", "%7D") if term in verbatim else value
+            text = _brace_safe(value) if term in verbatim else value
             fields.setdefault(name, str(day[0]) if name == "year" and day else text)
     if kind != "software" and (publisher := rec.get("publisher")):
         fields[str(rows["bibtex", "publisher"])] = tex(publisher)
@@ -237,13 +237,17 @@ def _bibtex(rec: dict[str, Any], day: tuple[int, ...] | None, kind: str) -> str:
     return f"@{entry_type}{{{key(rec)},\n" + "".join(f"  {k} = {{{v}}},\n" for k, v in fields.items()) + "}\n"
 
 
+def _brace_safe(value: str) -> str:
+    return value.replace("{", "%7B").replace("}", "%7D")
+
+
 def _bibtex_bibliography(rec: dict[str, Any], kind: str) -> dict[str, str]:
     """Journal and arXiv slots outside the pinned software crosswalk."""
     venue = "booktitle" if kind == "conference" else "journal"
     slots = (("containerTitle", venue), ("volume", "volume"), ("issue", "number"), ("pages", "pages"))
     fields = {field: tex(value) for term, field in slots if (value := rec.get(term))}
     if url := rec.get("url"):
-        fields["url"] = url.replace("{", "%7B").replace("}", "%7D")
+        fields["url"] = _brace_safe(url)
     if kind == "preprint" and (arxiv := rec.get("arxiv")):
         fields.update(eprint=tex(arxiv), archivePrefix="arXiv")
         if category := rec.get("primaryCategory"):
@@ -381,7 +385,7 @@ def datacite_slots(path: str) -> list[tuple[list[str], dict[str, str], str | Non
     - the few names in ``_XML_NAMES`` differ between JSON and XML.
     """
     slots = []
-    for (steps,) in _parse(path):
+    for (steps,) in parse_path(path):
         if len(steps) > 1 and steps[-1][0] == "name" and not steps[-2][3]:
             steps = steps[:-1]  # noqa: PLW2901
         names, attrs, leaf, item = [], {}, None, ""

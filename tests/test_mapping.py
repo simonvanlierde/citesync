@@ -13,7 +13,7 @@ from ruamel.yaml import YAML
 
 from citesync.errors import CheckError
 from citesync.formats import FORMAT_OF
-from citesync.mapping import DATASETS, FORMATS, IMPORTED, check_mapping, load_mapping, relative, resolve
+from citesync.mapping import DATASETS, FORMATS, IMPORTED, check_mapping, load_mapping, relative, resolve, source_pin
 
 PACKAGE = files("citesync")
 
@@ -253,3 +253,10 @@ def test_raw_input_vector_through_the_reader(case: dict, tmp_path: Path) -> None
     path.write_text(case["raw_input"]["text"], encoding="utf-8")
     data = _adapt(fmt, load(path, path.name), tmp_path, path.name, load_mapping())
     assert resolve(data, case["path"]) == case["expected"]
+
+
+def test_source_pin_names_the_vendored_tag_and_commit() -> None:
+    pin = source_pin()
+    assert set(pin) == {"tag", "commit"}
+    assert pin["tag"].startswith("v")
+    assert len(pin["commit"]) == 40

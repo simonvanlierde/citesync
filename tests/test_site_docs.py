@@ -1,6 +1,7 @@
 """The shared template keeps the repository's guide sources and Pages policy."""
 
 import importlib
+import re
 from pathlib import Path
 from types import ModuleType
 
@@ -27,7 +28,9 @@ def test_staged_guides_preserve_repository_links_and_legacy_anchors(docs: Module
     assert (root / "files/playground/og.png").is_file()
     assert "img.shields.io" not in (root / "repository.md").read_text()
     changelog = (root / "changelog.md").read_text()
-    assert "{#070---2026-11-20}" in changelog
+    released = re.search(r"^## \[0\.7\.0\] - (\S+)", (ROOT / "CHANGELOG.md").read_text(), re.MULTILINE)
+    assert released
+    assert f"{{#070---{released[1]}}}" in changelog
     assert "{#added-1}" in changelog
     assert "Edit that file, not this one" not in (root / "rules.md").read_text()
     assert "blob/main/docs/og-card.html" in (root / "repository.md").read_text()
@@ -103,3 +106,16 @@ def test_policy_keeps_old_roadmap_heading_anchors(docs: ModuleType, tmp_path: Pa
     output = page.read_text()
     assert 'id="after-06"></span><h2 id="next">' in output
     assert 'id="not-planned"></span><h2 id="design-boundaries">' in output
+
+
+def test_policy_keeps_the_published_changelog_anchor(docs: ModuleType, tmp_path: Path):
+    changelog = tmp_path / "site/docs/changelog"
+    changelog.mkdir(parents=True)
+    (tmp_path / "playground").mkdir()
+    (tmp_path / "playground/footer.html").write_text("citesync {version}")
+    (tmp_path / "playground/docs-script-hashes.txt").write_text("")
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "0.7.0"\n')
+    page = changelog / "index.html"
+    page.write_text('<meta charset="utf-8"><h2 id="070---2026-11-30">[0.7.0] - 2026-11-30</h2>')
+    docs.secure_docs(changelog.parent, tmp_path)
+    assert '<span id="070---2026-11-20"></span><h2 id="070---2026-11-30">' in page.read_text()

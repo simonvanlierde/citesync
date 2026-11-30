@@ -184,7 +184,7 @@ def doi_encode(doi: str, form: str) -> str:
     if form == "url":
         from urllib.parse import quote  # noqa: PLC0415 - only when writing a DOI URL
 
-        return f"https://doi.org/{quote(doi)}"
+        return f"https://doi.org/{quote(doi, safe="/:;()[]<>@!$&'*+,=")}"
     return {"bare": doi}[form]
 
 

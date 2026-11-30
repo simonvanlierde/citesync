@@ -1,10 +1,10 @@
 # Roadmap
 
-Last reviewed: 2026-11-26
+Last reviewed: 2026-11-30
 
 ## Current release
 
-Version 0.6.0 was published on 2026-11-16. Version 0.7.0 adds Composer and Maven imports and JSON output for more CLI commands. It changes rules output and usage-error reporting.
+Version 0.7.0 adds `citesync cite` for DOIs, arXiv IDs and GitHub repositories, an opt-in fill for missing citation fields, Composer and Maven imports, and JSON output for more CLI commands. It changes rules output and usage-error reporting. The [release metadata guide](release-metadata.md) compares the built wheel and source distribution with the citation files.
 
 Physical iPhone Safari, screen-reader control announcements and native EndNote import still need verification.
 
@@ -12,8 +12,6 @@ Dataset metadata and required-field checks are implemented, and the consuming re
 
 ## Next
 
-- Use a CiteSync release to compare the built wheel and source distribution with its citation files. Publish the commands and show what each format carries or omits. [Release metadata decision](decisions/0007-check-release-metadata.md)
-- Let maintainers opt in to filling specific missing fields in existing citation files, with additions visible in `write --diff`. [Release metadata decision](decisions/0007-check-release-metadata.md)
 - Test whether Software Heritage indexes a CodeMeta 4.0 record and preserves the fields used in the pilot. [CodeMeta version decision](decisions/0006-field-conversions-from-codemeta-drift-and-codemeta-3.md)
 - Submit CiteSync to the Research Software Directory.
 

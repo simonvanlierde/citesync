@@ -13,7 +13,7 @@ citesync check --format json            # or --json; also github and sarif, see 
 citesync check -v                       # also list the fields not compared and the manifests left out
 citesync check -q                       # only errors, no summary line
 citesync check --color never            # or always; the default, auto, colours on a terminal
-citesync rules                          # every rule and its severity; --format json too
+citesync rules                          # every rule and its severity; --json or --format json too
 ```
 
 ## Which files it reads

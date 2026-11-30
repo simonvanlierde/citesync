@@ -108,7 +108,7 @@ def identifier(value: str) -> Identifier:
     if match := _REPO.fullmatch(value.strip()):
         repo = match[2].removesuffix(".git")
         if repo not in {"", ".", ".."}:
-            return Identifier("github", f"{match[1].lower()}/{repo.lower()}")
+            return Identifier("github", f"{match[1]}/{repo}")
     msg = "use a DOI, an arXiv ID or URL, a public GitHub repository URL, or an OpenAlex work ID"
     raise ValueError(msg)
 
@@ -182,7 +182,9 @@ def _safe_person(value: Person) -> Person:
 
 def _publication_date(raw: object) -> str | None:
     if isinstance(raw, list) and raw and isinstance(parts := raw[0], list) and 1 <= len(parts) <= 3:
-        if any(type(part) is not int or not 0 < part < 10_000 for part in parts):
+        # Crossref pads an unknown month or day with null.
+        parts = parts[: parts.index(None)] if None in parts else parts
+        if not parts or any(type(part) is not int or not 0 < part < 10_000 for part in parts):
             return None
         year, *rest = parts
         return "-".join([f"{year:04d}", *(f"{n:02d}" for n in rest)])
@@ -336,7 +338,7 @@ def _arxiv_work(value: str, http: Responses, mapping: Mapping) -> Work:
         if (
             resolved
             and resolved["id"].casefold() == requested["id"].casefold()
-            and (not requested["version"] or resolved["version"] == requested["version"])
+            and (not requested["version"] or (resolved["version"] or "").casefold() == requested["version"].casefold())
         ):
             record = _record("arxiv", data, mapping)
             record.update(arxiv=canonical, url=f"https://arxiv.org/abs/{canonical}")

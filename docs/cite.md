@@ -33,9 +33,12 @@ the captured response when you use `--save-responses`.
 citesync cite 10.7717/peerj.4375 --json --openalex W2741809807
 ```
 
-The JSON report includes the normalized work, selected citation, any preferred
-citation, and provenance. It lists the mapping pin and each provider request's
-URL, retrieval time and response hash. Crossref's deposited CRediT roles appear
+The JSON report adds these keys to the [JSON envelope](output.md#json):
+`input` (the parsed identifier), `work` (the normalized work with any preferred
+citation), `selected` (`main` or `preferred`), `citation` (`format` and
+`text`), `notes`, `provenance` and, with `--openalex`, `openalex`. `provenance`
+lists the mapping pin and each provider request's URL, retrieval time and
+response hash. Crossref's deposited CRediT roles appear
 as work-scoped evidence. OpenAlex evidence is optional. The command
 checks the supplied work's DOI or arXiv identity against the selected citation.
 

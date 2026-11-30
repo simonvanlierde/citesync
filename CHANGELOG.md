@@ -7,7 +7,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [0.7.0] - 2026-11-26
+## [0.7.0] - 2026-11-30
 
 ### Changed
 
@@ -22,6 +22,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Import citations from [PHP Composer metadata](docs/formats.md#composer-import) with the CLI or the playground.
 - Import citations from a [Maven POM](docs/formats.md#maven-import) with the CLI or the playground.
+- The pre-commit hooks also run when `composer.json` or `pom.xml` changes.
 - The refreshed CodeMeta mapping reads `license-url` from CITATION.cff when `license` is absent.
 - `citesync config`, `init` and `explain` accept `--json`. Their reports include the active configuration, initialization results or rule details ([output](docs/output.md#config-init-explain-and-rules)).
 - `rules --json` is an alias of `rules --format json` ([output](docs/output.md#config-init-explain-and-rules)).
@@ -29,6 +30,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Opt in to [filling selected missing citation fields](docs/write.md#fill-missing-fields) from your metadata source. Preview additions with `citesync write --diff`.
 - `citesync cite` prints a citation for a DOI, arXiv ID, GitHub repository or OpenAlex work ID in BibTeX, RIS or CSL-JSON, and in CFF or CodeMeta for software and datasets. `--save-responses` and `--replay` make a citation reproducible offline ([cite](docs/cite.md)).
 - The field mapping uses [codemeta-drift 0.10.0](https://github.com/simonvanlierde/codemeta-drift/releases/tag/v0.10.0), which adds rows for CFF preferred citations, Crossref works and arXiv entries. A codemeta.json author or contributor with a `name` but blank `givenName` and `familyName` is now read by that name, so `check` compares people it used to skip.
+
+### Fixed
+
+- A JSON metadata file with an invalid Unicode escape, such as a lone `\ud800`, is reported as unreadable. `export` used to stop with an unexpected `UnicodeEncodeError`, and `init` could copy the escape into CITATION.cff.
 
 ## [0.6.0] - 2026-11-16
 

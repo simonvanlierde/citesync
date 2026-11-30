@@ -391,3 +391,19 @@ def test_doi_resolver_decodes_only_the_url_path(value: str, expected: str) -> No
 def test_doi_encoder_rejects_unknown_form() -> None:
     with pytest.raises(KeyError, match="other"):
         codecs.doi_encode("10.12345/Record", "other")
+
+
+@pytest.mark.parametrize(
+    ("doi", "url"),
+    [
+        ("10.1016/S0140-6736(20)30183-5", "https://doi.org/10.1016/S0140-6736(20)30183-5"),
+        (
+            "10.1002/(SICI)1097-4571(199806)49:8<693::AID-ASI4>3.0.CO;2-O",
+            "https://doi.org/10.1002/(SICI)1097-4571(199806)49:8<693::AID-ASI4>3.0.CO;2-O",
+        ),
+        ("10.1/a#b?c", "https://doi.org/10.1/a%23b%3Fc"),
+    ],
+)
+def test_doi_url_form_escapes_only_what_a_url_needs(doi: str, url: str) -> None:
+    assert codecs.doi_encode(doi, "url") == url
+    assert codecs.doi_decode(url) == doi

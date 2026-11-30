@@ -4,7 +4,9 @@ import datetime as dt
 import hashlib
 import json
 import os
+import shutil
 import stat
+import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -43,7 +45,10 @@ def fetch(url: str) -> tuple[int, bytes]:
         with err:
             if err.code == 404:
                 return 404, b""
-        msg = f"{provider} unavailable (HTTP {err.code})"
+        if err.code in {301, 308}:
+            msg = f"{provider} reports the resource moved (HTTP {err.code}); cite its current URL"
+        else:
+            msg = f"{provider} unavailable (HTTP {err.code})"
         raise CheckError(msg) from err
     except (URLError, OSError) as err:
         msg = f"{provider} unavailable"
@@ -180,8 +185,16 @@ class Responses:
         }
 
     def save(self, destination: Path) -> None:
-        """Save raw responses to a new directory and write the manifest last."""
-        destination.mkdir()
-        for record, body in self._records.values():
-            (destination / record.file).write_bytes(body)
-        (destination / "responses.json").write_text(json.dumps(self.manifest(), indent=2) + "\n", encoding="utf-8")
+        """Save raw responses to a new directory, which appears only once every file is written."""
+        staging = None
+        try:
+            staging = Path(tempfile.mkdtemp(prefix=f".{destination.name}.", dir=destination.parent))
+            for record, body in self._records.values():
+                (staging / record.file).write_bytes(body)
+            (staging / "responses.json").write_text(json.dumps(self.manifest(), indent=2) + "\n", encoding="utf-8")
+            staging.rename(destination)
+        except OSError as err:
+            if staging is not None:
+                shutil.rmtree(staging, ignore_errors=True)
+            msg = f"{destination}: can't save responses: {err.strerror}"
+            raise CheckError(msg) from err

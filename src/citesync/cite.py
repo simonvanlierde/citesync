@@ -13,7 +13,7 @@ from citesync.config import Config
 from citesync.errors import CheckError
 from citesync.export import render
 from citesync.formats import Doc
-from citesync.mapping import Mapping, load_mapping
+from citesync.mapping import Mapping, load_mapping, source_pin
 from citesync.write import citation_file
 
 
@@ -32,6 +32,10 @@ def _render(work: Work, fmt: str, mapping: Mapping) -> tuple[str, list[str]]:
     return text, [f"leaving out {term}: {reason}" for term, reason in skipped.items()]
 
 
+def _unversioned(arxiv: str) -> str:
+    return re.sub(r"v\d+$", "", arxiv, flags=re.IGNORECASE).casefold()
+
+
 def _check_evidence(work: Work, evidence: dict[str, object]) -> None:
     source_doi = doi(evidence.get("doi"))
     work_doi = doi(work.record.get("identifier"))
@@ -43,7 +47,7 @@ def _check_evidence(work: Work, evidence: dict[str, object]) -> None:
         isinstance(landing, str)
         and (source_arxiv := arxiv_id(landing))
         and work.record.get("arxiv")
-        and re.sub(r"v\d+$", "", source_arxiv) == re.sub(r"v\d+$", "", work.record["arxiv"])
+        and _unversioned(source_arxiv) == _unversioned(work.record["arxiv"])
     ):
         return
     msg = "OpenAlex work does not match the citation's DOI or arXiv ID"
@@ -62,11 +66,6 @@ def cite(
     """Resolve and render one citation with its exact source and optional evidence."""
     package = Path(__file__).parent
     mapping_hash = sha256((package / "mapping-local.json").read_bytes()).hexdigest()
-    pin = dict(
-        line.split(maxsplit=1)
-        for line in (package / "MAPPING_SOURCE").read_text(encoding="utf-8").splitlines()
-        if line.startswith(("tag ", "commit "))
-    )
     http = Responses(mapping_hash, replay)
     mapping = load_mapping()
     work = resolve_work(query, http, mapping)
@@ -89,7 +88,7 @@ def cite(
         "selected": "preferred" if preferred else "main",
         "citation": {"format": fmt, "text": text},
         "notes": notes,
-        "provenance": {**http.manifest(), "mapping": pin},
+        "provenance": {**http.manifest(), "mapping": source_pin()},
     }
     if evidence is not None:
         result["openalex"] = evidence

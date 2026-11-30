@@ -483,7 +483,7 @@ def _refuse_bom(text: str, path: Path, rel: str) -> None:
         raise UnreadableError(rel, "starts with a byte order mark: save it as UTF-8 without one")
 
 
-def parse_data(text: str, path: Path, rel: str) -> dict[str, Any]:  # noqa: C901 - one branch per parsing failure
+def parse_data(text: str, path: Path, rel: str) -> dict[str, Any]:
     """Parse TOML, JSON or YAML text using the format indicated by the filename."""
     _refuse_bom(text, path, rel)
     try:
@@ -491,9 +491,8 @@ def parse_data(text: str, path: Path, rel: str) -> dict[str, Any]:  # noqa: C901
             data = tomllib.loads(text)
         elif path.suffix == ".json":
             data = json.loads(text)
-            if path.name == "composer.json":
-                # JSON escapes can decode to lone surrogates, which cannot appear in the citation files.
-                json.dumps(data, ensure_ascii=False).encode()
+            # JSON escapes can decode to lone surrogates, which cannot appear in the citation files.
+            json.dumps(data, ensure_ascii=False).encode()
         else:
             yaml = YAML(typ="base")  # preserve version 1.10 as written
             yaml.Constructor = _MetadataYAMLConstructor
@@ -836,6 +835,16 @@ def person(  # noqa: C901 - one branch per format's person shape
         name = codecs.display_name(given, family)
     name = name or text(sub(f"{term}.name"))
     org = org or sub(f"{term}.resourceType") == "Organizational"
+    if (
+        fmt == "datacite"
+        and not org
+        and not (given or family)
+        and (split := codecs.zenodo_name_decode(name))
+        and split[0]
+    ):
+        # The mapping leaves splitting a "Family, Given" name to the consumer.
+        given, family = split
+        name = codecs.display_name(given, family)
     if name is None and orcid is None:
         return None
     return Person(name, given, family, orcid, organization=org)
