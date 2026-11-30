@@ -29,7 +29,7 @@ mutation *names:
     # The patterns hold *, so keep the shell from expanding them as file names.
     set -f
     uv run mutmut run {{ names }} >/dev/null
-    survivors=$(uv run mutmut results | sed -n 's/^ *\(.*\): survived$/\1/p' | sort)
+    survivors=$(uv run mutmut results | sed -nE 's/^ *(.*): (survived|no tests)$/\1/p' | sort)
     listed=$(grep -v '^#' tests/mutation-baseline.txt | awk '{ print $1 }' | sort)
     new=$(comm -23 <(echo "$survivors" | sed '/^$/d') <(echo "$listed"))
     echo "$(echo "$survivors" | grep -c . || true) survivors; not in tests/mutation-baseline.txt:"
