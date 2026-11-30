@@ -16,7 +16,9 @@ CFF requires a titled record with at least one named author.
 
 An arXiv ID with a version suffix selects that version. A journal DOI supplied
 by arXiv appears as a related identifier in JSON. To cite the journal record,
-resolve its DOI separately.
+resolve its DOI separately. arXiv gives each author as one name, and
+the last word becomes the family name, as `init` does, so check names with
+particles or several surnames.
 
 GitHub lookups record the default branch's commit and read its root
 `CITATION.cff` or `codemeta.json` at that commit. Add `--preferred` to cite a

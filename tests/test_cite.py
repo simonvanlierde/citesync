@@ -207,6 +207,7 @@ def test_shared_citation_example(
     assert preprint["work"]["related"]["journalDoi"] == "10.12345/Paper"
     assert "identifier" not in preprint["work"]["record"]
     assert "primaryClass = {physics.ins-det}" in preprint["citation"]["text"]
+    assert "author = {{Valence}, {Ada}}" in preprint["citation"]["text"]
 
     def offline(url: str) -> NoReturn:
         pytest.fail(f"offline replay tried to fetch {url}")

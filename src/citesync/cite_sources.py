@@ -25,6 +25,7 @@ from citesync.formats import (
     person,
 )
 from citesync.mapping import EXPORT_TERMS, TERMS, Mapping, resolve
+from citesync.write import _split_name
 
 if TYPE_CHECKING:
     from citesync.cite_http import Responses
@@ -178,6 +179,14 @@ def _safe_person(value: Person) -> Person:
             family=_safe_text(value.family) if value.family else None,
         )
     )
+
+
+def _given_family(p: Person) -> Person:
+    """Split an arXiv author, which arrives as one string, as ``init`` splits a one-string name."""
+    if p.family or p.organization or not p.name:
+        return p
+    given, family = _split_name(p.name)
+    return replace(p, given=given or None, family=family)
 
 
 def _publication_date(raw: object) -> str | None:
@@ -342,6 +351,9 @@ def _arxiv_work(value: str, http: Responses, mapping: Mapping) -> Work:
         ):
             record = _record("arxiv", data, mapping)
             record.update(arxiv=canonical, url=f"https://arxiv.org/abs/{canonical}")
+            for term in ("author", "contributor"):
+                if people := record.get(term):
+                    record[term] = tuple(_given_family(p) for p in people)
             if resolved["version"]:
                 record["version"] = resolved["version"]
             _require_title(record, source)
