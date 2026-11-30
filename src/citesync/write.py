@@ -234,7 +234,8 @@ def init(
     splits = []
     for p in source.record["author"]:  # _merged makes sure there is one
         given, family = _split_name(p.name)
-        if p.family is None and not p.organization and given:
+        # one word is listed too: it may be an unspaced CJK name ("华罗庚") the string can't split
+        if p.family is None and not p.organization and family:
             splits.append((str(p.name), given, family))
     return text, skipped, splits, left_out
 
@@ -1018,11 +1019,58 @@ def _match(decoded: list[Person | None], used: set[int], p: Person) -> int | Non
     return next(by_name, next(by_orcid, None))
 
 
+# CRediT Matrix's NAME_PARTICLES and NAME_SUFFIXES; tests/test_shared_names.py keeps them equal to people-v2.json.
+_PARTICLES = frozenset(
+    {
+        "van",
+        "von",
+        "de",
+        "del",
+        "della",
+        "di",
+        "da",
+        "du",
+        "le",
+        "la",
+        "den",
+        "der",
+        "ten",
+        "ter",
+        "dos",
+        "das",
+        "do",
+        "los",
+        "las",
+        "degli",
+        "dei",
+        "dalla",
+        "dal",
+        "zu",
+        "zur",
+        "af",
+        "bin",
+        "ibn",
+        "el",
+        "al",
+        "van't",
+    }
+)
+_SUFFIXES = frozenset({"jr", "sr", "ii", "iii"})
+
+
 def _split_name(name: str | None) -> tuple[str, str]:
-    """The given and family names of a one-string name; given is empty for one word."""
-    # shortcut: the last word is the family name, so `Tu Youyou` and particles come out wrong; init says so
-    given, _, family = (name or "").rpartition(" ")
-    return given, family
+    """The given and family names of a one-string name, given first; given is empty for one word.
+
+    The family name is the last word, with the particles before it (``van der Waals``) and a generational suffix
+    after it (``Carberry Jr.``). A name written family name first (``Tu Youyou``), or a compound family name not
+    led by a particle (``Scalize de Oliveira``), comes out wrong: the string can't say, so init lists each split.
+    """
+    words = (name or "").split()
+    end = len(words) - 1 if len(words) > 2 and words[-1].casefold().removesuffix(".") in _SUFFIXES else len(words)
+    start = max(end - 1, 0)
+    while start > 1 and words[start - 1].casefold().replace("\u2019", "'") in _PARTICLES:
+        start -= 1
+    return " ".join(words[:start]), " ".join(words[start:])
 
 
 def _fields(fmt: str, p: Person, path: str, mapping: Mapping, term: str) -> dict[str, str]:
