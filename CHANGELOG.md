@@ -17,7 +17,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An ORCID written as `orcid.org/0000-…`, without `https://`, is read as that ORCID. It used to be dropped as invalid.
 - `cite arxiv:` takes given and family names from the preprint's DataCite record, so names such as "Johannes Diderik van der Waals" are split correctly. An author DataCite doesn't split falls back to the two-word rule ([cite](docs/cite.md)).
 - A YAML file with an invalid Unicode escape, such as a lone `\ud800` in CITATION.cff, is reported as unreadable. `write` used to stop with an unexpected `UnicodeEncodeError`.
-- `cite` splits an arXiv author into given and family names only for a two-word name. Longer names and groups such as "ATLAS Collaboration" stay whole ([cite](docs/cite.md)).
+- `cite` splits an arXiv author into given and family names only for a two-word name. Longer names stay whole, and so do two-word groups such as "ATLAS Collaboration", "Google Brain" and "Meta AI" ([cite](docs/cite.md)).
 - `cite` splits a DataCite "Family, Given" name only when the creator's `nameType` is `Personal`, so an organisation name with a comma stays whole.
 - A `cite --save-responses` directory gets the permissions a new directory normally gets, not owner-only, and keeps a setgid parent's group bit.
 - `write` no longer reports a `fill-missing` term as left out when the selected file is the source and already holds the value. When the source holds no value, the reason now says so.

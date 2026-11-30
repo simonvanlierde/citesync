@@ -701,6 +701,10 @@ def test_save_responses_reports_a_missing_parent(
     [
         ("Ada Valence", "Ada", "Valence"),
         ("ATLAS Collaboration", None, None),
+        ("Google Brain", None, None),
+        ("Meta AI", None, None),
+        ("CMS Experiment", None, None),
+        ("Weiwei Ai", "Weiwei", "Ai"),
         ("John Smith Jr.", None, None),
         ("Maria del Carmen Ruiz", None, None),
         ("Plato", None, None),
