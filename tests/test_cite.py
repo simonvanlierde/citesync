@@ -746,6 +746,27 @@ def test_arxiv_names_come_from_its_datacite_record(
     ]
 
 
+@pytest.mark.parametrize("reply", [b"not json", b"[]", b'{"data": null}', None], ids=["text", "list", "null", "down"])
+def test_arxiv_cite_survives_a_bad_datacite_reply(
+    reply: bytes | None,
+    responses: dict[str, tuple[int, bytes]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    """The DataCite names are an extra: without them the arXiv record falls back to the two-word split."""
+
+    def fetch(url: str) -> tuple[int, bytes]:
+        if url == _ARXIV_DATACITE and reply is None:
+            msg = "datacite unavailable (HTTP 500)"
+            raise CheckError(msg)
+        return (200, reply) if url == _ARXIV_DATACITE and reply is not None else responses[url]
+
+    monkeypatch.setattr("citesync.cite_http.fetch", fetch)
+    assert main(["cite", "arxiv:2510.01234v2", "--json"]) == 0
+    author = json.loads(capsys.readouterr().out)["work"]["record"]["author"][0]
+    assert (author["given"], author["family"]) == ("Ada", "Valence")
+
+
 def test_saved_responses_follow_the_umask(
     responses: dict[str, tuple[int, bytes]],
     monkeypatch: pytest.MonkeyPatch,

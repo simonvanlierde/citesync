@@ -19,7 +19,7 @@ by arXiv appears as a related identifier in JSON. To cite the journal record,
 resolve its DOI separately. arXiv gives each author as one name, so citesync
 also reads the preprint's DataCite record (DOI `10.48550/arXiv.<id>`), which
 keeps given and family names apart, as in "Johannes Diderik" and "van der Waals".
-An author DataCite doesn't split is split only when the name has two words.
+When DataCite has no record or doesn't answer, or doesn't split an author, the name is split only when it has two words.
 Longer names and groups such as "ATLAS Collaboration" stay whole.
 
 GitHub lookups record the default branch's commit and read its root

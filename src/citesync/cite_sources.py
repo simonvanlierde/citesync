@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, replace
 from math import isfinite
@@ -201,7 +202,7 @@ def _given_family(p: Person, structured: dict[str, Person] | None = None) -> Per
 
 
 def _name_key(name: str | None) -> str:
-    return " ".join((name or "").split()).casefold()
+    return unicodedata.normalize("NFC", " ".join((name or "").split())).casefold()
 
 
 def _datacite_names(arxiv: str, http: Responses, mapping: Mapping) -> dict[str, Person]:
@@ -210,11 +211,14 @@ def _datacite_names(arxiv: str, http: Responses, mapping: Mapping) -> dict[str, 
     A creator without both parts gives nothing: DataCite can mark a group as Personal with a family name alone.
     """
     source = f"https://api.datacite.org/dois/{quote(f'10.48550/arXiv.{arxiv}', safe='')}"
-    body = http.get(source)
-    if body is None:  # registered a few days after the preprint appears
+    try:  # an extra, so a DataCite outage or odd reply leaves the arXiv record as it was
+        body = http.get(source)
+        if body is None:  # registered a few days after the preprint appears
+            return {}
+        data = _object(_object(_object(_json(body, source), source).get("data"), source).get("attributes"), source)
+        people = _record("datacite", data, mapping).get("author", ())
+    except CheckError:
         return {}
-    data = _object(_object(_object(_json(body, source), source).get("data"), source).get("attributes"), source)
-    people = _record("datacite", data, mapping).get("author", ())
     return {_name_key(f"{p.given} {p.family}"): p for p in people if p.given and p.family}
 
 
