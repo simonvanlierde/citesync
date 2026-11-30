@@ -123,7 +123,7 @@ release version:
 review-stamp:
     .github/scripts/review-stamp.sh >.github/release-review
     git add .github/release-review
-    git commit -s -m "chore: record the release review" -- .github/release-review
+    if git diff --cached --quiet -- .github/release-review; then echo "The release review stamp already matches HEAD: nothing to commit"; else git commit -s -m "chore: record the release review" -- .github/release-review; fi
 
 # Protect the default branch (no deletion, no force-push, linear history, PRs squash-merged after the always-on checks pass and one approval) and the v* tags. Turn on secret scanning with push protection, private vulnerability reporting, CodeQL default setup and Dependabot alerts. Set up release environments with required review. Safe to rerun.
 repo-settings:
