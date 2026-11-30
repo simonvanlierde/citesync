@@ -149,3 +149,15 @@ def test_maven_checks_licence_url_path_case(tmp_path: Path, run: "Run", scheme: 
     citation.write_text(citation.read_text(encoding="utf-8").replace("/License", "/license"), encoding="utf-8")
     findings, _, _ = check(tmp_path, Config(manifests=("pom.xml",)))
     assert any(f.file == "pom.xml" and f.term == "license" for f in findings)
+
+
+def test_maven_is_compared_when_the_config_lists_it(tmp_path: Path, run: "Run"):
+    (tmp_path / "pom.xml").write_text(POM, encoding="utf-8")
+    assert run("init", "--source", "pom.xml", "--root", str(tmp_path))[0] == 0
+    stale = POM.replace("<version>2.3.4</version>", "<version>9.9.9</version>")
+    (tmp_path / "pom.xml").write_text(stale, encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text('[tool.citesync]\nmanifests = ["pom.xml"]\n', encoding="utf-8")
+    code, output, err = run("check", "--json", "--root", str(tmp_path))
+    assert (code, err) == (1, ""), output
+    findings = json.loads(output)["findings"]
+    assert [f["term"] for f in findings if f["file"] == "pom.xml"] == ["version"]
