@@ -81,8 +81,9 @@ class _Formatter(argparse.RawDescriptionHelpFormatter):
             except (KeyError, ValueError):
                 columns = 0
             if columns <= 0:
+                stream = sys.__stdout__  # None when Python runs without a console
                 try:
-                    columns = os.get_terminal_size(sys.__stdout__.fileno()).columns  # ty: ignore[unresolved-attribute]
+                    columns = os.get_terminal_size(stream.fileno()).columns if stream else 0
                 except (AttributeError, ValueError, OSError):
                     columns = 0
             width = (columns if columns > 0 else 80) - 2
