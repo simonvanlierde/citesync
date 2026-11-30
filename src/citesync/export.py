@@ -106,7 +106,7 @@ def render(fmt: str, rec: dict[str, Any], *, kind: str = "software") -> tuple[st
             " or YYYY-MM-DD date."
         )
     if rec.get("_roles"):
-        notes.append(f"leaving out roles: no citation export has a field for the {rec['_roles']} {ROLES_LEFT_OUT}")
+        notes.append(f"leaving out roles: no citation export has a field for {ROLES_LEFT_OUT}")
     renderer = _TYPED_WRITERS.get(fmt)
     if kind not in _CITATION_KINDS or (renderer is None and kind != "software"):
         msg = f"{fmt} does not support citation kind {kind!r}"

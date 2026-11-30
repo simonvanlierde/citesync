@@ -601,6 +601,10 @@ def _new_codemeta(
     if swhid := source.record.get("swhid"):  # codemeta holds it in identifier, beside the DOI
         value = {"@type": "PropertyValue", "propertyID": "SWHID", "value": codecs.swhid_encode(swhid)}
         values["identifier"] = [values["identifier"], value] if "identifier" in values else value
+    if source.roles:  # a Role points at its Person by ORCID, so it isn't copied without the people it names
+        skipped["roles"] = (
+            "a new codemeta.json gets the people, not their CodeMeta contribution roles; the source keeps them"
+        )
     return json.dumps(data | values, indent=2, ensure_ascii=False) + "\n", skipped
 
 

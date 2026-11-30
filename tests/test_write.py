@@ -1769,10 +1769,22 @@ def test_write_reports_roles_a_citation_file_leaves_out(
 def test_export_reports_the_roles_it_leaves_out(tmp_path: Path, run: "Run") -> None:
     root = _synthetic(tmp_path / "repo", 'source = "codemeta.json"\nmanifests = []\n')
     _with_roles(root)
-    note = "leaving out roles: no citation export has a field for the 2 CodeMeta contribution roles; codemeta.json"
-    note += " keeps them"
+    note = "leaving out roles: no citation export has a field for CodeMeta contribution roles; codemeta.json keeps them"
     for fmt in ("bibtex", "jsonld"):
         assert run("export", "--format", fmt, "--root", str(root))[::2] == (0, note + "\n")
     code, _, err = run("export", "--format", "cff", "--root", str(root))
     assert code == 0
     assert "leaving out roles: the format has no field for CodeMeta contribution roles;" in err
+
+
+def test_write_reports_roles_left_out_of_new_files(tmp_path: Path, run: "Run") -> None:
+    """A remade export and a new dataset codemeta.json each say the roles stayed behind."""
+    config = 'source = "codemeta.json"\nmanifests = []\nexports = ["CITATION.bib"]\n'
+    config += 'dataset-codemeta = "dataset.codemeta.json"\n'
+    root = _synthetic(tmp_path / "repo", config)
+    _with_roles(root)
+
+    code, out, err = run("write", "--root", str(root))
+    assert (code, err) == (0, ""), out
+    for path in ("CITATION.bib", "dataset.codemeta.json"):
+        assert re.search(rf"^wrote {re.escape(path)}, leaving out roles: ", out, re.MULTILINE), out
