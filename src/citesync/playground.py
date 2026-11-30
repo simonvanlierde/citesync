@@ -198,7 +198,10 @@ def _correct_names(
     for author, person in zip(data["authors"], people, strict=True):
         if person.family is None and any(person.name == name for name, _, _ in splits):
             corrected = next(corrections)
-            author["given-names"] = corrected["given"].strip()
+            if given := corrected.get("given", "").strip():
+                author["given-names"] = given
+            else:  # a one-word name has none, and CFF's schema refuses an empty string
+                author.pop("given-names", None)
             author["family-names"] = corrected["family"].strip()
     yaml = YAML()
     yaml.indent(mapping=2, sequence=4, offset=2)
