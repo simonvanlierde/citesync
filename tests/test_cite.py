@@ -273,6 +273,13 @@ def test_preferred_citation_accepts_parsed_numbers():
     assert work.record["issue"] == "4.5"
 
 
+def test_preferred_citation_ignores_boolean_pages():
+    data = {"preferred-citation": {"type": "article", "title": "Lens methods", "start": True, "end": 19}}
+    work, _ = _preferred(data, "CITATION.cff", "a" * 40, load_mapping())
+    assert work is not None
+    assert "True" not in str(work.record)
+
+
 def test_repository_preferred_dataset(
     responses: dict[str, tuple[int, bytes]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ):

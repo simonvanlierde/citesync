@@ -211,7 +211,8 @@ def _record(fmt: str, data: dict[str, Any], mapping: Mapping) -> dict[str, Any]:
         if isinstance(raw, str) and (text := codecs.clean(raw)):
             record[key] = text
     if fmt == "cff-preferred":
-        pages = [str(p) for p in _field(mapping, fmt, "pagination", data) if isinstance(p, (str, int))]
+        # A YAML true is an int to isinstance, but no page.
+        pages = [str(p) for p in _field(mapping, fmt, "pagination", data) if isinstance(p, str) or type(p) is int]
         if pages:
             record["pages"] = "-".join(pages)
     return {k: _safe_text(v) if isinstance(v, str) else v for k, v in record.items()}
