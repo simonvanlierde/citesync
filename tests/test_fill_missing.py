@@ -604,7 +604,7 @@ def test_license_drops_only_grouping_parentheses() -> None:
     ("selected", "toml", "reason"),
     [
         ("codemeta.json", '[fill-missing]\n"codemeta.json" = ["version"]\n', "the source holds no value"),
-        ("CITATION.cff", '[fill-missing]\n"CITATION.cff" = ["version"]\n', "is the source"),
+        ("CITATION.cff", '[fill-missing]\n"CITATION.cff" = ["version"]\n', "is the source and holds no value"),
     ],
 )
 def test_fill_missing_reports_what_it_cannot_copy(

@@ -129,7 +129,7 @@ def write(  # noqa: C901, PLR0912, PLR0915 - preserve each format and create req
         ]
         for term in fill_targets.get(doc.path, ()):
             if doc is source and not doc.record.get(term):
-                skipped[doc.path, term] = "is the source"
+                skipped[doc.path, term] = "is the source and holds no value"
             elif doc.readable and not ref.record.get(term) and not doc.record.get(term):
                 skipped[doc.path, term] = "the source holds no value"
         if fill:
