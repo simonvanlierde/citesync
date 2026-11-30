@@ -13,12 +13,15 @@ import re
 import tomllib
 import unicodedata
 from collections.abc import Iterable, Iterator
+from copy import copy
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, override
 
 from ruamel.yaml import YAML
+from ruamel.yaml.constructor import BaseConstructor, SafeConstructor
 from ruamel.yaml.error import MarkedYAMLError, YAMLError
+from ruamel.yaml.nodes import MappingNode, Node, ScalarNode
 
 from citesync import codecs
 from citesync.errors import CheckError, UnreadableError, did_you_mean
@@ -30,6 +33,7 @@ from citesync.mapping import (
     TERMS,
     Mapping,
     context_terms,
+    load_mapping,
     person_terms,
     relative,
     resolve,
@@ -53,6 +57,7 @@ IMPORTS = {
     "Project.toml": "julia",
     "JuliaProject.toml": "julia",
     "composer.json": "composer",
+    "pom.xml": "maven",
 }
 DATASET_FILES = {"ro-crate-metadata.json": "ro-crate", "croissant.json": "croissant"}
 """Compared like a manifest and never written; see :data:`citesync.mapping.DATASETS`."""
@@ -68,6 +73,29 @@ _URL_LABELS = {"source": "Source", "sourcecode": "Source", "repository": "Reposi
 _TOML_AT = re.compile(r" \(at (?:line (\d+), column (\d+)|end of document)\)$")
 _CODEMETA_2_DOI = "https://doi.org/10.5063/schema/codemeta-2.0"
 _KEYWORD_COMMAS = re.compile("[,\uff0c\u3001]")  # ASCII, full-width and ideographic commas
+
+
+_YAML_NULL = "tag:yaml.org,2002:null"
+
+
+class _MetadataYAMLConstructor(BaseConstructor):
+    """Read YAML nulls as absent while preserving the spelling of other scalars."""
+
+    @override
+    def construct_mapping(self, node: Node, deep: bool = False) -> dict[Any, Any]:
+        if isinstance(node, MappingNode) and any(key.tag == _YAML_NULL for key, _ in node.value):
+            node = copy(node)
+            node.value = [
+                # An alias to the same node in a value still needs to read as null.
+                (ScalarNode("tag:yaml.org,2002:str", key.value, key.start_mark, key.end_mark), value)
+                if isinstance(key, ScalarNode) and key.tag == _YAML_NULL
+                else (key, value)
+                for key, value in node.value
+            ]
+        return super().construct_mapping(node, deep=deep)
+
+
+_MetadataYAMLConstructor.add_constructor(_YAML_NULL, SafeConstructor.construct_yaml_null)
 
 
 @dataclass(frozen=True)
@@ -178,7 +206,7 @@ def read_doc(
     fmt = fmt or format_of(rel)
     if not inside(root, rel):  # an untrusted clone could point it at any file the user can read
         raise UnreadableError(rel, "resolves outside the repo root")
-    data = load(root / rel, rel)
+    data = load(root / rel, rel, mapping=mapping)
     is_dataset = fmt == "codemeta" and codemeta_is_dataset(data)
     version = _detect_version(fmt, data, rel)
     release = _is_release(fmt, data)
@@ -213,7 +241,9 @@ def read_doc(
         dangling_roles=roles,
         stray_terms=stray,
         zenodo_gaps=gaps,
-        import_notes=tuple(data.get("_import_notes", ())) if fmt in IMPORTED and fmt != "composer" else (),
+        import_notes=(
+            tuple(data.get("_import_notes", ())) if fmt in IMPORTED and fmt not in {"composer", "maven"} else ()
+        ),
         unusable=tuple(unusable),
         is_dataset=is_dataset,
     )
@@ -419,8 +449,8 @@ def slots(fmt: str, mapping: Mapping) -> frozenset[str]:
     return frozenset(term for term in TERMS + PERSON_TERMS if mapping[fmt, term] is not None)
 
 
-def load(path: Path, rel: str) -> dict[str, Any]:
-    """Parse metadata at ``path`` as TOML, JSON, YAML or distribution headers, named ``rel`` in errors.
+def load(path: Path, rel: str, *, mapping: Mapping | None = None) -> dict[str, Any]:
+    """Parse metadata at ``path`` as TOML, JSON, YAML, XML or distribution headers, named ``rel`` in errors.
 
     Raises:
         UnreadableError: when it can't be read or parsed, or its top level isn't a mapping.
@@ -433,6 +463,10 @@ def load(path: Path, rel: str) -> dict[str, Any]:
         raise UnreadableError(rel, f"cannot read: {err.strerror}") from err
     except UnicodeDecodeError as err:
         raise UnreadableError(rel, f"not UTF-8 at byte {err.start}") from err
+    if path.name == "pom.xml":
+        from citesync.maven import parse  # noqa: PLC0415 - import-only adapter
+
+        return parse(text, rel, load_mapping() if mapping is None else mapping)
     if path.name in IMPORTS and path.suffix != ".json":
         if IMPORTS[path.name] == "pkg-info":
             from citesync.core_metadata import parse as parse_import  # noqa: PLC0415 - import-only adapter
@@ -456,7 +490,9 @@ def parse_data(text: str, path: Path, rel: str) -> dict[str, Any]:  # noqa: C901
                 # JSON escapes can decode to lone surrogates, which cannot appear in the citation files.
                 json.dumps(data, ensure_ascii=False).encode()
         else:
-            data = YAML(typ="base").load(text)  # every scalar a string: version 1.10 is not the float 1.1
+            yaml = YAML(typ="base")  # preserve version 1.10 as written
+            yaml.Constructor = _MetadataYAMLConstructor
+            data = yaml.load(text)
     except json.JSONDecodeError as err:
         raise UnreadableError(rel, err.msg, err.lineno, err.colno) from err
     except RecursionError as err:
@@ -680,9 +716,13 @@ def _read_term(fmt: str, term: str, data: dict[str, Any], path: str, mapping: Ma
     ):  # parts read together: the first value its decoder takes, a DOI by its spelling
         return next((value for raw in resolve(data, path) if (value := _DECODE[term](raw)) is not None), None)
     slot = locate(fmt, term, data, path)
-    if slot is None:
-        return None
-    raw = slot[0][slot[1]]
+    raw = slot[0][slot[1]] if slot else None
+    if fmt == "maven":
+        raw = (
+            [value for value in resolve(data, path) if _maven_licence_url(value)]
+            if term == "license"
+            else _maven_literal(raw)
+        )
     if term == "keywords":
         items = (
             raw
@@ -701,6 +741,24 @@ def _read_term(fmt: str, term: str, data: dict[str, Any], path: str, mapping: Ma
     if fmt == "composer" and term == "license" and isinstance(value, str):
         value = re.sub(r"\s+(and|or)\s+", lambda match: f" {match[1].upper()} ", value, flags=re.IGNORECASE)
     return value
+
+
+def _maven_literal(value: object) -> object:
+    """Omit values that need Maven's model interpolation."""
+    return None if isinstance(value, str) and "${" in value else value
+
+
+def _maven_licence_url(value: object) -> bool:
+    from urllib.parse import urlsplit  # noqa: PLC0415 - only Maven licence fields need structural URL validation
+
+    if not isinstance(value, str) or "${" in value or not re.fullmatch(r"(?:https?|s?ftp)://\S+", value, re.IGNORECASE):
+        return False
+    try:
+        parts = urlsplit(value)
+        hostname, _ = parts.hostname, parts.port  # accessing port rejects invalid values
+        return bool(hostname)
+    except ValueError:
+        return False
 
 
 _DECODE = {
@@ -755,6 +813,8 @@ def person(  # noqa: C901 - one branch per format's person shape
         return values[0] if values else None
 
     def text(value: object) -> str | None:
+        if fmt == "maven":
+            value = _maven_literal(value)
         return (codecs.clean(value) or None) if isinstance(value, str) else None
 
     orcid = (codemeta_orcid if fmt in _JSONLD else codecs.orcid_decode)(sub(orcid_term))
@@ -765,7 +825,7 @@ def person(  # noqa: C901 - one branch per format's person shape
             given, family = codecs.zenodo_name_decode(raw) or (None, None)
             name = codecs.display_name(given, family)
         else:
-            name = text(raw) if fmt == "composer" else codecs.contact_name_decode(raw)
+            name = text(raw) if fmt in {"composer", "maven"} else codecs.contact_name_decode(raw)
     else:
         given, family = text(sub(given_term)), text(sub(family_term))
         name = codecs.display_name(given, family)

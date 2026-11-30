@@ -2,6 +2,8 @@
 
 `citesync check` compares eleven fields with one file, the source (CITATION.cff by default): title/name, version, authors and contributors with ORCID, licence, DOI, Software Heritage identifier (SWHID), repository URL, description, keywords and release date. When the source doesn't hold a field (pyproject.toml has no DOI), the other files that hold it must agree with each other.
 
+To compare an actual wheel and source distribution before publishing, follow the [release metadata check](release-metadata.md).
+
 ## Options
 
 ```sh
@@ -80,4 +82,5 @@ The JSON, GitHub and SARIF formats are in [output.md](output.md).
 
 Set [`required-fields`](config.md#require-values-in-selected-files) to fail check when selected files omit values.
 The check uses CodeMeta terms and the pinned format mapping. It reports missing values even when the source also lacks them.
-Defaults still allow omissions, and write still preserves them.
+By default, check allows omissions and write preserves them.
+Set [`fill-missing`](write.md#fill-missing-fields) to let write copy selected missing values from the source.

@@ -44,11 +44,11 @@ jobs:
 
       # Saved off pull requests only: a cache a pull request saves is readable by that
       # pull request alone, and it pushes main's entries out of the 10 GB per-repo limit.
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
           save-cache: ${{ github.event_name != 'pull_request' }}
-          version: "0.13.7"
+          version: "0.13.9"
           python-version: ${{ matrix.python }}
 
       - run: uv sync --locked
@@ -66,7 +66,10 @@ jobs:
       - run: uv run ruff check --output-format=github
       - run: uv run ruff format --check
       - run: uv run ty check
-      - run: uv run pytest
+      - name: Test and require 80% Python statement coverage
+        run: |
+          uv run pytest --cov --cov-report=term --cov-report=json:"$RUNNER_TEMP/coverage.json"
+          jq -e '.totals.percent_statements_covered >= 80' "$RUNNER_TEMP/coverage.json"
       # citesync on its own citation files, as the citesync git hook does.
       - run: uv run citesync check --format github
 
@@ -84,10 +87,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           save-cache: ${{ github.event_name != 'pull_request' }}
-          version: "0.13.7"
+          version: "0.13.9"
 
       # Reads the source without importing it, so the package needs no install. Runs
       # from the root: griffe resolves --search against the repository root at the tag.
