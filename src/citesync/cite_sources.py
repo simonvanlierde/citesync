@@ -181,13 +181,21 @@ def _safe_person(value: Person) -> Person:
     )
 
 
-_GROUP_WORDS = {"collaboration", "consortium", "group", "team"}
+# The last word of a two-word group such as "Google Brain" or "CMS Experiment". "AI" matches only in capitals,
+# so the family name Ai still splits. shortcut: a group with none of these words, such as "Hugging Face", splits;
+# arXiv's DataCite records mark groups but call some of them Personal, so they would not do better.
+_GROUP_WORDS = {
+    "alliance", "association", "brain", "center", "centre", "collaboration", "committee", "community", "consortium",
+    "contributors", "council", "developers", "experiment", "foundation", "group", "inc", "inc.", "initiative",
+    "institute", "lab", "laboratory", "labs", "llc", "ltd", "ltd.", "network", "observatory", "project",
+    "research", "society", "survey", "team", "university",
+}  # fmt: skip
 
 
 def _given_family(p: Person) -> Person:
     """Split a two-word arXiv author, which arrives as one string; longer names and groups stay whole."""
     words = (p.name or "").split()
-    if p.family or p.organization or len(words) != 2 or words[1].casefold() in _GROUP_WORDS:
+    if p.family or p.organization or len(words) != 2 or words[1].casefold() in _GROUP_WORDS or words[1] == "AI":
         return p
     given, family = _split_name(p.name)
     return replace(p, given=given or None, family=family)

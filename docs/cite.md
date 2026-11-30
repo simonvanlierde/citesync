@@ -17,8 +17,10 @@ CFF requires a titled record with at least one named author.
 An arXiv ID with a version suffix selects that version. A journal DOI supplied
 by arXiv appears as a related identifier in JSON. To cite the journal record,
 resolve its DOI separately. arXiv gives each author as one name. A
-two-word name is split into given and family names; longer names and groups
-such as "ATLAS Collaboration" stay whole.
+two-word name is split into given and family names; longer names stay whole, and
+so do groups whose last word names a group, such as "ATLAS Collaboration",
+"Google Brain" or "Meta AI". A group without such a word, such as "Hugging Face",
+is still split.
 
 GitHub lookups record the default branch's commit and read its root
 `CITATION.cff` or `codemeta.json` at that commit. Add `--preferred` to cite a
