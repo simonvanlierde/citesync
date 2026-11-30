@@ -388,3 +388,43 @@ def test_cite_plain_error_stays_on_one_line(monkeypatch: pytest.MonkeyPatch, cap
     monkeypatch.setattr("citesync.cite_http.fetch", unavailable)
     assert main(["cite", "10.12345/Paper"]) == 3
     assert capsys.readouterr().err == "citesync: provider unavailable\\x0atry again later\n"
+
+
+def test_cite_keywords_drop_control_characters(
+    responses: dict[str, tuple[int, bytes]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    url = "https://api.datacite.org/dois/10.12345%2FData"
+    payload = json.loads(responses[url][1])
+    payload["data"]["attributes"]["subjects"] = [{"subject": "lens\x07calibration"}, {"subject": "\x1b"}]
+    responses[url] = (200, json.dumps(payload).encode())
+    monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
+    assert main(["cite", "10.12345/Data", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["work"]["record"]["keywords"] == ["lens calibration"]
+
+
+def test_replay_refuses_response_swapped_after_inspection(
+    responses: dict[str, tuple[int, bytes]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+):
+    monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
+    capture = tmp_path / "capture"
+    args = ["cite", "10.12345/Paper", "--json"]
+    assert main([*args, "--save-responses", str(capture)]) == 0
+    capsys.readouterr()
+    response = capture / "response-1.bin"
+    lstat = Path.lstat
+
+    def swap_after_lstat(path: Path) -> object:
+        # Inspection sees the regular file; a same-sized regular file replaces it before open.
+        result = lstat(path)
+        if path == response:
+            replacement = tmp_path / "replacement"
+            replacement.write_bytes(path.read_bytes())
+            replacement.replace(path)
+        return result
+
+    monkeypatch.setattr(Path, "lstat", swap_after_lstat)
+    assert main([*args, "--replay", str(capture)]) == 3
+    assert "expected a regular file" in json.loads(capsys.readouterr().out)["errors"][0]["message"]
