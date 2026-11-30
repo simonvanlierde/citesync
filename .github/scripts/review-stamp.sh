@@ -5,4 +5,5 @@
 # Usage: review-stamp.sh [REV]
 set -euo pipefail
 
-git ls-tree -r --full-tree "${1:-HEAD}" | awk -F '\t' '$2 != ".github/release-review"' | git hash-object --stdin
+# quotePath set here, so a path outside ASCII hashes the same whatever the reviewer's git config says
+git -c core.quotePath=true ls-tree -r --full-tree "${1:-HEAD}" | awk -F '\t' '$2 != ".github/release-review"' | git hash-object --stdin

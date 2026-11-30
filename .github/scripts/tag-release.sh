@@ -24,7 +24,11 @@ reviewed=$(git show "$sha:.github/release-review" 2>/dev/null) || {
   echo "no release review recorded: review the release, then run just review-stamp and merge it" >&2
   exit 1
 }
-[[ $reviewed == "$("$(dirname "$0")/review-stamp.sh" "$sha")" ]] || {
+current=$("$(dirname "$0")/review-stamp.sh" "$sha") || {
+  echo "can't hash $sha for the release review check" >&2
+  exit 1
+}
+[[ $reviewed == "$current" ]] || {
   since=$(git log -1 --format=%h "$sha" -- .github/release-review)
   echo "main changed after the release review: review git diff $since $sha, then run just review-stamp and merge it" >&2
   exit 1
