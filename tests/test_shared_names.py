@@ -39,6 +39,22 @@ def test_split_name_splits_the_shared_display_names(case: dict):
     assert _split_name(case["display"]) == (case["given"], family)
 
 
+@pytest.mark.parametrize(
+    ("name", "split"),
+    [
+        ("", ("", "")),
+        ("Cher", ("", "Cher")),
+        ("Jacobus van\u2019t Hoff", ("Jacobus", "van\u2019t Hoff")),
+        ("John Jr.", ("John", "Jr.")),
+        ("Martin Luther King III", ("Martin Luther", "King III")),
+        ("John Smith Jr", ("John", "Smith Jr")),
+    ],
+)
+def test_split_name_edge_cases(name: str, split: tuple[str, str]):
+    """One word is a family name; a suffix needs a family name before it; a curly apostrophe is a particle's."""
+    assert _split_name(name) == split
+
+
 def test_split_name_splits_98_percent_of_real_names():
     """Names the publishers marked up. A compound family name not led by a particle can't be told from the string."""
     authors = [(a["given"], a["family"]) for article in REAL["articles"] for a in article["authors"]]

@@ -1052,7 +1052,7 @@ def _split_name(name: str | None) -> tuple[str, str]:
     """
     words = (name or "").split()
     end = len(words) - 1 if len(words) > 2 and words[-1].casefold().removesuffix(".") in _SUFFIXES else len(words)
-    start = max(end - 1, 1)
+    start = max(end - 1, 0)
     while start > 1 and words[start - 1].casefold().replace("\u2019", "'") in _PARTICLES:
         start -= 1
     return " ".join(words[:start]), " ".join(words[start:])
