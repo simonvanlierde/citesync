@@ -51,7 +51,7 @@ machines vary too much to fail a build on.
 2. If the field location changes, update its row in codemeta-drift first, then pin the exported mapping here. Keep value conversions such as name splitting in citesync.
 3. Update the fixtures: `uv run pytest --update-expected` rewrites the expected `cases.json` and `record.json` from actual output. Read the git diff before you commit. [tests/fixtures/README.md](../tests/fixtures/README.md) says how the files are made.
 4. Update the docs. `docs/config.md` lists the fields, and `tests/test_docs.py` fails if one is missing there.
-5. Run `just mutation`, as the README describes.
+5. Run `just mutation-diff` for the functions you changed, as the README describes. `just mutation` is the full run, weekly in CI.
 
 ## Write commits and pull requests
 
