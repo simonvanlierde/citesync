@@ -147,12 +147,12 @@ class Doc:
             ``[build-system]``, a private package.json.
         readable: False for a file citesync couldn't read, whose record is empty.
         dangling_roles: For codemeta.json, (list, ORCID) for each Role whose person isn't listed.
-        roles: For codemeta.json, how many Role entries ``author`` and ``contributor`` hold; no other format has them.
         import_notes: (term, message) for distribution values omitted during import.
         stray_terms: For codemeta.json, (key path, rule id, message) for each key its CodeMeta context doesn't define.
         unusable: The export-only terms the file holds a value for that citesync can't decode.
         zenodo_gaps: For a CITATION.cff with no .zenodo.json beside it, (key, rule id) for each
             key Zenodo refuses or drops when it archives a release.
+        roles: For codemeta.json, how many Role entries ``author`` and ``contributor`` hold; no other format has them.
     """
 
     path: str
@@ -163,12 +163,12 @@ class Doc:
     release: bool
     readable: bool = True
     dangling_roles: tuple[tuple[str, str], ...] = ()
-    roles: int = 0
     zenodo_gaps: tuple[tuple[str, str], ...] = ()
     import_notes: tuple[tuple[str, str], ...] = ()
     stray_terms: tuple[tuple[str, str, str], ...] = ()
     unusable: tuple[str, ...] = ()
     is_dataset: bool = False
+    roles: int = 0
 
     @property
     def is_citation(self) -> bool:
