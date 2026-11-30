@@ -367,7 +367,8 @@ _DATACITE_XSD = "http://schema.datacite.org/meta/kernel-4.7/metadata.xsd"
 _XML_NAMES = {"doi": "identifier", "types": "resourceType", "rightsUri": "rightsURI"}
 _XML_ATTRIBUTES = {"rightsUri", "resourceTypeGeneral"}  # JSON keys that are XML attributes
 _XML_FIXED = {"doi": {"identifierType": "DOI"}}  # attributes the XML needs and the JSON key implies
-_XML_BAD = re.compile("[^\t\n\r -\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")  # not allowed in XML 1.0
+# Not allowed in XML 1.0: the complement of its Char production, spelled without astral ranges.
+_XML_BAD = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
 
 def datacite_slots(path: str) -> list[tuple[list[str], dict[str, str], str | None]]:
