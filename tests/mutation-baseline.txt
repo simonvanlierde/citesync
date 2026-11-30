@@ -84,6 +84,7 @@ citesync.write.x__new_cff__mutmut_145  any width past the longest line keeps eve
 citesync.write.x__new_cff__mutmut_146  any width past the longest line keeps every line whole
 citesync.write.x__new_cff__mutmut_147  mapping=None keeps ruamel's default of 2
 citesync.write.x__new_cff__mutmut_150  mapping's default is 2
+citesync.write.x__new_cff__mutmut_153  init writes no mapping inside a mapping, the only place this indent shows
 citesync.write.x__new_cff__mutmut_5  a new file's Doc is only encoded into, and encoding never reads its path
 citesync.check.x_read_docs__mutmut_69  readable is only read as a truth value, and None is falsy like False
 citesync.write.x__cff_license_field__mutmut_3  the CFF licence path has one separator, so partition and rpartition agree
