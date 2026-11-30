@@ -90,6 +90,9 @@ def test_init_keeps_a_one_word_name_as_the_family_name(tmp_path: Path, run: "Run
     assert code == 0
     assert "check the name split: '华罗庚' became given '', family '华罗庚'" in out.splitlines()
     assert "family-names: 华罗庚\n" in (tmp_path / "CITATION.cff").read_text(encoding="utf-8")
+    (tmp_path / "CITATION.cff").unlink()
+    report = json.loads(run("init", "--json", "--root", str(tmp_path))[1])
+    assert {"name": "华罗庚", "given": "", "family": "华罗庚"} in report["name_splits"]
 
 
 def test_init_from_pyproject_alone_passes_check(tmp_path: Path, run: "Run") -> None:

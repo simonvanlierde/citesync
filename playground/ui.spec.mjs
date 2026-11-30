@@ -715,6 +715,17 @@ test("opening a file list scrolls the list, not the page", async ({ page }) => {
   expect(await page.evaluate(() => scrollY)).toBe(before);
 });
 
+test("a one-word Latin name is listed but doesn't open the name review", async ({ page }) => {
+  await page.goto("/");
+  await choose(page, "source-format", "pyproject.toml");
+  await page
+    .locator("#input")
+    .fill('[project]\nname = "lensgrind"\nversion = "1.4.0"\nauthors = [{name = "Astral"}]\n');
+  await expect(page.locator("#output")).toContainText("family-names: Astral", { timeout: 90000 });
+  await expect(page.locator("#name-review")).toBeVisible();
+  await expect(page.locator("#name-review")).not.toHaveAttribute("open", "");
+});
+
 test("name corrections survive a source edit, and a refresh keeps a typed search", async ({ page }) => {
   await page.goto("/");
   const pyproject = '[project]\nname = "lensgrind"\nversion = "1.4.0"\nauthors = [{name = "华罗庚"}]\n';
