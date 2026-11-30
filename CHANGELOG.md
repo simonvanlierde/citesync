@@ -7,6 +7,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `write` and `export` say when a file they write leaves out CodeMeta contribution roles, such as CRediT roles from CRediT Matrix. CITATION.cff, .zenodo.json and the citation exports have no field for them; codemeta.json keeps them ([decision 0005](docs/decisions/0005-vocabulary-blind-roles.md)).
+
 ### Fixed
 
 - A YAML file with an invalid Unicode escape, such as a lone `\ud800` in CITATION.cff, is reported as unreadable. `write` used to stop with an unexpected `UnicodeEncodeError`.
