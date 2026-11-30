@@ -16,7 +16,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Breaking:** Use full option names in scripts. Abbreviations such as `--jso` now return a usage error ([commands](docs/check.md)).
 - The [documentation](https://simonvanlierde.com/citesync/docs/) uses Zensical with local search.
   Existing heading links still work, and the theme choice follows you between the docs and playground.
-- `check` averaged 96.6 ± 8.56 ms versus 93.0 ± 9.25 ms in 0.6.0 (+4%, within the observed variation); median peak memory was 18.2 MiB for both. Measurements used the same repository files, Python 3.14 and one pinned CPU on a shared Linux host: 30 runs after three warm-ups, with five fresh processes for memory ([benchmark](.github/CONTRIBUTING.md#profile)).
+- `check` averaged 56.8 ± 1.5 ms versus 53.7 ± 3.5 ms in 0.6.0 (+6%, within the observed variation); median peak memory was 18.9 MiB versus 18.1 MiB. Measurements used the same repository files, Python 3.14 and one pinned CPU on a shared Linux host: 30 runs after three warm-ups, with five fresh processes for memory ([benchmark](.github/CONTRIBUTING.md#profile)).
 
 ### Added
 
