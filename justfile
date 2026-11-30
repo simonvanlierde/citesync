@@ -14,6 +14,21 @@ check:
     @pnpm run check
     @if just --show local-check >/dev/null 2>&1; then just local-check; fi
 
+# Run the contribution example in a temp dir: check fails, write fixes it with a diff, a second write changes nothing.
+# See docs/contributions.md.
+contribution-example:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    d=$(mktemp -d) && trap 'rm -rf "$d"' EXIT
+    cp tests/contracts/contributions/{codemeta.json,CITATION.cff,.zenodo.json,citesync.toml} "$d"/
+    cp -r "$d" "$d.before" && trap 'rm -rf "$d" "$d.before"' EXIT
+    cs="uv run --quiet citesync"
+    echo "== check before write (exit 1 expected)"; $cs check --root "$d"
+    echo "== write"; $cs write --root "$d" && cp -r "$d" "$d.once"
+    echo "== diff before/after"; diff -ru "$d.before" "$d" | sed "s|$d.before|before|;s|$d|after|"
+    echo "== second write"; $cs write --root "$d" && diff -r "$d.once" "$d" && echo "no diff"
+    rm -rf "$d.once"
+
 # Fails on a survivor not in tests/mutation-baseline.txt, and on a listed one that no longer
 # survives, so the list stays true. Give mutmut patterns (`just mutation 'citesync.write.x__rewrite__mutmut_*'`)
 # to mutate only those; that run skips the check for listed ones.

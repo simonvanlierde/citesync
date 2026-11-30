@@ -74,3 +74,79 @@ plus the existing target expectations. They check linked people and roles,
 local identities, idempotence and explicit Zenodo contributor types. The
 [fixture notes](../tests/contracts/contributions/README.md) record provenance.
 This checks citation files, not a live Zenodo deposit.
+
+## Worked example: one record, every output
+
+`just contribution-example` copies the checked fixture into a temporary directory and runs
+`check`, `write` and a second `write`. The fixture's CITATION.cff and .zenodo.json
+carry the abbreviated name `M.`; CodeMeta, the source, has `Marie`.
+
+```text
+$ citesync check        # exit 1: author-mismatch in CITATION.cff and .zenodo.json
+$ citesync write        # wrote .zenodo.json, wrote CITATION.cff
+$ citesync write        # 0 fixed: no diff on the second run
+```
+
+```diff
+--- before/CITATION.cff
++++ after/CITATION.cff
+-  - given-names: M.
++  - given-names: Marie
+--- before/.zenodo.json
++++ after/.zenodo.json
+-      "name": "Skłodowska-Curie, M.",
++      "name": "Skłodowska-Curie, Marie",
+```
+
+codemeta.json does not change, so the `Role` for the first author stays there only.
+Changing the source (for example `version`) makes `check` fail again until `write` copies it.
+`tests/test_contribution_example.py` covers the repeat write, the failing check and the
+losses below.
+
+### What each output cannot hold
+
+The CodeMeta input holds two authors, one `Role` with the CRediT `software` URL, and one
+non-author contributor with an affiliation. Citesync converts none of these across formats.
+
+| Output | Role (CRediT URL) | Non-author contributor | Affiliation | Reported by citesync |
+| --- | --- | --- | --- | --- |
+| codemeta.json (source) | kept | kept | kept | not applicable |
+| CITATION.cff | dropped | dropped | dropped | roles only (`leaving out roles`) |
+| .zenodo.json | dropped | kept with its hand-set `DataManager` type | kept | `leaving out roles`; `export --format zenodo` also says `leaving out contributor` when the type is missing |
+| `export` jsonld | dropped | kept | dropped | roles only (`leaving out roles`) |
+| `export` bibtex, ris | dropped | dropped | dropped | roles only (`leaving out roles`) |
+
+`write` and `export` report each dropped role; a dropped non-author contributor or affiliation
+is still silent. [ADR 0005](decisions/0005-vocabulary-blind-roles.md) explains why citesync does
+not map roles.
+
+### Versions and hashes in this example
+
+| Item | Value |
+| --- | --- |
+| codemeta-drift mapping | tag `v0.10.0`, commit `41f844072ecee081e76a9480cf0e4f137e7253f9` |
+| mapping-local.json | `68b431dd7a65d25978fa94a99b4722aab097b9f2af862c77d6d74b5d58648760` |
+| mapping-4.0.json | `82147f5b40e3a8cf92b4a0160013eafb56ac556749971f41e144bd007f08eede` |
+| mapping.schema.json | `006d990ef30f82a0df22e1beffc68071ad27ecf118a594be6157abc9d2ce4cd9` |
+| mapping-vectors.json | `35d58f8afa99663d5309d170924335c4c07f3241416c7119d1dc7a3f4024b87c` |
+| CRediT Matrix inputs | commit `a8a55c648bbb45862d60fbdbd6d51cd75eea3cc3`, `credit-matrix@0.11.0` |
+| codemeta.json (fixture) | `fa4d64ea720915fdb3e9cd3dd1a30accb5cf8fa389601ee268e1ddd82569cba2` |
+| matrix-roster.json | `65d930d8c62987f88d3751f9206cfb3a1541838befd90ae79b81d67a807045fb` |
+| matrix-attribution.json | `5f7283afd7d9c6215c0776bacf2f57798ba9143075d8adba835ceec206bee4d0` |
+
+A test fails when these values drift from `MAPPING_SOURCE` or the fixture files.
+Update both together.
+
+### The site's metadata reader
+
+The site's `scripts/codemeta.mjs` (`parseCodemeta`, site commit
+`3d76d409e4653179cfec79686992ceb162cf1098`) needs only Node and runs offline. On the
+fixture's codemeta.json it returns:
+
+```json
+{"name":"Example microscopy tools","author":[{"givenName":"Marie","familyName":"Skłodowska-Curie"},{"givenName":"Antonie","familyName":"van Leeuwenhoek"}],"version":"1.0.0"}
+```
+
+It skips `Role` objects and drops ORCIDs, contributors and affiliations: the card needs
+only names, date, version, DOI and licence. This run is manual; no test here imports
+the site's code. A gallery export is not connected: its schema and owner are not agreed.
