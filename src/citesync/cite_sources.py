@@ -181,9 +181,13 @@ def _safe_person(value: Person) -> Person:
     )
 
 
+_GROUP_WORDS = {"collaboration", "consortium", "group", "team"}
+
+
 def _given_family(p: Person) -> Person:
-    """Split an arXiv author, which arrives as one string, as ``init`` splits a one-string name."""
-    if p.family or p.organization or not p.name:
+    """Split a two-word arXiv author, which arrives as one string; longer names and groups stay whole."""
+    words = (p.name or "").split()
+    if p.family or p.organization or len(words) != 2 or words[1].casefold() in _GROUP_WORDS:
         return p
     given, family = _split_name(p.name)
     return replace(p, given=given or None, family=family)

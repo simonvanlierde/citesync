@@ -7,6 +7,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A YAML file with an invalid Unicode escape, such as a lone `\ud800` in CITATION.cff, is reported as unreadable. `write` used to stop with an unexpected `UnicodeEncodeError`.
+- `cite` splits an arXiv author into given and family names only for a two-word name. Longer names and groups such as "ATLAS Collaboration" stay whole ([cite](docs/cite.md)).
+- `cite` splits a DataCite "Family, Given" name only when the creator's `nameType` is `Personal`, so an organisation name with a comma stays whole.
+- A `cite --save-responses` directory gets the permissions a new directory normally gets, not owner-only.
+- `write` no longer reports a `fill-missing` term as left out when the selected file is the source and already holds the value.
+
 ## [0.7.0] - 2026-11-30
 
 ### Changed

@@ -192,6 +192,9 @@ class Responses:
             for record, body in self._records.values():
                 (staging / record.file).write_bytes(body)
             (staging / "responses.json").write_text(json.dumps(self.manifest(), indent=2) + "\n", encoding="utf-8")
+            mask = os.umask(0)
+            os.umask(mask)
+            staging.chmod(0o777 & ~mask)  # mkdtemp makes it owner-only; match a plain mkdir
             staging.rename(destination)
         except OSError as err:
             if staging is not None:

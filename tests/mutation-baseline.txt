@@ -121,8 +121,8 @@ citesync.write.x__people__mutmut_63  matches has one entry per person, so strict
 citesync.write.x__people__mutmut_91  matches has one entry per person, so strict never fires
 citesync.write.x__people__mutmut_95  matches has one entry per person, so strict never fires
 citesync.write.x__people__mutmut_94  matches has one entry per person, so strict never fires
-citesync.write.x_write__mutmut_205  without a context, no (file, @context) error exists for done to mark fixed
-citesync.write.x_write__mutmut_144  UTF-8 and utf-8 name the same codec
+citesync.write.x_write__mutmut_208  without a context, no (file, @context) error exists for done to mark fixed
+citesync.write.x_write__mutmut_147  UTF-8 and utf-8 name the same codec
 citesync.write.x_citation_file__mutmut_54  _encode reads only the stand-in Doc's format
 citesync.write.x_citation_file__mutmut_55  _encode reads only the stand-in Doc's format
 citesync.write.x_citation_file__mutmut_78  _encode reads only the stand-in Doc's format
@@ -131,11 +131,11 @@ citesync.write.x__replace__mutmut_2  the loop sets rel before anything in it can
 citesync.write.x__replace__mutmut_3  the loop sets rel before anything in it can raise, so its start value is never read
 citesync.write.x_citation_file__mutmut_42  a new file's Doc is only encoded into, and encoding never reads its path
 citesync.write.x_citation_file__mutmut_68  a new file's Doc is only encoded into, and encoding never reads its path
-citesync.write.x_write__mutmut_272  a new file's Doc is only encoded into, and encoding never reads its path
-citesync.write.x_write__mutmut_285  a new file's Doc is only encoded into, and encoding never reads its path
+citesync.write.x_write__mutmut_275  a new file's Doc is only encoded into, and encoding never reads its path
+citesync.write.x_write__mutmut_288  a new file's Doc is only encoded into, and encoding never reads its path
 citesync.check.x_check__mutmut_54  without a dataset path, compare_term never reads dataset_doc
 citesync.write.x_write__mutmut_18  without a dataset path, neither comparison nor rewriting reads ds_source
-citesync.write.x_write__mutmut_209  without a resource type repair, no (file, @type) error exists for done to mark fixed
+citesync.write.x_write__mutmut_212  without a resource type repair, no (file, @type) error exists for done to mark fixed
 citesync.write.x__fill_one__mutmut_16  locate uses the format only for Cargo and the Zenodo SWHID fallback, which a CFF licence does not use
 citesync.write.x__fill_one__mutmut_17  locate branches on repository and SWHID terms only, so the CFF licence lookup is the same
 citesync.write.x__fill_one__mutmut_60  a writable first alternative in the pinned mapping has either a single unfiltered step or two steps starting with a filter

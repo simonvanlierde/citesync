@@ -1,5 +1,6 @@
 import json
 import os
+import stat
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NoReturn
@@ -10,11 +11,11 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from citesync.cite_sources import _preferred, _publication_date, doi
+from citesync.cite_sources import _given_family, _preferred, _publication_date, doi
 from citesync.cli import main
 from citesync.codecs import doi_decode
 from citesync.errors import CheckError
-from citesync.formats import codemeta_is_dataset
+from citesync.formats import Person, codemeta_is_dataset
 from citesync.mapping import load_mapping
 from tests.conftest import OUTPUT_SCHEMA
 
@@ -501,7 +502,8 @@ def test_datacite_personal_name_splits_family_given(
     cff = capsys.readouterr().out
     assert "  - given-names: Ada\n    family-names: Example\n" in cff
     assert main(["cite", "10.12345/Software", "--format", "bibtex"]) == 0
-    assert "author = {{Example}, {Ada} and {Lens}, {Group}}" in capsys.readouterr().out
+    # Without nameType "Personal" a comma may belong to an organisation, so the name stays whole.
+    assert "author = {{Example}, {Ada} and {Lens, Group}}" in capsys.readouterr().out
 
 
 def _cite_error(args: list[str], capsys: pytest.CaptureFixture[str]) -> str:
@@ -688,3 +690,35 @@ def test_save_responses_reports_a_missing_parent(
     capture = tmp_path / "missing" / "capture"
     message = _cite_error(["cite", "10.12345/Paper", "--save-responses", str(capture)], capsys)
     assert message == f"{capture}: can't save responses: No such file or directory"
+
+
+@pytest.mark.parametrize(
+    ("name", "given", "family"),
+    [
+        ("Ada Valence", "Ada", "Valence"),
+        ("ATLAS Collaboration", None, None),
+        ("John Smith Jr.", None, None),
+        ("Maria del Carmen Ruiz", None, None),
+        ("Plato", None, None),
+    ],
+)
+def test_arxiv_splits_only_two_word_personal_names(name: str, given: str | None, family: str | None):
+    p = _given_family(Person(name, None, None, None))
+    assert (p.name, p.given, p.family) == (name, given, family)
+
+
+def test_saved_responses_follow_the_umask(
+    responses: dict[str, tuple[int, bytes]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+):
+    monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
+    capture = tmp_path / "capture"
+    old = os.umask(0o022)
+    try:
+        assert main(["cite", "10.12345/Paper", "--save-responses", str(capture)]) == 0
+    finally:
+        os.umask(old)
+    capsys.readouterr()
+    assert stat.S_IMODE(capture.stat().st_mode) == 0o755
