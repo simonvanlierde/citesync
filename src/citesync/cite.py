@@ -65,7 +65,7 @@ def cite(
     pin = dict(
         line.split(maxsplit=1)
         for line in (package / "MAPPING_SOURCE").read_text(encoding="utf-8").splitlines()
-        if line.startswith(("tag ", "commit ", "base-tag ", "status "))
+        if line.startswith(("tag ", "commit "))
     )
     http = Responses(mapping_hash, replay)
     mapping = load_mapping()

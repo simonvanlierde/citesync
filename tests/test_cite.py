@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 from typing import NoReturn
 from urllib.parse import quote
@@ -387,14 +388,28 @@ def test_cite_rejects_nonfinite_provider_json(
     assert "invalid JSON metadata" in result["errors"][0]["message"]
 
 
-def test_cite_plain_error_stays_on_one_line(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+@pytest.mark.parametrize("error", [CheckError, RuntimeError])
+def test_cite_plain_error_stays_on_one_line_for_any_error(
+    error: type[Exception], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
     def unavailable(_url: str) -> NoReturn:
         msg = "provider unavailable\ntry again later"
-        raise CheckError(msg)
+        raise error(msg)
 
     monkeypatch.setattr("citesync.cite_http.fetch", unavailable)
     assert main(["cite", "10.12345/Paper"]) == 3
-    assert capsys.readouterr().err == "citesync: provider unavailable\\x0atry again later\n"
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1
+    assert "provider unavailable\\x0atry again later" in err
+
+
+def test_preferred_citation_drops_boolean_and_nonfinite_numbers():
+    data = {"preferred-citation": {"type": "article", "title": "Lens methods", "volume": True, "issue": float("nan")}}
+    work, error = _preferred(data, "CITATION.cff", "a" * 40, load_mapping())
+    assert error is None
+    assert work is not None
+    assert "volume" not in work.record
+    assert "issue" not in work.record
 
 
 def test_cite_keywords_drop_control_characters(
@@ -430,6 +445,35 @@ def test_replay_refuses_response_swapped_after_inspection(
             replacement = tmp_path / "replacement"
             replacement.write_bytes(path.read_bytes())
             replacement.replace(path)
+        return result
+
+    monkeypatch.setattr(Path, "lstat", swap_after_lstat)
+    assert main([*args, "--replay", str(capture)]) == 3
+    assert "expected a regular file" in json.loads(capsys.readouterr().out)["errors"][0]["message"]
+
+
+def test_replay_refuses_a_fifo_swapped_in_after_inspection(
+    responses: dict[str, tuple[int, bytes]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+):
+    if not hasattr(os, "mkfifo"):
+        pytest.skip("FIFOs unavailable")
+    monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
+    capture = tmp_path / "capture"
+    args = ["cite", "10.12345/Paper", "--json"]
+    assert main([*args, "--save-responses", str(capture)]) == 0
+    capsys.readouterr()
+    response = capture / "response-1.bin"
+    lstat = Path.lstat
+
+    def swap_after_lstat(path: Path) -> object:
+        # Without O_NONBLOCK, opening a FIFO with no writer blocks forever.
+        result = lstat(path)
+        if path == response:
+            path.unlink()
+            os.mkfifo(path)
         return result
 
     monkeypatch.setattr(Path, "lstat", swap_after_lstat)
