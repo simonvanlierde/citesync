@@ -78,7 +78,7 @@ def test_init_says_to_check_a_split_name(tmp_path: Path, run: "Run") -> None:
     assert code == 0
     assert out.splitlines()[1:] == [
         "check the name split: 'Marie Curie' became given 'Marie', family 'Curie'",
-        "check the name split: 'Antonie van Leeuwenhoek' became given 'Antonie van', family 'Leeuwenhoek'",
+        "check the name split: 'Antonie van Leeuwenhoek' became given 'Antonie', family 'van Leeuwenhoek'",
     ]
 
 

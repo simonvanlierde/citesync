@@ -9,21 +9,41 @@ from citesync import codecs
 from citesync.cli import main
 from citesync.formats import Person, read_doc, same_name
 from citesync.mapping import load_mapping
+from citesync.write import _PARTICLES, _SUFFIXES, _split_name
 
 FIXTURE = Path(__file__).parent / "contracts/shared-names"
-CORPUS = json.loads((FIXTURE / "people-v1.json").read_text(encoding="utf-8"))
+CORPUS = json.loads((FIXTURE / "people-v2.json").read_text(encoding="utf-8"))
+REAL = json.loads((FIXTURE / "real-names-v1.json").read_text(encoding="utf-8"))
 
 
-def test_canonical_corpus_pin():
-    data = (FIXTURE / "people-v1.json").read_bytes()
-    source = json.loads((FIXTURE / "SOURCE.json").read_text(encoding="utf-8"))
-    assert CORPUS["version"] == 1
+@pytest.mark.parametrize("source", json.loads((FIXTURE / "SOURCE.json").read_text(encoding="utf-8")))
+def test_canonical_corpus_pin(source: dict):
+    data = (FIXTURE / Path(source["source_path"]).name).read_bytes()
+    assert source["source_path"] in {"conformance/names/people-v2.json", "conformance/names/real-names-v1.json"}
     assert source["source_revision_kind"] == "git-blob"
-    assert source["source_path"] == "conformance/names/people-v1.json"
     assert source["license"] == "MIT"
     assert (FIXTURE / source["license_file"]).is_file()
     assert hashlib.sha256(data).hexdigest() == source["sha256"]
     assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == source["source_revision"]  # noqa: S324 - Git's content identifier, not a security digest.
+
+
+def test_split_name_reads_the_shared_particles_and_suffixes():
+    assert CORPUS["version"] == 2
+    assert set(CORPUS["name_parts"]["particles"]) == _PARTICLES
+    assert set(CORPUS["name_parts"]["suffixes"]) == _SUFFIXES
+
+
+@pytest.mark.parametrize("case", CORPUS["display_splits"], ids=lambda case: case["display"])
+def test_split_name_splits_the_shared_display_names(case: dict):
+    family = " ".join(part for part in (case["family"], case["suffix"]) if part)
+    assert _split_name(case["display"]) == (case["given"], family)
+
+
+def test_split_name_splits_98_percent_of_real_names():
+    """Names the publishers marked up. A compound family name not led by a particle can't be told from the string."""
+    authors = [(a["given"], a["family"]) for article in REAL["articles"] for a in article["authors"]]
+    right = sum(_split_name(f"{given} {family}") == (given, family) for given, family in authors)
+    assert right / len(authors) >= 0.98
 
 
 @pytest.mark.parametrize("case", CORPUS["cases"], ids=lambda case: case["id"])
