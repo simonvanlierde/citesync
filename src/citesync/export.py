@@ -232,7 +232,7 @@ def _bibtex(rec: dict[str, Any], day: tuple[int, ...] | None, kind: str) -> str:
             fields.setdefault(name, str(day[0]) if name == "year" and day else text)
     if kind != "software" and (publisher := rec.get("publisher")):
         fields[str(rows["bibtex", "publisher"])] = tex(publisher)
-    fields.update(_bibtex_bibliography(rec, kind))
+    fields |= {k: v for k, v in _bibtex_bibliography(rec, kind).items() if k not in fields}
     entry_type = {"conference": "inproceedings", "preprint": "misc"}.get(kind, kind)
     return f"@{entry_type}{{{key(rec)},\n" + "".join(f"  {k} = {{{v}}},\n" for k, v in fields.items()) + "}\n"
 
@@ -264,13 +264,13 @@ def _csl(rec: dict[str, Any], day: tuple[int, ...] | None, kind: str) -> str:
     csl: dict[str, Any] = {"id": key(rec), "type": entry_type, "title": rec["name"], "author": authors}
     slots = (
         ("identifier", "DOI"),
+        ("url", "URL"),
         ("codeRepository", "URL"),
         ("version", "version"),
         ("containerTitle", "container-title"),
         ("volume", "volume"),
         ("issue", "issue"),
         ("pages", "page"),
-        ("url", "URL"),
     )
     csl.update((field, value) for term, field in slots if (value := rec.get(term)))
     if kind != "software" and (publisher := rec.get("publisher")):
@@ -556,7 +556,7 @@ def _tagged(rec: dict[str, Any], day: tuple[int, ...] | None, kind: str = "softw
     ]
     pairs += [
         ("identifier", rec.get("identifier")),
-        ("codeRepository", rec.get("url") or rec.get("codeRepository")),
+        ("codeRepository", rec.get("codeRepository") or rec.get("url")),
         ("description", rec.get("description")),
     ]
     pairs += [("keywords", k) for k in rec.get("keywords") or ()]

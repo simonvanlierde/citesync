@@ -112,3 +112,12 @@ def test_ris_family_only_author():
 def test_endnote_family_only_author():
     text, _ = render("endnote", RECORD | {"author": (Person("Valence", family="Valence"),)})
     assert "%A Valence\n" in text
+
+
+def test_software_cites_its_repository_over_a_homepage():
+    repo = "https://github.com/lens-methods/lensgrind"
+    record = RECORD | {"codeRepository": repo}
+    assert f"  url = {{{repo}}},\n" in render("bibtex", record, kind="software")[0]
+    assert f"UR  - {repo}\n" in render("ris", record, kind="software")[0]
+    assert f"%U {repo}\n" in render("endnote", record, kind="software")[0]
+    assert json.loads(render("csl-json", record, kind="software")[0])[0]["URL"] == repo
