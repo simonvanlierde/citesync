@@ -809,6 +809,14 @@ def _cff_license_field(path: str, value: str) -> str:
     return spdx_key
 
 
+def _ungrouped(item: str) -> str:
+    """``item`` without the expression's grouping parentheses, keeping balanced ones inside a URL."""
+    item = item.strip().lstrip("(").strip()
+    while item.endswith(")") and item.count(")") > item.count("("):
+        item = item[:-1].strip()
+    return item
+
+
 def _license(fmt: str, spdx: str, old: Any) -> Any:  # noqa: ANN401
     """CFF and codemeta write ``A OR B`` as a list, codemeta as SPDX URLs where the file does.
 
@@ -837,8 +845,9 @@ def _license(fmt: str, spdx: str, old: Any) -> Any:  # noqa: ANN401
     form = "spdx-url" if isinstance(first, str) and first.startswith("http") else "spdx"
     ids = []
     for item in spdx.split(" OR "):
-        is_url = item.lower().startswith(("http://", "https://", "ftp://", "sftp://"))
-        value = item if is_url else item.replace("(", "").replace(")", "").strip()
+        bare = _ungrouped(item)
+        is_url = bare.lower().startswith(("http://", "https://", "ftp://", "sftp://"))
+        value = bare if is_url else item.replace("(", "").replace(")", "").strip()
         proprietary = value.casefold() == "proprietary"
         if fmt == "cff-1.2.0" and (proprietary or (is_url and " OR " in spdx)):
             msg = "cff-1.2.0 needs a specific licence"
