@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, replace
 from math import isfinite
@@ -184,13 +185,41 @@ def _safe_person(value: Person) -> Person:
 _GROUP_WORDS = {"collaboration", "consortium", "group", "team"}
 
 
-def _given_family(p: Person) -> Person:
-    """Split a two-word arXiv author, which arrives as one string; longer names and groups stay whole."""
+def _given_family(p: Person, structured: dict[str, Person] | None = None) -> Person:
+    """Split an arXiv author, which arrives as one string, by its ``structured`` DataCite name.
+
+    With none, only a two-word name is split; longer names and groups stay whole.
+    """
     words = (p.name or "").split()
-    if p.family or p.organization or len(words) != 2 or words[1].casefold() in _GROUP_WORDS:
+    if p.family or p.organization or (words and words[-1].casefold() in _GROUP_WORDS):
+        return p
+    if found := (structured or {}).get(_name_key(p.name)):
+        return replace(p, given=found.given, family=found.family)
+    if len(words) != 2:
         return p
     given, family = _split_name(p.name)
     return replace(p, given=given or None, family=family)
+
+
+def _name_key(name: str | None) -> str:
+    return unicodedata.normalize("NFC", " ".join((name or "").split())).casefold()
+
+
+def _datacite_names(arxiv: str, http: Responses, mapping: Mapping) -> dict[str, Person]:
+    """The given and family names arXiv's DataCite record keeps apart, keyed by the full name arXiv gives.
+
+    A creator without both parts gives nothing: DataCite can mark a group as Personal with a family name alone.
+    """
+    source = f"https://api.datacite.org/dois/{quote(f'10.48550/arXiv.{arxiv}', safe='')}"
+    try:  # an extra, so a DataCite outage or odd reply leaves the arXiv record as it was
+        body = http.get(source)
+        if body is None:  # registered a few days after the preprint appears
+            return {}
+        data = _object(_object(_object(_json(body, source), source).get("data"), source).get("attributes"), source)
+        people = _record("datacite", data, mapping).get("author", ())
+    except CheckError:
+        return {}
+    return {_name_key(f"{p.given} {p.family}"): p for p in people if p.given and p.family}
 
 
 def _publication_date(raw: object) -> str | None:
@@ -355,9 +384,10 @@ def _arxiv_work(value: str, http: Responses, mapping: Mapping) -> Work:
         ):
             record = _record("arxiv", data, mapping)
             record.update(arxiv=canonical, url=f"https://arxiv.org/abs/{canonical}")
+            structured = _datacite_names(resolved["id"], http, mapping)
             for term in ("author", "contributor"):
                 if people := record.get(term):
-                    record[term] = tuple(_given_family(p) for p in people)
+                    record[term] = tuple(_given_family(p, structured) for p in people)
             if resolved["version"]:
                 record["version"] = resolved["version"]
             _require_title(record, source)

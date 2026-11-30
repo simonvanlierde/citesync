@@ -111,13 +111,14 @@ non-author contributor with an affiliation. Citesync converts none of these acro
 | Output | Role (CRediT URL) | Non-author contributor | Affiliation | Reported by citesync |
 | --- | --- | --- | --- | --- |
 | codemeta.json (source) | kept | kept | kept | not applicable |
-| CITATION.cff | dropped | dropped | dropped | no |
-| .zenodo.json | dropped | kept with its hand-set `DataManager` type | kept | `export --format zenodo` says `leaving out contributor` when the type is missing |
-| `export` jsonld | dropped | kept | dropped | no |
-| `export` bibtex, ris | dropped | dropped | dropped | no |
+| CITATION.cff | dropped | dropped | dropped | roles only (`leaving out roles`) |
+| .zenodo.json | dropped | kept with its hand-set `DataManager` type | kept | `leaving out roles`; `export --format zenodo` also says `leaving out contributor` when the type is missing |
+| `export` jsonld | dropped | kept | dropped | roles only (`leaving out roles`) |
+| `export` bibtex, ris | dropped | dropped | dropped | roles only (`leaving out roles`) |
 
-A silent loss is current behaviour. [ADR 0005](decisions/0005-vocabulary-blind-roles.md)
-explains why citesync does not map roles. The only report is the Zenodo type message.
+`write` and `export` report each dropped role; a dropped non-author contributor or affiliation
+is still silent. [ADR 0005](decisions/0005-vocabulary-blind-roles.md) explains why citesync does
+not map roles.
 
 ### Versions and hashes in this example
 

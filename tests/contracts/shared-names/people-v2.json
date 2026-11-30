@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "cases": [
     {
       "id": "particle",
@@ -150,6 +150,110 @@
       "input": "0000-0002-1825-0098",
       "normalized": "0000-0002-1825-0098",
       "checksum_valid": false
+    },
+    {
+      "input": "http://orcid.org/0000-0002-1825-0097",
+      "normalized": "0000-0002-1825-0097",
+      "checksum_valid": true
+    },
+    {
+      "input": "https://www.orcid.org/0000-0002-1825-0097",
+      "normalized": "0000-0002-1825-0097",
+      "checksum_valid": true
+    },
+    {
+      "input": "https://orcid.org/0000-0002-1825-0097/",
+      "normalized": "0000-0002-1825-0097",
+      "checksum_valid": true
+    },
+    {
+      "input": "orcid.org/0000-0002-1825-0097",
+      "normalized": "0000-0002-1825-0097",
+      "checksum_valid": true
+    },
+    {
+      "input": " 0000-0002-1825-0097 ",
+      "normalized": "0000-0002-1825-0097",
+      "checksum_valid": true
+    },
+    {
+      "input": "0000-0002-1694-233x",
+      "normalized": "0000-0002-1694-233X",
+      "checksum_valid": true
+    }
+  ],
+  "name_parts": {
+    "particles": [
+      "van",
+      "von",
+      "de",
+      "del",
+      "della",
+      "di",
+      "da",
+      "du",
+      "le",
+      "la",
+      "den",
+      "der",
+      "ten",
+      "ter",
+      "dos",
+      "das",
+      "do",
+      "los",
+      "las",
+      "degli",
+      "dei",
+      "dalla",
+      "dal",
+      "zu",
+      "zur",
+      "af",
+      "bin",
+      "ibn",
+      "el",
+      "al",
+      "van't"
+    ],
+    "suffixes": ["jr", "sr", "ii", "iii"]
+  },
+  "display_splits": [
+    {
+      "display": "Henri Poincaré",
+      "given": "Henri",
+      "family": "Poincaré",
+      "suffix": ""
+    },
+    {
+      "display": "Marie Skłodowska-Curie",
+      "given": "Marie",
+      "family": "Skłodowska-Curie",
+      "suffix": ""
+    },
+    {
+      "display": "Antonie van Leeuwenhoek",
+      "given": "Antonie",
+      "family": "van Leeuwenhoek",
+      "suffix": ""
+    },
+    {
+      "display": "Johannes Diderik van der Waals",
+      "given": "Johannes Diderik",
+      "family": "van der Waals",
+      "suffix": ""
+    },
+    {
+      "display": "Josiah Carberry Jr.",
+      "given": "Josiah",
+      "family": "Carberry",
+      "suffix": "Jr."
+    },
+    {
+      "display": "Lise Meitner",
+      "given": "Lise",
+      "family": "Meitner",
+      "suffix": ""
     }
   ]
 }

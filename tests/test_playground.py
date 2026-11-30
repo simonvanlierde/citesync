@@ -26,13 +26,13 @@ def test_form_generates_matching_files():
 def test_inferred_names_can_be_corrected():
     payload = {
         "filename": "package.json",
-        "text": json.dumps({"name": "lensgrind", "author": "Antonie van Leeuwenhoek"}),
+        "text": json.dumps({"name": "lensgrind", "author": "Tu Youyou"}),
     }
     initial = generate(payload)
-    assert initial["review"][0]["family"] == "Leeuwenhoek"
-    result = generate({**payload, "names": [{"given": "Antonie", "family": "van Leeuwenhoek"}]})
-    assert "family-names: van Leeuwenhoek" in result["files"]["CITATION.cff"]
-    assert json.loads(result["files"]["codemeta.json"])["author"][0]["familyName"] == "van Leeuwenhoek"
+    assert initial["review"][0]["family"] == "Youyou"  # family name first: the string can't say
+    result = generate({**payload, "names": [{"given": "Youyou", "family": "Tu"}]})
+    assert "family-names: Tu" in result["files"]["CITATION.cff"]
+    assert json.loads(result["files"]["codemeta.json"])["author"][0]["familyName"] == "Tu"
 
 
 @pytest.mark.parametrize("filename", ["../package.json", "/outside/package.json", "setup.py"])

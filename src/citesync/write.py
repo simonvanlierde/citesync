@@ -49,6 +49,7 @@ from citesync.formats import (
     IMPORTS,
     MANIFESTS,
     ONE_AUTHOR,
+    ROLES_LEFT_OUT,
     Doc,
     Person,
     cff_person,
@@ -69,6 +70,7 @@ from citesync.mapping import DATASETS, PEOPLE, TERMS, Mapping, load_mapping, par
 # The @context of a codemeta.json write creates when codemeta-version is unset: the version
 # the project template renders and Software Heritage reads.
 NEW_CODEMETA_VERSION = "3.0"
+_ROLES_REASON = f"the format has no field for {ROLES_LEFT_OUT}"
 
 
 def write(  # noqa: C901, PLR0912, PLR0915 - preserve each format and create requested citation targets
@@ -148,6 +150,8 @@ def write(  # noqa: C901, PLR0912, PLR0915 - preserve each format and create req
             crlf = old.count("\r\n") * 2 > old.count("\n")  # a file with both gets the more common one
             texts[doc.path] = bom + (new.replace("\n", "\r\n") if crlf else new)
             changed = [*terms, *fill, *(["@context"] if context else []), *(["@type"] if resource_type else [])]
+            if ref.roles and doc.format != "codemeta" and {"author", "contributor"} & {*changed} - reasons.keys():
+                skipped[doc.path, "roles"] = _ROLES_REASON
             done |= {(doc.path, t) for t in changed if t not in reasons}
             fills.extend(
                 Finding(doc.path, t, "required-field-missing", "selected field was missing")
@@ -175,6 +179,8 @@ def write(  # noqa: C901, PLR0912, PLR0915 - preserve each format and create req
         if (path, None) in fix and rec.get("name") and export.writable(root, path) and not export.refusal(path, rec)
     }
     texts |= exports
+    if rec["_roles"]:
+        skipped |= dict.fromkeys(((path, "roles") for path in exports), _ROLES_REASON)
     done |= {(path, None) for path in exports}
     _check_fill_destinations(root, source.path, texts, texts.keys() & fill_targets.keys())
     if not dry_run:
@@ -228,7 +234,8 @@ def init(
     splits = []
     for p in source.record["author"]:  # _merged makes sure there is one
         given, family = _split_name(p.name)
-        if p.family is None and not p.organization and given:
+        # one word is listed too: it may be an unspaced CJK name ("华罗庚") the string can't split
+        if p.family is None and not p.organization and family:
             splits.append((str(p.name), given, family))
     return text, skipped, splits, left_out
 
@@ -302,6 +309,8 @@ def _new_cff(
     ):
         del data["license"]
         skipped["license"] = ZENODO_GAPS["zenodo-license-list"]
+    if source.roles:
+        skipped["roles"] = _ROLES_REASON
     yaml = YAML()
     yaml.width = 1 << 16
     yaml.indent(mapping=2, sequence=4, offset=2)
@@ -593,6 +602,10 @@ def _new_codemeta(
     if swhid := source.record.get("swhid"):  # codemeta holds it in identifier, beside the DOI
         value = {"@type": "PropertyValue", "propertyID": "SWHID", "value": codecs.swhid_encode(swhid)}
         values["identifier"] = [values["identifier"], value] if "identifier" in values else value
+    if source.roles:  # a Role points at its Person by ORCID, so it isn't copied without the people it names
+        skipped["roles"] = (
+            "a new codemeta.json gets the people, not their CodeMeta contribution roles; the source keeps them"
+        )
     return json.dumps(data | values, indent=2, ensure_ascii=False) + "\n", skipped
 
 
@@ -623,6 +636,8 @@ def _new_zenodo(
     )
     if any(not person.name for person in source.record.get("author", ())):
         skipped["author"] = "Zenodo needs a name for each creator"
+    if source.roles:
+        skipped["roles"] = _ROLES_REASON
     related = []
     for term, relation, scheme in (
         ("codeRepository", "isSupplementTo", "url"),
@@ -1004,11 +1019,58 @@ def _match(decoded: list[Person | None], used: set[int], p: Person) -> int | Non
     return next(by_name, next(by_orcid, None))
 
 
+# CRediT Matrix's NAME_PARTICLES and NAME_SUFFIXES; tests/test_shared_names.py keeps them equal to people-v2.json.
+_PARTICLES = frozenset(
+    {
+        "van",
+        "von",
+        "de",
+        "del",
+        "della",
+        "di",
+        "da",
+        "du",
+        "le",
+        "la",
+        "den",
+        "der",
+        "ten",
+        "ter",
+        "dos",
+        "das",
+        "do",
+        "los",
+        "las",
+        "degli",
+        "dei",
+        "dalla",
+        "dal",
+        "zu",
+        "zur",
+        "af",
+        "bin",
+        "ibn",
+        "el",
+        "al",
+        "van't",
+    }
+)
+_SUFFIXES = frozenset({"jr", "sr", "ii", "iii"})
+
+
 def _split_name(name: str | None) -> tuple[str, str]:
-    """The given and family names of a one-string name; given is empty for one word."""
-    # shortcut: the last word is the family name, so `Tu Youyou` and particles come out wrong; init says so
-    given, _, family = (name or "").rpartition(" ")
-    return given, family
+    """The given and family names of a one-string name, given first; given is empty for one word.
+
+    The family name is the last word, with the particles before it (``van der Waals``) and a generational suffix
+    after it (``Carberry Jr.``). A name written family name first (``Tu Youyou``), or a compound family name not
+    led by a particle (``Scalize de Oliveira``), comes out wrong: the string can't say, so init lists each split.
+    """
+    words = (name or "").split()
+    end = len(words) - 1 if len(words) > 2 and words[-1].casefold().removesuffix(".") in _SUFFIXES else len(words)
+    start = max(end - 1, 0)
+    while start > 1 and words[start - 1].casefold().replace("\u2019", "'") in _PARTICLES:
+        start -= 1
+    return " ".join(words[:start]), " ".join(words[start:])
 
 
 def _fields(fmt: str, p: Person, path: str, mapping: Mapping, term: str) -> dict[str, str]:

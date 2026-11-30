@@ -29,25 +29,45 @@ contribution-example:
     echo "== second write"; $cs write --root "$d" && diff -r "$d.once" "$d" && echo "no diff"
     rm -rf "$d.once"
 
-# Mutation-test the modules in pyproject's [tool.mutmut]. Fails on a survivor not in
-# tests/mutation-baseline.txt, and on a listed one that no longer survives, so the list stays true.
-mutation:
+# Fails on a survivor not in tests/mutation-baseline.txt, and on a listed one that no longer
+# survives, so the list stays true. Give mutmut patterns (`just mutation 'citesync.write.x__rewrite__mutmut_*'`)
+# to mutate only those; that run skips the check for listed ones.
+
+# Mutation-test the modules in pyproject's [tool.mutmut].
+mutation *names:
     #!/usr/bin/env bash
     set -euo pipefail
     # Byte order, so sort and comm agree on the ǁ in class method names.
     export LC_ALL=C
     # mutmut reuses results from mutants/ even after the tests change, so start clean.
     rm -rf mutants
-    uv run mutmut run >/dev/null
-    survivors=$(uv run mutmut results | sed -n 's/^ *\(.*\): survived$/\1/p' | sort)
+    # The patterns hold *, so keep the shell from expanding them as file names.
+    set -f
+    uv run mutmut run {{ names }} >/dev/null
+    survivors=$(uv run mutmut results | sed -nE 's/^ *(.*): (survived|no tests)$/\1/p' | sort)
     listed=$(grep -v '^#' tests/mutation-baseline.txt | awk '{ print $1 }' | sort)
     new=$(comm -23 <(echo "$survivors" | sed '/^$/d') <(echo "$listed"))
-    gone=$(comm -13 <(echo "$survivors") <(echo "$listed" | sed '/^$/d'))
     echo "$(echo "$survivors" | grep -c . || true) survivors; not in tests/mutation-baseline.txt:"
     echo "${new:-none}"
-    echo "listed but no longer surviving (drop them):"
-    echo "${gone:-none}"
+    gone=
+    if [ -z "{{ names }}" ]; then
+        gone=$(comm -13 <(echo "$survivors") <(echo "$listed" | sed '/^$/d'))
+        echo "listed but no longer surviving (drop them):"
+        echo "${gone:-none}"
+    fi
     [ -z "$new$gone" ]
+
+# Fast enough to run on each change. Fails on a survivor not in the baseline. Run
+# `just mutation` before a release, since it also finds the listed ones to drop.
+
+# The same check for the functions this branch changed since it split off a git ref (origin/main unless given).
+mutation-diff base='origin/main':
+    #!/usr/bin/env bash
+    set -euo pipefail
+    patterns=$(uv run python {{ justfile_directory() }}/just/mutation_diff.py "$(git merge-base {{ base }} HEAD)")
+    if [ -z "$patterns" ]; then echo "no changed function in a mutated module"; exit 0; fi
+    set -f
+    {{ just_executable() }} --justfile {{ justfile() }} mutation $patterns
 
 # Time `citesync check` on this repo's own files: 30 runs after 3 warm-ups, mean in the table.
 # Runs the venv's script directly, since `uv run` adds more than check itself takes.
@@ -133,6 +153,12 @@ release version:
     git add CHANGELOG.md
     git commit -s -m "chore: release $version" -- CHANGELOG.md
     echo "Merge this commit to main, then run: just release $version"
+
+# Record that the release review covered every file in HEAD. Run it after the last review pass is clean and merge it: the tag step refuses a main that changed since.
+review-stamp:
+    .github/scripts/review-stamp.sh >.github/release-review
+    git add .github/release-review
+    if git diff --cached --quiet -- .github/release-review; then echo "The release review stamp already matches HEAD: nothing to commit"; else git commit -s -m "chore: record the release review" -- .github/release-review; fi
 
 # Protect the default branch (no deletion, no force-push, linear history, PRs squash-merged after the always-on checks pass and one approval) and the v* tags. Turn on secret scanning with push protection, private vulnerability reporting, CodeQL default setup and Dependabot alerts. Set up release environments with required review. Safe to rerun.
 repo-settings:
