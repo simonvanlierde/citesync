@@ -51,7 +51,7 @@ machines vary too much to fail a build on.
 2. If the field location changes, update its row in codemeta-drift first, then pin the exported mapping here. Keep value conversions such as name splitting in citesync.
 3. Update the fixtures: `uv run pytest --update-expected` rewrites the expected `cases.json` and `record.json` from actual output. Read the git diff before you commit. [tests/fixtures/README.md](../tests/fixtures/README.md) says how the files are made.
 4. Update the docs. `docs/config.md` lists the fields, and `tests/test_docs.py` fails if one is missing there.
-5. Run `just mutation`, as the README describes.
+5. Run `just mutation-diff` for the functions you changed, as the README describes. `just mutation` is the full run, weekly in CI.
 
 ## Write commits and pull requests
 
@@ -100,7 +100,7 @@ Bot commits on pull requests opened by a bot are exempt.
 
 Simon van Lierde maintains citesync: reviews pull requests, merges them and
 makes releases. The repository belongs to [simonvanlierde](https://github.com/simonvanlierde)
-on GitHub. A release sets the version in pyproject.toml and CITATION.cff, updates the citation release date, and runs `uv lock` and `uv run citesync write` to keep the lockfile and codemeta.json in step. Update the pinned versions in the README and playground snippets and add a dated `## [X.Y.Z]` section to CHANGELOG.md. After the release-wide review and checks pass, push the tag `vX.Y.Z`;
+on GitHub. A release sets the version in pyproject.toml and CITATION.cff, updates the citation release date, and runs `uv lock` and `uv run citesync write` to keep the lockfile and codemeta.json in step. Update the pinned versions in the README and playground snippets and add a dated `## [X.Y.Z]` section to CHANGELOG.md. After the release-wide review passes, review its fixes in turn until a pass finds nothing, then run `just review-stamp` and merge it. `just release X.Y.Z` then pushes the tag `vX.Y.Z`, and refuses while `main` holds a change the review did not see;
 the [release workflow](https://github.com/simonvanlierde/project-templates/blob/main/docs/tooling.md#release-workflows) does the rest.
 Only maintainers can merge to `main`. A new maintainer is added by an existing one, by name in this section.
 If no maintainer can continue, the repository is archived with a note in the README,

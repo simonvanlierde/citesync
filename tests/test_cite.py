@@ -45,6 +45,9 @@ def test_cite_crossref_cli(monkeypatch: pytest.MonkeyPatch, capsys: pytest.Captu
     assert output["issued"] == {"date-parts": [[2025, 4]]}
 
 
+_ARXIV_DATACITE = "https://api.datacite.org/dois/10.48550%2FarXiv.2510.01234"
+
+
 @pytest.fixture
 def responses() -> dict[str, tuple[int, bytes]]:
     crossref = "https://api.crossref.org/works/"
@@ -163,6 +166,7 @@ preferred-citation:
 <arxiv:doi>10.12345/Paper</arxiv:doi><arxiv:primary_category term="physics.ins-det"/>
 <link rel="alternate" href="https://arxiv.org/abs/2510.01234v2"/></entry></feed>""",
     )
+    result[_ARXIV_DATACITE] = (404, b"")
     return result
 
 
@@ -705,6 +709,62 @@ def test_save_responses_reports_a_missing_parent(
 def test_arxiv_splits_only_two_word_personal_names(name: str, given: str | None, family: str | None):
     p = _given_family(Person(name, None, None, None))
     assert (p.name, p.given, p.family) == (name, given, family)
+
+
+def test_arxiv_names_come_from_its_datacite_record(
+    responses: dict[str, tuple[int, bytes]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    """DataCite keeps given and family apart; a creator with only one part, such as a group, is not used."""
+    arxiv = "https://export.arxiv.org/api/query?id_list=2510.01234v2"
+    names = ("Johannes Diderik van der Waals", "Lens Methods Group", "Zooniverse", "Ada Valence")
+    authors = "".join(f"<author><name>{n}</name></author>" for n in names)
+    responses[arxiv] = (
+        200,
+        responses[arxiv][1].replace(b"<author><name>Ada Valence</name></author>", authors.encode()),
+    )
+    creators = [
+        {
+            "name": "van der Waals, Johannes Diderik",
+            "nameType": "Personal",
+            "givenName": "Johannes Diderik",
+            "familyName": "van der Waals",
+        },
+        {"name": "Zooniverse", "nameType": "Personal", "familyName": "Zooniverse"},
+        {"name": "Valence, Ada", "nameType": "Personal", "givenName": "Ada", "familyName": "Valence"},
+    ]
+    data = {"data": {"attributes": {"doi": "10.48550/arxiv.2510.01234", "creators": creators}}}
+    responses[_ARXIV_DATACITE] = (200, json.dumps(data).encode())
+    monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
+
+    assert main(["cite", "arxiv:2510.01234v2", "--json"]) == 0
+    people = json.loads(capsys.readouterr().out)["work"]["record"]["author"]
+    assert [(p["name"], p.get("given"), p.get("family")) for p in people] == [
+        (names[0], "Johannes Diderik", "van der Waals"),
+        (names[1], None, None),
+        (names[2], None, None),
+        (names[3], "Ada", "Valence"),
+    ]
+
+
+@pytest.mark.parametrize("reply", [b"not json", b"[]", b'{"data": null}', None], ids=["text", "list", "null", "down"])
+def test_arxiv_cite_survives_a_bad_datacite_reply(
+    reply: bytes | None,
+    responses: dict[str, tuple[int, bytes]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    """The DataCite names are an extra: without them the arXiv record falls back to the two-word split."""
+
+    def fetch(url: str) -> tuple[int, bytes]:
+        if url == _ARXIV_DATACITE and reply is None:
+            msg = "datacite unavailable (HTTP 500)"
+            raise CheckError(msg)
+        return (200, reply) if url == _ARXIV_DATACITE and reply is not None else responses[url]
+
+    monkeypatch.setattr("citesync.cite_http.fetch", fetch)
+    assert main(["cite", "arxiv:2510.01234v2", "--json"]) == 0
+    author = json.loads(capsys.readouterr().out)["work"]["record"]["author"][0]
+    assert (author["given"], author["family"]) == ("Ada", "Valence")
 
 
 def test_saved_responses_follow_the_umask(

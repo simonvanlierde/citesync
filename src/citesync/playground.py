@@ -95,7 +95,7 @@ def _generate(root: Path, payload: dict[str, Any]) -> dict[str, Any]:  # noqa: C
     notes += [f"{filename}: {term}: {reason}" for term, reason in source.import_notes]
     notes += [f"{name}: {term}: {reason}" for (name, term), reason in sorted(omitted.items())]
     record = source.record | read_doc(root, "CITATION.cff", mapping).record
-    exports, citation_notes = citations(record)
+    exports, citation_notes = citations(record | {"_roles": source.roles})
     templates, template_notes = package_templates(record)
     files.update(exports)
     return {

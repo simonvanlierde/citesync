@@ -7,10 +7,15 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `write` and `export` say when a file they write leaves out CodeMeta contribution roles, such as CRediT roles from CRediT Matrix. CITATION.cff, .zenodo.json and the citation exports have no field for them; codemeta.json keeps them ([decision 0005](docs/decisions/0005-vocabulary-blind-roles.md)).
+
 ### Fixed
 
 - `init` and `write` split a one-string name with its particles and suffix in the family name: `Antonie van Leeuwenhoek` gives family `van Leeuwenhoek`, and `Josiah Carberry Jr.` gives `Carberry Jr.`. The particles and suffixes are CRediT Matrix's, and the split is right for 98.3% of 470 real author names, up from 96.8% ([init](docs/init.md)).
 - An ORCID written as `orcid.org/0000-…`, without `https://`, is read as that ORCID. It used to be dropped as invalid.
+- `cite arxiv:` takes given and family names from the preprint's DataCite record, so names such as "Johannes Diderik van der Waals" are split correctly. An author DataCite doesn't split falls back to the two-word rule ([cite](docs/cite.md)).
 - A YAML file with an invalid Unicode escape, such as a lone `\ud800` in CITATION.cff, is reported as unreadable. `write` used to stop with an unexpected `UnicodeEncodeError`.
 - `cite` splits an arXiv author into given and family names only for a two-word name. Longer names and groups such as "ATLAS Collaboration" stay whole ([cite](docs/cite.md)).
 - `cite` splits a DataCite "Family, Given" name only when the creator's `nameType` is `Personal`, so an organisation name with a comma stays whole.
