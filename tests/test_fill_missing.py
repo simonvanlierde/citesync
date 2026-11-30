@@ -618,3 +618,23 @@ def test_fill_missing_reports_what_it_cannot_copy(
 
     _, _, err = run("write", "--diff", "--root", str(tmp_path))
     assert f"{selected!r}: leaving out version: {reason!r}" in err
+
+
+@pytest.mark.parametrize(
+    ("cff", "codemeta"),
+    [
+        (CFF, '{"@context": "https://w3id.org/codemeta/3.0", "name": "Lens Observatory"}\n'),
+        (
+            CFF.replace("version: 1.2.3\n", ""),
+            '{"@context": "https://w3id.org/codemeta/3.0", "name": "Lens Observatory", "version": "1.2.3"}\n',
+        ),
+    ],
+    ids=["source-has-value", "target-has-value"],
+)
+def test_fill_missing_stays_quiet_when_nothing_is_lost(tmp_path: Path, run: "Run", cff: str, codemeta: str) -> None:
+    (tmp_path / "CITATION.cff").write_text(cff, encoding="utf-8")
+    (tmp_path / "codemeta.json").write_text(codemeta, encoding="utf-8")
+    (tmp_path / "citesync.toml").write_text('[fill-missing]\n"codemeta.json" = ["version"]\n', encoding="utf-8")
+
+    _, _, err = run("write", "--diff", "--root", str(tmp_path))
+    assert "leaving out version" not in err
