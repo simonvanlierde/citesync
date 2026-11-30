@@ -17,5 +17,5 @@ export default defineConfig({
     reuseExistingServer: false,
     url: "http://127.0.0.1:8469",
   },
-  workers: 1,
+  workers: 4,
 });
