@@ -1,19 +1,22 @@
 import json
 import os
+from collections.abc import Callable
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 from urllib.parse import quote
 
+import jsonschema
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from citesync.cite_sources import _preferred, doi
+from citesync.cite_sources import _preferred, _publication_date, doi
 from citesync.cli import main
 from citesync.codecs import doi_decode
 from citesync.errors import CheckError
 from citesync.formats import codemeta_is_dataset
 from citesync.mapping import load_mapping
+from tests.conftest import OUTPUT_SCHEMA
 
 
 def test_cite_crossref_cli(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
@@ -204,6 +207,7 @@ def test_shared_citation_example(
     assert preprint["work"]["related"]["journalDoi"] == "10.12345/Paper"
     assert "identifier" not in preprint["work"]["record"]
     assert "primaryClass = {physics.ins-det}" in preprint["citation"]["text"]
+    assert "author = {{Valence}, {Ada}}" in preprint["citation"]["text"]
 
     def offline(url: str) -> NoReturn:
         pytest.fail(f"offline replay tried to fetch {url}")
@@ -479,3 +483,208 @@ def test_replay_refuses_a_fifo_swapped_in_after_inspection(
     monkeypatch.setattr(Path, "lstat", swap_after_lstat)
     assert main([*args, "--replay", str(capture)]) == 3
     assert "expected a regular file" in json.loads(capsys.readouterr().out)["errors"][0]["message"]
+
+
+def _datacite_software(responses: dict[str, tuple[int, bytes]], creators: list[dict[str, str]]) -> None:
+    url = "https://api.datacite.org/dois/10.12345%2FSoftware"
+    payload = json.loads(responses[url][1])
+    payload["data"]["attributes"]["creators"] = creators
+    responses[url] = (200, json.dumps(payload).encode())
+
+
+def test_datacite_personal_name_splits_family_given(
+    responses: dict[str, tuple[int, bytes]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    _datacite_software(responses, [{"name": "Example, Ada", "nameType": "Personal"}, {"name": "Lens, Group"}])
+    monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
+    assert main(["cite", "10.12345/Software", "--format", "cff"]) == 0
+    cff = capsys.readouterr().out
+    assert "  - given-names: Ada\n    family-names: Example\n" in cff
+    assert main(["cite", "10.12345/Software", "--format", "bibtex"]) == 0
+    assert "author = {{Example}, {Ada} and {Lens}, {Group}}" in capsys.readouterr().out
+
+
+def _cite_error(args: list[str], capsys: pytest.CaptureFixture[str]) -> str:
+    assert main([*args, "--json"]) == 3
+    return json.loads(capsys.readouterr().out)["errors"][0]["message"]
+
+
+@pytest.mark.parametrize(
+    ("args", "creators", "message"),
+    [
+        (["10.12345/Paper", "--format", "cff"], None, "cff is available for software and dataset citations"),
+        (["10.12345/Paper", "--format", "codemeta"], None, "codemeta is available for software and dataset citations"),
+        (["10.12345/Software", "--format", "cff"], [], "CFF requires at least one named author"),
+    ],
+)
+def test_cite_refuses_unsupported_output(
+    args: list[str],
+    creators: list[dict[str, str]] | None,
+    message: str,
+    responses: dict[str, tuple[int, bytes]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    if creators is not None:
+        _datacite_software(responses, creators)
+    monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
+    assert message in _cite_error(["cite", *args], capsys)
+
+
+def _openalex(responses: dict[str, tuple[int, bytes]], landing: str, doi_url: str | None = None) -> None:
+    location = {"landing_page_url": landing}
+    work = {"id": "https://openalex.org/W5678", "doi": doi_url, "primary_location": location, "authorships": []}
+    responses["https://api.openalex.org/works/W5678"] = (200, json.dumps(work).encode())
+    responses["https://api.openalex.org/works/W5678/references"] = (200, b'{"references": []}')
+
+
+def test_openalex_resolves_through_arxiv_landing_page(
+    responses: dict[str, tuple[int, bytes]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    _openalex(responses, "https://arxiv.org/abs/2510.01234v2")
+    monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
+    assert main(["cite", "W5678", "--json"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["work"]["kind"] == "preprint"
+    assert result["work"]["record"]["arxiv"] == "2510.01234v2"
+
+
+@pytest.mark.parametrize(
+    ("query", "landing", "doi_url", "code"),
+    [
+        ("10.12345/Software", "https://example.org/paper", "https://doi.org/10.12345/Paper", 3),
+        ("arxiv:2510.01234v2", "https://arxiv.org/abs/2510.01234v1", None, 0),
+        ("arxiv:2510.01234v2", "https://arxiv.org/abs/2510.01234V1", None, 0),
+        ("arxiv:2510.01234v2", "https://arxiv.org/abs/2510.09999v2", None, 3),
+    ],
+)
+def test_openalex_evidence_must_match_the_citation(
+    query: str,
+    landing: str,
+    doi_url: str | None,
+    code: int,
+    responses: dict[str, tuple[int, bytes]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    _openalex(responses, landing, doi_url)
+    monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
+    assert main(["cite", query, "--json", "--openalex", "W5678"]) == code
+    if code:
+        message = json.loads(capsys.readouterr().out)["errors"][0]["message"]
+        assert message == "OpenAlex work does not match the citation's DOI or arXiv ID"
+
+
+def test_arxiv_version_matches_any_case(
+    responses: dict[str, tuple[int, bytes]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    responses["https://export.arxiv.org/api/query?id_list=2510.01234V2"] = responses[
+        "https://export.arxiv.org/api/query?id_list=2510.01234v2"
+    ]
+    monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
+    assert main(["cite", "arXiv:2510.01234V2", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["work"]["record"]["version"] == "v2"
+
+
+def test_github_repository_keeps_the_given_casing(
+    responses: dict[str, tuple[int, bytes]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    cased = {
+        url.replace("lens-methods/lens-calibration", "Lens-Methods/Lens-Calibration"): r for url, r in responses.items()
+    }
+    monkeypatch.setattr("citesync.cite_http.fetch", cased.__getitem__)
+    assert main(["cite", "https://github.com/Lens-Methods/Lens-Calibration", "--json"]) == 0
+    record = json.loads(capsys.readouterr().out)["work"]["record"]
+    assert record["codeRepository"] == "https://github.com/Lens-Methods/Lens-Calibration"
+
+
+@pytest.mark.parametrize(("parts", "expected"), [([2020, None], "2020"), ([2020, 4, None], "2020-04"), ([None], None)])
+def test_crossref_date_keeps_known_parts(parts: list[int | None], expected: str | None):
+    assert _publication_date([parts]) == expected
+
+
+def test_cite_report_matches_output_schema(
+    responses: dict[str, tuple[int, bytes]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
+    for args in (["10.12345/Paper", "--openalex", "W1234"], ["https://github.com/lens-methods/lens-calibration"]):
+        assert main(["cite", *args, "--json"]) == 0
+        jsonschema.validate(json.loads(capsys.readouterr().out), OUTPUT_SCHEMA)
+
+
+def _break(key: str, value: object) -> Callable[[dict[str, Any]], None]:
+    def edit(manifest: dict[str, Any]) -> None:
+        manifest[key] = value
+
+    return edit
+
+
+def _break_row(key: str, value: object) -> Callable[[dict[str, Any]], None]:
+    def edit(manifest: dict[str, Any]) -> None:
+        manifest["responses"][0][key] = value
+
+    return edit
+
+
+def _duplicate(manifest: dict[str, Any]) -> None:
+    manifest["responses"].append({**manifest["responses"][0], "file": "response-2.bin"})
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (_break("schema_version", 2), "citation capture uses a different schema or mapping"),
+        (_break("mapping_sha256", "0" * 64), "citation capture uses a different schema or mapping"),
+        (lambda m: m.update(responses=m["responses"] * 11), "citation capture has an invalid response list"),
+        (_break_row("file", "paper.bin"), "invalid response at position 1"),
+        (_break_row("provider", "datacite"), "invalid response at position 1"),
+        (_break_row("url", "https://api.example.org/works/10.12345%2FPaper"), "invalid response at position 1"),
+        (_duplicate, "invalid response at position 2"),
+        (_break_row("status", 500), "invalid response at position 1"),
+        (_break_row("status", value=True), "invalid response at position 1"),
+        (_break_row("retrieved_at", "2025-04-09T12:00:00+02:00"), "invalid response at position 1"),
+        (_break("responses", []), "citation capture lacks a response for crossref"),
+    ],
+    ids=[
+        "schema",
+        "mapping",
+        "too-many",
+        "file",
+        "provider",
+        "host",
+        "duplicate",
+        "status",
+        "bool-status",
+        "timezone",
+        "missing",
+    ],
+)
+def test_replay_refuses_a_broken_manifest(
+    edit: Callable[[dict[str, Any]], None],
+    message: str,
+    responses: dict[str, tuple[int, bytes]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+):
+    monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
+    capture = tmp_path / "capture"
+    assert main(["cite", "10.12345/Paper", "--json", "--save-responses", str(capture)]) == 0
+    capsys.readouterr()
+    manifest_path = capture / "responses.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    edit(manifest)
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    assert message in _cite_error(["cite", "10.12345/Paper", "--replay", str(capture)], capsys)
+
+
+def test_save_responses_reports_a_missing_parent(
+    responses: dict[str, tuple[int, bytes]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+):
+    monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
+    capture = tmp_path / "missing" / "capture"
+    message = _cite_error(["cite", "10.12345/Paper", "--save-responses", str(capture)], capsys)
+    assert message == f"{capture}: can't save responses: No such file or directory"

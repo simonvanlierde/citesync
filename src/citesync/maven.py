@@ -6,7 +6,7 @@ from xml.etree import ElementTree as ET
 from xml.parsers import expat
 
 from citesync.errors import UnreadableError
-from citesync.mapping import Mapping, _parse
+from citesync.mapping import Mapping, parse_path
 
 _DOCTYPE_ERROR = "Maven POMs must not contain a document type declaration"
 _PROJECT_NAMESPACES = {"", "http://maven.apache.org/POM/4.0.0", "http://maven.apache.org/POM/4.1.0"}
@@ -39,7 +39,7 @@ def _mapped_children(mapping: Mapping) -> dict[tuple[str, ...], dict[str, bool]]
     children: dict[tuple[str, ...], dict[str, bool]] = {}
     for (fmt, _), path in mapping.items():
         if fmt == "maven" and path:
-            for parts in _parse(path):
+            for parts in parse_path(path):
                 for steps in parts:
                     parent: tuple[str, ...] = ()
                     for key, _, _, many in steps:

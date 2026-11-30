@@ -28,7 +28,9 @@ html[data-theme="dark"] {
   --md-code-font-family: var(--docs-mono, ui-monospace, monospace);
 }
 
-:root > [data-md-color-scheme="slate"] {
+/* The body attribute flips only after parsing, so the root attribute keeps the first paint dark too. */
+:root > [data-md-color-scheme="slate"],
+:root[data-theme="dark"] > body {
   --md-primary-fg-color: var(--docs-brand-dark);
   --md-typeset-a-color: var(--docs-accent-dark);
   --md-default-bg-color: var(--docs-paper-dark);

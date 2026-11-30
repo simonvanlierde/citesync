@@ -15,6 +15,8 @@ from build_docs import build as build_docs
 from packaging.markers import Marker, default_environment
 from packaging.requirements import Requirement
 
+from citesync.mapping import source_pin
+
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "playground"
 WHEELS = OUTPUT / "wheels"
@@ -65,11 +67,7 @@ def main() -> None:
     }
     (OUTPUT / "runtime.json").write_text(json.dumps(manifest) + "\n")
     package = ROOT / "src" / "citesync"
-    pin = dict(
-        line.split(maxsplit=1)
-        for line in (package / "MAPPING_SOURCE").read_text().splitlines()
-        if line.startswith(("tag ", "commit "))
-    )
+    pin = source_pin()
     mapping = json.loads((package / "mapping-local.json").read_text())
     (OUTPUT / "lookup.json").write_text(json.dumps({"rows": mapping["rows"], **pin}) + "\n")
     _site(manifest)

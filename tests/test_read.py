@@ -3,12 +3,16 @@
 import json
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from citesync.errors import UnreadableError
 from citesync.formats import Doc, Person, load, read_doc
 from citesync.mapping import PEOPLE, load_mapping
+
+if TYPE_CHECKING:
+    from tests.conftest import Run
 
 FIXTURES = Path(__file__).parent / "fixtures"
 CASES = [
@@ -194,3 +198,14 @@ def test_codemeta_person_with_blank_parts_reads_its_name(tmp_path: Path) -> None
         json.dumps({"@context": "https://w3id.org/codemeta/3.0", "author": [person], "contributor": [person]}),
     )
     assert [p.name for p in record["author"]] == [p.name for p in record["contributor"]] == ["Grace Hopper"]
+
+
+def test_lone_surrogate_in_codemeta_is_unreadable(tmp_path: Path, run: "Run") -> None:
+    (tmp_path / "CITATION.cff").write_text(
+        "cff-version: 1.2.0\nmessage: Cite it.\ntitle: lens\nauthors:\n  - name: Lens Group\n", encoding="utf-8"
+    )
+    (tmp_path / "codemeta.json").write_text('{"name": "lens\\ud800"}', encoding="utf-8")
+    code, out, _ = run("check", "--root", str(tmp_path), "--format", "json")
+    findings = [f for f in json.loads(out)["findings"] if f["rule"] == "unreadable"]
+    assert [(f["file"], f["message"]) for f in findings] == [("codemeta.json", "contains an invalid Unicode escape")]
+    assert code == 1

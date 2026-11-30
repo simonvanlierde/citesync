@@ -70,6 +70,12 @@ def context_terms(version: str) -> frozenset[str] | None:
     return frozenset(json.loads(Path(__file__).with_name(name).read_text(encoding="utf-8"))["context_terms"])
 
 
+def source_pin() -> dict[str, str]:
+    """The codemeta-drift ``tag`` and ``commit`` the vendored mapping was copied from, per MAPPING_SOURCE."""
+    lines = Path(__file__).with_name("MAPPING_SOURCE").read_text(encoding="utf-8").splitlines()
+    return dict(line.split(maxsplit=1) for line in lines if line.startswith(("tag ", "commit ")))
+
+
 @cache
 def load_mapping() -> Mapping:
     """Read the vendored mapping and check what citesync needs from it.
@@ -110,7 +116,7 @@ def check_mapping(data: dict[str, Any], name: str) -> Mapping:  # noqa: C901 - o
         raise CheckError(msg)
     for (fmt, term), path in rows.items():
         if path is not None:
-            _parse(path)  # fail on load, not on the first file that uses the row
+            parse_path(path)  # fail on load, not on the first file that uses the row
             if " + " in path and fmt in FORMATS:  # write and positions place one value per alternative
                 msg = f"{name}: {fmt} {term} reads parts with +, which citesync can't write back"
                 raise CheckError(msg)
@@ -131,7 +137,7 @@ def check_mapping(data: dict[str, Any], name: str) -> Mapping:  # noqa: C901 - o
 type _Step = tuple[str, str | None, str | None, bool]
 
 
-def _parse(path: str) -> list[list[list[_Step]]]:
+def parse_path(path: str) -> list[list[list[_Step]]]:
     """Split a path into alternatives, each a list of ``+`` parts, each a list of steps.
 
     A step is (key, filter key, filter value, is a list step).
@@ -160,7 +166,7 @@ def resolve(doc: Any, path: str) -> list[Any]:  # noqa: ANN401 - parsed JSON, TO
     ``a + b`` reads both parts, ``a``'s values first, and binds tighter than ``|``.
     An empty list means the path does not exist in ``doc``.
     """
-    for parts in _parse(path):
+    for parts in parse_path(path):
         if nodes := [node for steps in parts for node in _chain(doc, steps)]:
             return nodes
     return []

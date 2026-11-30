@@ -598,3 +598,43 @@ def test_license_drops_only_grouping_parentheses() -> None:
         "https://example.org/Licence(foo)",
         "MIT",
     ]
+
+
+@pytest.mark.parametrize(
+    ("selected", "toml", "reason"),
+    [
+        ("codemeta.json", '[fill-missing]\n"codemeta.json" = ["version"]\n', "the source holds no value"),
+        ("CITATION.cff", '[fill-missing]\n"CITATION.cff" = ["version"]\n', "is the source"),
+    ],
+)
+def test_fill_missing_reports_what_it_cannot_copy(
+    tmp_path: Path, run: "Run", selected: str, toml: str, reason: str
+) -> None:
+    (tmp_path / "CITATION.cff").write_text(CFF.replace("version: 1.2.3\n", ""), encoding="utf-8")
+    (tmp_path / "codemeta.json").write_text(
+        '{"@context": "https://w3id.org/codemeta/3.0", "name": "Lens Observatory"}\n', encoding="utf-8"
+    )
+    (tmp_path / "citesync.toml").write_text(toml, encoding="utf-8")
+
+    _, _, err = run("write", "--diff", "--root", str(tmp_path))
+    assert f"{selected!r}: leaving out version: {reason!r}" in err
+
+
+@pytest.mark.parametrize(
+    ("cff", "codemeta"),
+    [
+        (CFF, '{"@context": "https://w3id.org/codemeta/3.0", "name": "Lens Observatory"}\n'),
+        (
+            CFF.replace("version: 1.2.3\n", ""),
+            '{"@context": "https://w3id.org/codemeta/3.0", "name": "Lens Observatory", "version": "1.2.3"}\n',
+        ),
+    ],
+    ids=["source-has-value", "target-has-value"],
+)
+def test_fill_missing_stays_quiet_when_nothing_is_lost(tmp_path: Path, run: "Run", cff: str, codemeta: str) -> None:
+    (tmp_path / "CITATION.cff").write_text(cff, encoding="utf-8")
+    (tmp_path / "codemeta.json").write_text(codemeta, encoding="utf-8")
+    (tmp_path / "citesync.toml").write_text('[fill-missing]\n"codemeta.json" = ["version"]\n', encoding="utf-8")
+
+    _, _, err = run("write", "--diff", "--root", str(tmp_path))
+    assert "leaving out version" not in err

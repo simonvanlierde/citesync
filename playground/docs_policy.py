@@ -67,6 +67,9 @@ def secure_docs(site: Path, root: Path) -> None:
             ):
                 heading = f'<h2 id="{current}">'
                 html = html.replace(heading, f'<span id="{old}"></span>{heading}')
+        if page.relative_to(site).as_posix() == "changelog/index.html":
+            # The live changelog linked 0.7.0 under this date before the release date was set.
+            html = re.sub(r'(<h2 id="070---(?!2026-11-20")[\d-]+">)', r'<span id="070---2026-11-20"></span>\1', html)
         hashes = script_hashes(html)
         observed.update(hashes)
         policy = "; ".join(
