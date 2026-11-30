@@ -12,6 +12,7 @@ from citesync.formats import (
     CODEMETA_VERSIONS,
     DATASET_FILES,
     FORMAT_OF,
+    IMPORTS,
     MANIFESTS,
     format_of,
     inside,
@@ -333,6 +334,9 @@ def _dataset_license(value: object, origin: str) -> str:
     return value.strip()
 
 
+# Manifests, dataset files and the read-only imports docs/formats.md lets a check compare.
+_COMPARABLE = MANIFESTS | DATASET_FILES | {name: IMPORTS[name] for name in ("composer.json", "pom.xml")}
+
 # One parser per key; each raises CheckError naming the key.
 _PARSE: dict[str, Callable[[object, str], Any]] = {
     "source": lambda value, origin: _path(value, FORMAT_OF, origin, "source"),
@@ -340,7 +344,7 @@ _PARSE: dict[str, Callable[[object, str], Any]] = {
     "dataset-codemeta": _dataset_codemeta,
     "dataset-license": _dataset_license,
     "files": lambda value, origin: _paths(value, CITATION_FILES, origin, "files"),
-    "manifests": lambda value, origin: _paths(value, MANIFESTS | DATASET_FILES, origin, "manifests"),
+    "manifests": lambda value, origin: _paths(value, _COMPARABLE, origin, "manifests"),
     "write-manifests": _write_manifests,
     "exports": _exports,
     "zenodo-contributor-type": _zenodo_contributor_type,
