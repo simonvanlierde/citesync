@@ -228,34 +228,48 @@ def init(
     return text, skipped, splits, left_out
 
 
-def citation_file(fmt: str, root: Path, config: Config, source: Doc, mapping: Mapping) -> tuple[str, dict[str, str]]:
+def citation_file(
+    fmt: str, root: Path, config: Config, source: Doc, mapping: Mapping, *, resource_type: str = "software"
+) -> tuple[str, dict[str, str]]:
     """A new CITATION.cff (``cff``), codemeta.json or .zenodo.json holding ``source``'s terms, and what it left out.
 
-    For ``cff``, ``source`` comes from :func:`_merged`, which makes sure of a title and authors.
+    The caller supplies a title and, for ``cff``, authors. CFF and CodeMeta also support datasets.
 
     Raises:
-        CheckError: when the source gives no title.
+        CheckError: when the source gives no title or the format cannot represent the resource type.
     """
     if not source.record.get("name"):
         msg = f"no file gives a title, which the {fmt} file needs"
         raise CheckError(msg)
+    if resource_type != "software" and (resource_type != "dataset" or fmt not in {"cff", "codemeta"}):
+        msg = f"{fmt} does not support resource type {resource_type!r}"
+        raise CheckError(msg)
     if fmt == "cff":
-        return _new_cff(root, source, config, mapping)
+        return _new_cff(root, source, config, mapping, resource_type=resource_type)
     key = keyword_key(config)
     if fmt == "codemeta":
-        return _new_codemeta("codemeta.json", source, config.codemeta_version or NEW_CODEMETA_VERSION, mapping, key)
+        return _new_codemeta(
+            "codemeta.json",
+            source,
+            config.codemeta_version or NEW_CODEMETA_VERSION,
+            mapping,
+            key,
+            resource_type="https://schema.org/Dataset" if resource_type == "dataset" else "SoftwareSourceCode",
+        )
     return _new_zenodo(".zenodo.json", source, mapping, key, config.zenodo_contributor_type)
 
 
-def _new_cff(root: Path, source: Doc, config: Config, mapping: Mapping) -> tuple[str, dict[str, str]]:
+def _new_cff(
+    root: Path, source: Doc, config: Config, mapping: Mapping, *, resource_type: str = "software"
+) -> tuple[str, dict[str, str]]:
     """A CITATION.cff holding ``source``'s terms, and the reason for each term left out."""
     record = source.record
     cff = Doc("CITATION.cff", "cff-1.2.0", {}, frozenset(), "1.2.0", release=True)
     data = CommentedMap(
         [
             ("cff-version", "1.2.0"),
-            ("message", "If you use this software, please cite it as below."),
-            ("type", "software"),
+            ("message", f"If you use this {resource_type}, please cite it as below."),
+            ("type", resource_type),
         ]
     )
     license_path = mapping[cff.format, "license"] or "license"
@@ -488,7 +502,7 @@ def _fill_one(
         fill_path = _cff_license_field(path, raw)
     steps = _parse(fill_path)[0][0]
     key, filter_key, filter_value, _ = steps[0]
-    encoded = _fill_value(doc, source, term, path, mapping, keyword_key, zenodo_contributor_type)
+    encoded = _fill_value(doc, source, term, mapping, keyword_key, zenodo_contributor_type)
     if zenodo_reads_cff and term == "license" and isinstance(encoded, list):
         raise CannotWrite(ZENODO_GAPS["zenodo-license-list"])
     if filter_key is not None and len(steps) == 2:
@@ -512,7 +526,6 @@ def _fill_value(
     doc: Doc,
     source: Doc,
     term: str,
-    path: str,
     mapping: Mapping,
     keyword_key: Callable[[str], str],
     zenodo_contributor_type: str | None,
@@ -525,16 +538,7 @@ def _fill_value(
     values, skipped = _encode_terms(doc, source, {term: blank}, mapping, keyword_key, zenodo_contributor_type)
     if term in skipped:
         raise CannotWrite(skipped[term])
-    encoded = values[term]
-    if (
-        doc.format == "cff-1.2.0"
-        and term == "license"
-        and isinstance(encoded, list)
-        and any(_cff_license_field(path, item) != path.partition(" | ")[0] for item in encoded)
-    ):
-        msg = "cff-1.2.0 needs a specific licence"
-        raise CannotWrite(msg)
-    return encoded
+    return values[term]
 
 
 def _append_identifier(fmt: str, term: str, data: dict[str, Any], key: str, entry: dict[str, Any]) -> None:
@@ -805,6 +809,14 @@ def _cff_license_field(path: str, value: str) -> str:
     return spdx_key
 
 
+def _ungrouped(item: str) -> str:
+    """``item`` without the expression's grouping parentheses, keeping balanced ones inside a URL."""
+    item = item.strip().lstrip("(").strip()
+    while item.endswith(")") and item.count(")") > item.count("("):
+        item = item[:-1].strip()
+    return item
+
+
 def _license(fmt: str, spdx: str, old: Any) -> Any:  # noqa: ANN401
     """CFF and codemeta write ``A OR B`` as a list, codemeta as SPDX URLs where the file does.
 
@@ -833,8 +845,8 @@ def _license(fmt: str, spdx: str, old: Any) -> Any:  # noqa: ANN401
     form = "spdx-url" if isinstance(first, str) and first.startswith("http") else "spdx"
     ids = []
     for item in spdx.split(" OR "):
-        is_url = item.lower().startswith(("http://", "https://", "ftp://", "sftp://"))
-        value = item if is_url else item.replace("(", "").replace(")", "").strip()
+        value = _ungrouped(item)
+        is_url = value.lower().startswith(("http://", "https://", "ftp://", "sftp://"))
         proprietary = value.casefold() == "proprietary"
         if fmt == "cff-1.2.0" and (proprietary or (is_url and " OR " in spdx)):
             msg = "cff-1.2.0 needs a specific licence"

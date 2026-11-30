@@ -63,6 +63,7 @@ def test_maven_cli_and_playground(tmp_path: Path, run: "Run"):
     result = generate({"filename": path.name, "text": POM})
     codemeta = json.loads(result["files"]["codemeta.json"])
     assert codemeta["contributor"][0]["givenName"] == "Grace"
+    assert codemeta["@type"] == "SoftwareSourceCode"
 
 
 @pytest.mark.parametrize(

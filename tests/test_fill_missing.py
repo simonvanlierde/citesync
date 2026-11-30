@@ -9,7 +9,7 @@ from ruamel.yaml import YAML
 
 from citesync.config import load_config
 from citesync.mapping import load_mapping
-from citesync.write import write
+from citesync.write import _license, write
 
 if TYPE_CHECKING:
     from tests.conftest import Run
@@ -390,7 +390,16 @@ def test_fill_doi_uses_a_scalar_in_blank_codemeta(
     assert json.loads(target.read_text(encoding="utf-8"))["identifier"] == f"https://doi.org/{doi}"
 
 
-@pytest.mark.parametrize("license_value", ["https://example.org/licence", ["MIT", "https://example.org/licence"]])
+@pytest.mark.parametrize(
+    "license_value",
+    [
+        "https://example.org/licence",
+        ["MIT", "https://example.org/licence"],
+        ["(https://example.org/licence)", "MIT"],
+        "(https://example.org/licence) OR MIT",
+        "MIT OR  https://example.org/licence",
+    ],
+)
 def test_fill_cff_uses_license_url_only_for_a_single_custom_licence(
     tmp_path: Path, run: "Run", license_value: str | list[str]
 ) -> None:
@@ -408,7 +417,7 @@ def test_fill_cff_uses_license_url_only_for_a_single_custom_licence(
 
     code, _, err = run("write", "--root", str(tmp_path))
     assert code == 0
-    if isinstance(license_value, str):
+    if license_value == "https://example.org/licence":
         assert f"license-url: {license_value}" in target.read_text(encoding="utf-8")
         assert not err
     else:
@@ -567,3 +576,25 @@ def test_fill_leaves_an_unreadable_but_populated_scalar_slot(tmp_path: Path, run
             err == "'codemeta.json': leaving out description: 'description already has a value or needs a hand edit'\n"
         )
         assert target.read_text(encoding="utf-8") == original
+
+
+def test_rewrite_refuses_a_url_inside_a_cff_licence_list(tmp_path: Path, run: "Run") -> None:
+    (tmp_path / "codemeta.json").write_text(
+        json.dumps({"@context": "https://w3id.org/codemeta/3.0", "license": "(https://example.org/licence) OR MIT"}),
+        encoding="utf-8",
+    )
+    target = tmp_path / "CITATION.cff"
+    original = 'cff-version: "1.2.0"\nlicense: [Apache-2.0]\n'
+    target.write_text(original, encoding="utf-8")
+    (tmp_path / "citesync.toml").write_text('source = "codemeta.json"\nfiles = ["CITATION.cff"]\n', encoding="utf-8")
+
+    run("write", "--root", str(tmp_path))
+    assert target.read_text(encoding="utf-8") == original
+
+
+def test_license_drops_only_grouping_parentheses() -> None:
+    assert _license("codemeta", "(X11 OR https://example.org/a)", "") == ["X11", "https://example.org/a"]
+    assert _license("codemeta", "https://example.org/Licence(foo) OR MIT", "") == [
+        "https://example.org/Licence(foo)",
+        "MIT",
+    ]

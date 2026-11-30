@@ -18,7 +18,8 @@ import pytest
 from citesync import codecs
 from citesync.check import Finding, compare
 from citesync.cli import _sarif, main
-from citesync.formats import Doc
+from citesync.errors import UnreadableError
+from citesync.formats import Doc, load
 from citesync.mapping import TERMS
 from tests.conftest import OUTPUT_SCHEMA
 
@@ -333,6 +334,14 @@ def test_a_byte_order_mark_is_named(name: str, text: str, tmp_path: Path, run: "
     assert [(f["file"], f["message"]) for f in report["findings"] if f["rule"] == "unreadable"] == [
         (name, "starts with a byte order mark: save it as UTF-8 without one")
     ]
+
+
+@pytest.mark.parametrize("name", ["Project.toml", "composer.json"])
+def test_a_byte_order_mark_is_named_in_an_import(name: str, tmp_path: Path) -> None:
+    path = tmp_path / name
+    path.write_text("\ufeff{}", encoding="utf-8")
+    with pytest.raises(UnreadableError, match="starts with a byte order mark"):
+        load(path, name)
 
 
 def test_a_file_through_a_symlinked_directory_out_of_the_repo_is_unreadable(tmp_path: Path, run: "Run") -> None:
@@ -948,6 +957,7 @@ positional arguments:
     write        rewrite the files to agree with the source
     init         write a CITATION.cff from codemeta.json, .zenodo.json and the manifests
     export       print a citation or citation file made from the source, writing nothing
+    cite         resolve a DOI, arXiv ID or GitHub URL and print a citation
     config       print the config in use and where it came from
     rules        list the rules
     explain      print a rule's documentation
