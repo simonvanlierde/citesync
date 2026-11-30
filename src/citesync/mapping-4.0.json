@@ -3,7 +3,7 @@
   "codemeta_tag": "4.0",
   "generator": {
     "name": "codemeta-drift",
-    "version": "0.9.0"
+    "version": "0.10.0"
   },
   "context_terms": [
     "address",
@@ -364,6 +364,48 @@
       "path": "@type",
       "source": "curated:CodeMeta has no term for the resource type; a CodeMeta document states its resource type in @type",
       "comment": "SoftwareSourceCode for source code, SoftwareApplication for an application.",
+      "crosswalk_cell": null
+    },
+    {
+      "format": "codemeta",
+      "term": "author.name",
+      "path": "author[].name",
+      "source": "curated:codemeta.json's own property; a CodeMeta 4.0 Role entry in author has no name, so hub pair can shift the names that follow it",
+      "crosswalk_cell": null
+    },
+    {
+      "format": "codemeta",
+      "term": "author.resourceType",
+      "path": "author[].@type",
+      "source": "curated:a CodeMeta author states Person or Organization in @type; a CodeMeta 4.0 Role entry adds Role, so hub pair can shift the types that follow it",
+      "crosswalk_cell": null
+    },
+    {
+      "format": "codemeta",
+      "term": "contributor.name",
+      "path": "contributor[].name",
+      "source": "curated:codemeta.json's own property; a CodeMeta 4.0 Role entry in contributor has no name, so hub pair can shift the names that follow it",
+      "crosswalk_cell": null
+    },
+    {
+      "format": "codemeta",
+      "term": "contributor.resourceType",
+      "path": "contributor[].@type",
+      "source": "curated:a CodeMeta contributor states Person or Organization in @type; a CodeMeta 4.0 Role entry adds Role, so hub pair can shift the types that follow it",
+      "crosswalk_cell": null
+    },
+    {
+      "format": "codemeta",
+      "term": "url",
+      "path": "url",
+      "source": "curated:codemeta.json's own property",
+      "crosswalk_cell": null
+    },
+    {
+      "format": "codemeta",
+      "term": "preferredCitation",
+      "path": "referencePublication",
+      "source": "curated:codemeta.json's own property",
       "crosswalk_cell": null
     },
     {
