@@ -493,7 +493,7 @@ def _refuse_surrogates(data: object) -> None:
         value = stack.pop()
         if isinstance(value, str):
             value.encode()
-        elif isinstance(value, dict | list) and id(value) not in seen:
+        elif isinstance(value, dict | list | tuple) and id(value) not in seen:  # tuple: a YAML complex key
             seen.add(id(value))
             stack.extend([*value.keys(), *value.values()] if isinstance(value, dict) else value)
 

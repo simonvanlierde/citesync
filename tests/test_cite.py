@@ -749,3 +749,22 @@ def test_a_lone_surrogate_from_any_provider_never_crashes(
     monkeypatch.setattr("citesync.cite_http.fetch", bad.__getitem__)
     main(["cite", work, "--json"])
     assert "unexpected error" not in capsys.readouterr().out
+
+
+def test_saved_responses_keep_a_setgid_parent(
+    responses: dict[str, tuple[int, bytes]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+):
+    monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    shared.chmod(0o2775)
+    old = os.umask(0o022)
+    try:
+        assert main(["cite", "10.12345/Paper", "--save-responses", str(shared / "capture")]) == 0
+    finally:
+        os.umask(old)
+    capsys.readouterr()
+    assert stat.S_IMODE((shared / "capture").stat().st_mode) == 0o2755
