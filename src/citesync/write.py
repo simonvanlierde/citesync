@@ -1019,7 +1019,7 @@ def _match(decoded: list[Person | None], used: set[int], p: Person) -> int | Non
     return next(by_name, next(by_orcid, None))
 
 
-# CRediT Matrix's NAME_PARTICLES and NAME_SUFFIXES; tests/test_shared_names.py keeps them equal to people-v2.json.
+# CRediT Matrix's NAME_PARTICLES and NAME_SUFFIXES; tests/test_shared_names.py keeps them equal to people-v3.json.
 _PARTICLES = frozenset(
     {
         "van",

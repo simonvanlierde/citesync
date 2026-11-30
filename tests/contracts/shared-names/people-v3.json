@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "cases": [
     {
       "id": "particle",
@@ -19,7 +19,12 @@
         "givenName": "Antonie",
         "familyName": "van Leeuwenhoek"
       },
-      "equivalent_names": ["Antonie van Leeuwenhoek", "van Leeuwenhoek Antonie"]
+      "equivalent_names": ["Antonie van Leeuwenhoek", "van Leeuwenhoek Antonie"],
+      "csl": {
+        "given": "Antonie",
+        "non-dropping-particle": "van",
+        "family": "Leeuwenhoek"
+      }
     },
     {
       "id": "comma",
@@ -40,7 +45,12 @@
         "familyName": "van Leeuwenhoek"
       },
       "equivalent_names": ["Antonie van Leeuwenhoek"],
-      "zenodo_name": "van Leeuwenhoek, Antonie"
+      "zenodo_name": "van Leeuwenhoek, Antonie",
+      "csl": {
+        "given": "Antonie",
+        "non-dropping-particle": "van",
+        "family": "Leeuwenhoek"
+      }
     },
     {
       "id": "hyphen",
@@ -59,7 +69,11 @@
         "givenName": "Marie",
         "familyName": "Skłodowska-Curie"
       },
-      "equivalent_names": ["Marie Skłodowska-Curie"]
+      "equivalent_names": ["Marie Skłodowska-Curie"],
+      "csl": {
+        "given": "Marie",
+        "family": "Skłodowska-Curie"
+      }
     },
     {
       "id": "nfd",
@@ -78,7 +92,11 @@
         "givenName": "Henri",
         "familyName": "Poincaré"
       },
-      "equivalent_names": ["Henri Poincaré"]
+      "equivalent_names": ["Henri Poincaré"],
+      "csl": {
+        "given": "Henri",
+        "family": "Poincaré"
+      }
     },
     {
       "id": "family-first",
@@ -97,7 +115,11 @@
         "givenName": "Chien-Shiung",
         "familyName": "Wu"
       },
-      "equivalent_names": ["Wu Chien-Shiung", "Chien-Shiung Wu"]
+      "equivalent_names": ["Wu Chien-Shiung", "Chien-Shiung Wu"],
+      "csl": {
+        "given": "Chien-Shiung",
+        "family": "Wu"
+      }
     },
     {
       "id": "cjk",
@@ -116,7 +138,11 @@
         "givenName": "健雄",
         "familyName": "吳"
       },
-      "equivalent_names": ["吳健雄"]
+      "equivalent_names": ["吳健雄"],
+      "csl": {
+        "given": "健雄",
+        "family": "吳"
+      }
     },
     {
       "id": "suffix",
@@ -137,7 +163,12 @@
         "familyName": "Carberry Jr."
       },
       "equivalent_names": ["Josiah Carberry Jr."],
-      "orcid": "https://orcid.org/0000-0002-1825-0097"
+      "orcid": "https://orcid.org/0000-0002-1825-0097",
+      "csl": {
+        "given": "Josiah",
+        "family": "Carberry",
+        "suffix": "Jr."
+      }
     }
   ],
   "orcid_cases": [
@@ -221,39 +252,64 @@
   "display_splits": [
     {
       "display": "Henri Poincaré",
-      "given": "Henri",
-      "family": "Poincaré",
-      "suffix": ""
+      "csl": {
+        "given": "Henri",
+        "family": "Poincaré"
+      }
     },
     {
       "display": "Marie Skłodowska-Curie",
-      "given": "Marie",
-      "family": "Skłodowska-Curie",
-      "suffix": ""
+      "csl": {
+        "given": "Marie",
+        "family": "Skłodowska-Curie"
+      }
     },
     {
       "display": "Antonie van Leeuwenhoek",
-      "given": "Antonie",
-      "family": "van Leeuwenhoek",
-      "suffix": ""
+      "csl": {
+        "given": "Antonie",
+        "non-dropping-particle": "van",
+        "family": "Leeuwenhoek"
+      }
     },
     {
       "display": "Johannes Diderik van der Waals",
-      "given": "Johannes Diderik",
-      "family": "van der Waals",
-      "suffix": ""
+      "csl": {
+        "given": "Johannes Diderik",
+        "non-dropping-particle": "van der",
+        "family": "Waals"
+      }
     },
     {
       "display": "Josiah Carberry Jr.",
-      "given": "Josiah",
-      "family": "Carberry",
-      "suffix": "Jr."
+      "csl": {
+        "given": "Josiah",
+        "family": "Carberry",
+        "suffix": "Jr."
+      }
     },
     {
       "display": "Lise Meitner",
-      "given": "Lise",
-      "family": "Meitner",
-      "suffix": ""
+      "csl": {
+        "given": "Lise",
+        "family": "Meitner"
+      }
+    },
+    {
+      "display": "Alexander von Humboldt",
+      "csl": {
+        "given": "Alexander",
+        "dropping-particle": "von",
+        "family": "Humboldt"
+      }
+    },
+    {
+      "display": "Santiago Ramón y Cajal",
+      "csl": {
+        "given": "Santiago",
+        "family": "Ramón y Cajal"
+      },
+      "ambiguous": true
     }
   ]
 }

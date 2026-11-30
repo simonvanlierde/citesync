@@ -66,7 +66,24 @@ jobs:
       - run: uv run ruff check --output-format=github
       - run: uv run ruff format --check
       - run: uv run ty check
+      # The fixture holds where each real name is, not the name; the real-name test needs the
+      # names, which the script fetches from PubMed Central and checks against their hashes.
+      - name: Cache the real names (restore only on a pull request)
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tests/contracts/shared-names/.cache
+          key: ${{ runner.os }}-real-names-${{ hashFiles('tests/contracts/shared-names/real-names-v2.json', 'tests/contracts/shared-names/fetch_real_names.py') }}
+      - name: Cache the real names
+        if: github.event_name != 'pull_request'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tests/contracts/shared-names/.cache
+          key: ${{ runner.os }}-real-names-${{ hashFiles('tests/contracts/shared-names/real-names-v2.json', 'tests/contracts/shared-names/fetch_real_names.py') }}
+      - run: uv run --script tests/contracts/shared-names/fetch_real_names.py
       - name: Test and require 80% Python statement coverage
+        env:
+          REQUIRE_REAL_NAMES: "1"
         run: |
           uv run pytest --cov --cov-report=term --cov-report=json:"$RUNNER_TEMP/coverage.json"
           jq -e '.totals.percent_statements_covered >= 80' "$RUNNER_TEMP/coverage.json"
