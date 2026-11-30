@@ -82,6 +82,16 @@ def test_init_says_to_check_a_split_name(tmp_path: Path, run: "Run") -> None:
     ]
 
 
+def test_init_keeps_a_one_word_name_as_the_family_name(tmp_path: Path, run: "Run") -> None:
+    """One word may be an unspaced CJK name, so it is listed for a check."""
+    pyproject = PYPROJECT.replace('{ name = "Tu Youyou" }', '{ name = "华罗庚" }')
+    (tmp_path / "pyproject.toml").write_text(pyproject, encoding="utf-8")
+    code, out, _ = run("init", "--root", str(tmp_path))
+    assert code == 0
+    assert "check the name split: '华罗庚' became given '', family '华罗庚'" in out.splitlines()
+    assert "family-names: 华罗庚\n" in (tmp_path / "CITATION.cff").read_text(encoding="utf-8")
+
+
 def test_init_from_pyproject_alone_passes_check(tmp_path: Path, run: "Run") -> None:
     root = tmp_path
     (root / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")

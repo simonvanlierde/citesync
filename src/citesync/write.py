@@ -228,7 +228,8 @@ def init(
     splits = []
     for p in source.record["author"]:  # _merged makes sure there is one
         given, family = _split_name(p.name)
-        if p.family is None and not p.organization and given:
+        # one word is listed too: it may be an unspaced CJK name ("华罗庚") the string can't split
+        if p.family is None and not p.organization and family:
             splits.append((str(p.name), given, family))
     return text, skipped, splits, left_out
 
