@@ -35,6 +35,13 @@ def test_inferred_names_can_be_corrected():
     assert json.loads(result["files"]["codemeta.json"])["author"][0]["familyName"] == "Tu"
 
 
+def test_a_corrected_one_word_name_gets_no_empty_given_name():
+    payload = {"filename": "package.json", "text": json.dumps({"name": "lensgrind", "author": "华罗庚"})}
+    cff = generate({**payload, "names": [{"given": "", "family": "华罗庚"}]})["files"]["CITATION.cff"]
+    assert "family-names: 华罗庚" in cff
+    assert "given-names" not in cff
+
+
 @pytest.mark.parametrize("filename", ["../package.json", "/outside/package.json", "setup.py"])
 def test_refuses_unrecognised_filenames(filename: str):
     with pytest.raises(CheckError, match="Choose"):

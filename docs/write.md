@@ -69,6 +69,7 @@ shows the checked people/role contract and each format's limits.
 - The same goes for an old entry with an ORCID when a new author without one comes in: that may be the same person renamed, and write won't guess.
 - An author with only a name, such as an organization, keeps it as a family name. A new one goes into codemeta.json as an `Organization`.
 - Zenodo requires a contributor `type`. Set `zenodo-contributor-type = "Researcher"` (or another [supported type](config.md)) to seed new contributors, including in a newly created .zenodo.json. Existing types are preserved; CRediT roles never determine the type. In an existing target, an explicit empty `contributors: []` allows additions; select an absent field under `fill-missing` to add it. Without a configured type, add new contributors by hand.
+- CITATION.cff, .zenodo.json and the exports have no field for CodeMeta contribution roles. When `write` rewrites their people, creates one, or remakes an export from a codemeta.json with roles, it reports `leaving out roles`; codemeta.json keeps them ([contributions](contributions.md)).
 - A Cargo field inherited with `.workspace = true` stays as it is, and the finding says so. Change it in `[workspace.package]`.
 
 ## Output and exit codes
