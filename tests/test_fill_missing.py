@@ -9,7 +9,7 @@ from ruamel.yaml import YAML
 
 from citesync.config import load_config
 from citesync.mapping import load_mapping
-from citesync.write import write
+from citesync.write import _license, write
 
 if TYPE_CHECKING:
     from tests.conftest import Run
@@ -590,3 +590,11 @@ def test_rewrite_refuses_a_url_inside_a_cff_licence_list(tmp_path: Path, run: "R
 
     run("write", "--root", str(tmp_path))
     assert target.read_text(encoding="utf-8") == original
+
+
+def test_license_drops_only_grouping_parentheses() -> None:
+    assert _license("codemeta", "(X11 OR https://example.org/a)", "") == ["X11", "https://example.org/a"]
+    assert _license("codemeta", "https://example.org/Licence(foo) OR MIT", "") == [
+        "https://example.org/Licence(foo)",
+        "MIT",
+    ]
