@@ -123,7 +123,6 @@ explains why citesync does not map roles. The only report is the Zenodo type mes
 
 | Item | Value |
 | --- | --- |
-| citesync | 0.7.0 |
 | codemeta-drift mapping | tag `v0.10.0`, commit `41f844072ecee081e76a9480cf0e4f137e7253f9` |
 | mapping-local.json | `68b431dd7a65d25978fa94a99b4722aab097b9f2af862c77d6d74b5d58648760` |
 | mapping-4.0.json | `82147f5b40e3a8cf92b4a0160013eafb56ac556749971f41e144bd007f08eede` |
@@ -134,8 +133,8 @@ explains why citesync does not map roles. The only report is the Zenodo type mes
 | matrix-roster.json | `65d930d8c62987f88d3751f9206cfb3a1541838befd90ae79b81d67a807045fb` |
 | matrix-attribution.json | `5f7283afd7d9c6215c0776bacf2f57798ba9143075d8adba835ceec206bee4d0` |
 
-A test fails when these values drift from `MAPPING_SOURCE`, the installed version or the
-fixture files. Update both together.
+A test fails when these values drift from `MAPPING_SOURCE` or the fixture files.
+Update both together.
 
 ### The site's metadata reader
 

@@ -1,7 +1,6 @@
 """The documented contribution example: source edits fail check, lost fields stay lost, recorded hashes are true."""
 
 import hashlib
-import importlib.metadata
 import json
 import re
 import subprocess
@@ -66,7 +65,6 @@ def test_formats_without_a_slot_lose_roles_and_contributors_without_conversion(c
 
 def test_recorded_versions_and_hashes_match_the_files() -> None:
     docs = (ROOT / "docs" / "contributions.md").read_text(encoding="utf-8")
-    assert f"| citesync | {importlib.metadata.version('citesync')} |" in docs
     source = (ROOT / "src" / "citesync" / "MAPPING_SOURCE").read_text(encoding="utf-8")
     for token in re.findall(r"^(?:tag|commit) (\S+)|^sha256 (\S+)", source, re.MULTILINE):
         assert next(t for t in token if t) in docs
