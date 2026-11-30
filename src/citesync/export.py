@@ -16,7 +16,7 @@ from typing import Any
 from citesync.check import Finding
 from citesync.config import Config
 from citesync.errors import CheckError
-from citesync.formats import Doc, Person
+from citesync.formats import ROLES_LEFT_OUT, Doc, Person
 from citesync.mapping import load_mapping, parse_path, person_terms, relative
 
 # suffix: format; the longest suffix is tried first, so citation.csl.json is never plain JSON
@@ -87,7 +87,7 @@ def record(docs: list[Doc]) -> dict[str, Any]:
     for doc in docs:
         for term in doc.unusable:
             where.setdefault(term, f"{doc.path}: {_field(rows[doc.format, term])}")
-    return merged | {"_where": where}
+    return merged | {"_where": where, "_roles": sum(doc.roles for doc in docs)}
 
 
 def render(fmt: str, rec: dict[str, Any], *, kind: str = "software") -> tuple[str, list[str]]:
@@ -105,6 +105,8 @@ def render(fmt: str, rec: dict[str, Any], *, kind: str = "software") -> tuple[st
             "BibTeX, CSL-JSON, APA, DataCite, RIS and EndNote: release date omitted because it is not a YYYY, YYYY-MM"
             " or YYYY-MM-DD date."
         )
+    if rec.get("_roles"):
+        notes.append(f"leaving out roles: no citation export has a field for the {rec['_roles']} {ROLES_LEFT_OUT}")
     renderer = _TYPED_WRITERS.get(fmt)
     if kind not in _CITATION_KINDS or (renderer is None and kind != "software"):
         msg = f"{fmt} does not support citation kind {kind!r}"

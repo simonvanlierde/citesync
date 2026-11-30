@@ -1745,3 +1745,34 @@ def test_a_software_version_key_is_checked_and_kept(tmp_path: Path, run: "Run") 
     written = json.loads((tmp_path / "codemeta.json").read_text(encoding="utf-8"))
     assert written["softwareVersion"] == "0.5.0"
     assert "version" not in written
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "noted"),
+    [('family-names: "Turing"', 'family-names: "Turing-Smith"', True), ('version: "1.2.3"', 'version: "1.2.4"', False)],
+    ids=["authors", "version"],
+)
+def test_write_reports_roles_a_citation_file_leaves_out(
+    old: str, new: str, *, noted: bool, tmp_path: Path, run: "Run"
+) -> None:
+    """Rewriting the authors of a file with no role slot says the Roles stay behind in codemeta.json."""
+    root = _synthetic(tmp_path / "repo", 'source = "codemeta.json"\nmanifests = []\n')
+    _with_roles(root)
+    cff = root / "CITATION.cff"
+    cff.write_text(cff.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+
+    code, out, err = run("write", "--root", str(root))
+    note = "wrote CITATION.cff, leaving out roles: the format has no field for CodeMeta contribution roles;"
+    assert (code, err, note in out) == (0, "", noted), out
+
+
+def test_export_reports_the_roles_it_leaves_out(tmp_path: Path, run: "Run") -> None:
+    root = _synthetic(tmp_path / "repo", 'source = "codemeta.json"\nmanifests = []\n')
+    _with_roles(root)
+    note = "leaving out roles: no citation export has a field for the 2 CodeMeta contribution roles; codemeta.json"
+    note += " keeps them"
+    for fmt in ("bibtex", "jsonld"):
+        assert run("export", "--format", fmt, "--root", str(root))[::2] == (0, note + "\n")
+    code, _, err = run("export", "--format", "cff", "--root", str(root))
+    assert code == 0
+    assert "leaving out roles: the format has no field for CodeMeta contribution roles;" in err
