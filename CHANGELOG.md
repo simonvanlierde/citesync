@@ -27,6 +27,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `rules --json` is an alias of `rules --format json` ([output](docs/output.md#config-init-explain-and-rules)).
 - `--help` includes two JSON command examples.
 - Opt in to [filling selected missing citation fields](docs/write.md#fill-missing-fields) from your metadata source. Preview additions with `citesync write --diff`.
+- `citesync cite` prints a citation for a DOI, arXiv ID, GitHub repository or OpenAlex work ID in BibTeX, RIS or CSL-JSON, and in CFF or CodeMeta for software and datasets. `--save-responses` and `--replay` make a citation reproducible offline ([cite](docs/cite.md)).
+- The field mapping uses [codemeta-drift 0.10.0](https://github.com/simonvanlierde/codemeta-drift/releases/tag/v0.10.0), which adds rows for CFF preferred citations, Crossref works and arXiv entries.
 
 ## [0.6.0] - 2026-11-16
 
