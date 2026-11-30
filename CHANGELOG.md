@@ -13,6 +13,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `cite arxiv:` takes given and family names from the preprint's DataCite record, so names such as "Johannes Diderik van der Waals" are split correctly. An author DataCite doesn't split falls back to the two-word rule ([cite](docs/cite.md)).
 - A YAML file with an invalid Unicode escape, such as a lone `\ud800` in CITATION.cff, is reported as unreadable. `write` used to stop with an unexpected `UnicodeEncodeError`.
 - `cite` splits an arXiv author into given and family names only for a two-word name. Longer names and groups such as "ATLAS Collaboration" stay whole ([cite](docs/cite.md)).
 - `cite` splits a DataCite "Family, Given" name only when the creator's `nameType` is `Personal`, so an organisation name with a comma stays whole.
