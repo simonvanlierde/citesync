@@ -139,6 +139,7 @@ also_copy = [
     "CITATION.cff",
     "codemeta.json",
     ".github",
+    "just",
     "GOVERNANCE.md",
     "LICENSE",
     "committed.toml",

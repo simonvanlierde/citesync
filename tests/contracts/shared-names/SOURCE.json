@@ -1,9 +1,20 @@
-{
-  "source_repository": "https://github.com/simonvanlierde/credit-matrix",
-  "source_path": "conformance/names/people-v1.json",
-  "source_revision_kind": "git-blob",
-  "source_revision": "7be834fc45197d9b42778911411065918803bd60",
-  "sha256": "8c0cfdf2a92fc61c81dd428236b7be2862dea80e2837bc141f9f47279eeeda78",
-  "license": "MIT",
-  "license_file": "LICENSE"
-}
+[
+  {
+    "source_repository": "https://github.com/simonvanlierde/credit-matrix",
+    "source_path": "conformance/names/people-v2.json",
+    "source_revision_kind": "git-blob",
+    "source_revision": "aecd6fa376047b3aa69aebc1b937b3c318e2a9de",
+    "sha256": "23f62dcfab19243b229399c5842199d5d5a44c5e8d1532472113dbe02a7b57ae",
+    "license": "MIT",
+    "license_file": "LICENSE"
+  },
+  {
+    "source_repository": "https://github.com/simonvanlierde/credit-matrix",
+    "source_path": "conformance/names/real-names-v1.json",
+    "source_revision_kind": "git-blob",
+    "source_revision": "a91b1f7df485e81452df2a997fd548f60f0ebebf",
+    "sha256": "e3a5152c20f2ce5600ce3d8215adcb6ea3ec14c500ae04138a256a2ca3aebc89",
+    "license": "MIT",
+    "license_file": "LICENSE"
+  }
+]

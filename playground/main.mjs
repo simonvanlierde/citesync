@@ -426,7 +426,8 @@ function render() {
     const checked = namesChecked === reviewNames;
     const uncertain = result.review.some(
       ({ original }) =>
-        original.trim().split(/\s+/).length !== 2 ||
+        // one Latin-script word is a family name or an organisation; an unspaced CJK name is caught below
+        original.trim().split(/\s+/).length > 2 ||
         /[,;.\d]|\p{Script=Han}|\p{Script=Hangul}|\p{Script=Hiragana}|\p{Script=Katakana}/u.test(original),
     );
     $("#name-review").open = uncertain && !checked;

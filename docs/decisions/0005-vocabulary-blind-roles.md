@@ -15,6 +15,7 @@ There is no CRediT-to-Zenodo mapping. A new Zenodo contributor gets its type fro
 
 ## Consequences
 
-- No role is lost or renamed by `write`.
+- `write` never removes or renames a role in an existing codemeta.json.
+- CITATION.cff, .zenodo.json and the citation exports have no field for a role, and a new codemeta.json gets only the people. `write` and `export` say so each time they make one of these files from a codemeta.json with roles.
 - Zenodo contributors need one configured type or a manual edit.
 - The checked people and role contract is in [Contributions](../contributions.md).

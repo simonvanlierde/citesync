@@ -194,7 +194,8 @@ class Responses:
             (staging / "responses.json").write_text(json.dumps(self.manifest(), indent=2) + "\n", encoding="utf-8")
             mask = os.umask(0)
             os.umask(mask)
-            staging.chmod(0o777 & ~mask)  # mkdtemp makes it owner-only; match a plain mkdir
+            setgid = destination.parent.stat().st_mode & stat.S_ISGID  # mkdir keeps a setgid parent's bit
+            staging.chmod(setgid | (0o777 & ~mask))  # mkdtemp makes it owner-only; match a plain mkdir
             staging.rename(destination)
         except OSError as err:
             if staging is not None:

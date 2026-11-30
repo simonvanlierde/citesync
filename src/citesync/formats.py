@@ -98,6 +98,10 @@ class _MetadataYAMLConstructor(BaseConstructor):
 _MetadataYAMLConstructor.add_constructor(_YAML_NULL, SafeConstructor.construct_yaml_null)
 
 
+# the reason write and export give for each file that drops them (docs/decisions/0005-vocabulary-blind-roles.md)
+ROLES_LEFT_OUT = "CodeMeta contribution roles; codemeta.json keeps them"
+
+
 @dataclass(frozen=True)
 class Person:
     """One author. ``name`` is ``"Given Family"``; a format with one name string has no parts.
@@ -148,6 +152,7 @@ class Doc:
         unusable: The export-only terms the file holds a value for that citesync can't decode.
         zenodo_gaps: For a CITATION.cff with no .zenodo.json beside it, (key, rule id) for each
             key Zenodo refuses or drops when it archives a release.
+        roles: For codemeta.json, how many Role entries ``author`` and ``contributor`` hold; no other format has them.
     """
 
     path: str
@@ -163,6 +168,7 @@ class Doc:
     stray_terms: tuple[tuple[str, str, str], ...] = ()
     unusable: tuple[str, ...] = ()
     is_dataset: bool = False
+    roles: int = 0
 
     @property
     def is_citation(self) -> bool:
@@ -211,13 +217,13 @@ def read_doc(
     version = _detect_version(fmt, data, rel)
     release = _is_release(fmt, data)
     stray = stray_terms(data, version) if fmt == "codemeta" and version else ()
-    record, roles, unusable = {}, (), []
+    record, dangling, roles, unusable = {}, (), 0, []
     no_zenodo = not (root / rel).with_name(".zenodo.json").is_file()
     gaps = zenodo_gaps(data) if fmt == CITATION_FILES["CITATION.cff"] and no_zenodo else ()
     try:
         data = _adapt(fmt, data, root, rel, mapping)
         if fmt == "codemeta":
-            roles = dangling_roles(data)
+            dangling, roles = dangling_roles(data), len(role_entries(data))
         for term in TERMS + EXPORT_TERMS:
             path = mapping[fmt, term]
             if path is None:
@@ -238,7 +244,8 @@ def read_doc(
         slots(fmt, mapping),
         version,
         release,
-        dangling_roles=roles,
+        dangling_roles=dangling,
+        roles=roles,
         stray_terms=stray,
         zenodo_gaps=gaps,
         import_notes=(
@@ -417,12 +424,7 @@ def dangling_roles(data: dict[str, Any]) -> tuple[tuple[str, str], ...]:
     A Role names its person by ORCID (credit-matrix writes CRediT roles this way); a Role
     with no ORCID there is skipped. The Role itself is never read.
     """
-    entries = [
-        (key, entry)
-        for key in ("author", "contributor")
-        for entry in (data[key] if isinstance(data.get(key), list) else [data.get(key)])
-        if isinstance(entry, dict)
-    ]
+    entries = _people_entries(data)
     people = {codemeta_orcid(_ld(e, "id")) for _, e in entries if _ld(e, "type") != "Role"}
     found = []
     for key, entry in entries:
@@ -431,6 +433,21 @@ def dangling_roles(data: dict[str, Any]) -> tuple[tuple[str, str], ...]:
         if _ld(entry, "type") == "Role" and orcid and orcid not in people:
             found.append((key, orcid))
     return tuple(found)
+
+
+def role_entries(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The CodeMeta Role entries in ``author`` and ``contributor``."""
+    return [entry for _, entry in _people_entries(data) if _ld(entry, "type") == "Role"]
+
+
+def _people_entries(data: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """(key, entry) for each object in ``author`` and ``contributor``."""
+    return [
+        (key, entry)
+        for key in ("author", "contributor")
+        for entry in (data[key] if isinstance(data.get(key), list) else [data.get(key)])
+        if isinstance(entry, dict)
+    ]
 
 
 def _ld(node: dict[str, Any], key: str) -> object:
@@ -493,7 +510,7 @@ def _refuse_surrogates(data: object) -> None:
         value = stack.pop()
         if isinstance(value, str):
             value.encode()
-        elif isinstance(value, dict | list) and id(value) not in seen:
+        elif isinstance(value, dict | list | tuple) and id(value) not in seen:  # tuple: a YAML complex key
             seen.add(id(value))
             stack.extend([*value.keys(), *value.values()] if isinstance(value, dict) else value)
 
