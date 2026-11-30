@@ -722,3 +722,30 @@ def test_saved_responses_follow_the_umask(
         os.umask(old)
     capsys.readouterr()
     assert stat.S_IMODE(capture.stat().st_mode) == 0o755
+
+
+@pytest.mark.parametrize(
+    "work",
+    [
+        "10.12345/Paper",
+        "10.12345/Software",
+        "https://openalex.org/W1234",
+        "arxiv:2510.01234v2",
+        "https://github.com/lens-methods/lens-calibration",
+    ],
+)
+def test_a_lone_surrogate_from_any_provider_never_crashes(
+    responses: dict[str, tuple[int, bytes]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    work: str,
+):
+    """The sibling of tests/test_bad_text.py for provider responses: every provider gets the same bad escape."""
+
+    def spoil(body: bytes) -> bytes:  # the escape each format decodes to a lone surrogate
+        return body.replace(b"Lens", b"Lens&#xD800;" if body.lstrip().startswith(b"<") else b"Lens\\ud800")
+
+    bad = {url: (status, spoil(body)) for url, (status, body) in responses.items()}
+    monkeypatch.setattr("citesync.cite_http.fetch", bad.__getitem__)
+    main(["cite", work, "--json"])
+    assert "unexpected error" not in capsys.readouterr().out
