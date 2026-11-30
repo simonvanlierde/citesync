@@ -502,7 +502,7 @@ def _fill_one(
         fill_path = _cff_license_field(path, raw)
     steps = _parse(fill_path)[0][0]
     key, filter_key, filter_value, _ = steps[0]
-    encoded = _fill_value(doc, source, term, path, mapping, keyword_key, zenodo_contributor_type)
+    encoded = _fill_value(doc, source, term, mapping, keyword_key, zenodo_contributor_type)
     if zenodo_reads_cff and term == "license" and isinstance(encoded, list):
         raise CannotWrite(ZENODO_GAPS["zenodo-license-list"])
     if filter_key is not None and len(steps) == 2:
@@ -526,7 +526,6 @@ def _fill_value(
     doc: Doc,
     source: Doc,
     term: str,
-    path: str,
     mapping: Mapping,
     keyword_key: Callable[[str], str],
     zenodo_contributor_type: str | None,
@@ -539,16 +538,7 @@ def _fill_value(
     values, skipped = _encode_terms(doc, source, {term: blank}, mapping, keyword_key, zenodo_contributor_type)
     if term in skipped:
         raise CannotWrite(skipped[term])
-    encoded = values[term]
-    if (
-        doc.format == "cff-1.2.0"
-        and term == "license"
-        and isinstance(encoded, list)
-        and any(_cff_license_field(path, item) != path.partition(" | ")[0] for item in encoded)
-    ):
-        msg = "cff-1.2.0 needs a specific licence"
-        raise CannotWrite(msg)
-    return encoded
+    return values[term]
 
 
 def _append_identifier(fmt: str, term: str, data: dict[str, Any], key: str, entry: dict[str, Any]) -> None:
