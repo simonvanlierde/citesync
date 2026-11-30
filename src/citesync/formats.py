@@ -463,6 +463,7 @@ def load(path: Path, rel: str, *, mapping: Mapping | None = None) -> dict[str, A
         raise UnreadableError(rel, f"cannot read: {err.strerror}") from err
     except UnicodeDecodeError as err:
         raise UnreadableError(rel, f"not UTF-8 at byte {err.start}") from err
+    _refuse_bom(text, path, rel)
     if path.name == "pom.xml":
         from citesync.maven import parse  # noqa: PLC0415 - import-only adapter
 
@@ -477,10 +478,14 @@ def load(path: Path, rel: str, *, mapping: Mapping | None = None) -> dict[str, A
     return parse_data(text, path, rel)
 
 
-def parse_data(text: str, path: Path, rel: str) -> dict[str, Any]:  # noqa: C901 - one branch per parsing failure
-    """Parse TOML, JSON or YAML text using the format indicated by the filename."""
+def _refuse_bom(text: str, path: Path, rel: str) -> None:
     if text.startswith("\ufeff") and path.suffix in {".json", ".toml"}:  # YAML skips one; JSON and TOML refuse it
         raise UnreadableError(rel, "starts with a byte order mark: save it as UTF-8 without one")
+
+
+def parse_data(text: str, path: Path, rel: str) -> dict[str, Any]:  # noqa: C901 - one branch per parsing failure
+    """Parse TOML, JSON or YAML text using the format indicated by the filename."""
+    _refuse_bom(text, path, rel)
     try:
         if path.suffix == ".toml":
             data = tomllib.loads(text)
