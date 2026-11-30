@@ -184,3 +184,13 @@ def test_pep621_url_labels_are_normalised(tmp_path: Path) -> None:
 
 def test_npm_bare_repository_is_github(tmp_path: Path) -> None:
     assert _read(tmp_path, "package.json", '{"repository": "o/r"}')["codeRepository"] == "https://github.com/o/r"
+
+
+def test_codemeta_person_with_blank_parts_reads_its_name(tmp_path: Path) -> None:
+    person = {"@type": "Person", "givenName": "", "familyName": None, "name": "Grace Hopper"}
+    record = _read(
+        tmp_path,
+        "codemeta.json",
+        json.dumps({"@context": "https://w3id.org/codemeta/3.0", "author": [person], "contributor": [person]}),
+    )
+    assert [p.name for p in record["author"]] == [p.name for p in record["contributor"]] == ["Grace Hopper"]
