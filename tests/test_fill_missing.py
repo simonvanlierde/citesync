@@ -638,3 +638,12 @@ def test_fill_missing_stays_quiet_when_nothing_is_lost(tmp_path: Path, run: "Run
 
     _, _, err = run("write", "--diff", "--root", str(tmp_path))
     assert "leaving out version" not in err
+
+
+def test_fill_missing_naming_a_source_that_has_the_value_is_quiet(tmp_path: Path, run: "Run") -> None:
+    (tmp_path / "CITATION.cff").write_text(CFF, encoding="utf-8")
+    (tmp_path / "codemeta.json").write_text('{"@context": "https://w3id.org/codemeta/3.0"}\n', encoding="utf-8")
+    (tmp_path / "citesync.toml").write_text('[fill-missing]\n"CITATION.cff" = ["version"]\n', encoding="utf-8")
+
+    _, _, err = run("write", "--diff", "--root", str(tmp_path))
+    assert "leaving out version" not in err

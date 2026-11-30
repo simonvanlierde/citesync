@@ -209,3 +209,14 @@ def test_lone_surrogate_in_codemeta_is_unreadable(tmp_path: Path, run: "Run") ->
     findings = [f for f in json.loads(out)["findings"] if f["rule"] == "unreadable"]
     assert [(f["file"], f["message"]) for f in findings] == [("codemeta.json", "contains an invalid Unicode escape")]
     assert code == 1
+
+
+def test_lone_surrogate_in_yaml_is_unreadable(tmp_path: Path, run: "Run") -> None:
+    (tmp_path / "CITATION.cff").write_text(
+        'cff-version: 1.2.0\nmessage: Cite it.\ntitle: "lens \\ud800"\nauthors:\n  - name: Lens Group\n',
+        encoding="utf-8",
+    )
+    code, out, _ = run("check", "--root", str(tmp_path), "--format", "json")
+    findings = [f for f in json.loads(out)["findings"] if f["rule"] == "unreadable"]
+    assert [(f["file"], f["message"]) for f in findings] == [("CITATION.cff", "contains an invalid Unicode escape")]
+    assert code != 0

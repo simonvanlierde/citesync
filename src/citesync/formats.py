@@ -483,7 +483,22 @@ def _refuse_bom(text: str, path: Path, rel: str) -> None:
         raise UnreadableError(rel, "starts with a byte order mark: save it as UTF-8 without one")
 
 
-def parse_data(text: str, path: Path, rel: str) -> dict[str, Any]:
+def _refuse_surrogates(data: object) -> None:
+    """Raise UnicodeEncodeError for a lone surrogate, which JSON and YAML escapes can decode to.
+
+    Each shared YAML alias is visited once, so an alias bomb stays cheap.
+    """
+    stack, seen = [data], set()
+    while stack:
+        value = stack.pop()
+        if isinstance(value, str):
+            value.encode()
+        elif isinstance(value, dict | list) and id(value) not in seen:
+            seen.add(id(value))
+            stack.extend([*value.keys(), *value.values()] if isinstance(value, dict) else value)
+
+
+def parse_data(text: str, path: Path, rel: str) -> dict[str, Any]:  # noqa: C901 - one branch per parsing failure
     """Parse TOML, JSON or YAML text using the format indicated by the filename."""
     _refuse_bom(text, path, rel)
     try:
@@ -491,12 +506,12 @@ def parse_data(text: str, path: Path, rel: str) -> dict[str, Any]:
             data = tomllib.loads(text)
         elif path.suffix == ".json":
             data = json.loads(text)
-            # JSON escapes can decode to lone surrogates, which cannot appear in the citation files.
-            json.dumps(data, ensure_ascii=False).encode()
         else:
             yaml = YAML(typ="base")  # preserve version 1.10 as written
             yaml.Constructor = _MetadataYAMLConstructor
             data = yaml.load(text)
+        if path.suffix != ".toml":
+            _refuse_surrogates(data)
     except json.JSONDecodeError as err:
         raise UnreadableError(rel, err.msg, err.lineno, err.colno) from err
     except RecursionError as err:
@@ -837,7 +852,7 @@ def person(  # noqa: C901 - one branch per format's person shape
     org = org or sub(f"{term}.resourceType") == "Organizational"
     if (
         fmt == "datacite"
-        and not org
+        and sub(f"{term}.resourceType") == "Personal"
         and not (given or family)
         and (split := codecs.zenodo_name_decode(name))
         and split[0]
