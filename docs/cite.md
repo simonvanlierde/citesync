@@ -29,7 +29,7 @@ supported `preferred-citation` in CFF. The preferred citation has its own title,
 people and identifiers. For the exact software release, use its version DOI.
 
 Crossref can supply several licences with different content versions or start
-dates. CiteSync leaves the work's licence unset and keeps those entries in
+dates. citesync leaves the work's licence unset and keeps those entries in
 the captured response when you use `--save-responses`.
 
 ## Inspect authors and references
@@ -66,7 +66,7 @@ citesync cite 10.7717/peerj.4375 --replay citation-capture
 ```
 
 Replay checks each response's SHA-256 and the mapping hash listed in
-`citation-capture/responses.json`. Use the same CiteSync mapping and provide the
+`citation-capture/responses.json`. Use the same citesync mapping and provide the
 same identifier and lookup options. Change `--format` to render another citation
 from those inputs.
 

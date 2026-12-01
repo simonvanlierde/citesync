@@ -11,10 +11,16 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `citesync lint` checks many `codemeta.json` files offline, with no source file or config: `unknown-term`, `foreign-term`, `role-dangling` and `unreadable`. It reads paths, directories or a `--files-from` list, and `--format jsonl` prints one object per file ([check](docs/check.md#lint-many-files), [decision 0008](docs/decisions/0008-lint-codemeta-offline.md)).
 
+### Changed
+
+- Unified branding across the playground, documentation, favicon, and social card in a University Press / Monograph theme (warm rag paper, 2px ink-ruled masthead, `[=]` citation-sync mark, Newsreader display typography, self-hosted IBM Plex Mono, and distinct editable-input versus generated-output surfaces).
+- Added [PRODUCT.md](PRODUCT.md) at the repository root and updated [docs/roadmap.md](docs/roadmap.md) with mission, vision, and the path to v1.0.
+
 ### Fixed
 
 - `check` reports a JSON file holding `NaN`, `Infinity` or `-Infinity` as `unreadable`. JSON doesn't allow them, but Python's parser read them as numbers.
 - `check` reports a codemeta.json nested about 1,000 levels deep as `unreadable`. It used to stop with an unexpected `RecursionError`.
+- The documentation header's theme toggle now hides the inactive sun or moon icon instead of stacking both.
 
 ## [0.8.0] - 2026-12-01
 
