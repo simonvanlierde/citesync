@@ -124,10 +124,10 @@ not map roles.
 
 | Item | Value |
 | --- | --- |
-| codemeta-drift mapping | tag `v0.10.0`, commit `41f844072ecee081e76a9480cf0e4f137e7253f9` |
-| mapping-local.json | `68b431dd7a65d25978fa94a99b4722aab097b9f2af862c77d6d74b5d58648760` |
-| mapping-4.0.json | `82147f5b40e3a8cf92b4a0160013eafb56ac556749971f41e144bd007f08eede` |
-| mapping.schema.json | `006d990ef30f82a0df22e1beffc68071ad27ecf118a594be6157abc9d2ce4cd9` |
+| codemeta-drift mapping | tag `v0.11.0`, commit `86ad9d152abcbe7237f104661bbae8aaa522ff6e` |
+| mapping-local.json | `c6b0f128158d43e5de0425858c112205b558c9c26afcda2ba059a0f1d67dbc7a` |
+| mapping-4.0.json | `ba5263f28cc6d0431c764990847f8c919ac3dee6382f7185d8b2486f20ad897c` |
+| mapping.schema.json | `7cb67cc7e623d76372f3859b895f2bea4d9ab8a9dbbe8647fae2aa24125dd35d` |
 | mapping-vectors.json | `35d58f8afa99663d5309d170924335c4c07f3241416c7119d1dc7a3f4024b87c` |
 | CRediT Matrix inputs | commit `a8a55c648bbb45862d60fbdbd6d51cd75eea3cc3`, `credit-matrix@0.11.0` |
 | codemeta.json (fixture) | `fa4d64ea720915fdb3e9cd3dd1a30accb5cf8fa389601ee268e1ddd82569cba2` |

@@ -7,6 +7,7 @@ codemeta-drift release and commit it was copied from.
 
 import json
 import re
+from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -56,18 +57,49 @@ type Mapping = dict[tuple[str, str], str | None]
 
 
 _TERM_LISTS = {"3.0": "mapping-local.json", "3.1": "mapping-local.json", "4.0": "mapping-4.0.json"}
-"""The vendored export whose ``context_terms`` a codemeta.json of each version is checked against.
+"""The vendored export whose vocabulary a codemeta.json of each version is checked against.
 
-3.0 and 3.1 define the same terms; codemeta-drift exports no 2.0 mapping, so a 2.0 file goes unchecked.
+3.0 and 3.1 define the same terms and ranges; codemeta-drift exports no 2.0 mapping, so a 2.0 file goes unchecked.
 """
 
 
+@dataclass(frozen=True)
+class Vocabulary:
+    """What a CodeMeta context defines, from the export's ``context_*``, ``term_ranges`` and ``class_parents``.
+
+    ``ranges`` leaves out a term with no range. ``ancestors`` maps each class the export names to itself
+    and every schema.org class above it, so a ``ScholarlyArticle`` counts as a ``CreativeWork``.
+    """
+
+    terms: frozenset[str]
+    types: frozenset[str]
+    ranges: dict[str, tuple[str, ...]]
+    ancestors: dict[str, frozenset[str]]
+
+
 @cache
-def context_terms(version: str) -> frozenset[str] | None:
-    """The property terms of the CodeMeta ``version`` context, or None when citesync has no list for it."""
+def vocabulary(version: str) -> Vocabulary | None:
+    """The vocabulary of the CodeMeta ``version`` context, or None when citesync has none for it."""
     if (name := _TERM_LISTS.get(version)) is None:
         return None
-    return frozenset(json.loads(Path(__file__).with_name(name).read_text(encoding="utf-8"))["context_terms"])
+    data = json.loads(Path(__file__).with_name(name).read_text(encoding="utf-8"))
+    parents: dict[str, list[str]] = data["class_parents"]
+
+    @cache
+    def above(kind: str) -> frozenset[str]:
+        return frozenset({kind}).union(*(above(parent) for parent in parents.get(kind, ())))
+
+    return Vocabulary(
+        frozenset(data["context_terms"]),
+        frozenset(data["context_types"]),
+        {term: tuple(kinds) for term, kinds in data["term_ranges"].items() if kinds},
+        {kind: above(kind) for kind in parents},
+    )
+
+
+def context_terms(version: str) -> frozenset[str] | None:
+    """The property terms of the CodeMeta ``version`` context, or None when citesync has no list for it."""
+    return vocab.terms if (vocab := vocabulary(version)) else None
 
 
 def source_pin() -> dict[str, str]:
