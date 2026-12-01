@@ -92,6 +92,8 @@ def test_an_array_of_arrays_is_not_read_as_table_headers(tmp_path: Path) -> None
         "1 ]",  # a stray closing bracket doesn't stop the scan
         '["""x\n]\ny = 1\n"""]',  # a multi-line string in the array holds a bracket and a key
         "[\n  '''a\n  x = 1 ]\n  ''',\n]",
+        '"""x \\""" y"""',  # an escaped quote before "" doesn't close the string
+        '"""x\n\\""" ]\ny = 1\n"""',
     ],
 )
 def test_lines_inside_a_multiline_array_are_not_keys(value: str, tmp_path: Path) -> None:

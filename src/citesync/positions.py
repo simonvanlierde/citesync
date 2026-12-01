@@ -23,7 +23,9 @@ Keys = dict[tuple[str, ...], tuple[int, int]]
 
 _TOML_KEY = re.compile(r"""[A-Za-z0-9_-]+|"(?:[^"\\]|\\.)*"|'[^']*'""")
 # A whole multi-line string first, then one that opens and runs past the line, then the one-line strings.
-_TOML_TOKEN = re.compile(r'''"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|"""|\'\'\'|#.*|"(?:[^"\\]|\\.)*"|'[^']*'|[][{}]''')
+_TOML_TOKEN = re.compile(r'''"""(?:\\.|[^\\])*?"""|\'\'\'.*?\'\'\'|"""|\'\'\'|#.*|"(?:[^"\\]|\\.)*"|'[^']*'|[][{}]''')
+# The rest of a multi-line string up to its closing quotes; a basic string's \" doesn't close it.
+_TOML_CLOSE = {'"""': re.compile(r'(?:\\.|[^\\])*?"""'), "'''": re.compile(r".*?'''")}
 
 
 def place(root: Path, docs: list[Doc], found: Iterable["Finding"], mapping: Mapping) -> set["Finding"]:
@@ -156,9 +158,9 @@ def _toml_keys(text: str) -> Keys:
     for n, line in enumerate(text.splitlines(), 1):
         rest = line
         if closing:
-            if (end := line.find(closing)) < 0:
+            if not (end := _TOML_CLOSE[closing].match(line)):
                 continue
-            rest, closing = line[end + 3 :], None
+            rest, closing = line[end.end() :], None
             if depth <= 0:
                 continue
         if depth > 0:  # a stray closing bracket in a malformed file must not stop the scan
