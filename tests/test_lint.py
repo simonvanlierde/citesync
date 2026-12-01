@@ -3,6 +3,8 @@
 import io
 import json
 import os
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -141,6 +143,11 @@ def _write(path: Path, content: str | bytes) -> None:
     path.write_bytes(content if isinstance(content, bytes) else content.encode())
 
 
+def _stdin(data: bytes) -> io.TextIOWrapper:
+    """A stdin whose ``buffer`` holds ``data``, as --files-from reads it."""
+    return io.TextIOWrapper(io.BytesIO(data))
+
+
 def _corpus(root: Path) -> Path:
     for name, (content, _) in FILES.items():
         (root / name).mkdir(parents=True)
@@ -166,17 +173,13 @@ def test_an_unreadable_finding_keeps_the_parser_position(tmp_path: Path) -> None
 
 
 @pytest.mark.parametrize("caller", ["lint", "check"])
-def test_nesting_too_deep_for_the_term_walk_is_unreadable(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caller: str
-) -> None:
+def test_nesting_too_deep_for_the_term_walk_is_unreadable(tmp_path: Path, caller: str) -> None:
     """json.loads takes deeper nesting than the term walk, so both callers of codemeta_rules report it."""
-
-    def overflow(*_: object) -> None:
-        raise RecursionError
-
-    monkeypatch.setattr(formats, "stray_terms", overflow)
+    depth = 900
+    text = _codemeta()[:-1] + ', "author": ' + '{"@type": "Person", "affiliation": ' * depth + '"x"' + "}" * depth + "}"
+    json.loads(text)  # the parser takes it: the walk is what gives up
     path = tmp_path / "codemeta.json"
-    path.write_text(_codemeta(), encoding="utf-8")
+    path.write_text(text, encoding="utf-8")
     if caller == "lint":
         assert [(f.rule, f.message) for f in lint_file(str(path))] == [("unreadable", "metadata is nested too deeply")]
     else:
@@ -284,7 +287,7 @@ def test_a_file_name_that_is_not_utf8_is_printed_escaped(tmp_path: Path, run: "R
 
 def test_files_from(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(_corpus(tmp_path))
-    monkeypatch.setattr("sys.stdin", io.StringIO("typo/codemeta.json\n\nmissing.json\n"))
+    monkeypatch.setattr("sys.stdin", _stdin(b"typo/codemeta.json\n\nmissing.json\n"))
     code, out, _ = run("lint", "--json", "--files-from", "-", "valid")
     assert code == 1
     found = [(f["file"], f["rule"]) for f in json.loads(out)["findings"]]
@@ -293,7 +296,7 @@ def test_files_from(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch)
 
 def test_an_empty_files_from_list_lints_nothing(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(_corpus(tmp_path))
-    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    monkeypatch.setattr("sys.stdin", _stdin(b""))
     code, out, _ = run("lint", "--json", "--files-from", "-")
     assert (code, json.loads(out)["summary"]["files"]) == (0, 0)
 
@@ -303,7 +306,7 @@ def test_a_nul_byte_in_the_list_is_one_unreadable_path(
     tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch, fmt: str
 ) -> None:
     monkeypatch.chdir(_corpus(tmp_path))
-    monkeypatch.setattr("sys.stdin", io.StringIO("a\0b\nvalid/codemeta.json\nnot-json/codemeta.json\n"))
+    monkeypatch.setattr("sys.stdin", _stdin(b"a\0b\nvalid/codemeta.json\nnot-json/codemeta.json\n"))
     code, out, _ = run("lint", "--format", fmt, "--files-from", "-")
     assert code == 1
     assert out.count("unreadable") >= 2  # both bad paths reach the report, in every format
@@ -314,9 +317,64 @@ def test_files_from_splits_only_at_newlines(tmp_path: Path, run: "Run", monkeypa
     for name in ("a\u2028b.json", "   "):
         (tmp_path / name).write_text(_codemeta(), encoding="utf-8")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("sys.stdin", io.StringIO("a\u2028b.json\n   \n\n"))
+    monkeypatch.setattr("sys.stdin", _stdin("a\u2028b.json\n   \n\n".encode()))
     code, out, _ = run("lint", "--json", "--files-from", "-")
     assert (code, json.loads(out)["summary"]) == (0, {"files": 2, "errors": 0, "warnings": 0, "info": 0})
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file names are bytes")
+@pytest.mark.parametrize("source", ["stdin", "file"])
+def test_files_from_reads_any_file_name_and_crlf(
+    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    """A name that isn't UTF-8 is linted, not a reason to stop; a CRLF list reads the same from stdin or a file."""
+    (tmp_path / os.fsdecode(b"x\xff.json")).write_text(_codemeta(), encoding="utf-8")
+    (tmp_path / "v.json").write_text(_codemeta(), encoding="utf-8")
+    listing = b"x\xff.json\r\nv.json\r\n\r\n"
+    monkeypatch.chdir(tmp_path)
+    if source == "stdin":
+        monkeypatch.setattr("sys.stdin", _stdin(listing))
+        args = ["-"]
+    else:
+        (tmp_path / "list.txt").write_bytes(listing)
+        args = ["list.txt"]
+    code, out, _ = run("lint", "--json", "--files-from", *args)
+    assert (code, json.loads(out)["summary"]["files"]) == (0, 2)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
+def test_a_symlinked_codemeta_json_in_a_directory_is_not_followed(tmp_path: Path, run: "Run") -> None:
+    """It could point outside the corpus, and its keys would be printed as findings."""
+    (tmp_path / "outside.json").write_text('{"secret_key_name": 1}', encoding="utf-8")
+    (tmp_path / "corpus").mkdir()
+    (tmp_path / "corpus" / "codemeta.json").symlink_to(tmp_path / "outside.json")
+    code, out, err = run("lint", "--json", str(tmp_path / "corpus"))
+    assert (code, json.loads(out)["summary"]["files"]) == (0, 0)
+    assert "secret_key_name" not in out
+    assert "no codemeta.json file found" in err
+
+
+def test_a_control_character_in_a_file_name_is_escaped_for_github(tmp_path: Path, run: "Run") -> None:
+    name = "a\x1b[31mb.json"
+    (tmp_path / name).write_text("{", encoding="utf-8")
+    code, out, _ = run("lint", "--format", "github", str(tmp_path / name))
+    assert code == 1
+    assert "\x1b" not in out
+    assert "a\\x1b[31mb.json" in out
+
+
+def test_jsonl_stops_quietly_when_the_reader_does(tmp_path: Path) -> None:
+    for n in range(300):
+        (tmp_path / f"{n:03}").mkdir()
+        (tmp_path / f"{n:03}" / "codemeta.json").write_text(_codemeta(), encoding="utf-8")
+    command = [sys.executable, "-m", "citesync", "lint", "--format", "jsonl", str(tmp_path)]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:  # noqa: S603 - fixed command
+        assert proc.stdout is not None
+        assert proc.stderr is not None
+        proc.stdout.readline()
+        proc.stdout.close()
+        err = proc.stderr.read()
+    assert (proc.returncode, err) == (0, b"")
 
 
 @pytest.mark.parametrize("fmt", ["github", "sarif"])

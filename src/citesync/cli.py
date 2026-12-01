@@ -411,30 +411,42 @@ def _run(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def _lint_names(args: argparse.Namespace) -> list[str]:
+    """The paths on the command line and in ``--files-from``, or ``.`` when there are neither."""
+    names = [*args.paths]
+    if args.files_from:
+        try:
+            data = sys.stdin.buffer.read() if args.files_from == "-" else Path(args.files_from).read_bytes()
+        except OSError as err:
+            msg = f"{args.files_from}: cannot read the list of paths ({err})"
+            raise CheckError(msg) from err
+        # Bytes, so a name that isn't UTF-8 reaches lint as the file system spells it. "\n" alone: splitlines
+        # also splits at U+2028 and the like, which a file name may hold. Only an empty line is skipped.
+        names += [os.fsdecode(line.removesuffix(b"\r")) for line in data.split(b"\n") if line.strip(b"\r")]
+    elif not names:
+        names = ["."]
+    return names
+
+
 def _lint(args: argparse.Namespace) -> int:
     """Lint each file in ``args.paths`` and ``--files-from``; exit 1 on any error finding."""
     from citesync.lint import lint  # noqa: PLC0415
 
-    names = [*args.paths]
-    if args.files_from:
-        try:
-            text = sys.stdin.read() if args.files_from == "-" else Path(args.files_from).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as err:
-            msg = f"{args.files_from}: cannot read the list of paths ({err})"
-            raise CheckError(msg) from err
-        # "\n" alone: splitlines also splits at U+2028 and the like, which a file name may hold. Reading
-        # in text mode has already turned "\r\n" into "\n". Only an empty line is skipped.
-        names += [line for line in text.split("\n") if line]
-    elif not names:
-        names = ["."]
+    names = _lint_names(args)
     failed, files, findings = False, 0, []
     for path, found in lint(names):
         failed = failed or any(f.severity == "error" for f in found)
         files += 1
         if args.format == "jsonl":  # one line per file, so memory stays flat over any number of files
-            print(json.dumps({"file": path, "findings": [f.as_dict() for f in found]}), flush=True)
+            try:
+                print(json.dumps({"file": path, "findings": [f.as_dict() for f in found]}), flush=True)
+            except BrokenPipeError:  # the reader stopped early ("| head -1"): stop quietly, as cat does
+                os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+                return 1 if failed else 0
         else:
             findings += found
+    if not files and not args.quiet:
+        print("citesync: warning: no codemeta.json file found to lint", file=sys.stderr)
     if args.format != "jsonl":
         args.root = git_top(Path.cwd()) or Path.cwd()
         if args.format in {"github", "sarif"}:  # code scanning places a file by its path in the repo
@@ -668,7 +680,7 @@ def _report(findings: list[Finding], files: int, args: argparse.Namespace, fixed
     total = _total(counts, files, args.command, fixed)
     if args.format == "github":
         for f in findings:
-            where = f"file={_escape(prefix + f.file, property_=True)}," if f.file else ""
+            where = f"file={_escape(_printable(prefix + f.file), property_=True)}," if f.file else ""
             where += f"line={f.line},col={f.column}," if f.line else ""
             message = _escape(f"{_printable(f.text)}\nhelp: {RULES[f.rule].help}")
             print(f"::{_GITHUB_LEVEL[f.severity]} {where}title=citesync {f.rule}::{message}")

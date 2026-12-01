@@ -38,7 +38,8 @@ def _files(arg: str) -> Iterator[tuple[str, OSError | None]]:
 def _under(top: str) -> Iterator[tuple[str, OSError | None]]:
     """Each codemeta.json under ``top``, in name order, or ``top`` with the error that stopped its listing.
 
-    Entry types come from the directory listing, so there is no stat per entry. Symlinked directories aren't followed.
+    Entry types come from the directory listing, so there is no stat per entry. Symlinks aren't followed: one
+    could point outside the corpus, and the findings would print that file's keys.
     """
     try:
         with os.scandir(top) as listing:
@@ -47,7 +48,7 @@ def _under(top: str) -> Iterator[tuple[str, OSError | None]]:
         yield top, err
         return
     for entry in entries:
-        if entry.name == "codemeta.json" and not entry.is_dir(follow_symlinks=False):
+        if entry.name == "codemeta.json" and entry.is_file(follow_symlinks=False):
             yield Path(entry.path).as_posix(), None
         elif entry.is_dir(follow_symlinks=False) and not entry.name.startswith("."):
             yield from _under(entry.path)
