@@ -148,6 +148,7 @@ also_copy = [
     ".github",
     "just",
     "GOVERNANCE.md",
+    "PRODUCT.md",
     "LICENSE",
     "committed.toml",
     ".pre-commit-config.yaml",
