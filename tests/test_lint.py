@@ -342,39 +342,54 @@ def test_files_from_reads_any_file_name_and_crlf(
     assert (code, json.loads(out)["summary"]["files"]) == (0, 2)
 
 
-@pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
-def test_a_symlinked_codemeta_json_in_a_directory_is_not_followed(tmp_path: Path, run: "Run") -> None:
-    """It could point outside the corpus, and its keys would be printed as findings."""
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks and FIFOs")
+def test_a_walked_codemeta_json_that_is_not_a_file_is_unreadable(tmp_path: Path, run: "Run") -> None:
+    """A symlink could point outside the corpus, so it is reported, not followed; a FIFO would block the read."""
     (tmp_path / "outside.json").write_text('{"secret_key_name": 1}', encoding="utf-8")
-    (tmp_path / "corpus").mkdir()
-    (tmp_path / "corpus" / "codemeta.json").symlink_to(tmp_path / "outside.json")
-    code, out, err = run("lint", "--json", str(tmp_path / "corpus"))
-    assert (code, json.loads(out)["summary"]["files"]) == (0, 0)
+    for name in ("link", "fifo"):
+        (tmp_path / "corpus" / name).mkdir(parents=True)
+    (tmp_path / "corpus" / "link" / "codemeta.json").symlink_to(tmp_path / "outside.json")
+    os.mkfifo(tmp_path / "corpus" / "fifo" / "codemeta.json")
+    code, out, _ = run("lint", "--json", str(tmp_path / "corpus"))
+    assert code == 1
     assert "secret_key_name" not in out
+    found = sorted((Path(f["file"]).parent.name, f["rule"], f["message"]) for f in json.loads(out)["findings"])
+    assert found == [
+        ("fifo", "unreadable", "not a regular file"),
+        ("link", "unreadable", "a symlink, not followed in a directory"),
+    ]
+
+
+def test_an_empty_directory_says_so(tmp_path: Path, run: "Run") -> None:
+    code, _, err = run("lint", str(tmp_path))
+    assert code == 0
     assert "no codemeta.json file found" in err
 
 
-def test_a_control_character_in_a_file_name_is_escaped_for_github(tmp_path: Path, run: "Run") -> None:
-    name = "a\x1b[31mb.json"
+@pytest.mark.skipif(os.name != "posix", reason="needs control characters in file names")
+def test_a_file_name_is_escaped_for_github(tmp_path: Path, run: "Run") -> None:
+    """ESC is written out; a newline stays a percent escape, which GitHub decodes back to the real path."""
+    name = "a\x1b[31m\nb.json"
     (tmp_path / name).write_text("{", encoding="utf-8")
     code, out, _ = run("lint", "--format", "github", str(tmp_path / name))
     assert code == 1
     assert "\x1b" not in out
-    assert "a\\x1b[31mb.json" in out
+    assert "a\\x1b[31m%0Ab.json" in out
 
 
-def test_jsonl_stops_quietly_when_the_reader_does(tmp_path: Path) -> None:
-    for n in range(300):
-        (tmp_path / f"{n:03}").mkdir()
-        (tmp_path / f"{n:03}" / "codemeta.json").write_text(_codemeta(), encoding="utf-8")
-    command = [sys.executable, "-m", "citesync", "lint", "--format", "jsonl", str(tmp_path)]
+@pytest.mark.parametrize("fmt", ["text", "json", "github", "sarif", "jsonl"])
+def test_lint_stops_quietly_when_the_reader_does(tmp_path: Path, fmt: str) -> None:
+    for n in range(3000):
+        (tmp_path / f"{n:04}").mkdir()
+        (tmp_path / f"{n:04}" / "codemeta.json").write_text('{"x": 1}', encoding="utf-8")
+    command = [sys.executable, "-m", "citesync", "lint", "--format", fmt, str(tmp_path)]
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:  # noqa: S603 - fixed command
         assert proc.stdout is not None
         assert proc.stderr is not None
         proc.stdout.readline()
         proc.stdout.close()
         err = proc.stderr.read()
-    assert (proc.returncode, err) == (0, b"")
+    assert (proc.returncode, err) == (1, b"")
 
 
 @pytest.mark.parametrize("fmt", ["github", "sarif"])

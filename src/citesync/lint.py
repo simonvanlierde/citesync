@@ -17,10 +17,10 @@ def lint(args: Iterable[str]) -> Iterator[tuple[str, list[Finding]]]:
     """
     seen = set()
     for arg in args:
-        for path, error in _files(arg):
+        for path, problem in _files(arg):
             name = shown(path)
-            if error is not None:
-                yield name, [Finding(name, None, "unreadable", f"cannot list: {error.strerror}")]
+            if problem is not None:
+                yield name, [Finding(name, None, "unreadable", problem)]
             elif (key := _key(path)) not in seen:
                 seen.add(key)
                 yield name, lint_file(path)
@@ -31,25 +31,27 @@ def _key(path: str) -> str:
     return path if ".." in path else os.path.normpath(path)
 
 
-def _files(arg: str) -> Iterator[tuple[str, OSError | None]]:
+def _files(arg: str) -> Iterator[tuple[str, str | None]]:
     yield from _under(arg) if Path(arg).is_dir() else [(arg, None)]
 
 
-def _under(top: str) -> Iterator[tuple[str, OSError | None]]:
-    """Each codemeta.json under ``top``, in name order, or ``top`` with the error that stopped its listing.
+def _under(top: str) -> Iterator[tuple[str, str | None]]:
+    """Each codemeta.json under ``top`` in name order, with what stops it being read, if anything.
 
-    Entry types come from the directory listing, so there is no stat per entry. Symlinks aren't followed: one
-    could point outside the corpus, and the findings would print that file's keys.
+    Entry types come from the directory listing, so there is no stat per entry. A symlink isn't followed: it
+    could point outside the corpus, and the findings would print that file's keys. It is still reported.
     """
     try:
         with os.scandir(top) as listing:
             entries = sorted(listing, key=lambda e: e.name)
     except OSError as err:
-        yield top, err
+        yield top, f"cannot list: {err.strerror}"
         return
     for entry in entries:
-        if entry.name == "codemeta.json" and entry.is_file(follow_symlinks=False):
-            yield Path(entry.path).as_posix(), None
+        if entry.name == "codemeta.json" and entry.is_symlink():
+            yield Path(entry.path).as_posix(), "a symlink, not followed in a directory"
+        elif entry.name == "codemeta.json" and not entry.is_dir(follow_symlinks=False):
+            yield Path(entry.path).as_posix(), None  # lint_file reports a FIFO or device as not a regular file
         elif entry.is_dir(follow_symlinks=False) and not entry.name.startswith("."):
             yield from _under(entry.path)
 

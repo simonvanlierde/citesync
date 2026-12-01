@@ -335,6 +335,10 @@ def main(argv: list[str] | None = None) -> int:
         return _failed(message, EXIT_COULD_NOT_RUN, as_json=as_json)
     except KeyboardInterrupt:
         return _failed("interrupted", EXIT_INTERRUPTED, as_json=as_json)
+    except BrokenPipeError:
+        # The reader stopped early ("| head -1"). Stop quietly, as cat does; the exit flush must not fail again.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
     except Exception as err:  # noqa: BLE001 - a crash is "couldn't check", never exit 1 ("they disagree")
         where = f"{args.root}: " if getattr(args, "root", None) else ""
         message = f"{where}unexpected error: {type(err).__name__}: {err}"
@@ -417,12 +421,12 @@ def _lint_names(args: argparse.Namespace) -> list[str]:
     if args.files_from:
         try:
             data = sys.stdin.buffer.read() if args.files_from == "-" else Path(args.files_from).read_bytes()
-        except OSError as err:
+            # Bytes, so a name that isn't UTF-8 reaches lint as the file system spells it. "\n" alone: splitlines
+            # also splits at U+2028 and the like, which a file name may hold. Only an empty line is skipped.
+            names += [os.fsdecode(line.removesuffix(b"\r")) for line in data.split(b"\n") if line.strip(b"\r")]
+        except (OSError, UnicodeDecodeError) as err:  # Windows decodes file names strictly
             msg = f"{args.files_from}: cannot read the list of paths ({err})"
             raise CheckError(msg) from err
-        # Bytes, so a name that isn't UTF-8 reaches lint as the file system spells it. "\n" alone: splitlines
-        # also splits at U+2028 and the like, which a file name may hold. Only an empty line is skipped.
-        names += [os.fsdecode(line.removesuffix(b"\r")) for line in data.split(b"\n") if line.strip(b"\r")]
     elif not names:
         names = ["."]
     return names
@@ -438,11 +442,7 @@ def _lint(args: argparse.Namespace) -> int:
         failed = failed or any(f.severity == "error" for f in found)
         files += 1
         if args.format == "jsonl":  # one line per file, so memory stays flat over any number of files
-            try:
-                print(json.dumps({"file": path, "findings": [f.as_dict() for f in found]}), flush=True)
-            except BrokenPipeError:  # the reader stopped early ("| head -1"): stop quietly, as cat does
-                os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
-                return 1 if failed else 0
+            print(json.dumps({"file": path, "findings": [f.as_dict() for f in found]}), flush=True)
         else:
             findings += found
     if not files and not args.quiet:
@@ -680,7 +680,7 @@ def _report(findings: list[Finding], files: int, args: argparse.Namespace, fixed
     total = _total(counts, files, args.command, fixed)
     if args.format == "github":
         for f in findings:
-            where = f"file={_escape(_printable(prefix + f.file), property_=True)}," if f.file else ""
+            where = f"file={_escape(_printable(prefix + f.file, keep='\r\n'), property_=True)}," if f.file else ""
             where += f"line={f.line},col={f.column}," if f.line else ""
             message = _escape(f"{_printable(f.text)}\nhelp: {RULES[f.rule].help}")
             print(f"::{_GITHUB_LEVEL[f.severity]} {where}title=citesync {f.rule}::{message}")
@@ -808,9 +808,9 @@ def _rules(args: argparse.Namespace) -> int:
     return 0
 
 
-def _printable(text: str) -> str:
-    r"""``text`` with each control character written as ``\xNN``."""
-    return _CONTROL.sub(lambda m: f"\\x{ord(m[0]):02x}", text)
+def _printable(text: str, keep: str = "") -> str:
+    r"""``text`` with each control character but those in ``keep`` written as ``\xNN``."""
+    return _CONTROL.sub(lambda m: m[0] if m[0] in keep else f"\\x{ord(m[0]):02x}", text)
 
 
 def _escape(text: str, *, property_: bool = False) -> str:
