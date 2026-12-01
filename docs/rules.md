@@ -202,7 +202,7 @@ To fix: Run `citesync write`; for an export that can't be made, set the missing 
 
 citesync could not read the file. Severity: error.
 
-The file could not be opened or parsed, is not UTF-8, or points outside the repo root through a symlink. Or its content has a shape its format doesn't allow, or a format version citesync doesn't read: CFF other than 1.2.0, or a codemeta.json whose `@context` is not CodeMeta. The finding gives the parser's message, with a line and column when the parser reports them. The other files are still checked against each other. When the source is unreadable, each field it has a place for is `not-checked`. This rule can't be ignored.
+The file could not be opened or parsed, is not UTF-8, or points outside the repo root through a symlink. Or its content has a shape its format doesn't allow, or a format version citesync doesn't read: CFF other than 1.2.0, or a codemeta.json whose `@context` is not CodeMeta. The finding gives the parser's message, with a line and column when the parser reports them. The other files are still checked against each other. When the source is unreadable, each field it has a place for is `not-checked`. This rule can't be ignored. `citesync lint` also gives it for a path that isn't a regular file and for a directory it can't list.
 
 To fix: Fix the file so its parser accepts it.
 

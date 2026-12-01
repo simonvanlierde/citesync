@@ -2,6 +2,8 @@
 
 `citesync check` compares eleven fields with one file, the source (CITATION.cff by default): title/name, version, authors and contributors with ORCID, licence, DOI, Software Heritage identifier (SWHID), repository URL, description, keywords and release date. When the source doesn't hold a field (pyproject.toml has no DOI), the other files that hold it must agree with each other.
 
+To check many codemeta.json files on their own, with no source, see [Lint many files](#lint-many-files).
+
 To compare an actual wheel and source distribution before publishing, follow the [release metadata check](release-metadata.md).
 
 ## Options
@@ -84,3 +86,22 @@ Set [`required-fields`](config.md#require-values-in-selected-files) to fail chec
 The check uses CodeMeta terms and the pinned format mapping. It reports missing values even when the source also lacks them.
 By default, check allows omissions and write preserves them.
 Set [`fill-missing`](write.md#fill-missing-fields) to let write copy selected missing values from the source.
+
+## Lint many files
+
+`citesync lint` runs the per-file CodeMeta rules of `check` on many `codemeta.json` files, offline. It needs no source file and no config. The rules are `unknown-term`, `foreign-term`, `role-dangling` and `unreadable`. It compares nothing across files and takes no `ignore` list. Only an `unreadable` finding has a line and column, where the JSON parser gives one.
+
+```sh
+citesync lint                            # every codemeta.json under .
+citesync lint corpus/ extra/1234.json    # directories are walked; a file is read as CodeMeta whatever its name
+find corpus -name '*.json' | citesync lint --files-from -
+citesync lint corpus --format jsonl      # one JSON object per file, as it goes
+```
+
+A directory is walked for files named `codemeta.json`. Hidden directories are skipped, and a symlinked directory isn't followed. A path named twice is linted once. `--files-from FILE` reads one path per line, taken as written, spaces included, and `-` reads stdin. Use it when a shell glob is too long. With `--files-from` and no other path, an empty list lints nothing.
+
+One bad file doesn't stop the batch. These get an `unreadable` finding, so the run exits 1: a path that doesn't exist or isn't a regular file, a directory lint can't list, and a file that isn't valid JSON, isn't UTF-8, or whose `@context` isn't CodeMeta. A CodeMeta 2.0 file is read, but its terms aren't checked. A file name that isn't valid UTF-8 is printed with `\xNN` escapes.
+
+`--format` takes `text`, `json`, `github`, `sarif` or `jsonl`, and `--json` works too. `--color` and `-q` act as in `check`. The exit codes are the same as in `check`: 0 for no error finding, 1 for an error finding, 2 for a usage error, 3 when lint can't run, such as with an unreadable `--files-from` list. With `jsonl`, each line is `{"file": "...", "findings": [...]}`, and the findings are the objects of the [JSON format](output.md#json). It has no summary line: the exit code says whether any error was found, and a run that can't finish prints its error on stderr as text. `github` and `sarif` give each path relative to the git repository, as code scanning expects. With `sarif` and more than 25,000 results, lint prints a note on stderr, unless `-q`: GitHub code scanning keeps only 25,000 results per run.
+
+`just bench-lint` times a generated corpus of 10,000 files, then one file. The [decision](decisions/0008-lint-codemeta-offline.md) gives the budget: 3 s for the corpus and 70 ms for one file, on one core, and the reasons for the design.

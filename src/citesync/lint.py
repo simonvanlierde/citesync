@@ -1,0 +1,67 @@
+"""``citesync lint``: the rules that read one codemeta.json alone, over many files, with no source or config."""
+
+import os
+from collections.abc import Iterable, Iterator
+from pathlib import Path
+
+from citesync.check import Finding
+from citesync.errors import UnreadableError
+from citesync.formats import codemeta_rules, detect_version, parse_data, read_text
+
+
+def lint(args: Iterable[str]) -> Iterator[tuple[str, list[Finding]]]:
+    """(file, findings) for each file in ``args``, and each codemeta.json under a directory there.
+
+    Hidden directories are skipped, and a path named twice is linted once. A directory that
+    can't be listed gives an ``unreadable`` finding of its own, so a corpus never looks clean by accident.
+    """
+    seen = set()
+    for arg in args:
+        for path, error in _files(arg):
+            name = shown(path)
+            if error is not None:
+                yield name, [Finding(name, None, "unreadable", f"cannot list: {error.strerror}")]
+            elif (key := os.path.normpath(path)) not in seen:
+                seen.add(key)
+                yield name, lint_file(path)
+
+
+def _files(arg: str) -> Iterator[tuple[str, OSError | None]]:
+    yield from _under(arg) if Path(arg).is_dir() else [(arg, None)]
+
+
+def _under(top: str) -> Iterator[tuple[str, OSError | None]]:
+    """Each codemeta.json under ``top``, in name order, or ``top`` with the error that stopped its listing.
+
+    Entry types come from the directory listing, so there is no stat per entry. Symlinked directories aren't followed.
+    """
+    try:
+        with os.scandir(top) as listing:
+            entries = sorted(listing, key=lambda e: e.name)
+    except OSError as err:
+        yield top, err
+        return
+    for entry in entries:
+        if entry.name == "codemeta.json" and not entry.is_dir(follow_symlinks=False):
+            yield Path(entry.path).as_posix(), None
+        elif entry.is_dir(follow_symlinks=False) and not entry.name.startswith("."):
+            yield from _under(entry.path)
+
+
+def shown(path: str) -> str:
+    r"""``path`` as printable UTF-8: a byte the file system name doesn't decode becomes ``\xNN``."""
+    return os.fsencode(path).decode(errors="backslashreplace")
+
+
+def lint_file(path: str) -> list[Finding]:
+    """The findings for the codemeta.json at ``path``, read as CodeMeta whatever its name.
+
+    A file that can't be read, parsed or used gives one ``unreadable`` finding instead.
+    """
+    name = shown(path)
+    try:
+        data = parse_data(read_text(Path(path), name), Path("codemeta.json"), name)  # the name picks the JSON parser
+        found = codemeta_rules(data, detect_version("codemeta", data, name) or "", name)
+    except UnreadableError as err:
+        return [Finding(err.path, None, "unreadable", err.message, err.line, err.column)]
+    return [Finding(name, key, rule, message) for key, rule, message in found]

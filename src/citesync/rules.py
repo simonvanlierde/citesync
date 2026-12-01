@@ -253,7 +253,8 @@ RULES = {
         " other than 1.2.0, or a codemeta.json whose `@context` is not CodeMeta. The finding gives the parser's"
         " message, with a line and column when the parser reports them. The other files are still checked"
         " against each other. When the source is unreadable, each field it has a place for is `not-checked`."
-        " This rule can't be ignored.",
+        " This rule can't be ignored. `citesync lint` also gives it for a path that isn't a regular file and for a"
+        " directory it can't list.",
     ),
     "manifest-skipped": Rule(
         "info",

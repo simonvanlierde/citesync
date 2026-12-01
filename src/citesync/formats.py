@@ -9,7 +9,9 @@ parse their syntax into the format's own shape, which the format's rows then rea
 
 import functools
 import json
+import os
 import re
+import stat
 import tomllib
 import unicodedata
 from collections.abc import Iterable, Iterator
@@ -146,9 +148,8 @@ class Doc:
         release: False for a manifest that isn't released: a pyproject.toml with no
             ``[build-system]``, a private package.json.
         readable: False for a file citesync couldn't read, whose record is empty.
-        dangling_roles: For codemeta.json, (list, ORCID) for each Role whose person isn't listed.
         import_notes: (term, message) for distribution values omitted during import.
-        stray_terms: For codemeta.json, (key path, rule id, message) for each key its CodeMeta context doesn't define.
+        file_rules: For codemeta.json, (key path, rule id, message) from :func:`codemeta_rules`.
         unusable: The export-only terms the file holds a value for that citesync can't decode.
         zenodo_gaps: For a CITATION.cff with no .zenodo.json beside it, (key, rule id) for each
             key Zenodo refuses or drops when it archives a release.
@@ -162,10 +163,9 @@ class Doc:
     version: str | None
     release: bool
     readable: bool = True
-    dangling_roles: tuple[tuple[str, str], ...] = ()
     zenodo_gaps: tuple[tuple[str, str], ...] = ()
     import_notes: tuple[tuple[str, str], ...] = ()
-    stray_terms: tuple[tuple[str, str, str], ...] = ()
+    file_rules: tuple[tuple[str, str, str], ...] = ()
     unusable: tuple[str, ...] = ()
     is_dataset: bool = False
     roles: int = 0
@@ -214,16 +214,17 @@ def read_doc(
         raise UnreadableError(rel, "resolves outside the repo root")
     data = load(root / rel, rel, mapping=mapping)
     is_dataset = fmt == "codemeta" and codemeta_is_dataset(data)
-    version = _detect_version(fmt, data, rel)
+    version = detect_version(fmt, data, rel)
     release = _is_release(fmt, data)
-    stray = stray_terms(data, version) if fmt == "codemeta" and version else ()
-    record, dangling, roles, unusable = {}, (), 0, []
+    record, file_rules, roles, unusable = {}, (), 0, []
     no_zenodo = not (root / rel).with_name(".zenodo.json").is_file()
     gaps = zenodo_gaps(data) if fmt == CITATION_FILES["CITATION.cff"] and no_zenodo else ()
     try:
+        if fmt == "codemeta" and version:
+            file_rules = codemeta_rules(data, version, rel)
         data = _adapt(fmt, data, root, rel, mapping)
         if fmt == "codemeta":
-            dangling, roles = dangling_roles(data), len(role_entries(data))
+            roles = len(role_entries(data))
         for term in TERMS + EXPORT_TERMS:
             path = mapping[fmt, term]
             if path is None:
@@ -244,9 +245,8 @@ def read_doc(
         slots(fmt, mapping),
         version,
         release,
-        dangling_roles=dangling,
         roles=roles,
-        stray_terms=stray,
+        file_rules=file_rules,
         zenodo_gaps=gaps,
         import_notes=(
             tuple(data.get("_import_notes", ())) if fmt in IMPORTED and fmt not in {"composer", "maven"} else ()
@@ -353,6 +353,27 @@ _CODEMETA_TYPES = frozenset(
         "WebApplication",
     }
 )
+
+
+def codemeta_rules(data: dict[str, Any], version: str, rel: str) -> tuple[tuple[str, str, str], ...]:
+    """(key path, rule id, message) for the rules that read one codemeta.json alone, which check and lint share.
+
+    These are ``unknown-term`` and ``foreign-term`` (:func:`stray_terms`), and ``role-dangling``
+    (:func:`dangling_roles`).
+
+    Raises:
+        UnreadableError: when ``data``, the file ``rel``, nests too deeply for the walk.
+    """
+    try:
+        terms = stray_terms(data, version)
+    except RecursionError as err:  # json.loads takes deeper nesting than the term walk
+        raise UnreadableError(rel, "metadata is nested too deeply") from err
+    dangling = dangling_roles(data)
+    roles = []
+    for key in dict.fromkeys(k for k, _ in dangling):
+        orcids = ", ".join(orcid for k, orcid in dangling if k == key)
+        roles.append((key, "role-dangling", f"a Role points at {orcids}, which no Person in author or contributor has"))
+    return (*terms, *roles)
 
 
 def stray_terms(data: dict[str, Any], version: str) -> tuple[tuple[str, str, str], ...]:
@@ -478,13 +499,12 @@ def load(path: Path, rel: str, *, mapping: Mapping | None = None) -> dict[str, A
         UnreadableError: when it can't be read or parsed, or its top level isn't a mapping.
     """
     try:
-        if path.name in IMPORTS and path.stat().st_size > 1_000_000:
-            raise UnreadableError(rel, "use a metadata file smaller than 1 MB")
-        text = path.read_text(encoding="utf-8")
+        too_big = path.name in IMPORTS and path.stat().st_size > 1_000_000
     except OSError as err:
         raise UnreadableError(rel, f"cannot read: {err.strerror}") from err
-    except UnicodeDecodeError as err:
-        raise UnreadableError(rel, f"not UTF-8 at byte {err.start}") from err
+    if too_big:
+        raise UnreadableError(rel, "use a metadata file smaller than 1 MB")
+    text = read_text(path, rel)
     _refuse_bom(text, path, rel)
     if path.name == "pom.xml":
         from citesync.maven import parse  # noqa: PLC0415 - import-only adapter
@@ -498,6 +518,26 @@ def load(path: Path, rel: str, *, mapping: Mapping | None = None) -> dict[str, A
 
         return parse_import(text, rel)
     return parse_data(text, path, rel)
+
+
+def read_text(path: Path, rel: str) -> str:
+    """The UTF-8 text at ``path``, named ``rel`` in errors.
+
+    Raises:
+        UnreadableError: when it can't be read, isn't a regular file or isn't UTF-8.
+    """
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))  # a plain open of a FIFO blocks
+        with open(fd, encoding="utf-8") as file:  # noqa: PTH123 - Path.open can't take the descriptor
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise UnreadableError(rel, "not a regular file")
+            return file.read()
+    except OSError as err:
+        raise UnreadableError(rel, f"cannot read: {err.strerror}") from err
+    except UnicodeDecodeError as err:
+        raise UnreadableError(rel, f"not UTF-8 at byte {err.start}") from err
+    except ValueError as err:  # a NUL byte in the path
+        raise UnreadableError(rel, f"cannot read: {err}") from err
 
 
 def _refuse_bom(text: str, path: Path, rel: str) -> None:
@@ -564,7 +604,12 @@ def codemeta_version(context: object) -> str | None:
     return None
 
 
-def _detect_version(fmt: str, data: dict[str, Any], rel: str) -> str | None:
+def detect_version(fmt: str, data: dict[str, Any], rel: str) -> str | None:
+    """The CodeMeta or CFF version of ``data``, or None for other formats.
+
+    Raises:
+        UnreadableError: when it names no version citesync reads.
+    """
     if fmt == "codemeta":
         version = codemeta_version(data.get("@context"))
         if "@context" not in data:

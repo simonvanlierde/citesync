@@ -18,10 +18,10 @@ from citesync.errors import CheckError
 from citesync.formats import (
     Person,
     _adapt,
-    _detect_version,
     _read_term,
     codemeta_is_dataset,
     codemeta_type_key,
+    detect_version,
     parse_data,
     person,
 )
@@ -422,7 +422,7 @@ def _repo_record(
         except UnicodeDecodeError as err:
             msg = f"{source}: citation metadata is not UTF-8"
             raise CheckError(msg) from err
-    _detect_version(fmt, data, source)
+    detect_version(fmt, data, source)
     return data, _record(fmt, _adapt(fmt, data, Path(), path, mapping), mapping)
 
 

@@ -2,7 +2,7 @@
 
 The [citation lookup guide](cite.md) describes the JSON report for `citesync cite`.
 
-`citesync check` and `citesync write` print text by default, as [check.md](check.md#findings-and-exit-codes) shows. The exit codes are the same for every format. `citesync config`, `init`, `explain` and `rules` take `--json` too.
+`citesync check`, `citesync lint` and `citesync write` print text by default, as [check.md](check.md#findings-and-exit-codes) shows. The exit codes are the same for every format. `citesync config`, `init`, `explain` and `rules` take `--json` too.
 
 ## JSON
 
@@ -61,6 +61,10 @@ Findings are sorted by file, rule and field. `line` and `column` count from 1. F
 ## GitHub
 
 `--format github` writes one workflow annotation per finding, at the finding's line and column when it has them, titled `citesync <rule>`, with a `help:` line under the message. A last notice counts them all, because GitHub shows only the first ten of each level.
+
+## JSON Lines
+
+`citesync lint --format jsonl` prints one object per file as it goes: `{"file": "...", "findings": [...]}`. The findings are the same objects as in the JSON format. It keeps memory flat on a large corpus.
 
 ## SARIF
 
