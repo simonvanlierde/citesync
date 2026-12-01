@@ -407,10 +407,14 @@ def _walk(
 @functools.cache  # a key repeated in each of many list items is looked up once
 def _stray(key: str, version: str, terms: frozenset[str], *, foreign: bool) -> tuple[str, str] | None:
     """(rule id, message) for a key ``terms`` lacks, or None for one under CodeMeta's own prefixes."""
-    prefix, colon, _ = key.partition(":")
-    # shortcut: any key under these prefixes passes, codemeta:typo too; check them against schema.org if one turns up
-    if colon and prefix in {"schema", "codemeta"}:
+    prefix, colon, rest = key.partition(":")
+    # NOTE: citesync has no schema.org term list, so any schema: key passes
+    if colon and prefix == "schema":
         return None
+    if colon and prefix == "codemeta":
+        if rest in terms:
+            return None
+        colon, key = "", rest
     message = f"not a CodeMeta {version} term"
     if colon or foreign:
         return "foreign-term", f"{message}; from another context"

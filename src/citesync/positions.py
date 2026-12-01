@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 Keys = dict[tuple[str, ...], tuple[int, int]]
 
 _TOML_KEY = re.compile(r"""[A-Za-z0-9_-]+|"(?:[^"\\]|\\.)*"|'[^']*'""")
+_TOML_TOKEN = re.compile(r"""#.*|"(?:[^"\\]|\\.)*"|'[^']*'|[][{}]""")
 
 
 def place(root: Path, docs: list[Doc], found: Iterable["Finding"], mapping: Mapping) -> set["Finding"]:
@@ -144,22 +145,25 @@ def _yaml_keys(text: str) -> Keys:
 def _toml_keys(text: str) -> Keys:
     """A line scan of the keys and table headers: tomllib keeps no positions, and tomlkit costs 10 ms to import.
 
-    shortcut: a key inside a multi-line array of inline tables isn't seen, and an array's last ``["a"]`` with no
-    comma reads as a header; findings stop at the array's key anyway.
+    The lines of a value that spans lines are skipped, so the keys inside an array or inline table aren't recorded;
+    findings stop at the value's key anyway.
     """
     keys: Keys = {}
     table: tuple[str, ...] = ()
     closing = None  # the quotes that end the multi-line string the scan is in
+    depth = 0  # the brackets and braces still open from a value on an earlier line
     for n, line in enumerate(text.splitlines(), 1):
         if closing:
             closing = None if closing in line else closing
+            continue
+        if depth > 0:  # a stray closing bracket in a malformed file must not stop the scan
+            depth += _nesting(line)
             continue
         body = line.lstrip(" \t")
         if body.startswith("["):
             bracket = "]]" if body.startswith("[[") else "]"
             found = _dotted_key(line, len(line) - len(body) + len(bracket))
-            rest = line[found[1] + len(bracket) :].lstrip(" \t") if found else ""
-            if found and line.startswith(bracket, found[1]) and rest[:1] in {"", "#"}:  # not `["a"],` in an array
+            if found and line.startswith(bracket, found[1]):
                 table = tuple(name for name, _ in found[0])
                 _record(keys, (), found[0], n)
             continue
@@ -168,7 +172,18 @@ def _toml_keys(text: str) -> Keys:
             _record(keys, table, found[0], n)
             value = line[found[1] + 1 :].lstrip()
             closing = next((q for q in ('"""', "'''") if value.startswith(q) and value.count(q) == 1), None)
+            depth = 0 if closing else _nesting(value)
     return keys
+
+
+def _nesting(text: str) -> int:
+    """The brackets and braces ``text`` opens less those it closes, outside strings and the comment."""
+    count = 0
+    for token in _TOML_TOKEN.findall(text):
+        if token.startswith("#"):
+            break
+        count += {"[": 1, "{": 1, "]": -1, "}": -1}.get(token, 0)
+    return count
 
 
 def _dotted_key(line: str, i: int) -> tuple[list[tuple[str, int]], int] | None:

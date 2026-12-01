@@ -83,6 +83,22 @@ def test_an_array_of_arrays_is_not_read_as_table_headers(tmp_path: Path) -> None
     assert ("b",) not in keys
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        '[\n  ["a"]\n]',  # the last inner array, with no comma, looks like a table header
+        '[\n  { name = "a",\n    email = "b" },\n]',  # TOML 1.1 lets an inline table span lines
+        '[\n  "[a]", # [b]\n  { name = "]" },\n]',  # brackets in strings and comments don't count
+        "1 ]",  # a stray closing bracket doesn't stop the scan
+    ],
+)
+def test_lines_inside_a_multiline_array_are_not_keys(value: str, tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(f'[project]\nmatrix = {value}\nversion = "1.0"\n', "utf-8")
+    keys = key_positions(tmp_path / "pyproject.toml")
+    assert keys[("project", "version")] == (value.count("\n") + 3, 1)
+    assert set(keys) == {("project",), ("project", "matrix"), ("project", "version")}
+
+
 def test_cargo_dotted_and_workspace_keys(tmp_path: Path) -> None:
     (tmp_path / "Cargo.toml").write_text(
         '[workspace.package]\nlicense = "MIT"\n\n[package]\nname = "x"\nversion.workspace = true\n', "utf-8"
