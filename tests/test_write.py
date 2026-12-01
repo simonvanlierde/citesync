@@ -1778,13 +1778,55 @@ def test_export_reports_the_roles_it_leaves_out(tmp_path: Path, run: "Run") -> N
 
 
 def test_write_reports_roles_left_out_of_new_files(tmp_path: Path, run: "Run") -> None:
-    """A remade export and a new dataset codemeta.json each say the roles stayed behind."""
+    """A new .zenodo.json, a remade export and a new dataset codemeta.json each say why the roles stayed behind."""
     config = 'source = "codemeta.json"\nmanifests = []\nexports = ["CITATION.bib"]\n'
-    config += 'dataset-codemeta = "dataset.codemeta.json"\n'
+    config += 'dataset-codemeta = "dataset.codemeta.json"\nfiles = ["CITATION.cff", "codemeta.json", ".zenodo.json"]\n'
     root = _synthetic(tmp_path / "repo", config)
     _with_roles(root)
+    (root / ".zenodo.json").unlink()
 
     code, out, err = run("write", "--root", str(root))
     assert (code, err) == (0, ""), out
-    for path in ("CITATION.bib", "dataset.codemeta.json"):
-        assert re.search(rf"^wrote {re.escape(path)}, leaving out roles: ", out, re.MULTILINE), out
+    assert out.splitlines()[:3] == [
+        (
+            "wrote .zenodo.json, leaving out contributor: Zenodo needs a type for each contributor, which citesync"
+            " doesn't choose; roles: the format has no field for CodeMeta contribution roles; codemeta.json keeps them"
+        ),
+        (
+            "wrote CITATION.bib, leaving out roles: the format has no field for CodeMeta contribution roles;"
+            " codemeta.json keeps them"
+        ),
+        (
+            "wrote dataset.codemeta.json, leaving out roles: a new codemeta.json gets the people, not their CodeMeta"
+            " contribution roles; the source keeps them"
+        ),
+    ]
+
+
+def test_a_new_contributor_alone_reports_the_roles_left_out(tmp_path: Path, run: "Run") -> None:
+    config = 'source = "codemeta.json"\nmanifests = []\nzenodo-contributor-type = "Other"\n'
+    root = _synthetic(tmp_path / "repo", config)
+    _with_roles(root)
+    assert run("write", "--root", str(root))[0] == 0
+    data = json.loads((root / "codemeta.json").read_text(encoding="utf-8"))
+    data["contributor"].append({"@type": "Person", "givenName": "Alan", "familyName": "Turing"})
+    (root / "codemeta.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    _, out, _ = run("write", "--root", str(root))
+    assert out.splitlines()[0] == (
+        "wrote .zenodo.json, leaving out roles: the format has no field for CodeMeta contribution roles;"
+        " codemeta.json keeps them"
+    )
+
+
+def test_rewriting_a_codemeta_json_reports_no_roles_left_out(tmp_path: Path, run: "Run") -> None:
+    """codemeta.json keeps Role objects, so changing its people leaves nothing out."""
+    config = 'source = "codemeta.json"\nmanifests = []\ndataset-codemeta = "dataset.codemeta.json"\n'
+    root = _synthetic(tmp_path / "repo", config)
+    _with_roles(root)
+    assert run("write", "--root", str(root))[0] == 0
+    dataset = root / "dataset.codemeta.json"
+    data = json.loads(dataset.read_text(encoding="utf-8"))
+    data["author"][0]["familyName"] = "Byron"
+    dataset.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    _, out, _ = run("write", "--root", str(root))
+    assert out.splitlines()[0] == "wrote dataset.codemeta.json"

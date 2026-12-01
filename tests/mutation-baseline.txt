@@ -80,9 +80,6 @@ citesync.write.x__new_cff__mutmut_68  the DOI form is picked by an "http" prefix
 citesync.write.x__new_cff__mutmut_74  a blank's text is never read: "XXXX" has no git+ or .git to keep
 citesync.write.x__new_cff__mutmut_87  blank licence text selects the same field, and an absent licence is never written
 citesync.write.x__new_cff__mutmut_88  the licence form is picked by an "http" prefix, which "XXXX" lacks as "" does
-citesync.write.x__new_cff__mutmut_145  any width past the longest line keeps every line whole
-citesync.write.x__new_cff__mutmut_146  any width past the longest line keeps every line whole
-citesync.write.x__new_cff__mutmut_147  mapping=None keeps ruamel's default of 2
 citesync.write.x__new_cff__mutmut_150  mapping's default is 2
 citesync.write.x__new_cff__mutmut_153  init writes no mapping inside a mapping, the only place this indent shows
 citesync.write.x__new_cff__mutmut_5  a new file's Doc is only encoded into, and encoding never reads its path
@@ -94,7 +91,6 @@ citesync.write.x__new_person__mutmut_48  a person with no name is rejected befor
 citesync.write.x__new_person__mutmut_50  tomlkit writes a plain dict in an array as the same inline table
 citesync.write.x__new_person__mutmut_51  tomlkit writes a plain dict in an array as the same inline table
 citesync.write.x__new_zenodo__mutmut_11  a blank string selects the output shape; its contents are not read
-citesync.write.x__new_zenodo__mutmut_135  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
 citesync.write.x__new_zenodo__mutmut_24  a blank string selects the output shape; its contents are not read
 citesync.write.x__new_zenodo__mutmut_29  a blank string selects the output shape; its contents are not read
 citesync.write.x__new_zenodo__mutmut_35  a blank string selects the output shape; its contents are not read
@@ -131,8 +127,6 @@ citesync.write.x__replace__mutmut_2  the loop sets rel before anything in it can
 citesync.write.x__replace__mutmut_3  the loop sets rel before anything in it can raise, so its start value is never read
 citesync.write.x_citation_file__mutmut_42  a new file's Doc is only encoded into, and encoding never reads its path
 citesync.write.x_citation_file__mutmut_68  a new file's Doc is only encoded into, and encoding never reads its path
-citesync.write.x_write__mutmut_275  a new file's Doc is only encoded into, and encoding never reads its path
-citesync.write.x_write__mutmut_288  a new file's Doc is only encoded into, and encoding never reads its path
 citesync.check.x_check__mutmut_54  without a dataset path, compare_term never reads dataset_doc
 citesync.write.x_write__mutmut_18  without a dataset path, neither comparison nor rewriting reads ds_source
 citesync.write.x_write__mutmut_212  without a resource type repair, no (file, @type) error exists for done to mark fixed
@@ -146,3 +140,10 @@ citesync.write.x__fill_value__mutmut_2  both filler strings lack any of the URL 
 citesync.write.x__fill_value__mutmut_22  DOI form detection case-folds the URL prefix
 citesync.write.x__fill_value__mutmut_27  both fallback strings lack any of the URL and repository style markers the codecs inspect
 citesync.codecs.x_doi_encode__mutmut_8  letters are always safe in quote(), so adding X to safe changes nothing
+citesync.write.x__new_cff__mutmut_148  any width past the longest line keeps every line whole
+citesync.write.x__new_cff__mutmut_149  any width past the longest line keeps every line whole
+citesync.write.x__new_cff__mutmut_156  a new CITATION.cff has no mapping nested in a mapping, so the mapping indent is never used
+citesync.write.x__new_codemeta__mutmut_104  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
+citesync.write.x__new_zenodo__mutmut_138  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
+citesync.write.x_write__mutmut_289  a new file's Doc is only encoded into, and encoding never reads its path
+citesync.write.x_write__mutmut_302  a new file's Doc is only encoded into, and encoding never reads its path
