@@ -29,6 +29,7 @@ nav = [
       "decisions/0005-vocabulary-blind-roles.md",
       "decisions/0006-field-conversions-from-codemeta-drift-and-codemeta-3.md",
       "decisions/0007-check-release-metadata.md",
+      "decisions/0008-lint-many-codemeta-files.md",
     ] },
     "contributing.md", "changelog.md", "roadmap.md", "accessibility.md",
   ] },

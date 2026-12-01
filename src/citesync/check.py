@@ -324,14 +324,9 @@ def findings(
         if configured and doc.readable and doc.is_citation and doc.format == "codemeta" and doc.version != configured:
             detail = f"{doc.version}, configured {configured}"
             found.add(Finding(doc.path, "@context", "context-mismatch", detail))
-        for key in dict.fromkeys(key for key, _ in doc.dangling_roles):
-            orcids = ", ".join(orcid for k, orcid in doc.dangling_roles if k == key)
-            detail = f"a Role points at {orcids}, which no Person in author or contributor has"
-            found.add(Finding(doc.path, key, "role-dangling", detail))
         for term, message in doc.import_notes:
             found.add(Finding(doc.path, term, "metadata-omitted", message))
-        for key, rule, message in doc.stray_terms:
-            found.add(Finding(doc.path, key, rule, message))
+        found.update(Finding(doc.path, key, rule, message) for key, rule, message in doc.codemeta_findings)
         for key, rule in doc.zenodo_gaps:
             found.add(Finding(doc.path, key, rule, ZENODO_GAPS[rule]))
     for term in TERMS:

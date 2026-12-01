@@ -146,9 +146,8 @@ class Doc:
         release: False for a manifest that isn't released: a pyproject.toml with no
             ``[build-system]``, a private package.json.
         readable: False for a file citesync couldn't read, whose record is empty.
-        dangling_roles: For codemeta.json, (list, ORCID) for each Role whose person isn't listed.
         import_notes: (term, message) for distribution values omitted during import.
-        stray_terms: For codemeta.json, (key path, rule id, message) for each key its CodeMeta context doesn't define.
+        codemeta_findings: For codemeta.json, (key path, rule id, message) from :func:`codemeta_rules`.
         unusable: The export-only terms the file holds a value for that citesync can't decode.
         zenodo_gaps: For a CITATION.cff with no .zenodo.json beside it, (key, rule id) for each
             key Zenodo refuses or drops when it archives a release.
@@ -162,10 +161,9 @@ class Doc:
     version: str | None
     release: bool
     readable: bool = True
-    dangling_roles: tuple[tuple[str, str], ...] = ()
     zenodo_gaps: tuple[tuple[str, str], ...] = ()
     import_notes: tuple[tuple[str, str], ...] = ()
-    stray_terms: tuple[tuple[str, str, str], ...] = ()
+    codemeta_findings: tuple[tuple[str, str, str], ...] = ()
     unusable: tuple[str, ...] = ()
     is_dataset: bool = False
     roles: int = 0
@@ -216,14 +214,13 @@ def read_doc(
     is_dataset = fmt == "codemeta" and codemeta_is_dataset(data)
     version = _detect_version(fmt, data, rel)
     release = _is_release(fmt, data)
-    stray = stray_terms(data, version) if fmt == "codemeta" and version else ()
-    record, dangling, roles, unusable = {}, (), 0, []
+    record, rules, roles, unusable = {}, (), 0, []
     no_zenodo = not (root / rel).with_name(".zenodo.json").is_file()
     gaps = zenodo_gaps(data) if fmt == CITATION_FILES["CITATION.cff"] and no_zenodo else ()
     try:
         data = _adapt(fmt, data, root, rel, mapping)
-        if fmt == "codemeta":
-            dangling, roles = dangling_roles(data), len(role_entries(data))
+        if fmt == "codemeta" and version:
+            rules, roles = codemeta_rules(data, version), len(role_entries(data))
         for term in TERMS + EXPORT_TERMS:
             path = mapping[fmt, term]
             if path is None:
@@ -244,9 +241,8 @@ def read_doc(
         slots(fmt, mapping),
         version,
         release,
-        dangling_roles=dangling,
         roles=roles,
-        stray_terms=stray,
+        codemeta_findings=rules,
         zenodo_gaps=gaps,
         import_notes=(
             tuple(data.get("_import_notes", ())) if fmt in IMPORTED and fmt not in {"composer", "maven"} else ()
@@ -353,6 +349,21 @@ _CODEMETA_TYPES = frozenset(
         "WebApplication",
     }
 )
+
+
+def codemeta_rules(data: dict[str, Any], version: str) -> tuple[tuple[str, str, str], ...]:
+    """(key path, rule id, message) for each rule a codemeta.json of CodeMeta ``version`` breaks on its own.
+
+    These need no other file, so ``check`` and ``lint`` share them: ``unknown-term``, ``foreign-term`` and
+    ``role-dangling``.
+    """
+    dangling = dangling_roles(data)
+    roles = (
+        (key, "role-dangling", f"a Role points at {orcids}, which no Person in author or contributor has")
+        for key in dict.fromkeys(key for key, _ in dangling)
+        if (orcids := ", ".join(orcid for k, orcid in dangling if k == key))
+    )
+    return (*stray_terms(data, version), *roles)
 
 
 def stray_terms(data: dict[str, Any], version: str) -> tuple[tuple[str, str, str], ...]:
