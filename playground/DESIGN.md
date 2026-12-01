@@ -1,7 +1,7 @@
 ---
 name: "citesync"
 description: "University Press / Monograph design system for software citation files and documentation."
-colors: {"ground": "#f4f1ea", "paper": "#faf8f4", "ink": "#1b1a18", "muted": "#59554d", "line": "#cbc5b8", "rule-strong": "#1b1a18", "accent": "#0f5c43", "wash": "#eaece6", "brand": "#f4f1ea", "on-brand": "#1b1a18", "brand-muted": "#59554d", "note": "#7c4a03", "note-wash": "#fcf0d5", "nav-active": "#e7e2d7", "dark-ground": "#181715", "dark-paper": "#21201d", "dark-ink": "#ece8df", "dark-muted": "#b5afa3", "dark-line": "#3d3a34", "dark-rule-strong": "#ece8df", "dark-accent": "#7fd1b0", "dark-wash": "#272925", "dark-brand": "#181715", "dark-note": "#f7d288", "dark-note-wash": "#3d2e14"}
+colors: {"ground": "#f4f1ea", "paper": "#faf8f4", "ink": "#1b1a18", "muted": "#59554d", "line": "#cbc5b8", "control": "#8a8478", "rule-strong": "#1b1a18", "accent": "#0f5c43", "wash": "#eaece6", "brand": "#f4f1ea", "on-brand": "#1b1a18", "brand-muted": "#59554d", "note": "#7c4a03", "note-wash": "#fcf0d5", "nav-active": "#e7e2d7", "dark-ground": "#181715", "dark-paper": "#21201d", "dark-ink": "#ece8df", "dark-muted": "#b5afa3", "dark-line": "#3d3a34", "dark-control": "#7d786c", "dark-rule-strong": "#ece8df", "dark-accent": "#7fd1b0", "dark-wash": "#272925", "dark-brand": "#181715", "dark-on-brand": "#ece8df", "dark-brand-muted": "#b5afa3", "dark-nav-active": "#2a2824", "dark-note": "#f7d288", "dark-note-wash": "#3d2e14"}
 typography: {"display": {"fontFamily": "\"Newsreader\", Georgia, serif", "fontSize": "32px", "fontWeight": 400, "lineHeight": 1.2, "letterSpacing": "-.015em"}, "headline": {"fontFamily": "IBM Plex Sans, Arial, sans-serif", "fontSize": "24px", "fontWeight": 600, "lineHeight": 1.25}, "title": {"fontFamily": "IBM Plex Sans, Arial, sans-serif", "fontSize": "18px", "fontWeight": 600, "lineHeight": 1.25}, "body": {"fontFamily": "IBM Plex Sans, Arial, sans-serif", "fontSize": "16px", "fontWeight": 400, "lineHeight": 1.55}, "reading": {"fontFamily": "IBM Plex Sans, Arial, sans-serif", "fontSize": "17px", "fontWeight": 400, "lineHeight": 1.7}, "label": {"fontFamily": "IBM Plex Sans, Arial, sans-serif", "fontSize": "14px", "fontWeight": 500, "lineHeight": 1.55}, "code": {"fontFamily": "\"IBM Plex Mono\", ui-monospace, \"Cascadia Code\", monospace", "fontSize": "14px", "fontWeight": 400, "lineHeight": 1.7}}
 rounded: {"control": "2px", "panel": "2px"}
 spacing: {"space-1": "4px", "space-2": "8px", "space-3": "12px", "space-4": "16px", "space-6": "24px", "space-8": "32px"}
@@ -29,13 +29,13 @@ Layout and component notes describe the current implementation. Preserve product
 
 ## Colors
 
-The frontmatter records the stylesheet's light palette and its dark replacements. Names without a `dark-` prefix describe light mode. Match each dark replacement to its unprefixed role. The unchanged on-brand and brand-muted colors apply in both themes.
+The frontmatter records the stylesheet's light palette and its dark replacements. Names without a `dark-` prefix describe light mode. Match each dark replacement to its unprefixed role.
 
 ### Primary
 
-- **Brand green** (`brand`): masthead background; use `on-brand` for its title and `brand-muted` for supporting text.
+- **Masthead paper** (`brand`): masthead background; use `on-brand` for its title and `brand-muted` for supporting text.
 - **Action green** (`accent`): links, primary actions, selected controls, carets and focus rings.
-- **Navigation green** (`nav-active`): selected and hovered masthead links in both themes.
+- **Navigation tint** (`nav-active`): selected and hovered masthead links.
 
 ### Secondary
 
@@ -47,7 +47,8 @@ The frontmatter records the stylesheet's light palette and its dark replacements
 - **Paper** (`paper`): panels, editable inputs and controls; also primary-button text.
 - **Ink** (`ink`): primary text and file content.
 - **Muted** (`muted`): hints, statuses and stale preview text.
-- **Line** (`line`): borders and section dividers.
+- **Line** (`line`): panel borders and section dividers.
+- **Control** (`control`): the edge of buttons, fields and the editor, at 3:1 against paper (WCAG 1.4.11).
 - **Jade wash** (`wash`): generated previews, code blocks and selected tabs.
 
 **The Role Rule.** Use the semantic CSS properties so the same component follows both themes. Keep masthead foregrounds separate from body foregrounds.
@@ -59,13 +60,13 @@ The frontmatter records the stylesheet's light palette and its dark replacements
 
 The frontmatter defines the observed roles. Display is the documentation page heading; headline serves article and repository-use sections. Title labels workspace panes. Body supports the interface; reading supports documentation articles. Label supports controls and hints. Code preserves file structure with ligatures disabled and a tab size of two.
 
-The masthead uses a compact semibold wordmark (25px), with tight tracking (-.025em). It reduces on phones (22px, then 21px below 401px). Documentation headings reduce on phones (28px). Editable file text increases on phones (16px), while previews retain the code role.
+The masthead sets the Newsreader wordmark at 28px, regular weight, with tight tracking (-.015em). It reduces on phones (22px, then 21px below 401px). Documentation headings reduce on phones (28px). Editable file text increases on phones (16px), while previews retain the code role.
 
 **The Reading Measure Rule.** Keep documentation content to a maximum width of 75ch. Use normal prose wrapping and wrapped documentation code examples. Keep source and generated files horizontally scrollable where whitespace matters.
 
 ## Layout
 
-The outer container has a maximum width of 1280px, centered with desktop padding (24px 32px). The workspace uses two equal columns with a gap (24px). Each panel has desktop padding (20px), aligned heading rows and coordinated source/output toolbars.
+The outer container has a maximum width of 1280px, centered with desktop padding (20px 32px 24px). The workspace uses two equal columns with a gap (24px). Each panel has desktop padding (20px), aligned heading rows and coordinated source/output toolbars.
 
 Above 800px, the source file toolbar has bottom margin (24px). The output toolbar has bottom padding (24px), with copy feedback positioned at its bottom. Preserve this clearance so feedback does not shift the editor/preview alignment. Empty feedback text stays hidden; structural toolbar clearance is separate from status visibility.
 
@@ -73,11 +74,11 @@ Between 801px and 1100px, pane headings can wrap into taller rows (100px). Sourc
 
 At 800px and below, stack workspace panels with a gap (20px). Reduce container padding (12px 18px), panel padding (16px), and editor/preview height from 320px to 240px. Output actions retain two rows. At 400px and below, reduce outer and panel padding further (10px 12px and 12px); stack form fields and let selectors fill the pane width.
 
-Documentation uses a sidebar (240px), a flexible article column and a gap (40px). On phones, place search above a closed native Browse documentation disclosure. Keep Playground and Documentation links visible. Hide idle/loading search status text visually on phones while retaining its live status semantics. Show results and error feedback when applicable. This search treatment does not suppress conversion errors or copy feedback.
+Documentation uses Zensical's layout, themed through `docs/assets/docs-tokens.css` and `docs/assets/docs.css`. Keep Playground and Documentation links visible.
 
 ## Elevation & Depth
 
-The system uses no shadows. Panel backgrounds, jade washes, hairline borders and the dark masthead establish hierarchy. Picker menus appear above nearby content through positioning and stacking order. The task and reading layouts currently use no decorative imagery or motion.
+The system uses no shadows. Panel backgrounds, jade washes, hairline borders and the ink-ruled masthead establish hierarchy. Picker menus appear above nearby content through positioning and stacking order. The task and reading layouts currently use no decorative imagery or motion.
 
 ## Shapes
 
@@ -89,7 +90,7 @@ Use the frontmatter's control radius for buttons, fields, file surfaces and code
 
 Copy file is the filled primary action. Download file follows it. The citation ZIP is a quiet text action, prepared only when requested. Templates download individually. Buttons, inputs, selectors, picker options, navigation links and disclosure summaries have a minimum height (44px). The frontmatter omits fixed heights because controls can grow with their contents. Hover uses wash and an accent border for secondary buttons. Primary hover darkens with brightness (.9). Disabled actions use reduced opacity (.5) and remain unavailable for stale results.
 
-Every interactive control has visible keyboard focus (3px accent outline, offset 3px). Masthead focus uses the on-brand color. Preserve system colors in forced-colors mode. Code-copy icons have labelled targets (44px) and sit inside bordered code blocks.
+Every interactive control has visible keyboard focus (3px accent outline, offset 3px). Masthead focus uses the accent color too. Preserve system colors in forced-colors mode. Code-copy icons have labelled targets (44px) and sit inside bordered code blocks.
 
 ### Fields and file pickers
 

@@ -1,19 +1,21 @@
 import hashlib
+import itertools
 import json
 import os
 import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from citesync import codecs
 from citesync.cli import main
+from citesync.codecs import _GIVEN_NAME_ENDS, _PARTICLES, _SUFFIXES, split_name
 from citesync.formats import Person, read_doc, same_name
 from citesync.mapping import load_mapping
-from citesync.write import _PARTICLES, _SUFFIXES, _split_name
 
 FIXTURE = Path(__file__).parent / "contracts/shared-names"
-CORPUS = json.loads((FIXTURE / "people-v3.json").read_text(encoding="utf-8"))
+CORPUS = json.loads((FIXTURE / "people.json").read_text(encoding="utf-8"))
 # Where each real name is, not the name: fetch_real_names.py fetches the names into this cache.
 REAL_CACHE = FIXTURE / ".cache/real-names-v2.json"
 
@@ -22,7 +24,7 @@ REAL_CACHE = FIXTURE / ".cache/real-names-v2.json"
 def test_canonical_corpus_pin(source: dict):
     data = (FIXTURE / Path(source["source_path"]).name).read_bytes()
     assert source["source_path"] in {
-        "conformance/names/people-v3.json",
+        "conformance/names/people.json",
         "conformance/names/real-names-v2.json",
         "conformance/names/fetch_real_names.py",
     }
@@ -33,10 +35,11 @@ def test_canonical_corpus_pin(source: dict):
     assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == source["source_revision"]  # noqa: S324 - Git's content identifier, not a security digest.
 
 
-def test_split_name_reads_the_shared_particles_and_suffixes():
-    assert CORPUS["version"] == 3
+def test_split_name_matches_the_shared_rules():
+    assert CORPUS["version"] == 4
     assert set(CORPUS["name_parts"]["particles"]) == _PARTICLES
     assert set(CORPUS["name_parts"]["suffixes"]) == _SUFFIXES
+    assert set(CORPUS["name_parts"]["given_name_ends"]) == _GIVEN_NAME_ENDS
 
 
 _FAMILY_KEYS = ("dropping-particle", "non-dropping-particle", "family", "suffix")
@@ -47,7 +50,7 @@ _FAMILY_KEYS = ("dropping-particle", "non-dropping-particle", "family", "suffix"
 )
 def test_split_name_splits_the_shared_display_names(case: dict):
     family = " ".join(case["csl"][key] for key in _FAMILY_KEYS if case["csl"].get(key))
-    assert _split_name(case["display"]) == (case["csl"]["given"], family)
+    assert split_name(case["display"]) == (case["csl"]["given"], family)
 
 
 @pytest.mark.parametrize(
@@ -59,11 +62,53 @@ def test_split_name_splits_the_shared_display_names(case: dict):
         ("John Jr.", ("John", "Jr.")),
         ("Martin Luther King III", ("Martin Luther", "King III")),
         ("John Smith Jr", ("John", "Smith Jr")),
+        ("Josiah da Silva Júnior", ("Josiah", "da Silva Júnior")),
+        ("Josiah de Sousa Carberry", ("Josiah", "de Sousa Carberry")),
+        ("Maria de Fa\u0301tima Carberry", ("Maria de Fa\u0301tima", "Carberry")),
+        ("Josiah de C. Carberry", ("Josiah de C.", "Carberry")),
+        ("Josiah de Carberry C.", ("Josiah de Carberry", "C.")),
+        ("van der Waals, Johannes Diderik", ("Johannes Diderik", "van der Waals")),
+        ("Maria da Luz Carberry", ("Maria da Luz", "Carberry")),
+        ("Antonie VAN Leeuwenhoek", ("Antonie", "VAN Leeuwenhoek")),
+        ("Carberry Jr., Josiah", ("Josiah", "Carberry Jr.")),
+        ("Josiah Carberry, Jr.", ("Josiah", "Carberry Jr.")),
+        ("Jacobus van\u02bct Hoff", ("Jacobus", "van\u02bct Hoff")),
+        ("Carberry, Jr.", ("Carberry", "Jr.")),
+        (", Josiah", ("", "Josiah")),
+        ("Carberry,", ("", "Carberry")),
     ],
 )
 def test_split_name_edge_cases(name: str, split: tuple[str, str]):
-    """One word is a family name; a suffix needs a family name before it; a curly apostrophe is a particle's."""
-    assert _split_name(name) == split
+    """One word is a family name; a suffix needs a family name before it; either apostrophe is a particle's.
+
+    Commas outside the ``"Family, Given"`` form separate words and never end up in a name part.
+    """
+    assert split_name(name) == split
+
+
+@pytest.mark.parametrize("decode", [split_name, codecs.zenodo_name_decode])
+@pytest.mark.parametrize(
+    "case", [c for c in CORPUS["display_splits"] if "," in c["display"]], ids=lambda case: case["display"]
+)
+def test_comma_names_read_the_same_everywhere(decode: Callable[[str], tuple], case: dict):
+    family = " ".join(case["csl"][key] for key in _FAMILY_KEYS if case["csl"].get(key))
+    assert decode(case["display"]) == (case["csl"]["given"], family)
+
+
+@pytest.mark.parametrize(
+    ("given_names", "family", "suffix", "gap"),
+    list(
+        itertools.product(
+            ["Josiah Quincy", "Ada", "Eve"],
+            ["Carberry Lane", "van der Waals", "García"],
+            ["Jr.", "Júnior", "III"],
+            ["", " ", "\t"],
+        )
+    ),
+)
+def test_split_inverted_name_keeps_each_part(given_names: str, family: str, suffix: str, gap: str):
+    assert split_name(f"{family},{gap}{given_names}") == (given_names, family)
+    assert split_name(f"{family},{gap}{given_names},{gap}{suffix}") == (given_names, f"{family} {suffix}")
 
 
 def test_split_name_splits_98_percent_of_real_names():
@@ -75,7 +120,7 @@ def test_split_name_splits_98_percent_of_real_names():
     places = json.loads((FIXTURE / "real-names-v2.json").read_text(encoding="utf-8"))["names"]
     assert [n["id"] for n in real["names"]] == [n["id"] for n in places]
     authors = [(n["given"], n["family"]) for n in real["names"] if n["sample"] == "random" and n["given"]]
-    right = sum(_split_name(f"{given} {family}") == (given, family) for given, family in authors)
+    right = sum(split_name(f"{given} {family}") == (given, family) for given, family in authors)
     assert right / len(authors) >= 0.98
 
 

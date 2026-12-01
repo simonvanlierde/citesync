@@ -154,10 +154,10 @@ html[data-theme="dark"] {
     --md-default-bg-color: var(--docs-paper-dark);
     --md-default-fg-color: var(--docs-ink-dark);
     --md-default-fg-color--light: var(--docs-ink-dark);
-    --md-default-fg-color--lighter: #b1c8ba;
+    --md-default-fg-color--lighter: #b5afa3;
     --md-typeset-a-color: var(--docs-accent-dark);
     --md-accent-fg-color: var(--docs-accent-dark);
-    --md-code-bg-color: #243f32;
+    --md-code-bg-color: #272925;
     --md-code-fg-color: var(--docs-ink-dark);
   }
 }

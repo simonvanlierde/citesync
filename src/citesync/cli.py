@@ -2,9 +2,9 @@
 
 Exit codes: 0 when the files agree (after ``write``, once it has written), 1 on any error
 finding (that ``write`` may not fix), 2 on a usage error, 3 when citesync couldn't run, 130 after
-Ctrl-C. ``write --diff`` exits 1 when it would change a file or can't read one, as ``ruff format --diff``
-does. ``write`` then wrote nothing, unless moving a written file into place failed: files moved before
-it stay written.
+Ctrl-C, 141 when the reader closed the output early. ``write --diff`` exits 1 when it would change
+a file or can't read one, as ``ruff format --diff`` does. ``write`` then wrote nothing, unless moving a
+written file into place failed: files moved before it stay written.
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 JSON_SCHEMA_VERSION = 1
 EXIT_COULD_NOT_RUN = 3
 EXIT_INTERRUPTED = 130
+EXIT_CLOSED_PIPE = 141  # 128 + SIGPIPE
 # the keys of citesync.export._WRITERS, spelled out so the parser needs no import of that module
 _EXPORT_FORMATS = ("bibtex", "csl-json", "apa", "jsonld", "datacite", "ris", "endnote")
 _RULES_FORMATS = ("text", "json")
@@ -176,6 +177,7 @@ _EPILOG = f"""exit codes:
   2  usage error: an unknown command, option or rule
   3  citesync couldn't run: a bad config, a missing source file
   130  interrupted with Ctrl-C
+  141  the reader closed the output early, as head -1 does
 
 examples:
   citesync check --json        one JSON report: findings, summary, errors
@@ -193,6 +195,7 @@ _LINT_EPILOG = f"""exit codes:
   2  usage error
   3  citesync couldn't run: the --files-from list can't be read
   130  interrupted with Ctrl-C
+  141  the reader closed the output early, as head -1 does
 
 examples:
   citesync lint corpus/ --format jsonl
@@ -335,6 +338,8 @@ def main(argv: list[str] | None = None) -> int:
         return _failed(message, EXIT_COULD_NOT_RUN, as_json=as_json)
     except KeyboardInterrupt:
         return _failed("interrupted", EXIT_INTERRUPTED, as_json=as_json)
+    except BrokenPipeError:
+        raise  # entry() handles a closed reader, which isn't a crash
     except Exception as err:  # noqa: BLE001 - a crash is "couldn't check", never exit 1 ("they disagree")
         where = f"{args.root}: " if getattr(args, "root", None) else ""
         message = f"{where}unexpected error: {type(err).__name__}: {err}"
@@ -348,7 +353,13 @@ def entry() -> NoReturn:
 
     A shell loop stops on Ctrl-C only when the command was killed by the signal; exit 130 alone doesn't stop it.
     """
-    code = main()
+    try:
+        code = main()
+        sys.stdout.flush()  # here, not at exit, where a closed pipe can only be reported as exit 120
+    except BrokenPipeError:
+        # The reader stopped early ("| head -1"): stop quietly with the status a shell gives a SIGPIPE death.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        code = EXIT_CLOSED_PIPE
     if code == EXIT_INTERRUPTED and sys.platform != "win32":
         import signal  # noqa: PLC0415
 
@@ -411,22 +422,28 @@ def _run(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def _lint_names(args: argparse.Namespace) -> list[str]:
+    """The paths on the command line and in ``--files-from``, or ``.`` when there are neither."""
+    names = [*args.paths]
+    if args.files_from:
+        try:
+            data = sys.stdin.buffer.read() if args.files_from == "-" else Path(args.files_from).read_bytes()
+            # Bytes, so a name that isn't UTF-8 reaches lint as the file system spells it. "\n" alone: splitlines
+            # also splits at U+2028 and the like, which a file name may hold. Only an empty line is skipped.
+            names += [os.fsdecode(line.removesuffix(b"\r")) for line in data.split(b"\n") if line.strip(b"\r")]
+        except (OSError, UnicodeDecodeError) as err:  # Windows decodes file names strictly
+            msg = f"{args.files_from}: cannot read the list of paths ({err})"
+            raise CheckError(msg) from err
+    elif not names:
+        names = ["."]
+    return names
+
+
 def _lint(args: argparse.Namespace) -> int:
     """Lint each file in ``args.paths`` and ``--files-from``; exit 1 on any error finding."""
     from citesync.lint import lint  # noqa: PLC0415
 
-    names = [*args.paths]
-    if args.files_from:
-        try:
-            text = sys.stdin.read() if args.files_from == "-" else Path(args.files_from).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as err:
-            msg = f"{args.files_from}: cannot read the list of paths ({err})"
-            raise CheckError(msg) from err
-        # "\n" alone: splitlines also splits at U+2028 and the like, which a file name may hold. Reading
-        # in text mode has already turned "\r\n" into "\n". Only an empty line is skipped.
-        names += [line for line in text.split("\n") if line]
-    elif not names:
-        names = ["."]
+    names = _lint_names(args)
     failed, files, findings = False, 0, []
     for path, found in lint(names):
         failed = failed or any(f.severity == "error" for f in found)
@@ -435,6 +452,8 @@ def _lint(args: argparse.Namespace) -> int:
             print(json.dumps({"file": path, "findings": [f.as_dict() for f in found]}), flush=True)
         else:
             findings += found
+    if not files and not args.quiet:
+        print("citesync: warning: no codemeta.json file found to lint", file=sys.stderr)
     if args.format != "jsonl":
         args.root = git_top(Path.cwd()) or Path.cwd()
         if args.format in {"github", "sarif"}:  # code scanning places a file by its path in the repo
@@ -668,7 +687,7 @@ def _report(findings: list[Finding], files: int, args: argparse.Namespace, fixed
     total = _total(counts, files, args.command, fixed)
     if args.format == "github":
         for f in findings:
-            where = f"file={_escape(prefix + f.file, property_=True)}," if f.file else ""
+            where = f"file={_escape(_printable(prefix + f.file, keep='\r\n'), property_=True)}," if f.file else ""
             where += f"line={f.line},col={f.column}," if f.line else ""
             message = _escape(f"{_printable(f.text)}\nhelp: {RULES[f.rule].help}")
             print(f"::{_GITHUB_LEVEL[f.severity]} {where}title=citesync {f.rule}::{message}")
@@ -796,9 +815,9 @@ def _rules(args: argparse.Namespace) -> int:
     return 0
 
 
-def _printable(text: str) -> str:
-    r"""``text`` with each control character written as ``\xNN``."""
-    return _CONTROL.sub(lambda m: f"\\x{ord(m[0]):02x}", text)
+def _printable(text: str, keep: str = "") -> str:
+    r"""``text`` with each control character but those in ``keep`` written as ``\xNN``."""
+    return _CONTROL.sub(lambda m: m[0] if m[0] in keep else f"\\x{ord(m[0]):02x}", text)
 
 
 def _escape(text: str, *, property_: bool = False) -> str:

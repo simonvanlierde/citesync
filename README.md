@@ -8,11 +8,9 @@
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/simonvanlierde/citesync/blob/main/LICENSE)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23779706.svg)](https://doi.org/10.5281/zenodo.23779706)
 
-Status: experimental. It may change in ways that break your code, without notice.
-
-Questions and bugs: see [contributing guide](.github/CONTRIBUTING.md).
-
 Generate software citation files from package metadata, then keep them in sync across CITATION.cff, codemeta.json, .zenodo.json and package manifests, including [Typst and Quarto plugin manifests](docs/formats.md#plugin-manifests). Use the CLI, a pre-commit hook or the [browser playground](https://simonvanlierde.com/citesync/). Field mappings come from CodeMeta's crosswalks, as exported by [codemeta-drift](https://github.com/simonvanlierde/codemeta-drift).
+
+Status: experimental. It may change in ways that break your code, without notice. Questions and bugs: see [contributing guide](.github/CONTRIBUTING.md).
 
 ## Usage
 
