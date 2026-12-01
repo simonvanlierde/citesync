@@ -22,13 +22,18 @@ if TYPE_CHECKING:
 Keys = dict[tuple[str, ...], tuple[int, int]]
 
 _TOML_KEY = re.compile(r"""[A-Za-z0-9_-]+|"(?:[^"\\]|\\.)*"|'[^']*'""")
-# A whole multi-line string first, then one that opens and runs past the line, then the one-line strings. A one-line
-# string with no closing quote takes the rest of the line without backtracking: a line of stray quotes stays linear.
+# TOML allows up to two literal quotes before the closing delimiter. Consume them with the delimiter
+# so the next bracket or brace is scanned outside the string. Basic strings can escape quotes.
+_TOML_BASIC_END = r'(?:\\.|[^\\])*?"{3,5}'
+_TOML_LITERAL_END = r".*?'{3,5}"
+# Try a whole multi-line string before an opening delimiter. An unclosed one-line string consumes
+# the rest of the line without backtracking.
 _TOML_TOKEN = re.compile(
-    r'''"""(?:\\.|[^\\])*?"""|\'\'\'.*?\'\'\'|"""|\'\'\'|#.*|"(?:[^"\\]|\\.)*+(?:"|.*)|'[^']*+(?:'|$)|[][{}]'''
+    rf'"""{_TOML_BASIC_END}|'
+    rf"'''{_TOML_LITERAL_END}|"
+    r'''"""|\'\'\'|#.*|"(?:[^"\\]|\\.)*+(?:"|.*)|'[^']*+(?:'|$)|[][{}]'''
 )
-# The rest of a multi-line string up to its closing quotes; a basic string's \" doesn't close it.
-_TOML_CLOSE = {'"""': re.compile(r'(?:\\.|[^\\])*?"""'), "'''": re.compile(r".*?'''")}
+_TOML_CLOSE = {'"""': re.compile(_TOML_BASIC_END), "'''": re.compile(_TOML_LITERAL_END)}
 
 
 def place(root: Path, docs: list[Doc], found: Iterable["Finding"], mapping: Mapping) -> set["Finding"]:

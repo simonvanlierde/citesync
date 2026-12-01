@@ -15,7 +15,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- `init` and `write` split a one-string name with its particles and suffix in the family name: `Antonie van Leeuwenhoek` gives family `van Leeuwenhoek`, and `Josiah Carberry Jr.` gives `Carberry Jr.`. The particles and suffixes are CRediT Matrix's, and the split is right for 98.4% of 2,000 real author names, up from 97.0%, and for about 92% of 12,628 given-name-first names in OpenAlex's gold standard, whose labels a large language model made ([init](docs/init.md)).
+- `init` and `write` split a one-string name with its particles and suffix in the family name: `Antonie van Leeuwenhoek` gives family `van Leeuwenhoek`, and `Josiah Carberry Jr.` gives `Carberry Jr.`. The particles and suffixes are CRediT Matrix's, and the split is right for 98.4% of 2,000 real author names, up from 97.0%. Normalized family names agree for 92.0% of 12,628 filtered OpenAlex names with model-generated labels ([init](docs/init.md)).
 - An ORCID written as `orcid.org/0000-…`, without `https://`, is read as that ORCID. It used to be dropped as invalid.
 - `cite arxiv:` takes given and family names from the preprint's DataCite record, so names such as "Johannes Diderik van der Waals" are split correctly. An author DataCite doesn't split falls back to the two-word rule ([cite](docs/cite.md)).
 - A YAML file with an invalid Unicode escape, such as a lone `\ud800` in CITATION.cff, is reported as unreadable. `write` used to stop with an unexpected `UnicodeEncodeError`.
@@ -23,7 +23,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `cite` splits a DataCite "Family, Given" name only when the creator's `nameType` is `Personal`, so an organisation name with a comma stays whole.
 - A `cite --save-responses` directory gets the permissions a new directory normally gets, not owner-only, and keeps a setgid parent's group bit.
 - `check` reports a `codemeta:` key whose term the file's CodeMeta version doesn't define, such as `codemeta:softwareSuggestion`. Any `codemeta:` key used to pass.
-- `check` points at the right line after a TOML array or inline table that spans lines. A last `["a"]` with no comma read as a table header, and a key inside a multi-line inline table counted as a key of the table around it.
+- `check` points at the right line after a TOML value that spans lines, including arrays with strings that end in literal quotes. A last `["a"]` with no comma read as a table header, and a key inside a multi-line inline table counted as a key of the table around it.
 - `write` no longer reports a `fill-missing` term as left out when the selected file is the source and already holds the value. When the source holds no value, the reason now says so.
 
 ## [0.7.0] - 2026-11-30

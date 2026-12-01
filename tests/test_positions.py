@@ -1,5 +1,6 @@
 """Where a finding's key sits in each format, found only once a finding needs it."""
 
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -101,6 +102,19 @@ def test_lines_inside_a_multiline_array_are_not_keys(value: str, tmp_path: Path)
     keys = key_positions(tmp_path / "pyproject.toml")
     assert keys[("project", "version")] == (value.count("\n") + 3, 1)
     assert set(keys) == {("project",), ("project", "matrix"), ("project", "version")}
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+@pytest.mark.parametrize("ending", [4, 5])
+@pytest.mark.parametrize("newline", ["", "\n"])
+def test_toml_array_string_ending_in_quotes(quote: str, ending: int, newline: str, tmp_path: Path) -> None:
+    value = f"[{quote * 3}x{newline}{quote * ending}]"
+    text = f'[project]\nmatrix = {value}\nversion = "1.0"\n'
+    assert tomllib.loads(text)["project"]["matrix"] == [f"x{newline}{quote * (ending - 3)}"]
+    path = tmp_path / "pyproject.toml"
+    path.write_text(text, encoding="utf-8")
+    keys = key_positions(path)
+    assert keys.get(("project", "version")) == (3 + bool(newline), 1)
 
 
 def test_cargo_dotted_and_workspace_keys(tmp_path: Path) -> None:
