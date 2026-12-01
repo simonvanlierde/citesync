@@ -16,7 +16,7 @@ from citesync.formats import Person, read_doc, same_name
 from citesync.mapping import load_mapping
 
 FIXTURE = Path(__file__).parent / "contracts/shared-names"
-CORPUS = json.loads((FIXTURE / "people-v4.json").read_text(encoding="utf-8"))
+CORPUS = json.loads((FIXTURE / "people.json").read_text(encoding="utf-8"))
 # Where each real name is, not the name: fetch_real_names.py fetches the names into this cache.
 REAL_CACHE = FIXTURE / ".cache/real-names-v2.json"
 
@@ -25,7 +25,7 @@ REAL_CACHE = FIXTURE / ".cache/real-names-v2.json"
 def test_canonical_corpus_pin(source: dict):
     data = (FIXTURE / Path(source["source_path"]).name).read_bytes()
     assert source["source_path"] in {
-        "conformance/names/people-v4.json",
+        "conformance/names/people.json",
         "conformance/names/real-names-v2.json",
         "conformance/names/fetch_real_names.py",
     }
