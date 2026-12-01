@@ -4,7 +4,7 @@ Run these checks before uploading a wheel and source distribution. Use the built
 
 ## Build the artifacts and copy their metadata
 
-The example uses CiteSync 0.8.0. Start in the release checkout with Python and `uv` available. For another project, substitute its artifact and archive member names, expected package name, and citation files.
+The example uses citesync 0.8.0. Start in the release checkout with Python and `uv` available. For another project, substitute its artifact and archive member names, expected package name, and citation files.
 
 ```sh
 release_check=$(mktemp -d) &&
@@ -37,7 +37,7 @@ for filename in ("METADATA", "PKG-INFO"):
 PY
 ```
 
-The command copies just the two metadata members and checks their Python package names against the expected name. For a CiteSync wheel, it also prints the packaged mapping tag.
+The command copies just the two metadata members and checks their Python package names against the expected name. For a citesync wheel, it also prints the packaged mapping tag.
 
 ## Require fields and check both artifacts
 
@@ -60,7 +60,7 @@ TOML
   check_metadata PKG-INFO
 ```
 
-Each command uses the built CiteSync wheel to check the citation files against one artifact. For another project, set `checker` to a pinned CiteSync version such as `citesync==0.6.0`. Run both blocks in the same CI step, and upload the artifacts from that step only after both checks pass.
+Each command uses the built citesync wheel to check the citation files against one artifact. For another project, set `checker` to a pinned citesync version such as `citesync==0.6.0`. Run both blocks in the same CI step, and upload the artifacts from that step only after both checks pass.
 
 | Field | Wheel and source distribution | Citation files |
 | --- | --- | --- |
@@ -70,7 +70,7 @@ Each command uses the built CiteSync wheel to check the citation files against o
 | Licence | SPDX `License-Expression` | Licence field or URL |
 | DOI and release date | The importer supplies neither | Check them separately if the release requires them |
 
-The CiteSync candidate had identical metadata in both artifacts. Both checks reported zero errors and warnings. Its checkout supplies CFF and CodeMeta and has no `.zenodo.json`. Add `-v` to either check to see skipped fields. See the [Python distribution reader](formats.md#python-distribution-metadata) and [required fields](config.md#require-values-in-selected-files) for the supported values.
+The citesync candidate had identical metadata in both artifacts. Both checks reported zero errors and warnings. Its checkout supplies CFF and CodeMeta and has no `.zenodo.json`. Add `-v` to either check to see skipped fields. See the [Python distribution reader](formats.md#python-distribution-metadata) and [required fields](config.md#require-values-in-selected-files) for the supported values.
 
 ## Reproduce and repair a stale citation version
 

@@ -84,6 +84,12 @@ def _site(manifest: dict[str, object]) -> None:
         "fonts/plex-sans-greek.woff2",
         "fonts/plex-sans-cyrillic.woff2",
         "fonts/plex-sans-cyrillic-ext.woff2",
+        "fonts/ibm-plex-mono-400-latin.woff2",
+        "fonts/ibm-plex-mono-400-latin-ext.woff2",
+        "fonts/newsreader-400-latin.woff2",
+        "fonts/newsreader-400-latin-ext.woff2",
+        "fonts/newsreader-400-italic-latin.woff2",
+        "fonts/newsreader-400-italic-latin-ext.woff2",
         "theme.mjs",
         "main.mjs",
         "detect.mjs",
@@ -114,7 +120,7 @@ def _site(manifest: dict[str, object]) -> None:
     card = hashlib.sha256((OUTPUT / "og.png").read_bytes()).hexdigest()[:8]
     html = html.replace('/og.png"', f'/og.png?v={card}"')
     (site / "index.html").write_text(html)
-    for name in ("favicon.svg", "og.png"):
+    for name in ("favicon.svg", "logo.svg", "og.png"):
         shutil.copyfile(OUTPUT / name, site / name)
 
 

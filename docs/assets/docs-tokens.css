@@ -2,14 +2,15 @@
    values to match DESIGN.md; each engine's own stylesheet maps them onto its theme.
    Dark values have their own names because the engines mark the dark scheme differently. */
 :root {
-  --docs-paper: #ffffff;
-  --docs-ink: #18372f;
-  --docs-accent: #176149;
-  --docs-brand: #123f35;
-  --docs-paper-dark: #172b24;
-  --docs-ink-dark: #e3efe8;
-  --docs-accent-dark: #a5dbc0;
-  --docs-brand-dark: #0b3026;
+  --docs-paper: #f4f1ea;
+  --docs-ink: #1b1a18;
+  --docs-accent: #0f5c43;
+  --docs-brand: #f4f1ea;
+  --docs-paper-dark: #181715;
+  --docs-ink-dark: #ece8df;
+  --docs-accent-dark: #7fd1b0;
+  --docs-brand-dark: #181715;
+  --docs-display: "Newsreader", Georgia, serif;
   --docs-font: "IBM Plex Sans", Arial, sans-serif;
-  --docs-mono: ui-monospace, "Cascadia Code", monospace;
+  --docs-mono: "IBM Plex Mono", ui-monospace, "Cascadia Code", monospace;
 }

@@ -81,7 +81,9 @@ For a dataset file with a custom name, set `always_run: true` on each citesync h
 ## Social card
 
 [`playground/og.png`](playground/og.png) is the 1200x630 card shown when the link is shared. It is rendered from
-[`docs/og-card.html`](docs/og-card.html), whose example is `tests/fixtures/synthetic-agree/pyproject.toml` run through `citesync init`. Edit the HTML, then from the repo root:
+[`docs/og-card.html`](docs/og-card.html). The card shows an excerpt of the CITATION.cff that
+`citesync init --source pyproject.toml` generates from the lensgrind example shown on the left.
+After editing the HTML, render the card from the repository root.
 
 ```sh
 just og-card
