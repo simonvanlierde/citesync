@@ -84,6 +84,7 @@ same filenames under the capture directory before replay. See
 - `3` reports a missing record, unavailable provider, unsupported output
   for the work's type, or invalid capture.
 - `130` means Ctrl-C interrupted the command.
+- `141` means the reader of the output closed it early, as `head -1` does.
 
 The CLI makes its request only for `cite`. The local `check`, `write` and
 `export` commands work offline.

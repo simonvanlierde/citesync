@@ -2,9 +2,9 @@
 
 Exit codes: 0 when the files agree (after ``write``, once it has written), 1 on any error
 finding (that ``write`` may not fix), 2 on a usage error, 3 when citesync couldn't run, 130 after
-Ctrl-C. ``write --diff`` exits 1 when it would change a file or can't read one, as ``ruff format --diff``
-does. ``write`` then wrote nothing, unless moving a written file into place failed: files moved before
-it stay written.
+Ctrl-C, 141 when the reader closed the output early. ``write --diff`` exits 1 when it would change
+a file or can't read one, as ``ruff format --diff`` does. ``write`` then wrote nothing, unless moving a
+written file into place failed: files moved before it stay written.
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 JSON_SCHEMA_VERSION = 1
 EXIT_COULD_NOT_RUN = 3
 EXIT_INTERRUPTED = 130
+EXIT_CLOSED_PIPE = 141  # 128 + SIGPIPE
 # the keys of citesync.export._WRITERS, spelled out so the parser needs no import of that module
 _EXPORT_FORMATS = ("bibtex", "csl-json", "apa", "jsonld", "datacite", "ris", "endnote")
 _RULES_FORMATS = ("text", "json")
@@ -176,6 +177,7 @@ _EPILOG = f"""exit codes:
   2  usage error: an unknown command, option or rule
   3  citesync couldn't run: a bad config, a missing source file
   130  interrupted with Ctrl-C
+  141  the reader closed the output early, as head -1 does
 
 examples:
   citesync check --json        one JSON report: findings, summary, errors
@@ -193,6 +195,7 @@ _LINT_EPILOG = f"""exit codes:
   2  usage error
   3  citesync couldn't run: the --files-from list can't be read
   130  interrupted with Ctrl-C
+  141  the reader closed the output early, as head -1 does
 
 examples:
   citesync lint corpus/ --format jsonl
@@ -336,9 +339,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return _failed("interrupted", EXIT_INTERRUPTED, as_json=as_json)
     except BrokenPipeError:
-        # The reader stopped early ("| head -1"). Stop quietly, as cat does; the exit flush must not fail again.
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
-        return 1
+        raise  # entry() handles a closed reader, which isn't a crash
     except Exception as err:  # noqa: BLE001 - a crash is "couldn't check", never exit 1 ("they disagree")
         where = f"{args.root}: " if getattr(args, "root", None) else ""
         message = f"{where}unexpected error: {type(err).__name__}: {err}"
@@ -352,7 +353,13 @@ def entry() -> NoReturn:
 
     A shell loop stops on Ctrl-C only when the command was killed by the signal; exit 130 alone doesn't stop it.
     """
-    code = main()
+    try:
+        code = main()
+        sys.stdout.flush()  # here, not at exit, where a closed pipe can only be reported as exit 120
+    except BrokenPipeError:
+        # The reader stopped early ("| head -1"): stop quietly with the status a shell gives a SIGPIPE death.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        code = EXIT_CLOSED_PIPE
     if code == EXIT_INTERRUPTED and sys.platform != "win32":
         import signal  # noqa: PLC0415
 

@@ -356,8 +356,31 @@ def test_a_walked_codemeta_json_that_is_not_a_file_is_unreadable(tmp_path: Path,
     found = sorted((Path(f["file"]).parent.name, f["rule"], f["message"]) for f in json.loads(out)["findings"])
     assert found == [
         ("fifo", "unreadable", "not a regular file"),
-        ("link", "unreadable", "a symlink, not followed in a directory"),
+        ("link", "unreadable", "a symlink, not followed in a directory: name it to lint it"),
     ]
+
+
+@pytest.mark.parametrize("args", [["rules"], ["lint", "--json", "--files-from", "/nonexistent"]])
+def test_a_reader_that_closes_at_once_gets_141_and_no_traceback(args: list[str]) -> None:
+    """Output small enough for the buffer is flushed at exit, where a closed pipe used to give exit 120."""
+    read, write = os.pipe()
+    os.close(read)
+    with os.fdopen(write, "wb") as stdout:
+        proc = subprocess.run(  # noqa: S603 - fixed command
+            [sys.executable, "-m", "citesync", *args],
+            stdout=stdout,
+            stderr=subprocess.PIPE,
+            check=False,
+        )
+    assert (proc.returncode, proc.stderr) == (141, b"")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
+def test_a_symlink_reached_twice_is_reported_once(tmp_path: Path, run: "Run") -> None:
+    (tmp_path / "d").mkdir()
+    (tmp_path / "d" / "codemeta.json").symlink_to(tmp_path / "missing.json")
+    _, out, _ = run("lint", "--json", str(tmp_path), str(tmp_path / "d"))
+    assert len(json.loads(out)["findings"]) == 1
 
 
 def test_an_empty_directory_says_so(tmp_path: Path, run: "Run") -> None:
@@ -389,7 +412,7 @@ def test_lint_stops_quietly_when_the_reader_does(tmp_path: Path, fmt: str) -> No
         proc.stdout.readline()
         proc.stdout.close()
         err = proc.stderr.read()
-    assert (proc.returncode, err) == (1, b"")
+    assert (proc.returncode, err) == (141, b"")
 
 
 @pytest.mark.parametrize("fmt", ["github", "sarif"])
