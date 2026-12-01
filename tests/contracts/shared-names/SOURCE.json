@@ -1,10 +1,10 @@
 [
   {
     "source_repository": "https://github.com/simonvanlierde/credit-matrix",
-    "source_path": "conformance/names/people-v3.json",
+    "source_path": "conformance/names/people-v4.json",
     "source_revision_kind": "git-blob",
-    "source_revision": "ef6b829a2ad4324dbcce5975081410ea3587a699",
-    "sha256": "710c66cb3b1e88bf33161b8170bb52bbe071f333b4a184a360a7e25fa0658c05",
+    "source_revision": "2f57fb47569ef5e436a9ee6d199999272be96831",
+    "sha256": "0450f4721c45c6100593a7513d5a6344803fc17e2a681c50247d83933770ab86",
     "license": "MIT",
     "license_file": "LICENSE"
   },

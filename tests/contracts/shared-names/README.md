@@ -1,12 +1,12 @@
 # Shared structured-name cases
 
-These are unchanged copies of CRediT Matrix's `conformance/names/people-v3.json`,
+These are unchanged copies of CRediT Matrix's `conformance/names/people-v4.json`,
 `real-names-v2.json` and `fetch_real_names.py`. `SOURCE.json` records each file's source path, Git blob revision and SHA-256.
 The revision identifies file content, not a release or commit.
 
 To update, review the canonical cases, copy the JSON without reformatting, and record
 `git hash-object <file>` and `sha256sum <file>` in `SOURCE.json`.
-The tests verify both hashes. Update all three repositories together.
+The tests verify both hashes. Update citesync's parser rules and fixture pin together.
 
 Structured name fields are authoritative. Display names alone do not establish family order.
 Each tool keeps its own validation rules; a normalized ORCID is not necessarily checksum-valid.

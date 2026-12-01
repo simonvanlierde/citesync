@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "cases": [
     {
       "id": "particle",
@@ -247,7 +247,24 @@
       "al",
       "van't"
     ],
-    "suffixes": ["jr", "sr", "ii", "iii"]
+    "suffixes": ["jr", "sr", "ii", "iii", "junior"],
+    "given_name_ends": [
+      "angeles",
+      "carmen",
+      "carmo",
+      "cassia",
+      "conceicao",
+      "dolores",
+      "fatima",
+      "gracas",
+      "guadalupe",
+      "lourdes",
+      "mercedes",
+      "montserrat",
+      "pilar",
+      "rocio",
+      "socorro"
+    ]
   },
   "display_splits": [
     {
@@ -301,6 +318,37 @@
         "given": "Alexander",
         "dropping-particle": "von",
         "family": "Humboldt"
+      }
+    },
+    {
+      "display": "Fernando de Castro Rodríguez",
+      "csl": {
+        "given": "Fernando",
+        "non-dropping-particle": "de",
+        "family": "Castro Rodríguez"
+      }
+    },
+    {
+      "display": "van Leeuwenhoek, Antonie",
+      "csl": {
+        "given": "Antonie",
+        "non-dropping-particle": "van",
+        "family": "Leeuwenhoek"
+      }
+    },
+    {
+      "display": "Lovelace, Ada",
+      "csl": {
+        "given": "Ada",
+        "family": "Lovelace"
+      }
+    },
+    {
+      "display": "Carberry, Josiah, Jr.",
+      "csl": {
+        "given": "Josiah",
+        "family": "Carberry",
+        "suffix": "Jr."
       }
     },
     {

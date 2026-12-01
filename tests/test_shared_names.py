@@ -5,15 +5,17 @@ import unicodedata
 from pathlib import Path
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from citesync import codecs
 from citesync.cli import main
 from citesync.formats import Person, read_doc, same_name
 from citesync.mapping import load_mapping
-from citesync.write import _PARTICLES, _SUFFIXES, _split_name
+from citesync.write import _GIVEN_NAME_ENDS, _PARTICLES, _SUFFIXES, _split_name
 
 FIXTURE = Path(__file__).parent / "contracts/shared-names"
-CORPUS = json.loads((FIXTURE / "people-v3.json").read_text(encoding="utf-8"))
+CORPUS = json.loads((FIXTURE / "people-v4.json").read_text(encoding="utf-8"))
 # Where each real name is, not the name: fetch_real_names.py fetches the names into this cache.
 REAL_CACHE = FIXTURE / ".cache/real-names-v2.json"
 
@@ -22,7 +24,7 @@ REAL_CACHE = FIXTURE / ".cache/real-names-v2.json"
 def test_canonical_corpus_pin(source: dict):
     data = (FIXTURE / Path(source["source_path"]).name).read_bytes()
     assert source["source_path"] in {
-        "conformance/names/people-v3.json",
+        "conformance/names/people-v4.json",
         "conformance/names/real-names-v2.json",
         "conformance/names/fetch_real_names.py",
     }
@@ -33,10 +35,11 @@ def test_canonical_corpus_pin(source: dict):
     assert hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() == source["source_revision"]  # noqa: S324 - Git's content identifier, not a security digest.
 
 
-def test_split_name_reads_the_shared_particles_and_suffixes():
-    assert CORPUS["version"] == 3
+def test_split_name_matches_the_shared_rules():
+    assert CORPUS["version"] == 4
     assert set(CORPUS["name_parts"]["particles"]) == _PARTICLES
     assert set(CORPUS["name_parts"]["suffixes"]) == _SUFFIXES
+    assert set(CORPUS["name_parts"]["given_name_ends"]) == _GIVEN_NAME_ENDS
 
 
 _FAMILY_KEYS = ("dropping-particle", "non-dropping-particle", "family", "suffix")
@@ -59,11 +62,30 @@ def test_split_name_splits_the_shared_display_names(case: dict):
         ("John Jr.", ("John", "Jr.")),
         ("Martin Luther King III", ("Martin Luther", "King III")),
         ("John Smith Jr", ("John", "Smith Jr")),
+        ("Josiah da Silva Júnior", ("Josiah", "da Silva Júnior")),
+        ("Josiah de Sousa Carberry", ("Josiah", "de Sousa Carberry")),
+        ("Maria de Fa\u0301tima Carberry", ("Maria de Fa\u0301tima", "Carberry")),
+        ("Josiah de C. Carberry", ("Josiah de C.", "Carberry")),
+        ("Josiah de Carberry C.", ("Josiah de Carberry", "C.")),
+        ("van der Waals, Johannes Diderik", ("Johannes Diderik", "van der Waals")),
+        ("Carberry Jr., Josiah", ("Josiah", "Carberry Jr.")),
+        ("Josiah Carberry, Jr.", ("Josiah", "Carberry Jr.")),
     ],
 )
 def test_split_name_edge_cases(name: str, split: tuple[str, str]):
     """One word is a family name; a suffix needs a family name before it; a curly apostrophe is a particle's."""
     assert _split_name(name) == split
+
+
+@given(
+    given=st.sampled_from(["Josiah Quincy", "Ada", "Eve"]),
+    family=st.sampled_from(["Carberry Lane", "van der Waals", "García"]),
+    suffix=st.sampled_from(["Jr.", "Júnior", "III"]),
+    gap=st.sampled_from(["", " ", "\t"]),
+)
+def test_split_inverted_name_keeps_each_part(given: str, family: str, suffix: str, gap: str):
+    assert _split_name(f"{family},{gap}{given}") == (given, family)
+    assert _split_name(f"{family},{gap}{given},{gap}{suffix}") == (given, f"{family} {suffix}")
 
 
 def test_split_name_splits_98_percent_of_real_names():

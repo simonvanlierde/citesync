@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import tempfile
+import unicodedata
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
@@ -1019,7 +1020,7 @@ def _match(decoded: list[Person | None], used: set[int], p: Person) -> int | Non
     return next(by_name, next(by_orcid, None))
 
 
-# CRediT Matrix's NAME_PARTICLES and NAME_SUFFIXES; tests/test_shared_names.py keeps them equal to people-v3.json.
+# Shared name rules pinned in tests/contracts/shared-names/people-v4.json.
 _PARTICLES = frozenset(
     {
         "van",
@@ -1055,20 +1056,78 @@ _PARTICLES = frozenset(
         "van't",
     }
 )
-_SUFFIXES = frozenset({"jr", "sr", "ii", "iii"})
+_SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "junior"})
+_GIVEN_NAME_ENDS = frozenset(
+    {
+        "angeles",
+        "carmen",
+        "carmo",
+        "cassia",
+        "conceicao",
+        "dolores",
+        "fatima",
+        "gracas",
+        "guadalupe",
+        "lourdes",
+        "mercedes",
+        "montserrat",
+        "pilar",
+        "rocio",
+        "socorro",
+    }
+)
+
+
+def _without_marks(word: str) -> str:
+    return "".join(
+        char for char in unicodedata.normalize("NFD", word) if not unicodedata.category(char).startswith("M")
+    )
+
+
+def _is_suffix(word: str) -> bool:
+    return _without_marks(word).casefold().removesuffix(".") in _SUFFIXES
+
+
+def _is_initial(word: str) -> bool:
+    letters = _without_marks(word.removesuffix("."))
+    return len(letters) == 1 and letters.isalpha()
+
+
+def _is_particle(word: str) -> bool:
+    return word.casefold().replace("\u2019", "'").replace("\u02bc", "'") in _PARTICLES
 
 
 def _split_name(name: str | None) -> tuple[str, str]:
-    """The given and family names of a one-string name, given first; given is empty for one word.
+    """Split a display name in given-first or comma-separated family-first order.
 
-    The family name is the last word, with the particles before it (``van der Waals``) and a generational suffix
-    after it (``Carberry Jr.``). A name written family name first (``Tu Youyou``), or a compound family name not
-    led by a particle (``Scalize de Oliveira``), comes out wrong: the string can't say, so init lists each split.
+    A single word is the family name. A generational suffix stays with the family.
+    A particle can introduce a compound family name unless it belongs to a given
+    name or either following word is an initial. `init` lists each guess for review.
     """
-    words = (name or "").split()
-    end = len(words) - 1 if len(words) > 2 and words[-1].casefold().removesuffix(".") in _SUFFIXES else len(words)
+    text = name or ""
+    words = text.split()
+    if "," in text:
+        parts = [" ".join(part.split()) for part in text.split(",")]
+        if len(parts) == 3 and all(parts) and _is_suffix(parts[2]):
+            family, given, suffix = parts
+            return given, f"{family} {suffix}"
+        if len(parts) == 2 and all(parts):
+            family, given = parts
+            if not _is_suffix(given):
+                return given, family
+            words = [*family.split(), given]
+
+    end = len(words) - 1 if len(words) > 2 and _is_suffix(words[-1]) else len(words)
     start = max(end - 1, 0)
-    while start > 1 and words[start - 1].casefold().replace("\u2019", "'") in _PARTICLES:
+    lead = end - 3
+    if (
+        lead >= 1
+        and _is_particle(words[lead])
+        and _without_marks(words[lead + 1]).casefold() not in _GIVEN_NAME_ENDS
+        and not any(_is_initial(word) for word in words[lead + 1 : end])
+    ):
+        start = lead
+    while start > 1 and _is_particle(words[start - 1]):
         start -= 1
     return " ".join(words[:start]), " ".join(words[start:])
 
