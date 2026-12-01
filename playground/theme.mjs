@@ -26,7 +26,7 @@
     }
     for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
       meta.removeAttribute("media");
-      meta.content = theme === "dark" ? "#101e1a" : "#eef5f0";
+      meta.content = theme === "dark" ? "#181715" : "#f4f1ea";
     }
   }
 

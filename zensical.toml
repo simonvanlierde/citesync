@@ -23,21 +23,28 @@ nav = [
   { "Project" = [
     "tested-repositories.md",
     "assurance.md",
-    { "Design decisions" = ["decisions/index.md",
-      "decisions/0001-pluggable-source.md", "decisions/0002-vendored-mapping.md",
-      "decisions/0003-manifests-opt-in.md", "decisions/0004-python-and-ruamel.md",
+    { "Design decisions" = [
+      "decisions/index.md",
+      "decisions/0001-pluggable-source.md",
+      "decisions/0002-vendored-mapping.md",
+      "decisions/0003-manifests-opt-in.md",
+      "decisions/0004-python-and-ruamel.md",
       "decisions/0005-vocabulary-blind-roles.md",
       "decisions/0006-field-conversions-from-codemeta-drift-and-codemeta-3.md",
       "decisions/0007-check-release-metadata.md",
       "decisions/0008-lint-codemeta-offline.md",
     ] },
-    "contributing.md", "changelog.md", "roadmap.md", "accessibility.md",
+    "contributing.md",
+    "changelog.md",
+    "roadmap.md",
+    "accessibility.md",
   ] },
 ]
 
 [project.theme]
 font = false
 custom_dir = "docs-overrides"
+logo = "assets/logo.svg"
 favicon = "assets/favicon.svg"
 features = ["content.code.copy", "navigation.indexes"]
 
@@ -47,7 +54,7 @@ scheme = "default"
 # docs-overrides/main.html reads og_image for the link-preview tags. `just og-card` renders the
 # image and puts its hash in this URL, since link previews cache by URL.
 [project.extra]
-og_image = "assets/og.png?v=bda8a20d"
+og_image = "assets/og.png?v=c7caa06d"
 
 # Line anchors are empty links, which screen readers announce without a name.
 [project.markdown_extensions.pymdownx.highlight]
