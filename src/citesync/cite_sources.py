@@ -14,6 +14,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 from citesync import codecs
 from citesync.cite_evidence import openalex_work, work_id
+from citesync.codecs import split_name
 from citesync.errors import CheckError
 from citesync.formats import (
     Person,
@@ -26,7 +27,6 @@ from citesync.formats import (
     person,
 )
 from citesync.mapping import EXPORT_TERMS, TERMS, Mapping, resolve
-from citesync.write import _split_name
 
 if TYPE_CHECKING:
     from citesync.cite_http import Responses
@@ -205,7 +205,7 @@ def _given_family(p: Person, structured: dict[str, Person] | None = None) -> Per
         return replace(p, given=found.given, family=found.family)
     if len(words) != 2:
         return p
-    given, family = _split_name(p.name)
+    given, family = split_name(p.name)
     return replace(p, given=given or None, family=family)
 
 

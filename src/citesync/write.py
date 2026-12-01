@@ -233,7 +233,7 @@ def init(
         _replace(root, {"CITATION.cff": text})
     splits = []
     for p in source.record["author"]:  # _merged makes sure there is one
-        given, family = _split_name(p.name)
+        given, family = codecs.split_name(p.name)
         # one word is listed too: it may be an unspaced CJK name ("华罗庚") the string can't split
         if p.family is None and not p.organization and family:
             splits.append((str(p.name), given, family))
@@ -1019,66 +1019,12 @@ def _match(decoded: list[Person | None], used: set[int], p: Person) -> int | Non
     return next(by_name, next(by_orcid, None))
 
 
-# CRediT Matrix's NAME_PARTICLES and NAME_SUFFIXES; tests/test_shared_names.py keeps them equal to people-v3.json.
-_PARTICLES = frozenset(
-    {
-        "van",
-        "von",
-        "de",
-        "del",
-        "della",
-        "di",
-        "da",
-        "du",
-        "le",
-        "la",
-        "den",
-        "der",
-        "ten",
-        "ter",
-        "dos",
-        "das",
-        "do",
-        "los",
-        "las",
-        "degli",
-        "dei",
-        "dalla",
-        "dal",
-        "zu",
-        "zur",
-        "af",
-        "bin",
-        "ibn",
-        "el",
-        "al",
-        "van't",
-    }
-)
-_SUFFIXES = frozenset({"jr", "sr", "ii", "iii"})
-
-
-def _split_name(name: str | None) -> tuple[str, str]:
-    """The given and family names of a one-string name, given first; given is empty for one word.
-
-    The family name is the last word, with the particles before it (``van der Waals``) and a generational suffix
-    after it (``Carberry Jr.``). A name written family name first (``Tu Youyou``), or a compound family name not
-    led by a particle (``Scalize de Oliveira``), comes out wrong: the string can't say, so init lists each split.
-    """
-    words = (name or "").split()
-    end = len(words) - 1 if len(words) > 2 and words[-1].casefold().removesuffix(".") in _SUFFIXES else len(words)
-    start = max(end - 1, 0)
-    while start > 1 and words[start - 1].casefold().replace("\u2019", "'") in _PARTICLES:
-        start -= 1
-    return " ".join(words[:start]), " ".join(words[start:])
-
-
 def _fields(fmt: str, p: Person, path: str, mapping: Mapping, term: str) -> dict[str, str]:
     """A person's name and ORCID under the keys ``fmt`` keeps them in."""
     gkey, fkey, okey = (relative(at, path) if (at := mapping[fmt, t]) else None for t in person_terms(term))
     given, family = p.given, p.family
     if family is None:
-        rest, family = _split_name(p.name)
+        rest, family = codecs.split_name(p.name)
         given = rest or None
     if gkey == fkey:
         fields = {gkey: codecs.zenodo_name_encode(given, family) if fmt == "zenodo" else p.name}

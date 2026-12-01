@@ -18,7 +18,7 @@ import urllib.request
 from collections import Counter
 from pathlib import Path
 
-from citesync.write import _PARTICLES, _SUFFIXES, _split_name
+from citesync.codecs import _PARTICLES, _SUFFIXES, split_name
 
 URL = (
     "https://raw.githubusercontent.com/ourresearch/human-name-parser-gold-standard/"
@@ -72,7 +72,7 @@ def main() -> None:
     misses: Counter[str] = Counter()
     exact = 0
     for r in rows:
-        got, gold = fold(_split_name(r["raw_author_name"])[1]), want(r)
+        got, gold = fold(split_name(r["raw_author_name"])[1]), want(r)
         exact += got == gold
         if core(got) != core(gold):
             first = fold(r["raw_author_name"]).split()[0]
