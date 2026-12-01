@@ -47,7 +47,7 @@
     font: 400 21px/1.2 var(--mono); color: var(--muted);
   }
   .card.out .card-head { color: var(--accent); border-bottom-color: rgba(15, 92, 67, 0.25); }
-  pre { padding: 20px; font: 400 27px/1.48 var(--mono); color: var(--ink); }
+  pre { padding: 18px 20px; font: 400 21px/1.5 var(--mono); color: var(--ink); }
   .arrow { display: block; flex-shrink: 0; }
   footer {
     position: absolute; left: 72px; right: 72px; bottom: 32px;
@@ -75,8 +75,10 @@
     <div class="card">
       <div class="card-head">pyproject.toml</div>
       <pre>name = "lensgrind"
-version = "1.4.0"
-license = "Apache-2.0"</pre>
+version = "1.6.32"
+
+[[project.authors]]
+name = "Antonie van Leeuwenhoek"</pre>
     </div>
     <svg class="arrow" width="34" height="34" viewBox="0 0 36 36" fill="none" stroke="#0f5c43" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M5 18h25M21 9l9 9-9 9"/>
@@ -84,8 +86,10 @@ license = "Apache-2.0"</pre>
     <div class="card out">
       <div class="card-head">CITATION.cff</div>
       <pre>title: lensgrind
-version: 1.4.0
-license: Apache-2.0</pre>
+version: 1.6.32
+authors:
+  - given-names: Antonie
+    family-names: van Leeuwenhoek</pre>
     </div>
   </div>
 </main>
