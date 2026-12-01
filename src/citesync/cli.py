@@ -1,4 +1,4 @@
-"""Command line: ``citesync check|write|init|config|rules|explain``.
+"""Command line: ``citesync check|lint|write|init|config|rules|explain``.
 
 Exit codes: 0 when the files agree (after ``write``, once it has written), 1 on any error
 finding (that ``write`` may not fix), 2 on a usage error, 3 when citesync couldn't run, 130 after
@@ -35,6 +35,9 @@ EXIT_INTERRUPTED = 130
 _EXPORT_FORMATS = ("bibtex", "csl-json", "apa", "jsonld", "datacite", "ris", "endnote")
 _RULES_FORMATS = ("text", "json")
 _REPORT_FORMATS = (*_RULES_FORMATS, "github", "sarif")
+_LINT_FORMATS = (*_REPORT_FORMATS, "jsonl")
+# GitHub code scanning shows the top 5,000 results of a SARIF run by severity, and refuses a run over 25,000
+_SARIF_SHOWN, _SARIF_LIMIT = 5_000, 25_000
 _CITATION_FILES = ("cff", "codemeta", "zenodo")  # made by write's builders, so never under exports
 _ANSI = {"error": "1;31", "warning": "1;33", "info": "1;34"}
 _GITHUB_LEVEL = {"error": "error", "warning": "warning", "info": "notice"}
@@ -106,6 +109,8 @@ def _json_requested(argv: list[str]) -> bool:
     formats: tuple[str, ...] = ()
     if command in {"check", "write"}:
         formats = _REPORT_FORMATS
+    elif command == "lint":
+        formats = _LINT_FORMATS
     elif command == "rules":
         formats = _RULES_FORMATS
     output_format = "text"
@@ -182,6 +187,20 @@ config: the first of citesync.toml, .citesync.toml, [tool.citesync] in pyproject
 docs: {DOCS_URL.rstrip("/").rsplit("/", 1)[0] + "/"}"""
 
 
+_LINT_EPILOG = f"""exit codes:
+  0  no error finding (warnings don't fail)
+  1  an error finding, such as a file that isn't CodeMeta JSON
+  2  usage error
+  3  citesync couldn't run: the --files-from list can't be read
+  130  interrupted with Ctrl-C
+
+examples:
+  citesync lint corpus/ --format jsonl
+  find corpus -name '*.json' | citesync lint --files-from -
+
+docs: {DOCS_URL.rstrip("/").rsplit("/", 1)[0] + "/check/#lint-many-files"}"""
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="citesync", description=_DESCRIPTION, epilog=_EPILOG)
     parser.add_argument("-V", "--version", action=_VersionAction)
@@ -198,21 +217,49 @@ def _parser() -> argparse.ArgumentParser:
     json_ = _Parser(add_help=False)
     json_.add_argument("--json", action="store_const", const="json", dest="format", help="print JSON")
     json_.set_defaults(format="text")
-    report = _Parser(add_help=False, parents=[root, json_])
-    report.add_argument("--format", choices=_REPORT_FORMATS, default="text", help="output format (default: text)")
-    report.add_argument(
+    colour = _Parser(add_help=False)
+    colour.add_argument(
         "--color",
         choices=("auto", "always", "never"),
         default="auto",
         help="colour the text output (default: auto, on a terminal unless NO_COLOR or FORCE_COLOR say otherwise)",
     )
-    shown = report.add_mutually_exclusive_group()
+    output = _Parser(add_help=False, parents=[colour])
+    shown = output.add_mutually_exclusive_group()
     shown.add_argument(
         "-v", "--verbose", action="store_true", help="also print info: fields not compared, manifests left out"
     )
     shown.add_argument("-q", "--quiet", action="store_true", help="print only errors, and no summary")
+    report_format = _Parser(add_help=False, parents=[json_])
+    report_format.add_argument(
+        "--format", choices=_REPORT_FORMATS, default="text", help="output format (default: text)"
+    )
+    report = _Parser(add_help=False, parents=[root, report_format, output])
+    lint_format = _Parser(add_help=False, parents=[json_])
+    lint_format.add_argument(
+        "--format",
+        choices=_LINT_FORMATS,
+        default="text",
+        help="output format (default: text); jsonl prints one line per file as it goes",
+    )
     check = "report disagreements with the source and missing configured required-fields"
     sub.add_parser("check", parents=[report], help=check, description=f"{check.capitalize()}.", epilog=_EPILOG)
+    lint_ = sub.add_parser(
+        "lint",
+        parents=[lint_format, colour],
+        help="check many codemeta.json files on their own, with no source or config",
+        description="Check many codemeta.json files on their own, with no source or config: the term and Role"
+        " rules, not the comparisons.\n"
+        "A file is read as CodeMeta whatever its name; a directory is searched for codemeta.json,"
+        " skipping hidden directories.",
+        epilog=_LINT_EPILOG,
+    )
+    lint_.add_argument("-q", "--quiet", action="store_true", help="print only errors, and no summary")
+    lint_.set_defaults(verbose=False)  # no lint rule gives info findings
+    lint_.add_argument("paths", nargs="*", metavar="PATH", help="files or directories (default: .)")
+    lint_.add_argument(
+        "--files-from", metavar="FILE", help="read more paths from FILE, one per line; - reads standard input"
+    )
     write = "rewrite the files to agree with the source"
     write_ = sub.add_parser(
         "write",
@@ -280,7 +327,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _parse(argv)
     as_json = getattr(args, "format", None) == "json"
     try:
-        return _cite(args) if args.command == "cite" else _run(args)
+        return {"cite": _cite, "lint": _lint}.get(args.command, _run)(args)
     except CheckError as err:
         message = str(err)
         if args.command == "cite" and not as_json:
@@ -362,6 +409,60 @@ def _run(args: argparse.Namespace) -> int:
         findings = _written(findings, written, skipped, config, args)
     _report(findings, files, args, None if fixed is None else len(fixed))
     return 1 if failed else 0
+
+
+def _lint(args: argparse.Namespace) -> int:
+    """Lint each file in ``args.paths`` and ``--files-from``; exit 1 on any error finding."""
+    from citesync.lint import lint  # noqa: PLC0415
+
+    names = [*args.paths]
+    if args.files_from:
+        try:
+            text = sys.stdin.read() if args.files_from == "-" else Path(args.files_from).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as err:
+            msg = f"{args.files_from}: cannot read the list of paths ({err})"
+            raise CheckError(msg) from err
+        # "\n" alone: splitlines also splits at U+2028 and the like, which a file name may hold. Reading
+        # in text mode has already turned "\r\n" into "\n". Only an empty line is skipped.
+        names += [line for line in text.split("\n") if line]
+    elif not names:
+        names = ["."]
+    failed, files, findings = False, 0, []
+    for path, found in lint(names):
+        failed = failed or any(f.severity == "error" for f in found)
+        files += 1
+        if args.format == "jsonl":  # one line per file, so memory stays flat over any number of files
+            print(json.dumps({"file": path, "findings": [f.as_dict() for f in found]}), flush=True)
+        else:
+            findings += found
+    if args.format != "jsonl":
+        args.root = git_top(Path.cwd()) or Path.cwd()
+        if args.format in {"github", "sarif"}:  # code scanning places a file by its path in the repo
+            findings = [replace(f, file=_in_repo(f.file, args.root)) for f in findings]
+        _report(sorted(findings, key=Finding.sort_key), files, args, None)
+        if args.format == "sarif" and not args.quiet and (note := _sarif_note(len(findings))):
+            print(note, file=sys.stderr)
+    return 1 if failed else 0
+
+
+def _sarif_note(results: int) -> str | None:
+    """What GitHub code scanning does with a SARIF run of ``results`` results, when it drops some."""
+    if results > _SARIF_LIMIT:
+        return f"citesync: {results} results; GitHub code scanning refuses a run with more than {_SARIF_LIMIT}"
+    if results > _SARIF_SHOWN:
+        return f"citesync: {results} results; GitHub code scanning shows only the top {_SARIF_SHOWN} by severity"
+    return None
+
+
+def _in_repo(file: str | None, top: Path) -> str | None:
+    """``file`` relative to ``top``, or as given when it is outside the repo or can't be resolved."""
+    if not file:
+        return file
+    try:
+        path = Path(file).resolve()
+    except (OSError, ValueError):  # ValueError: a NUL byte in a --files-from line
+        return file
+    return path.relative_to(top).as_posix() if path.is_relative_to(top) else file
 
 
 def _config(args: argparse.Namespace, config: Config) -> int:

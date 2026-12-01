@@ -172,7 +172,7 @@ def test_composer_author_correction_keeps_licence_alternatives():
 
 
 def test_composer_nested_json_reports_an_unreadable_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    def too_deep(_text: str) -> None:
+    def too_deep(_text: str, **_: object) -> None:
         raise RecursionError
 
     path = tmp_path / "composer.json"
