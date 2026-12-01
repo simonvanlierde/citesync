@@ -243,10 +243,129 @@ def repo_key(url: str) -> str:
 # Person name: given and family, Zenodo's "Family, Given", or one "Name <email> (url)" string.
 
 
+# Shared name rules pinned in tests/contracts/shared-names/people-v4.json.
+_PARTICLES = frozenset(
+    {
+        "van",
+        "von",
+        "de",
+        "del",
+        "della",
+        "di",
+        "da",
+        "du",
+        "le",
+        "la",
+        "den",
+        "der",
+        "ten",
+        "ter",
+        "dos",
+        "das",
+        "do",
+        "los",
+        "las",
+        "degli",
+        "dei",
+        "dalla",
+        "dal",
+        "zu",
+        "zur",
+        "af",
+        "bin",
+        "ibn",
+        "el",
+        "al",
+        "van't",
+    }
+)
+_SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "junior"})
+_GIVEN_NAME_ENDS = frozenset(
+    {
+        "angeles",
+        "carmen",
+        "carmo",
+        "cassia",
+        "conceicao",
+        "dolores",
+        "fatima",
+        "gracas",
+        "guadalupe",
+        "lourdes",
+        "mercedes",
+        "montserrat",
+        "pilar",
+        "rocio",
+        "socorro",
+    }
+)
+
+
+def _without_marks(word: str) -> str:
+    return "".join(
+        char for char in unicodedata.normalize("NFD", word) if not unicodedata.category(char).startswith("M")
+    )
+
+
+def _is_suffix(word: str) -> bool:
+    return _without_marks(word).casefold().removesuffix(".") in _SUFFIXES
+
+
+def _is_initial(word: str) -> bool:
+    letters = _without_marks(word.removesuffix("."))
+    return len(letters) == 1 and letters.isalpha()
+
+
+def _is_particle(word: str) -> bool:
+    return word.casefold().replace("\u2019", "'").replace("\u02bc", "'") in _PARTICLES
+
+
+def _comma_name(text: str) -> tuple[str, str] | None:
+    """(given, family) from ``"Family, Given"`` or ``"Family, Given, Jr."``, else None."""
+    parts = [clean(part) for part in text.split(",")]
+    if len(parts) == 3 and all(parts) and _is_suffix(parts[2]):
+        return parts[1], f"{parts[0]} {parts[2]}"
+    if len(parts) == 2 and all(parts) and not _is_suffix(parts[1]):
+        return parts[1], parts[0]
+    return None
+
+
+def split_name(name: str | None) -> tuple[str, str]:
+    """The given and family names of a one-string name, given first; given is empty for one word.
+
+    The name is given first, or family first as ``"Family, Given"``. A generational suffix stays with the family.
+    A particle can introduce a compound family name unless it belongs to a given name or either following word
+    is an initial. `init` lists each guess for review.
+    """
+    text = name or ""
+    if split := _comma_name(text):
+        return split
+    # Commas the family-first form doesn't explain ("Carberry, Jr.") separate words.
+    words = text.replace(",", " ").split()
+    end = len(words) - 1 if len(words) > 2 and _is_suffix(words[-1]) else len(words)
+    start = max(end - 1, 0)
+    lead = end - 3
+    if (
+        lead >= 1
+        and _is_particle(words[lead])
+        and _without_marks(words[lead + 1]).casefold() not in _GIVEN_NAME_ENDS
+        and not any(_is_initial(word) for word in words[lead + 1 : end])
+    ):
+        start = lead
+    while start > 1 and _is_particle(words[start - 1]):
+        start -= 1
+    return " ".join(words[:start]), " ".join(words[start:])
+
+
 def zenodo_name_decode(raw: object) -> tuple[str | None, str] | None:
-    """(given, family) from ``"Family, Given"``. Without a comma, the whole string is the family name."""
+    """(given, family) from ``"Family, Given"`` or ``"Family, Given, Jr."``.
+
+    Without a comma, the whole string is the family name.
+    """
     if not isinstance(raw, str) or not raw.strip():
         return None
+    if split := _comma_name(raw):
+        return split
     family, sep, given = raw.partition(",")
     if not sep:
         return None, clean(family)

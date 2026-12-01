@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -10,9 +11,9 @@ from hypothesis import strategies as st
 
 from citesync import codecs
 from citesync.cli import main
+from citesync.codecs import _GIVEN_NAME_ENDS, _PARTICLES, _SUFFIXES, split_name
 from citesync.formats import Person, read_doc, same_name
 from citesync.mapping import load_mapping
-from citesync.write import _GIVEN_NAME_ENDS, _PARTICLES, _SUFFIXES, _split_name
 
 FIXTURE = Path(__file__).parent / "contracts/shared-names"
 CORPUS = json.loads((FIXTURE / "people-v4.json").read_text(encoding="utf-8"))
@@ -50,7 +51,7 @@ _FAMILY_KEYS = ("dropping-particle", "non-dropping-particle", "family", "suffix"
 )
 def test_split_name_splits_the_shared_display_names(case: dict):
     family = " ".join(case["csl"][key] for key in _FAMILY_KEYS if case["csl"].get(key))
-    assert _split_name(case["display"]) == (case["csl"]["given"], family)
+    assert split_name(case["display"]) == (case["csl"]["given"], family)
 
 
 @pytest.mark.parametrize(
@@ -70,22 +71,39 @@ def test_split_name_splits_the_shared_display_names(case: dict):
         ("van der Waals, Johannes Diderik", ("Johannes Diderik", "van der Waals")),
         ("Carberry Jr., Josiah", ("Josiah", "Carberry Jr.")),
         ("Josiah Carberry, Jr.", ("Josiah", "Carberry Jr.")),
+        ("Jacobus van\u02bct Hoff", ("Jacobus", "van\u02bct Hoff")),
+        ("Carberry, Jr.", ("Carberry", "Jr.")),
+        ("Carberry, Josiah, IV", ("Carberry Josiah", "IV")),
+        (", Josiah", ("", "Josiah")),
+        ("Carberry,", ("", "Carberry")),
     ],
 )
 def test_split_name_edge_cases(name: str, split: tuple[str, str]):
-    """One word is a family name; a suffix needs a family name before it; a curly apostrophe is a particle's."""
-    assert _split_name(name) == split
+    """One word is a family name; a suffix needs a family name before it; either apostrophe is a particle's.
+
+    Commas outside the ``"Family, Given"`` form separate words and never end up in a name part.
+    """
+    assert split_name(name) == split
+
+
+@pytest.mark.parametrize("decode", [split_name, codecs.zenodo_name_decode])
+@pytest.mark.parametrize(
+    "case", [c for c in CORPUS["display_splits"] if "," in c["display"]], ids=lambda case: case["display"]
+)
+def test_comma_names_read_the_same_everywhere(decode: Callable[[str], tuple], case: dict):
+    family = " ".join(case["csl"][key] for key in _FAMILY_KEYS if case["csl"].get(key))
+    assert decode(case["display"]) == (case["csl"]["given"], family)
 
 
 @given(
-    given=st.sampled_from(["Josiah Quincy", "Ada", "Eve"]),
+    given_names=st.sampled_from(["Josiah Quincy", "Ada", "Eve"]),
     family=st.sampled_from(["Carberry Lane", "van der Waals", "García"]),
     suffix=st.sampled_from(["Jr.", "Júnior", "III"]),
     gap=st.sampled_from(["", " ", "\t"]),
 )
-def test_split_inverted_name_keeps_each_part(given: str, family: str, suffix: str, gap: str):
-    assert _split_name(f"{family},{gap}{given}") == (given, family)
-    assert _split_name(f"{family},{gap}{given},{gap}{suffix}") == (given, f"{family} {suffix}")
+def test_split_inverted_name_keeps_each_part(given_names: str, family: str, suffix: str, gap: str):
+    assert split_name(f"{family},{gap}{given_names}") == (given_names, family)
+    assert split_name(f"{family},{gap}{given_names},{gap}{suffix}") == (given_names, f"{family} {suffix}")
 
 
 def test_split_name_splits_98_percent_of_real_names():
@@ -97,7 +115,7 @@ def test_split_name_splits_98_percent_of_real_names():
     places = json.loads((FIXTURE / "real-names-v2.json").read_text(encoding="utf-8"))["names"]
     assert [n["id"] for n in real["names"]] == [n["id"] for n in places]
     authors = [(n["given"], n["family"]) for n in real["names"] if n["sample"] == "random" and n["given"]]
-    right = sum(_split_name(f"{given} {family}") == (given, family) for given, family in authors)
+    right = sum(split_name(f"{given} {family}") == (given, family) for given, family in authors)
     assert right / len(authors) >= 0.98
 
 

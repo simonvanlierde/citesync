@@ -12,6 +12,7 @@ from typing import Any
 from ruamel.yaml import YAML
 
 from citesync.check import check, keyword_key
+from citesync.codecs import split_name
 from citesync.config import Config
 from citesync.errors import CheckError
 from citesync.export import citations
@@ -19,7 +20,7 @@ from citesync.formats import FORMAT_OF, Doc, load, read_doc
 from citesync.formats import person as read_person
 from citesync.mapping import Mapping, load_mapping
 from citesync.playground_exports import package_templates
-from citesync.write import NEW_CODEMETA_VERSION, _new_codemeta, _split_name, init, write
+from citesync.write import NEW_CODEMETA_VERSION, _new_codemeta, init, write
 
 _FORM_FIELDS = (
     ("title", "name"),
@@ -180,7 +181,7 @@ def _form_details(record: dict[str, Any], document: dict[str, Any]) -> dict[str,
     for p, node in zip(record.get("author", ()), metadata, strict=True):
         given, family = (p.given or "", p.family or p.name or "")
         if p.family is None and not p.organization:
-            given, family = _split_name(p.name)
+            given, family = split_name(p.name)
         authors.append({"given": given, "family": family, "organization": p.organization, "metadata": node})
     fields["authors"] = authors
     fields["document"] = document

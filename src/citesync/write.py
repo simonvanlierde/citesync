@@ -15,7 +15,6 @@ import os
 import re
 import shutil
 import tempfile
-import unicodedata
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
@@ -234,7 +233,7 @@ def init(
         _replace(root, {"CITATION.cff": text})
     splits = []
     for p in source.record["author"]:  # _merged makes sure there is one
-        given, family = _split_name(p.name)
+        given, family = codecs.split_name(p.name)
         # one word is listed too: it may be an unspaced CJK name ("华罗庚") the string can't split
         if p.family is None and not p.organization and family:
             splits.append((str(p.name), given, family))
@@ -1020,124 +1019,12 @@ def _match(decoded: list[Person | None], used: set[int], p: Person) -> int | Non
     return next(by_name, next(by_orcid, None))
 
 
-# Shared name rules pinned in tests/contracts/shared-names/people-v4.json.
-_PARTICLES = frozenset(
-    {
-        "van",
-        "von",
-        "de",
-        "del",
-        "della",
-        "di",
-        "da",
-        "du",
-        "le",
-        "la",
-        "den",
-        "der",
-        "ten",
-        "ter",
-        "dos",
-        "das",
-        "do",
-        "los",
-        "las",
-        "degli",
-        "dei",
-        "dalla",
-        "dal",
-        "zu",
-        "zur",
-        "af",
-        "bin",
-        "ibn",
-        "el",
-        "al",
-        "van't",
-    }
-)
-_SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "junior"})
-_GIVEN_NAME_ENDS = frozenset(
-    {
-        "angeles",
-        "carmen",
-        "carmo",
-        "cassia",
-        "conceicao",
-        "dolores",
-        "fatima",
-        "gracas",
-        "guadalupe",
-        "lourdes",
-        "mercedes",
-        "montserrat",
-        "pilar",
-        "rocio",
-        "socorro",
-    }
-)
-
-
-def _without_marks(word: str) -> str:
-    return "".join(
-        char for char in unicodedata.normalize("NFD", word) if not unicodedata.category(char).startswith("M")
-    )
-
-
-def _is_suffix(word: str) -> bool:
-    return _without_marks(word).casefold().removesuffix(".") in _SUFFIXES
-
-
-def _is_initial(word: str) -> bool:
-    letters = _without_marks(word.removesuffix("."))
-    return len(letters) == 1 and letters.isalpha()
-
-
-def _is_particle(word: str) -> bool:
-    return word.casefold().replace("\u2019", "'").replace("\u02bc", "'") in _PARTICLES
-
-
-def _split_name(name: str | None) -> tuple[str, str]:
-    """Split a display name in given-first or comma-separated family-first order.
-
-    A single word is the family name. A generational suffix stays with the family.
-    A particle can introduce a compound family name unless it belongs to a given
-    name or either following word is an initial. `init` lists each guess for review.
-    """
-    text = name or ""
-    words = text.split()
-    if "," in text:
-        parts = [" ".join(part.split()) for part in text.split(",")]
-        if len(parts) == 3 and all(parts) and _is_suffix(parts[2]):
-            family, given, suffix = parts
-            return given, f"{family} {suffix}"
-        if len(parts) == 2 and all(parts):
-            family, given = parts
-            if not _is_suffix(given):
-                return given, family
-            words = [*family.split(), given]
-
-    end = len(words) - 1 if len(words) > 2 and _is_suffix(words[-1]) else len(words)
-    start = max(end - 1, 0)
-    lead = end - 3
-    if (
-        lead >= 1
-        and _is_particle(words[lead])
-        and _without_marks(words[lead + 1]).casefold() not in _GIVEN_NAME_ENDS
-        and not any(_is_initial(word) for word in words[lead + 1 : end])
-    ):
-        start = lead
-    while start > 1 and _is_particle(words[start - 1]):
-        start -= 1
-    return " ".join(words[:start]), " ".join(words[start:])
-
-
 def _fields(fmt: str, p: Person, path: str, mapping: Mapping, term: str) -> dict[str, str]:
     """A person's name and ORCID under the keys ``fmt`` keeps them in."""
     gkey, fkey, okey = (relative(at, path) if (at := mapping[fmt, t]) else None for t in person_terms(term))
     given, family = p.given, p.family
     if family is None:
-        rest, family = _split_name(p.name)
+        rest, family = codecs.split_name(p.name)
         given = rest or None
     if gkey == fkey:
         fields = {gkey: codecs.zenodo_name_encode(given, family) if fmt == "zenodo" else p.name}
