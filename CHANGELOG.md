@@ -7,6 +7,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-02
+
 To upgrade from 0.8.0:
 
 - `check` can fail on a codemeta.json that passed before: a value whose type its term's range rules out is now a `wrong-type` error, such as `"author": {"@type": "SoftwareSourceCode"}`. `ignore = ["wrong-type"]` turns it off ([rules](docs/rules.md#wrong-type)).
@@ -283,7 +285,8 @@ To upgrade from 0.1.0:
 - `citesync write`: rewrites the citation files that disagree with the source, and the manifest fields listed in `write-manifests`, keeping comments, key order, formatting and CRLF line ends, and writing through symlinks. Fields a file leaves out stay out. A value a file can't hold without losing something is left for you, with the reason: a compound licence in .zenodo.json, an `AND` licence in CITATION.cff or codemeta.json, a version semver can't spell in Cargo.toml or package.json, a version that isn't PEP 440 in pyproject.toml, or a renamed author whose old entry holds an email or affiliation. It reports the findings left as `check` does, each saying what to do, and never writes an ignored finding or an unreadable file. Exit 0 when the files agree afterwards, 1 when an error finding remains, 2 when it couldn't run and wrote nothing.
 - `citesync write --diff` prints the edits write would make as a unified diff and writes nothing. Exit 0 when there is nothing to change, 1 when there is or when a file can't be read (listed on stderr), as `ruff format --diff` does.
 
-[Unreleased]: https://github.com/simonvanlierde/citesync/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/simonvanlierde/citesync/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/simonvanlierde/citesync/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/simonvanlierde/citesync/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/simonvanlierde/citesync/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/simonvanlierde/citesync/compare/v0.5.0...v0.6.0
