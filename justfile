@@ -43,7 +43,10 @@ mutation *names:
     rm -rf mutants
     # The patterns hold *, so keep the shell from expanding them as file names.
     set -f
-    uv run mutmut run {{ names }} >/dev/null
+    log=$(mktemp)
+    trap 'rm -f "$log"' EXIT
+    # The progress output is noise, but when the unmutated suite fails (a file missing from also_copy), its tail says why.
+    uv run mutmut run {{ names }} >"$log" 2>&1 || { tail -n 25 "$log" >&2; exit 1; }
     survivors=$(uv run mutmut results | sed -nE 's/^ *(.*): (survived|no tests)$/\1/p' | sort)
     listed=$(grep -v '^#' tests/mutation-baseline.txt | awk '{ print $1 }' | sort)
     new=$(comm -23 <(echo "$survivors" | sed '/^$/d') <(echo "$listed"))

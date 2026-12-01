@@ -147,6 +147,7 @@ also_copy = [
     "codemeta.json",
     ".github",
     "just",
+    "scripts",
     "GOVERNANCE.md",
     "PRODUCT.md",
     "LICENSE",
