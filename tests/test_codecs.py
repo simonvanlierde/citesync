@@ -214,9 +214,23 @@ def test_name_key_nfc() -> None:
 
 
 @given(WORD.filter(lambda s: "," not in s), WORD.filter(lambda s: "," not in s))
+@example("Jr.", "Carberry")
 def test_zenodo_name_round_trip(given_name: str, family: str) -> None:
     assert codecs.zenodo_name_decode(codecs.zenodo_name_encode(given_name, family)) == (given_name, family)
     assert codecs.zenodo_name_decode(codecs.zenodo_name_encode(None, family)) == (None, family)
+
+
+@pytest.mark.parametrize(
+    ("raw", "split"),
+    [
+        ("Carberry,", (None, "Carberry")),
+        (", Josiah", ("Josiah", "")),
+        ("Carberry, Josiah, Quincy, Sr", ("Josiah, Quincy, Sr", "Carberry")),
+    ],
+)
+def test_zenodo_name_decode_splits_other_commas_at_the_first(raw: str, split: tuple[str | None, str]) -> None:
+    """Zenodo's form is ``Family, Given``, so whatever follows the first comma is the given name."""
+    assert codecs.zenodo_name_decode(raw) == split
 
 
 @given(st.text())
