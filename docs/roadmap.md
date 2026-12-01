@@ -18,7 +18,7 @@ Version 0.8.0 ships the core workflow: `init`, `check`, `write`, `export`, `cite
 
 v1.0 marks a stable CLI, configuration schema, and exit-code contract—removing the experimental notice from the README. Four tracks remain before tagging v1.0:
 
-1. **Bulk linting and CodeMeta schema checks.** Ship `citesync lint` for checking directories and file lists in one pass, then adopt the upstream CodeMeta type and structure checks from `codemeta-drift`.
+1. **CodeMeta type and structure checks.** Bulk linting is implemented for CodeMeta files on `main`. Adopt the type and structure checks from `codemeta-drift` next. [Bulk linting](check.md#lint-many-files)
 2. **CodeMeta 4.0 and archival verification.** Test whether Software Heritage indexes a CodeMeta 4.0 record and preserves the fields used in the pilot. [CodeMeta version decision](decisions/0006-field-conversions-from-codemeta-drift-and-codemeta-3.md)
 3. **Accessibility and export verification.** Verify physical iPhone Safari, screen-reader control announcements, and native EndNote import.
 4. **Directory listing and outside adoption.** List citesync in the Research Software Directory, use the worked release example in an outside project, and use that feedback to propose `citesync check` for a research software template. The adoption goal is one template shipping the check and ten outside repositories running it.
