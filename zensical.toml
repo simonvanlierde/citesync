@@ -23,6 +23,7 @@ nav = [
   { "Project" = [
     "tested-repositories.md",
     "assurance.md",
+    "architecture.md",
     { "Design decisions" = [
       "decisions/index.md",
       "decisions/0001-pluggable-source.md",
