@@ -25,6 +25,7 @@ To upgrade from 0.8.0:
 ### Changed
 
 - A 3.0 or 3.1 codemeta.json no longer has the keys of a type only CodeMeta 4.0 defines, such as `DefinedTerm`, checked as CodeMeta terms. The types now come from codemeta-drift's export for each version, not a list in citesync.
+- The field mapping uses [codemeta-drift 0.11.0](https://github.com/simonvanlierde/codemeta-drift/releases/tag/v0.11.0), whose export adds each term's range, each context's types and each class's parents. Its mapping rows are the same as 0.10.0's.
 
 ## [0.8.0] - 2026-12-01
 
