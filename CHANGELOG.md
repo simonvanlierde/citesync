@@ -7,6 +7,15 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Unified branding across the playground, documentation, favicon, and social card in a University Press / Monograph theme (warm rag paper, 2px ink-ruled masthead, `[=]` citation-sync mark, Newsreader display typography, self-hosted IBM Plex Mono, and distinct editable-input versus generated-output surfaces).
+- Added [PRODUCT.md](PRODUCT.md) at the repository root and updated [docs/roadmap.md](docs/roadmap.md) with mission, vision, and the path to v1.0.
+
+### Fixed
+
+- The documentation header's theme toggle now hides the inactive sun or moon icon instead of stacking both.
+
 ## [0.8.0] - 2026-12-01
 
 ### Added

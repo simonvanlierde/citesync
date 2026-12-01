@@ -22,7 +22,7 @@ html[data-theme="dark"] {
   --md-accent-fg-color: var(--docs-accent);
   --md-accent-fg-color--transparent: color-mix(in srgb, var(--docs-accent) 10%, transparent);
   --md-primary-fg-color: var(--docs-brand);
-  --md-primary-bg-color: #ffffff;
+  --md-primary-bg-color: var(--docs-ink);
   --md-typeset-a-color: var(--docs-accent);
   --md-text-font-family: var(--docs-font, system-ui, sans-serif);
   --md-code-font-family: var(--docs-mono, ui-monospace, monospace);
@@ -32,6 +32,7 @@ html[data-theme="dark"] {
 :root > [data-md-color-scheme="slate"],
 :root[data-theme="dark"] > body {
   --md-primary-fg-color: var(--docs-brand-dark);
+  --md-primary-bg-color: var(--docs-ink-dark);
   --md-typeset-a-color: var(--docs-accent-dark);
   --md-default-bg-color: var(--docs-paper-dark);
   --md-default-fg-color: var(--docs-ink-dark);
@@ -130,12 +131,21 @@ html[data-theme="dark"] {
 }
 
 @media (max-width: 76.234375em) {
-  .no-js .md-header__button { display: none; }
-  .no-js .md-sidebar--primary { display: none; }
+  .no-js .md-header__button {
+    display: none;
+  }
+  .no-js .md-sidebar--primary {
+    display: none;
+  }
 }
 
-.no-js .docs-fallback { margin-bottom: 1rem; }
-.no-js .docs-fallback nav { display: grid; gap: .5rem; }
+.no-js .docs-fallback {
+  margin-bottom: 1rem;
+}
+.no-js .docs-fallback nav {
+  display: grid;
+  gap: 0.5rem;
+}
 
 @media (prefers-color-scheme: dark) {
   .no-js > body {
@@ -154,7 +164,7 @@ html[data-theme="dark"] {
 
 .docs-copy-status:not(:empty) {
   display: block;
-  font-size: .75rem;
+  font-size: 0.75rem;
 }
 
 .md-typeset .align-right {
@@ -163,7 +173,15 @@ html[data-theme="dark"] {
 
 .md-header {
   background: var(--md-primary-fg-color);
-  color: #fff;
+  color: var(--md-default-fg-color);
+  border-bottom: 2px solid var(--md-default-fg-color);
+  box-shadow: none;
+}
+
+.md-header__topic,
+.md-typeset h1 {
+  font-family: var(--docs-display, Georgia, serif);
+  font-weight: 400;
 }
 
 .md-typeset .md-code__button[data-md-type="copy"] {
@@ -177,7 +195,7 @@ html[data-theme="dark"] {
 }
 
 .md-header .md-search__button {
-  color: #fff;
+  color: var(--md-default-fg-color);
 }
 
 .md-header .theme-toggle:not([hidden]) {
@@ -189,6 +207,10 @@ html[data-theme="dark"] {
   border: 0;
   color: inherit;
   cursor: pointer;
+}
+
+.md-header .theme-toggle [hidden] {
+  display: none !important;
 }
 
 .md-header .theme-toggle:focus-visible {

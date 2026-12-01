@@ -2,25 +2,29 @@
 
 Last reviewed: 2026-12-01
 
-## Current release
+## Mission and vision
 
-Version 0.8.0 splits a one-string name with its particles and suffix in the family name, and takes arXiv author names from DataCite. `write` and `export` say when a file they write leaves out CodeMeta contribution roles. It also fixes ORCIDs written without `https://`, organisation names with a comma, and a crash on invalid Unicode escapes in YAML. The [release metadata guide](release-metadata.md) compares the built wheel and source distribution with the citation files.
+**Mission:** Keep software citation metadata accurate and in sync across every metadata file in a repository, from one source of truth.
 
-Physical iPhone Safari, screen-reader control announcements and native EndNote import still need verification.
+**Vision:** Research software repositories treat citation metadata like tests and linters—checked on every commit, derived from shared community crosswalks, and easy to generate in a browser or on the command line without manual copy-paste.
 
-Dataset metadata and required-field checks are implemented, and the consuming repositories have adopted them. The playground includes form mode and field lookup. Documentation is searchable, and installation, playground and reference guides stay on this website. See the [release notes](../CHANGELOG.md) for the changes.
+citesync sits in a small family of open-science metadata tools: it consumes CodeMeta crosswalks from [codemeta-drift](https://github.com/simonvanlierde/codemeta-drift) and reads dataset metadata produced by [sourceledger](https://github.com/simonvanlierde/sourceledger).
 
-## Next
+## Where citesync is now (v0.8.0)
 
-- Test whether Software Heritage indexes a CodeMeta 4.0 record and preserves the fields used in the pilot. [CodeMeta version decision](decisions/0006-field-conversions-from-codemeta-drift-and-codemeta-3.md)
-- Submit CiteSync to the Research Software Directory.
+Version 0.8.0 ships the core workflow: `init`, `check`, `write`, `export`, `cite`, `explain`, dataset metadata checks, required-field checks, and the [release metadata guide](release-metadata.md) comparing built wheels and source distributions with citation files. The browser playground supports file and form modes, field lookup, and searchable documentation. See the [release notes](../CHANGELOG.md) for the full history.
 
-## Adoption
+## Path to v1.0
 
-Use the worked release example in one outside project. Use its feedback to propose the check for a research software template. The longer-term goal is for a template to ship the check and for ten outside repositories to run it.
+v1.0 marks a stable CLI, configuration schema, and exit-code contract—removing the experimental notice from the README. Four tracks remain before tagging v1.0:
+
+1. **Bulk linting and CodeMeta schema checks.** Ship `citesync lint` for checking directories and file lists in one pass, then adopt the upstream CodeMeta type and structure checks from `codemeta-drift`.
+2. **CodeMeta 4.0 and archival verification.** Test whether Software Heritage indexes a CodeMeta 4.0 record and preserves the fields used in the pilot. [CodeMeta version decision](decisions/0006-field-conversions-from-codemeta-drift-and-codemeta-3.md)
+3. **Accessibility and export verification.** Verify physical iPhone Safari, screen-reader control announcements, and native EndNote import.
+4. **Directory listing and outside adoption.** List citesync in the Research Software Directory, use the worked release example in an outside project, and use that feedback to propose `citesync check` for a research software template. The adoption goal is one template shipping the check and ten outside repositories running it.
 
 ## Design boundaries
 
 - Keep CRediT roles intact in CodeMeta. Supply Zenodo contributor types explicitly. [Contribution role decision](decisions/0005-vocabulary-blind-roles.md)
-- Add new field locations to codemeta-drift and adopt them in CiteSync through a reviewed mapping update. [Mapping decision](decisions/0002-vendored-mapping.md)
+- Add new field locations to `codemeta-drift` and adopt them in citesync through a reviewed mapping update. [Mapping decision](decisions/0002-vendored-mapping.md)
 - Read package metadata as data. For projects that compute metadata at build time, use the output of the existing build. [Python distribution metadata](formats.md#python-distribution-metadata)
