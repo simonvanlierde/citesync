@@ -927,6 +927,7 @@ exit codes:
   2  usage error: an unknown command, option or rule
   3  citesync couldn't run: a bad config, a missing source file
   130  interrupted with Ctrl-C
+  141  the reader closed the output early, as head -1 does
 
 examples:
   citesync check --json        one JSON report: findings, summary, errors

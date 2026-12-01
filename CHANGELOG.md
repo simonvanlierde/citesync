@@ -26,6 +26,7 @@ To upgrade from 0.8.0:
 
 ### Fixed
 
+- Every command exits 141, quietly, when the reader closes its output early, as `| head -1` does. It used to print `unexpected error: BrokenPipeError` and exit 120 or 3 ([exit codes](docs/check.md#findings-and-exit-codes)).
 - `check` reports a JSON file holding `NaN`, `Infinity` or `-Infinity` as `unreadable`. JSON doesn't allow them, but Python's parser read them as numbers.
 - `check` reports a codemeta.json nested about 1,000 levels deep as `unreadable`. It used to stop with an unexpected `RecursionError`.
 - `init`, `write` and `cite` split a one-string name by CRediT Matrix's shared name rules, version 4. It reads `Family, Given` and `Family, Given, Jr.`, keeps a compound family name led by a particle together (`de Sousa Santos`), and reads `Júnior` as a suffix ([init](docs/init.md#where-each-field-comes-from)).

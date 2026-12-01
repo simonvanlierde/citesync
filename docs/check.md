@@ -79,6 +79,7 @@ A config error names the bad entry first and suggests the closest valid one. An 
 | 2 | usage error: an unknown command or option, an option that doesn't go with another, or an unknown rule for `explain`. stdout is empty; stderr prints the usage and says why, or with `--json` stdout holds the report |
 | 3 | citesync couldn't run: a bad config, a missing source file, a file it can't write, or an internal error. stdout is empty and stderr says why, or with `--json` the report holds the error. A missing source names the root it looked in |
 | 130 | interrupted with Ctrl-C. Files `write` moved into place before stay written. The command then ends by SIGINT, as Ctrl-C does, so a shell loop around it stops too |
+| 141 | the reader of the output closed it early, as `head -1` does. Nothing is printed to stderr. A shell gives the same status to a command killed by SIGPIPE |
 
 The JSON, GitHub and SARIF formats are in [output.md](output.md).
 
@@ -100,7 +101,7 @@ find corpus -name '*.json' | citesync lint --files-from -
 citesync lint corpus --format jsonl      # one JSON object per file, as it goes
 ```
 
-A directory is walked for files named `codemeta.json`. Hidden directories are skipped, and a symlinked directory isn't followed. A path named twice is linted once. `--files-from FILE` reads one path per line, taken as written, spaces included, and `-` reads stdin. Only empty lines are skipped. Use it when a shell glob is too long. With `--files-from` and no other path, an empty list lints nothing.
+A directory is walked for files named `codemeta.json`. Hidden directories are skipped, and a symlink in a directory isn't followed: a symlinked directory is skipped, and any symlink named `codemeta.json` gets an `unreadable` finding. Name a symlink directly to lint the file it points to. A path named twice is linted once. `--files-from FILE` reads one path per line, taken as written, spaces included, and `-` reads stdin. Lines may end in `\r\n`, and only empty lines are skipped. Use it when a shell glob is too long. With `--files-from` and no other path, an empty list lints nothing. When `lint` finds no file at all, it says so on stderr and exits 0.
 
 One bad file doesn't stop the batch. These get an `unreadable` finding, so the run exits 1: a path that doesn't exist or isn't a regular file, a directory lint can't list, and a file that isn't valid JSON (`NaN` and `Infinity` included), isn't UTF-8, or whose `@context` isn't CodeMeta. A CodeMeta 2.0 file is read, but its terms aren't checked. A file name that isn't valid UTF-8 is printed with `\xNN` escapes.
 
