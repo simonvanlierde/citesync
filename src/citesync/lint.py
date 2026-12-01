@@ -21,9 +21,14 @@ def lint(args: Iterable[str]) -> Iterator[tuple[str, list[Finding]]]:
             name = shown(path)
             if error is not None:
                 yield name, [Finding(name, None, "unreadable", f"cannot list: {error.strerror}")]
-            elif (key := os.path.normpath(path)) not in seen:
+            elif (key := _key(path)) not in seen:
                 seen.add(key)
                 yield name, lint_file(path)
+
+
+def _key(path: str) -> str:
+    """What two names of one file share. A name with ``..`` stays whole: through a symlink, ``a/../x`` isn't ``x``."""
+    return path if ".." in path else os.path.normpath(path)
 
 
 def _files(arg: str) -> Iterator[tuple[str, OSError | None]]:

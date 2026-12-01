@@ -40,6 +40,10 @@ FILES: dict[str, tuple[str | bytes, list[tuple[str | None, str]]]] = {
     "not-json": ("{", [(None, "unreadable")]),
     "not-codemeta": (json.dumps({"@context": "https://schema.org", "name": "x"}), [(None, "unreadable")]),
     "no-mapping": ("[]", [(None, "unreadable")]),
+    # Python's json module takes these three; JSON doesn't
+    "nan": ('{"@context": "' + CONTEXT + '", "version": NaN}', [(None, "unreadable")]),
+    "infinity": ('{"@context": "' + CONTEXT + '", "version": Infinity}', [(None, "unreadable")]),
+    "minus-infinity": ('{"@context": "' + CONTEXT + '", "version": -Infinity}', [(None, "unreadable")]),
     "latin-1": (b'{"name": "\xe9"}', [(None, "unreadable")]),
     "too-deep": (
         '{"@context": "' + CONTEXT + '", "keywords": ' + "[" * 5000 + "]" * 5000 + "}",
@@ -159,6 +163,18 @@ def test_a_path_named_twice_is_linted_once(tmp_path: Path, run: "Run", monkeypat
     assert json.loads(out)["summary"]["files"] == 1
 
 
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
+def test_dotdot_through_a_symlink_is_another_file(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch) -> None:
+    """``alias/../good.json`` is ``actual/good.json`` when ``alias`` points at ``actual/sub``, not ``good.json``."""
+    (tmp_path / "actual" / "sub").mkdir(parents=True)
+    (tmp_path / "good.json").write_text(_codemeta(), encoding="utf-8")
+    (tmp_path / "actual" / "good.json").write_text("{", encoding="utf-8")
+    (tmp_path / "alias").symlink_to(tmp_path / "actual" / "sub")
+    monkeypatch.chdir(tmp_path)
+    code, out, _ = run("lint", "--json", "good.json", "alias/../good.json")
+    assert (code, json.loads(out)["summary"]["files"]) == (1, 2)
+
+
 @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs POSIX permissions and a non-root user")
 def test_a_directory_it_cannot_list_is_unreadable(tmp_path: Path, run: "Run") -> None:
     locked = _corpus(tmp_path) / "locked"
@@ -197,13 +213,25 @@ def test_an_empty_files_from_list_lints_nothing(tmp_path: Path, run: "Run", monk
     assert (code, json.loads(out)["summary"]["files"]) == (0, 0)
 
 
+@pytest.mark.parametrize("fmt", ["json", "github", "sarif"])
 def test_a_nul_byte_in_the_list_is_one_unreadable_path(
-    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch, fmt: str
 ) -> None:
     monkeypatch.chdir(_corpus(tmp_path))
-    monkeypatch.setattr("sys.stdin", io.StringIO("a\0b\nvalid/codemeta.json\n"))
+    monkeypatch.setattr("sys.stdin", io.StringIO("a\0b\nvalid/codemeta.json\nnot-json/codemeta.json\n"))
+    code, out, _ = run("lint", "--format", fmt, "--files-from", "-")
+    assert code == 1
+    assert out.count("unreadable") >= 2  # both bad paths reach the report, in every format
+
+
+def test_files_from_splits_only_at_newlines(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch) -> None:
+    """U+2028 and a name of spaces are file names, not separators or blank lines."""
+    for name in ("a\u2028b.json", "   "):
+        (tmp_path / name).write_text(_codemeta(), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.stdin", io.StringIO("a\u2028b.json\n   \n\n"))
     code, out, _ = run("lint", "--json", "--files-from", "-")
-    assert (code, [f["rule"] for f in json.loads(out)["findings"]]) == (1, ["unreadable"])
+    assert (code, json.loads(out)["summary"]) == (0, {"files": 2, "errors": 0, "warnings": 0, "info": 0})
 
 
 @pytest.mark.parametrize("fmt", ["github", "sarif"])
@@ -221,11 +249,24 @@ def test_code_scanning_paths_are_relative_to_the_repo(
     assert ".." not in out
 
 
-def test_sarif_says_when_github_would_drop_results(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("shown", "limit", "note"),
+    [
+        (100, 1000, ""),
+        (1, 1000, "GitHub code scanning shows only the top 1 by severity"),
+        (1, 2, "GitHub code scanning refuses a run with more than 2"),
+    ],
+    ids=["under", "over-shown", "over-limit"],
+)
+def test_sarif_says_when_github_would_drop_results(
+    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch, shown: int, limit: int, note: str
+) -> None:
     monkeypatch.chdir(_corpus(tmp_path))
-    monkeypatch.setattr("citesync.cli._SARIF_LIMIT", 1)
-    _, _, err = run("lint", "--format", "sarif")
-    assert "GitHub code scanning keeps the first 1" in err
+    monkeypatch.setattr("citesync.cli._SARIF_SHOWN", shown)
+    monkeypatch.setattr("citesync.cli._SARIF_LIMIT", limit)
+    _, out, err = run("lint", "--format", "sarif")
+    assert len(json.loads(out)["runs"][0]["results"]) > 2  # the corpus has more results than either cap
+    assert note in err if note else err == ""
 
 
 def test_lint_help_has_its_own_exit_codes(run: "Run", capsys: pytest.CaptureFixture[str]) -> None:

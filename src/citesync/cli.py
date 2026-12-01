@@ -36,7 +36,8 @@ _EXPORT_FORMATS = ("bibtex", "csl-json", "apa", "jsonld", "datacite", "ris", "en
 _RULES_FORMATS = ("text", "json")
 _REPORT_FORMATS = (*_RULES_FORMATS, "github", "sarif")
 _LINT_FORMATS = (*_REPORT_FORMATS, "jsonl")
-_SARIF_LIMIT = 25_000  # results GitHub code scanning keeps per SARIF run
+# GitHub code scanning shows the top 5,000 results of a SARIF run by severity, and refuses a run over 25,000
+_SARIF_SHOWN, _SARIF_LIMIT = 5_000, 25_000
 _CITATION_FILES = ("cff", "codemeta", "zenodo")  # made by write's builders, so never under exports
 _ANSI = {"error": "1;31", "warning": "1;33", "info": "1;34"}
 _GITHUB_LEVEL = {"error": "error", "warning": "warning", "info": "notice"}
@@ -421,7 +422,9 @@ def _lint(args: argparse.Namespace) -> int:
         except (OSError, UnicodeDecodeError) as err:
             msg = f"{args.files_from}: cannot read the list of paths ({err})"
             raise CheckError(msg) from err
-        names += [line for line in text.splitlines() if line.strip()]  # a line is a path as written, spaces kept
+        # "\n" alone: splitlines also splits at U+2028 and the like, which a file name may hold. Reading
+        # in text mode has already turned "\r\n" into "\n". Only an empty line is skipped.
+        names += [line for line in text.split("\n") if line]
     elif not names:
         names = ["."]
     failed, files, findings = False, 0, []
@@ -437,16 +440,29 @@ def _lint(args: argparse.Namespace) -> int:
         if args.format in {"github", "sarif"}:  # code scanning places a file by its path in the repo
             findings = [replace(f, file=_in_repo(f.file, args.root)) for f in findings]
         _report(sorted(findings, key=Finding.sort_key), files, args, None)
-        if args.format == "sarif" and len(findings) > _SARIF_LIMIT and not args.quiet:
-            note = f"citesync: {len(findings)} results; GitHub code scanning keeps the first {_SARIF_LIMIT}"
+        if args.format == "sarif" and not args.quiet and (note := _sarif_note(len(findings))):
             print(note, file=sys.stderr)
     return 1 if failed else 0
 
 
+def _sarif_note(results: int) -> str | None:
+    """What GitHub code scanning does with a SARIF run of ``results`` results, when it drops some."""
+    if results > _SARIF_LIMIT:
+        return f"citesync: {results} results; GitHub code scanning refuses a run with more than {_SARIF_LIMIT}"
+    if results > _SARIF_SHOWN:
+        return f"citesync: {results} results; GitHub code scanning shows only the top {_SARIF_SHOWN} by severity"
+    return None
+
+
 def _in_repo(file: str | None, top: Path) -> str | None:
-    """``file`` relative to ``top``, or as given when it is outside."""
-    path = Path(file or "").resolve()
-    return path.relative_to(top).as_posix() if file and path.is_relative_to(top) else file
+    """``file`` relative to ``top``, or as given when it is outside the repo or can't be resolved."""
+    if not file:
+        return file
+    try:
+        path = Path(file).resolve()
+    except (OSError, ValueError):  # ValueError: a NUL byte in a --files-from line
+        return file
+    return path.relative_to(top).as_posix() if path.is_relative_to(top) else file
 
 
 def _config(args: argparse.Namespace, config: Config) -> int:

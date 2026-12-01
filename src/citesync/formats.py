@@ -18,7 +18,7 @@ from collections.abc import Iterable, Iterator
 from copy import copy
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any, override
+from typing import Any, NoReturn, override
 
 from ruamel.yaml import YAML
 from ruamel.yaml.constructor import BaseConstructor, SafeConstructor
@@ -560,6 +560,12 @@ def _refuse_surrogates(data: object) -> None:
             stack.extend([*value.keys(), *value.values()] if isinstance(value, dict) else value)
 
 
+def _refuse_constant(name: str) -> NoReturn:
+    """Python's json module accepts NaN, Infinity and -Infinity, which JSON doesn't allow."""
+    msg = f"{name} is not valid JSON"
+    raise ValueError(msg)
+
+
 def parse_data(text: str, path: Path, rel: str) -> dict[str, Any]:  # noqa: C901 - one branch per parsing failure
     """Parse TOML, JSON or YAML text using the format indicated by the filename."""
     _refuse_bom(text, path, rel)
@@ -567,7 +573,7 @@ def parse_data(text: str, path: Path, rel: str) -> dict[str, Any]:  # noqa: C901
         if path.suffix == ".toml":
             data = tomllib.loads(text)
         elif path.suffix == ".json":
-            data = json.loads(text)
+            data = json.loads(text, parse_constant=_refuse_constant)
         else:
             yaml = YAML(typ="base")  # preserve version 1.10 as written
             yaml.Constructor = _MetadataYAMLConstructor
