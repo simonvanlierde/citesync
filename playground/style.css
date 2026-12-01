@@ -6,6 +6,7 @@
   --ink: #1b1a18;
   --muted: #59554d;
   --line: #cbc5b8;
+  --control: #8a8478; /* a form control's edge: 3:1 against paper (WCAG 1.4.11) */
   --rule-strong: #1b1a18;
   --accent: #0f5c43;
   --wash: #eaece6;
@@ -34,6 +35,7 @@
     --ink: #ece8df;
     --muted: #b5afa3;
     --line: #3d3a34;
+    --control: #7d786c;
     --rule-strong: #ece8df;
     --accent: #7fd1b0;
     --wash: #272925;
@@ -52,6 +54,7 @@
   --ink: #ece8df;
   --muted: #b5afa3;
   --line: #3d3a34;
+  --control: #7d786c;
   --rule-strong: #ece8df;
   --accent: #7fd1b0;
   --wash: #272925;
@@ -96,7 +99,7 @@ button,
 select,
 input {
   min-height: 44px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control);
   border-radius: var(--radius);
   background: var(--paper);
   color: var(--ink);
@@ -363,7 +366,7 @@ textarea {
   width: 100%;
   height: 320px;
   resize: vertical;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control);
   border-radius: var(--radius);
   padding: 16px;
   background: var(--paper);
