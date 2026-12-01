@@ -69,6 +69,8 @@ def test_split_name_splits_the_shared_display_names(case: dict):
         ("Josiah de C. Carberry", ("Josiah de C.", "Carberry")),
         ("Josiah de Carberry C.", ("Josiah de Carberry", "C.")),
         ("van der Waals, Johannes Diderik", ("Johannes Diderik", "van der Waals")),
+        ("Maria da Luz Carberry", ("Maria da Luz", "Carberry")),
+        ("Antonie VAN Leeuwenhoek", ("Antonie", "VAN Leeuwenhoek")),
         ("Carberry Jr., Josiah", ("Josiah", "Carberry Jr.")),
         ("Josiah Carberry, Jr.", ("Josiah", "Carberry Jr.")),
         ("Jacobus van\u02bct Hoff", ("Jacobus", "van\u02bct Hoff")),

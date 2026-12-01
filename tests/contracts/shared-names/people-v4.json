@@ -250,19 +250,31 @@
     "suffixes": ["jr", "sr", "ii", "iii", "junior"],
     "given_name_ends": [
       "angeles",
+      "belen",
       "carmen",
       "carmo",
       "cassia",
+      "concepcion",
       "conceicao",
+      "deus",
+      "dios",
       "dolores",
+      "dores",
       "fatima",
+      "graca",
       "gracas",
       "guadalupe",
       "lourdes",
+      "lurdes",
+      "luz",
+      "mar",
       "mercedes",
       "montserrat",
+      "nazare",
+      "penha",
       "pilar",
       "rocio",
+      "rosario",
       "socorro"
     ]
   },
@@ -279,6 +291,13 @@
       "csl": {
         "given": "Marie",
         "family": "Skłodowska-Curie"
+      }
+    },
+    {
+      "display": "Marie Skłodowska‐Curie",
+      "csl": {
+        "given": "Marie",
+        "family": "Skłodowska‐Curie"
       }
     },
     {
@@ -326,6 +345,44 @@
         "given": "Fernando",
         "non-dropping-particle": "de",
         "family": "Castro Rodríguez"
+      }
+    },
+    {
+      "display": "Li Da Wei Zhang",
+      "csl": {
+        "given": "Li Da Wei",
+        "family": "Zhang"
+      }
+    },
+    {
+      "display": "Hyun Do Young Kim",
+      "csl": {
+        "given": "Hyun Do Young",
+        "family": "Kim"
+      }
+    },
+    {
+      "display": "ANA DE SOUSA SANTOS",
+      "csl": {
+        "given": "ANA",
+        "non-dropping-particle": "DE",
+        "family": "SOUSA SANTOS"
+      }
+    },
+    {
+      "display": "Maria de Fátima Silva",
+      "csl": {
+        "given": "Maria de Fátima",
+        "family": "Silva"
+      }
+    },
+    {
+      "display": "José da Silva Júnior",
+      "csl": {
+        "given": "José",
+        "non-dropping-particle": "da",
+        "family": "Silva",
+        "suffix": "Júnior"
       }
     },
     {

@@ -283,19 +283,31 @@ _SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "junior"})
 _GIVEN_NAME_ENDS = frozenset(
     {
         "angeles",
+        "belen",
         "carmen",
         "carmo",
         "cassia",
+        "concepcion",
         "conceicao",
+        "deus",
+        "dios",
         "dolores",
+        "dores",
         "fatima",
+        "graca",
         "gracas",
         "guadalupe",
         "lourdes",
+        "lurdes",
+        "luz",
+        "mar",
         "mercedes",
         "montserrat",
+        "nazare",
+        "penha",
         "pilar",
         "rocio",
+        "rosario",
         "socorro",
     }
 )
@@ -334,8 +346,8 @@ def split_name(name: str | None) -> tuple[str, str]:
     """The given and family names of a one-string name, given first; given is empty for one word.
 
     The name is given first, or family first as ``"Family, Given"``. A generational suffix stays with the family.
-    A particle can introduce a compound family name unless it belongs to a given name or either following word
-    is an initial. `init` lists each guess for review.
+    A lowercase particle can start a compound family name. In an all-caps name, uppercase particles can too.
+    The rule skips given-name endings and initials. `init` lists each guess for review.
     """
     text = name or ""
     if split := _comma_name(text):
@@ -348,6 +360,7 @@ def split_name(name: str | None) -> tuple[str, str]:
     if (
         lead >= 1
         and _is_particle(words[lead])
+        and (words[lead].islower() or text.isupper())
         and _without_marks(words[lead + 1]).casefold() not in _GIVEN_NAME_ENDS
         and not any(_is_initial(word) for word in words[lead + 1 : end])
     ):
