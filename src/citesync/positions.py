@@ -22,8 +22,11 @@ if TYPE_CHECKING:
 Keys = dict[tuple[str, ...], tuple[int, int]]
 
 _TOML_KEY = re.compile(r"""[A-Za-z0-9_-]+|"(?:[^"\\]|\\.)*"|'[^']*'""")
-# A whole multi-line string first, then one that opens and runs past the line, then the one-line strings.
-_TOML_TOKEN = re.compile(r'''"""(?:\\.|[^\\])*?"""|\'\'\'.*?\'\'\'|"""|\'\'\'|#.*|"(?:[^"\\]|\\.)*"|'[^']*'|[][{}]''')
+# A whole multi-line string first, then one that opens and runs past the line, then the one-line strings. A one-line
+# string with no closing quote takes the rest of the line without backtracking: a line of stray quotes stays linear.
+_TOML_TOKEN = re.compile(
+    r'''"""(?:\\.|[^\\])*?"""|\'\'\'.*?\'\'\'|"""|\'\'\'|#.*|"(?:[^"\\]|\\.)*+(?:"|.*)|'[^']*+(?:'|$)|[][{}]'''
+)
 # The rest of a multi-line string up to its closing quotes; a basic string's \" doesn't close it.
 _TOML_CLOSE = {'"""': re.compile(r'(?:\\.|[^\\])*?"""'), "'''": re.compile(r".*?'''")}
 
@@ -188,7 +191,8 @@ def _nesting(text: str) -> tuple[int, str | None]:
     Brackets and braces count alike; those in strings and the comment don't count.
     """
     count = 0
-    for token in _TOML_TOKEN.findall(text):
+    for match in _TOML_TOKEN.finditer(text):
+        token = match[0]
         if token.startswith("#"):
             break
         if token in {'"""', "'''"}:
