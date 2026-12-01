@@ -75,6 +75,25 @@ bench:
     uv sync -q
     hyperfine -N -w 3 -r 30 '.venv/bin/citesync check'
 
+# Time `citesync lint` on a generated corpus of 10,000 files (valid, misspelt key, unknown author key, not JSON), then on one file.
+# Lint exits 1 on the bad files, so hyperfine runs with -i.
+bench-lint:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    uv sync -q
+    dir=$(mktemp -d)
+    trap 'rm -rf "$dir"' EXIT
+    sed 's/"license"/"licence"/' codemeta.json > "$dir/misspelt"
+    jq '.author |= map(.nick = "x")' codemeta.json > "$dir/nick"
+    echo 'not json' > "$dir/notjson"
+    variants=(codemeta.json "$dir/misspelt" "$dir/nick" "$dir/notjson")
+    for n in $(seq 0 9999); do
+        mkdir "$dir/$n"
+        cp "${variants[$((n % 4))]}" "$dir/$n/codemeta.json"
+    done
+    hyperfine -N -i -w 1 -r 5 ".venv/bin/citesync lint $dir"
+    hyperfine -N -i -w 3 -r 30 '.venv/bin/citesync lint codemeta.json'
+
 # Profile `check` on this repo and `write --diff` on tests/write/planted: the slowest imports,
 # a CPU profile (text here, html in profile/) and peak memory. Output goes to profile/.
 profile:
