@@ -243,7 +243,7 @@ def repo_key(url: str) -> str:
 # Person name: given and family, Zenodo's "Family, Given", or one "Name <email> (url)" string.
 
 
-# Shared name rules pinned in tests/contracts/shared-names/people-v4.json.
+# Shared name rules pinned in tests/contracts/shared-names/people.json.
 _PARTICLES = frozenset(
     {
         "van",
