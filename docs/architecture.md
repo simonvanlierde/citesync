@@ -17,21 +17,23 @@ flowchart TD
     source --> write["write, init: edit files in place"]
     source --> export["export: BibTeX, CSL-JSON, APA, ..."]
     formats -.-> lint["lint: per-file CodeMeta rules, no source"]
-    web["cite: DOI, arXiv, OpenAlex, GitHub"] --> cite_out["citation draft"]
-    check --> findings["findings"]
+    check --> positions["positions: line and column of a key"]
+    positions --> findings["findings"]
     lint --> findings
     write --> findings
-    findings --> positions["positions: line and column of a key"]
-    positions --> out["text, json, jsonl, github, sarif"]
-    findings --> out
+    findings --> out["text, json, jsonl, github, sarif"]
     export --> files["export files"]
     write --> files
-    pyodide["playground: Pyodide in a worker runs the same engine"] -.-> cli
+    web["cite: DOI, arXiv, OpenAlex, GitHub"] --> export
+    web --> write
+    pyodide["playground: playground.generate in a Pyodide worker"] -.-> check
+    pyodide -.-> write
+    pyodide -.-> export
 ```
 
-`check`, `write` and `export` read the same record, so they cannot disagree about what a file says. `lint` skips the source and config and reads one `codemeta.json` at a time. `jsonl` is for `lint` only. The playground calls `citesync.playground.generate` instead of the command line, in a temporary repository per request.
+`check`, `write` and `export` all read files through `formats`, so they read each file the same way. Only `check` adds line and column positions. `lint` skips the source and config and reads one `codemeta.json` at a time. `jsonl` is for `lint` only. `cite` reads no source: it builds a record from public metadata and reuses the `export` renderers and `write`'s file creation. The playground calls `citesync.playground.generate` instead of the command line, in a temporary repository per request.
 
-The mapping is copied from codemeta-drift, not written here. Vendoring it, and why value conversions stay in citesync, is explained in [decision 0002](decisions/0002-vendored-mapping.md) and [decision 0006](decisions/0006-field-conversions-from-codemeta-drift-and-codemeta-3.md).
+Why the mapping is copied from codemeta-drift, and why value conversions stay in citesync, is in [decision 0002](decisions/0002-vendored-mapping.md) and [decision 0006](decisions/0006-field-conversions-from-codemeta-drift-and-codemeta-3.md).
 
 ## Modules
 
@@ -60,7 +62,7 @@ The mapping is copied from codemeta-drift, not written here. Vendoring it, and w
 | `playground`, `playground_exports` | The browser entry point and its package metadata templates. |
 | `__main__`, `__init__` | `python -m citesync`, and the package docstring. |
 
-The data files in the same folder are `mapping-4.0.json`, `mapping-local.json` and `mapping-vectors.json` (the vendored mapping and its test vectors), `mapping.schema.json`, and `MAPPING_SOURCE`, which pins the codemeta-drift release and commit.
+The data files in the same folder are `mapping-local.json` (CodeMeta 3.0 and 3.1) and `mapping-4.0.json` (4.0), `mapping-vectors.json` (their test vectors), `mapping.schema.json`, and `MAPPING_SOURCE`, which pins the codemeta-drift tag and commit and the sha256 of each copied file (`tests/test_mapping.py` checks them).
 
 ## Where to read more
 
@@ -72,5 +74,6 @@ The data files in the same folder are `mapping-4.0.json`, `mapping-local.json` a
 - [rules.md](rules.md): every rule a finding can come from.
 - [output.md](output.md): the output formats and the JSON envelope.
 - [config.md](config.md): the config fields.
+- Per-command guides: [init](init.md), [check](check.md), [write](write.md), [export](export.md), [cite](cite.md).
 - [assurance.md](assurance.md): how the project tests itself.
 - [playground/README.md](https://github.com/simonvanlierde/citesync/blob/main/playground/README.md): how the browser build works.
