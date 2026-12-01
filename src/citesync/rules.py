@@ -187,6 +187,29 @@ RULES = {
         " isn't CodeMeta or sets `@vocab`; and any key in an object with its own `@context`. citesync reads no"
         " context from the network, so it can't tell whether that context defines the key.",
     ),
+    "wrong-type": Rule(
+        "error",
+        "A codemeta.json value has a type its term's range doesn't allow.",
+        "Use a value of a type the message names, or move the value to the term that expects it.",
+        "Each term's range comes from the codemeta-drift export for the file's CodeMeta version, as its term list"
+        " does. An object fails when its `@type`, and every schema.org class above that type, is outside the"
+        ' range: `author: {"@type": "SoftwareSourceCode"}`. A number or boolean fails where the range has'
+        " no Number, Boolean or Text. Ranges are guidelines in schema.org's data model, so these pass: an object"
+        " with no `@type`, a Role, a type with a prefix or an IRI, a type the export names no parents for (it may be"
+        " a subclass), any object where the range has only datatypes such as Text, a term with no range, a"
+        " CodeMeta 2.0 file, and any value under another context. Text is `text-not-object`. `citesync lint` runs"
+        " this rule too.",
+    ),
+    "text-not-object": Rule(
+        "warning",
+        "A codemeta.json term holds text where its range lists only objects.",
+        "Write the value as an object of a type the message names, such as a Person with `givenName` and"
+        " `familyName`, or ignore the rule if plain text is what you mean.",
+        "schema.org expects text to be accepted anywhere, so this warns rather than fails. It fires where the"
+        ' range has no datatype, such as `"author": "Ada Lovelace"`, where CodeMeta expects a Person or an'
+        " Organization: tools that read authors as objects lose the name. The range comes from the codemeta-drift"
+        " export, and the same values pass as for `wrong-type`. `citesync lint` runs this rule too.",
+    ),
     "version-behind-tag": Rule(
         "warning",
         "The source's version is older than the repo's newest git tag.",
