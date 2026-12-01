@@ -30,6 +30,33 @@
       "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
       "uniqueItems": true
     },
+    "context_types": {
+      "description": "The capitalised keys of the codemeta.jsonld context at codemeta_tag, sorted: classes such as Person and Role, and the data types Text and URL, which have no class_parents key. Optional; emitted since schema 1.11.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$" },
+      "uniqueItems": true
+    },
+    "term_ranges": {
+      "description": "The expected types of each context term, sorted, in schema.org spelling: the property table's type column, or the definitions' schema:rangeIncludes for a codemeta: term where the tag has them. A value of any listed type, or of a subclass of one (class_parents), fits. A context term with no range is left out; skip it. Optional; emitted since schema 1.11.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][A-Za-z0-9]*$" },
+      "additionalProperties": {
+        "type": "array",
+        "items": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$" },
+        "minItems": 1,
+        "uniqueItems": true
+      }
+    },
+    "class_parents": {
+      "description": "The schema.org v30 parent classes of every class named in term_ranges or context_types, and of each class between them and Thing, whose list is empty. Data types (Boolean, Date, DateTime, Integer, Number, Text, URL) are not classes and are not keys. Optional; emitted since schema 1.11.",
+      "type": "object",
+      "propertyNames": { "pattern": "^[A-Z][A-Za-z0-9]*$" },
+      "additionalProperties": {
+        "type": "array",
+        "items": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$" },
+        "uniqueItems": true
+      }
+    },
     "rows": {
       "description": "One row per (format, term). A pair appears at most once; JSON Schema cannot say that, so consumers check it.",
       "type": "array",

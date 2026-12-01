@@ -34,11 +34,13 @@ from citesync.mapping import (
     PERSON_TERMS,
     TERMS,
     Mapping,
+    Vocabulary,
     context_terms,
     load_mapping,
     person_terms,
     relative,
     resolve,
+    vocabulary,
 )
 
 CITATION_FILES = {"CITATION.cff": "cff-1.2.0", "codemeta.json": "codemeta", ".zenodo.json": "zenodo"}
@@ -337,29 +339,15 @@ def _zenodo_doi(identifier: object) -> bool:
     return isinstance(identifier, dict) and "10.5281/zenodo." in str(identifier.get("value", "")).casefold()
 
 
-# shortcut: the types the 3.x and 4.0 contexts define, by hand, 4.0's let through in 3.x files too; read them from
-# codemeta-drift once it exports them
-_CODEMETA_TYPES = frozenset(
-    {
-        "SoftwareSourceCode",
-        "SoftwareApplication",
-        "Person",
-        "Organization",
-        "Role",
-        "Review",
-        "ContactPoint",
-        "DefinedTerm",
-        "WebAPI",
-        "WebApplication",
-    }
-)
+# Range types a JSON string can be. A string where the range has none of these is text where an object belongs.
+_TEXT_TYPES = frozenset({"Text", "URL", "Date", "DateTime", "Time", "Number", "Integer", "Float", "Boolean"})
 
 
 def codemeta_rules(data: dict[str, Any], version: str, rel: str) -> tuple[tuple[str, str, str], ...]:
     """(key path, rule id, message) for the rules that read one codemeta.json alone, which check and lint share.
 
-    These are ``unknown-term`` and ``foreign-term`` (:func:`stray_terms`), and ``role-dangling``
-    (:func:`dangling_roles`).
+    These are ``unknown-term``, ``foreign-term``, ``wrong-type`` and ``text-not-object`` (:func:`stray_terms`),
+    and ``role-dangling`` (:func:`dangling_roles`).
 
     Raises:
         UnreadableError: when ``data``, the file ``rel``, nests too deeply for the walk.
@@ -377,53 +365,110 @@ def codemeta_rules(data: dict[str, Any], version: str, rel: str) -> tuple[tuple[
 
 
 def stray_terms(data: dict[str, Any], version: str) -> tuple[tuple[str, str, str], ...]:
-    """(key path, rule id, message) for each key in a codemeta.json that its CodeMeta ``version`` doesn't define.
+    """(key path, rule id, message) for each key its CodeMeta ``version`` doesn't define, or value off its range.
+
+    A value is checked against its term's range by :func:`_off_range`.
 
     The version's term list also checks the suffix of a ``codemeta:`` key. A ``schema:`` key passes unchecked.
     An unknown key is ``foreign-term`` when it may come from another context: an IRI, a key with another
     prefix, or a term of an inline context object. This also applies when the file names a remote context
     besides CodeMeta or sets ``@vocab``, or the key sits under an object with its own ``@context``. Otherwise
     the key is ``unknown-term``. A path joins nested keys with dots, without list indexes, and is reported once.
-    Neither is looked inside, and nor is ``@context`` or an object whose ``@type`` CodeMeta doesn't define,
-    such as a schema.org ``PropertyValue``: its keys are that type's, which no CodeMeta list holds.
+    Neither is looked inside, and nor is ``@context`` or an object whose ``@type`` the version's context doesn't
+    define, such as a schema.org ``PropertyValue``: its keys are that type's, which no CodeMeta list holds.
+    Values under another context aren't type-checked.
     """
-    terms = context_terms(version)
-    if terms is None:
+    vocab = vocabulary(version)
+    if vocab is None:
         return ()
     context = data.get("@context")
     items = context if isinstance(context, list) else [context]
     inline = frozenset(key for item in items if isinstance(item, dict) for key in item)
     remote = "@vocab" in inline or any(isinstance(item, str) and codemeta_version(item) is None for item in items)
     found: dict[str, tuple[str, str, str]] = {}
-    for path, stray in _walk(data, "", version, terms, inline, foreign=remote):
+    for path, stray in _walk(data, "", version, vocab, inline, foreign=remote):
         found.setdefault(path, (path, *stray))
     return tuple(found.values())
 
 
 def _walk(
-    node: object, path: str, version: str, terms: frozenset[str], inline: frozenset[str], *, foreign: bool
+    node: object, path: str, version: str, vocab: Vocabulary, inline: frozenset[str], *, foreign: bool
 ) -> Iterator[tuple[str, tuple[str, str]]]:
-    """(key path, (rule id, message)) for each stray key in ``node``, whose keys sit under ``path``."""
+    """(key path, (rule id, message)) for each stray key or off-range value in ``node``, its keys under ``path``."""
     if isinstance(node, list):
         for el in node:
-            yield from _walk(el, path, version, terms, inline, foreign=foreign)
+            yield from _walk(el, path, version, vocab, inline, foreign=foreign)
         return
     if not isinstance(node, dict):
         return
-    types = node.get("@type", node.get("type"))
-    named = {t for t in (types if isinstance(types, list) else [types]) if isinstance(t, str)}
-    if path and named and not named <= _CODEMETA_TYPES:
+    if path and (named := _types(node)) and not named <= vocab.types:
         return
     foreign = foreign or (bool(path) and "@context" in node)
     for key, value in node.items():
         if key in {"@context", "@type", "@id", "type", "id"}:  # the CodeMeta contexts alias @type and @id
             continue
         if key.startswith("@"):
-            yield from _walk(value, path, version, terms, inline, foreign=foreign)
-        elif key in terms:
-            yield from _walk(value, f"{path}{key}.", version, terms, inline, foreign=foreign)
-        elif stray := _stray(key, version, terms, foreign=foreign or key in inline):
+            yield from _walk(value, path, version, vocab, inline, foreign=foreign)
+        elif key in vocab.terms:
+            yield from _term(key, value, path, version, vocab, inline, foreign=foreign)
+        elif stray := _stray(key, version, vocab.terms, foreign=foreign or key in inline):
             yield f"{path}{key}", stray
+
+
+def _term(
+    key: str, value: object, path: str, version: str, vocab: Vocabulary, inline: frozenset[str], *, foreign: bool
+) -> Iterator[tuple[str, tuple[str, str]]]:
+    """The finding for a CodeMeta term's value off its range, then those inside the value."""
+    if not (foreign or key in inline) and (off := _off_range(value, vocab.ranges.get(key), vocab, version)):
+        yield f"{path}{key}", off
+    yield from _walk(value, f"{path}{key}.", version, vocab, inline, foreign=foreign)
+
+
+def _types(node: dict[str, Any]) -> set[str]:
+    types = node.get("@type", node.get("type"))
+    return {t for t in (types if isinstance(types, list) else [types]) if isinstance(t, str)}
+
+
+def _off_range(value: object, kinds: tuple[str, ...] | None, vocab: Vocabulary, version: str) -> tuple[str, str] | None:
+    """``wrong-type`` or ``text-not-object`` with its message, for an item of ``value`` its range ``kinds`` rules out.
+
+    An error wins over a warning, since one key gets one finding. A term with no range passes.
+
+    Ranges are guidelines (schema.org's data model), so this is lenient. An object passes with no ``@type``,
+    as a Role (which may stand in for any value), or with a type that is in the range or below one there.
+    A prefixed or IRI type passes, since it comes from another vocabulary. Text passes wherever the range
+    has a datatype; where it has only classes, it is ``text-not-object``, a warning. A number or boolean
+    fails only where the range has no Number, Boolean or Text.
+    """
+    if not kinds:
+        return None
+    text = None
+    for item in value if isinstance(value, list) else [value]:
+        if isinstance(item, str):
+            if not _TEXT_TYPES.intersection(kinds):
+                text = text or ("text-not-object", f"text, {_expects(kinds, version)}")
+            continue
+        if isinstance(item, bool | int | float):
+            allowed = {"Boolean", "Text"} if isinstance(item, bool) else {"Number", "Integer", "Float", "Text"}
+            if not allowed.intersection(kinds):
+                kind = "a boolean" if isinstance(item, bool) else "a number"
+                return "wrong-type", f"{kind}, {_expects(kinds, version)}"
+            continue
+        if not isinstance(item, dict):
+            continue
+        named = {t.removeprefix("schema:") for t in _types(item)}
+        local = {t for t in named if ":" not in t}
+        if not named or "Role" in named or local != named:
+            continue
+        if not any(vocab.ancestors.get(t, {t}).intersection(kinds) for t in local):
+            return "wrong-type", f"{' and '.join(sorted(local))}, {_expects(kinds, version)}"
+    return text
+
+
+def _expects(kinds: tuple[str, ...], version: str) -> str:
+    """``CodeMeta 3.0 expects A, B or C``."""
+    *rest, last = kinds
+    return f"CodeMeta {version} expects {', '.join(rest)} or {last}" if rest else f"CodeMeta {version} expects {last}"
 
 
 @functools.cache  # a key repeated in each of many list items is looked up once

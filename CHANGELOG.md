@@ -7,14 +7,24 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+To upgrade from 0.8.0:
+
+- `check` can fail on a codemeta.json that passed before: a value whose type its term's range rules out is now a `wrong-type` error, such as `"author": {"@type": "SoftwareSourceCode"}`. `ignore = ["wrong-type"]` turns it off ([rules](docs/rules.md#wrong-type)).
+
 ### Added
 
-- `citesync lint` checks many `codemeta.json` files offline, with no source file or config: `unknown-term`, `foreign-term`, `role-dangling` and `unreadable`. It reads paths, directories or a `--files-from` list, and `--format jsonl` prints one object per file ([check](docs/check.md#lint-many-files), [decision 0008](docs/decisions/0008-lint-codemeta-offline.md)).
+- `check` and `lint` compare each codemeta.json value with its term's range, from codemeta-drift's export for the file's CodeMeta version. An object of a type outside the range, or a number or boolean where the range allows neither, is a [`wrong-type`](docs/rules.md#wrong-type) error. Text where the range lists only objects, such as `"author": "Ada Lovelace"`, is a [`text-not-object`](docs/rules.md#text-not-object) warning. Both are lenient, as schema.org's ranges are: an object with no `@type`, a Role, and values under another context pass ([check](docs/check.md)).
+
+- `citesync lint` checks many `codemeta.json` files offline, with no source file or config: `unknown-term`, `foreign-term`, `wrong-type`, `text-not-object`, `role-dangling` and `unreadable`. It reads paths, directories or a `--files-from` list, and `--format jsonl` prints one object per file ([check](docs/check.md#lint-many-files), [decision 0008](docs/decisions/0008-lint-codemeta-offline.md)).
 
 ### Fixed
 
 - `check` reports a JSON file holding `NaN`, `Infinity` or `-Infinity` as `unreadable`. JSON doesn't allow them, but Python's parser read them as numbers.
 - `check` reports a codemeta.json nested about 1,000 levels deep as `unreadable`. It used to stop with an unexpected `RecursionError`.
+
+### Changed
+
+- A 3.0 or 3.1 codemeta.json no longer has the keys of a type only CodeMeta 4.0 defines, such as `DefinedTerm`, checked as CodeMeta terms. The types now come from codemeta-drift's export for each version, not a list in citesync.
 
 ## [0.8.0] - 2026-12-01
 

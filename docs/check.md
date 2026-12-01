@@ -28,6 +28,8 @@ A file citesync can't read or parse is an [`unreadable`](rules.md#unreadable) fi
 
 Every key in codemeta.json must be a term of the CodeMeta version its `@context` names, by the term list citesync vendors from codemeta-drift. A misspelt or unknown key is an [`unknown-term`](rules.md#unknown-term) error, such as `licence` for `license`, or `softwareSuggestions` in a 4.0 file. The same term check applies after the `codemeta:` prefix. A `schema:` key passes unchecked. Unknown keys another context may define, including keys with other prefixes, give a [`foreign-term`](rules.md#foreign-term) warning. citesync doesn't look inside a schema.org object such as a `PropertyValue`, and doesn't check a 2.0 file. A key repeated in several list items, such as `nick` on two authors, is one finding, at the first.
 
+Each value must also fit its term's range, from the same export: `author` expects a Person or an Organization. An object whose `@type`, and every schema.org class above it, is outside the range is a [`wrong-type`](rules.md#wrong-type) error, such as `"author": {"@type": "SoftwareSourceCode"}`. So is a number or boolean where the range has no Number, Boolean or Text. Text where the range lists only objects, such as `"author": "Ada Lovelace"`, is a [`text-not-object`](rules.md#text-not-object) warning. schema.org treats ranges as guidelines, so these pass: an object with no `@type` or only an `@id`, a Role, a type with a prefix such as `ex:Robot`, a term with no range, and any value under another context. A key gets one finding, the error first.
+
 ## How values compare
 
 citesync treats these spellings as equal:
@@ -89,7 +91,7 @@ Set [`fill-missing`](write.md#fill-missing-fields) to let write copy selected mi
 
 ## Lint many files
 
-`citesync lint` runs the per-file CodeMeta rules of `check` on many `codemeta.json` files, offline. It needs no source file and no config. The rules are `unknown-term`, `foreign-term`, `role-dangling` and `unreadable`. It compares nothing across files and takes no `ignore` list. Only an `unreadable` finding has a line and column, where the JSON parser gives one.
+`citesync lint` runs the per-file CodeMeta rules of `check` on many `codemeta.json` files, offline. It needs no source file and no config. The rules are `unknown-term`, `foreign-term`, `wrong-type`, `text-not-object`, `role-dangling` and `unreadable`. It compares nothing across files and takes no `ignore` list. Only an `unreadable` finding has a line and column, where the JSON parser gives one.
 
 ```sh
 citesync lint                            # every codemeta.json under .
