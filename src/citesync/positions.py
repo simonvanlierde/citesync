@@ -22,7 +22,8 @@ if TYPE_CHECKING:
 Keys = dict[tuple[str, ...], tuple[int, int]]
 
 _TOML_KEY = re.compile(r"""[A-Za-z0-9_-]+|"(?:[^"\\]|\\.)*"|'[^']*'""")
-_TOML_TOKEN = re.compile(r"""#.*|"(?:[^"\\]|\\.)*"|'[^']*'|[][{}]""")
+# A whole multi-line string first, then one that opens and runs past the line, then the one-line strings.
+_TOML_TOKEN = re.compile(r'''"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'|"""|\'\'\'|#.*|"(?:[^"\\]|\\.)*"|'[^']*'|[][{}]''')
 
 
 def place(root: Path, docs: list[Doc], found: Iterable["Finding"], mapping: Mapping) -> set["Finding"]:
@@ -153,11 +154,16 @@ def _toml_keys(text: str) -> Keys:
     closing = None  # the quotes that end the multi-line string the scan is in
     depth = 0  # the brackets and braces still open from a value on an earlier line
     for n, line in enumerate(text.splitlines(), 1):
+        rest = line
         if closing:
-            closing = None if closing in line else closing
-            continue
+            if (end := line.find(closing)) < 0:
+                continue
+            rest, closing = line[end + 3 :], None
+            if depth <= 0:
+                continue
         if depth > 0:  # a stray closing bracket in a malformed file must not stop the scan
-            depth += _nesting(line)
+            change, closing = _nesting(rest)
+            depth += change
             continue
         body = line.lstrip(" \t")
         if body.startswith("["):
@@ -170,20 +176,23 @@ def _toml_keys(text: str) -> Keys:
         found = _dotted_key(line, 0)
         if found and line.startswith("=", found[1]):
             _record(keys, table, found[0], n)
-            value = line[found[1] + 1 :].lstrip()
-            closing = next((q for q in ('"""', "'''") if value.startswith(q) and value.count(q) == 1), None)
-            depth = 0 if closing else _nesting(value)
+            depth, closing = _nesting(line[found[1] + 1 :])
     return keys
 
 
-def _nesting(text: str) -> int:
-    """The brackets and braces ``text`` opens less those it closes, outside strings and the comment."""
+def _nesting(text: str) -> tuple[int, str | None]:
+    """The brackets ``text`` opens less those it closes, and the quotes of a multi-line string it leaves open.
+
+    Brackets and braces count alike; those in strings and the comment don't count.
+    """
     count = 0
     for token in _TOML_TOKEN.findall(text):
         if token.startswith("#"):
             break
+        if token in {'"""', "'''"}:
+            return count, token
         count += {"[": 1, "{": 1, "]": -1, "}": -1}.get(token, 0)
-    return count
+    return count, None
 
 
 def _dotted_key(line: str, i: int) -> tuple[list[tuple[str, int]], int] | None:
