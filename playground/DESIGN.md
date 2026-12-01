@@ -1,9 +1,9 @@
 ---
 name: "citesync"
-description: "Open-science index for software citation files and documentation."
-colors: {"ground": "#eef5f0", "paper": "#ffffff", "ink": "#18372f", "muted": "#526b60", "line": "#c7d8ce", "accent": "#176149", "wash": "#e7f1eb", "brand": "#123f35", "on-brand": "#ffffff", "brand-muted": "#c6e0d2", "note": "#795009", "note-wash": "#fff1d2", "nav-active": "#28594b", "dark-ground": "#101e1a", "dark-paper": "#172b24", "dark-ink": "#e3efe8", "dark-muted": "#b1c8ba", "dark-line": "#3b5849", "dark-accent": "#a5dbc0", "dark-wash": "#243f32", "dark-brand": "#0b3026", "dark-note": "#ffe0a0", "dark-note-wash": "#49371a"}
-typography: {"display": {"fontFamily": "IBM Plex Sans, Arial, sans-serif", "fontSize": "32px", "fontWeight": 600, "lineHeight": 1.25, "letterSpacing": "-.025em"}, "headline": {"fontFamily": "IBM Plex Sans, Arial, sans-serif", "fontSize": "24px", "fontWeight": 600, "lineHeight": 1.25}, "title": {"fontFamily": "IBM Plex Sans, Arial, sans-serif", "fontSize": "18px", "fontWeight": 600, "lineHeight": 1.25}, "body": {"fontFamily": "IBM Plex Sans, Arial, sans-serif", "fontSize": "16px", "fontWeight": 400, "lineHeight": 1.55}, "reading": {"fontFamily": "IBM Plex Sans, Arial, sans-serif", "fontSize": "17px", "fontWeight": 400, "lineHeight": 1.7}, "label": {"fontFamily": "IBM Plex Sans, Arial, sans-serif", "fontSize": "14px", "fontWeight": 500, "lineHeight": 1.55}, "code": {"fontFamily": "ui-monospace, \"Cascadia Code\", monospace", "fontSize": "14px", "fontWeight": 400, "lineHeight": 1.7}}
-rounded: {"control": "6px", "masthead": "10px", "masthead-mobile": "8px", "panel": "12px"}
+description: "University Press / Monograph design system for software citation files and documentation."
+colors: {"ground": "#f4f1ea", "paper": "#faf8f4", "ink": "#1b1a18", "muted": "#59554d", "line": "#cbc5b8", "rule-strong": "#1b1a18", "accent": "#0f5c43", "wash": "#eaece6", "brand": "#f4f1ea", "on-brand": "#1b1a18", "brand-muted": "#59554d", "note": "#7c4a03", "note-wash": "#fcf0d5", "nav-active": "#e7e2d7", "dark-ground": "#181715", "dark-paper": "#21201d", "dark-ink": "#ece8df", "dark-muted": "#b5afa3", "dark-line": "#3d3a34", "dark-rule-strong": "#ece8df", "dark-accent": "#7fd1b0", "dark-wash": "#272925", "dark-brand": "#181715", "dark-note": "#f7d288", "dark-note-wash": "#3d2e14"}
+typography: {"display": {"fontFamily": "\"Newsreader\", Georgia, serif", "fontSize": "32px", "fontWeight": 400, "lineHeight": 1.2, "letterSpacing": "-.015em"}, "headline": {"fontFamily": "IBM Plex Sans, Arial, sans-serif", "fontSize": "24px", "fontWeight": 600, "lineHeight": 1.25}, "title": {"fontFamily": "IBM Plex Sans, Arial, sans-serif", "fontSize": "18px", "fontWeight": 600, "lineHeight": 1.25}, "body": {"fontFamily": "IBM Plex Sans, Arial, sans-serif", "fontSize": "16px", "fontWeight": 400, "lineHeight": 1.55}, "reading": {"fontFamily": "IBM Plex Sans, Arial, sans-serif", "fontSize": "17px", "fontWeight": 400, "lineHeight": 1.7}, "label": {"fontFamily": "IBM Plex Sans, Arial, sans-serif", "fontSize": "14px", "fontWeight": 500, "lineHeight": 1.55}, "code": {"fontFamily": "\"IBM Plex Mono\", ui-monospace, \"Cascadia Code\", monospace", "fontSize": "14px", "fontWeight": 400, "lineHeight": 1.7}}
+rounded: {"control": "2px", "panel": "2px"}
 spacing: {"space-1": "4px", "space-2": "8px", "space-3": "12px", "space-4": "16px", "space-6": "24px", "space-8": "32px"}
 components: {"button-primary": {"backgroundColor": "{colors.accent}", "textColor": "{colors.paper}", "rounded": "{rounded.control}", "padding": "8px 14px"}, "button-secondary": {"backgroundColor": "{colors.paper}", "textColor": "{colors.ink}", "rounded": "{rounded.control}", "padding": "8px 14px"}, "button-link": {"backgroundColor": "transparent", "textColor": "{colors.accent}", "rounded": "{rounded.control}", "padding": "8px 14px"}, "input": {"backgroundColor": "{colors.paper}", "textColor": "{colors.ink}", "rounded": "{rounded.control}", "padding": "9px 12px"}, "site-navigation": {"backgroundColor": "{colors.brand}", "textColor": "{colors.brand-muted}", "rounded": "{rounded.control}", "padding": "8px 12px"}, "entry-tabs": {"backgroundColor": "{colors.wash}", "textColor": "{colors.accent}", "rounded": "{rounded.control}", "padding": "8px 14px"}, "workspace-panel": {"backgroundColor": "{colors.paper}", "textColor": "{colors.ink}", "rounded": "{rounded.panel}", "padding": "20px"}, "code-block": {"backgroundColor": "{colors.wash}", "textColor": "{colors.ink}", "rounded": "{rounded.control}", "padding": "16px 64px 16px 16px"}, "disclosure": {"textColor": "{colors.ink}", "typography": "{typography.label}"}}
 ---
@@ -12,18 +12,18 @@ components: {"button-primary": {"backgroundColor": "{colors.accent}", "textColor
 
 ## Overview
 
-**Creative North Star: "Open-science index"** guides the typography, colors and layout.
+**Creative North Star: "University Press / Monograph"** guides the typography, colors and layout.
 
-A deep-green masthead identifies the site. White and jade surfaces keep metadata, generated files and documentation easy to scan. IBM Plex Sans carries interface text and prose; monospace identifies file contents and commands.
+A warm rag-paper masthead (`#f4f1ea`) ruled by a 2px ink bar identifies the site, paired with a botanical viridian `[=]` mark (`#0f5c43`). Newsreader sets the wordmark, italic deck and display headings; IBM Plex Sans carries interface text and prose; IBM Plex Mono sets file contents and commands.
 
-Use compact spacing, clear selected states and softly squared controls. Give the work room through aligned panes and controlled reading widths. The related visual family can extend to sourceledger and codemeta-drift; these rules describe citesync's implemented surfaces.
+Use compact spacing, crisp 2px corners, hairline dividers and clear selected states. The same paper, ink, hairline and typographic spine extends across the sibling repositories (`codemeta-drift` in Venetian red with offset bars; `sourceledger` in Prussian blue with a ledger mark) without forcing one logo shell.
 
 **Key Characteristics:**
 
-- Green identity with restrained jade surfaces.
-- Aligned source and output, with visible finishing actions.
-- Readable guides in the same visual system.
-- Flat surfaces, semantic states and visible keyboard focus.
+- Warm rag paper and charcoal ink with one botanical viridian pigment accent.
+- Paper masthead anchored by a 2px ink rule and underlined active navigation.
+- Aligned source (`paper`) and generated output (`wash`), with visible finishing actions.
+- Flat surfaces, hairline borders, semantic states and visible keyboard focus.
 
 Layout and component notes describe the current implementation. Preserve product, privacy and accessibility guarantees when changing interactions. Revisit layout choices when evidence supports a clearer flow.
 
@@ -44,18 +44,18 @@ The frontmatter records the stylesheet's light palette and its dark replacements
 ### Neutral
 
 - **Ground** (`ground`): page background.
-- **Paper** (`paper`): panels and controls; also primary-button text.
+- **Paper** (`paper`): panels, editable inputs and controls; also primary-button text.
 - **Ink** (`ink`): primary text and file content.
 - **Muted** (`muted`): hints, statuses and stale preview text.
 - **Line** (`line`): borders and section dividers.
-- **Jade wash** (`wash`): editors, previews, code blocks and selected tabs.
+- **Jade wash** (`wash`): generated previews, code blocks and selected tabs.
 
 **The Role Rule.** Use the semantic CSS properties so the same component follows both themes. Keep masthead foregrounds separate from body foregrounds.
 
 ## Typography
 
 **Interface and prose:** IBM Plex Sans, with Arial and sans-serif fallbacks.
-**File contents and commands:** the system monospace stack, with Cascadia Code when available.
+**File contents and commands:** self-hosted IBM Plex Mono, with system monospace and Cascadia Code fallbacks.
 
 The frontmatter defines the observed roles. Display is the documentation page heading; headline serves article and repository-use sections. Title labels workspace panes. Body supports the interface; reading supports documentation articles. Label supports controls and hints. Code preserves file structure with ligatures disabled and a tab size of two.
 
@@ -105,7 +105,7 @@ Selected entry and repository-use tabs use a wash, border and semibold accent te
 
 Keep the empty preview useful, with a short example invitation. Place output actions before the generated file. Use stable editor and preview heights. Show contextual notices below the finishing actions. Hide empty status elements. Announce meaningful loading, errors and completed actions without announcing each keystroke.
 
-The draft and transfer rules follow [PRODUCT.md](PRODUCT.md): preserve unchanged source text, keep partial drafts editable, retain both drafts after failed transfer, reject stale async results and disable stale exports. Entry modes represent the same project metadata. Transfer through the same Python engine and use a CodeMeta working copy after form edits. Refresh valid edits automatically after a short pause. Prepare the converter in the background; active progress clears on invalid input. Keep genuine omissions and actionable errors visible. Suppress informational missing-field findings.
+The draft and transfer rules follow [PRODUCT.md](../PRODUCT.md): preserve unchanged source text, keep partial drafts editable, retain both drafts after failed transfer, reject stale async results and disable stale exports. Entry modes represent the same project metadata. Transfer through the same Python engine and use a CodeMeta working copy after form edits. Refresh valid edits automatically after a short pause. Prepare the converter in the background; active progress clears on invalid input. Keep genuine omissions and actionable errors visible. Suppress informational missing-field findings.
 
 ### Supporting content
 
@@ -113,7 +113,7 @@ Keep repository-use instructions visible with command-line, pre-commit and CI ta
 
 Documentation renders existing Markdown and linked repository guides into local pages. Search links directly to sections and works without the converter. Keep article and guide navigation usable without JavaScript. Wrap long code examples. Place narrow-screen tables in labelled, keyboard-scrollable regions.
 
-The playground and documentation use one shared colophon. Keep its signature, links and 44px sun/moon theme button on one desktop row where space allows; let groups wrap on narrower screens. The theme button names the destination theme, shows its icon, remembers an explicit choice and otherwise follows the system. Hide it without JavaScript and retain the system colour scheme. Keep accurate privacy copy and project/source/docs/accessibility/issues/licence links in the colophon. Preserve the project, linked author, first-publication year and DOI signature. [PRODUCT.md](PRODUCT.md) owns the browser-only processing and network constraints.
+The playground and documentation use one shared colophon. Keep its signature, links and 44px sun/moon theme button on one desktop row where space allows; let groups wrap on narrower screens. The theme button names the destination theme, shows its icon, remembers an explicit choice and otherwise follows the system. Hide it without JavaScript and retain the system colour scheme. Keep accurate privacy copy and project/source/docs/accessibility/issues/licence links in the colophon. Preserve the project, linked author, first-publication year and DOI signature. [PRODUCT.md](../PRODUCT.md) owns the browser-only processing and network constraints.
 
 ## Do's and Don'ts
 

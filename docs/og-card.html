@@ -6,44 +6,96 @@
 <!-- Source of playground/og.png. Render with just og-card. -->
 <style>
   @font-face {
+    font-family: "Newsreader"; font-style: normal; font-weight: 400;
+    src: url("../playground/fonts/newsreader-400-latin.woff2") format("woff2");
+  }
+  @font-face {
+    font-family: "Newsreader"; font-style: italic; font-weight: 400;
+    src: url("../playground/fonts/newsreader-400-italic-latin.woff2") format("woff2");
+  }
+  @font-face {
     font-family: "IBM Plex Sans"; font-style: normal; font-weight: 400 600;
     src: url("../playground/fonts/plex-sans-latin.woff2") format("woff2");
   }
+  @font-face {
+    font-family: "IBM Plex Mono"; font-style: normal; font-weight: 400;
+    src: url("../playground/fonts/ibm-plex-mono-400-latin.woff2") format("woff2");
+  }
   :root {
-    --ground: #eef5f0; --paper: #ffffff; --ink: #18372f; --muted: #526b60; --line: #c7d8ce; --accent: #176149; --wash: #e7f1eb;
+    --ground: #f4f1ea; --paper: #faf8f4; --ink: #1b1a18; --muted: #59554d;
+    --line: #cbc5b8; --accent: #0f5c43; --wash: #eaece6;
+    --display: "Newsreader", Georgia, serif;
     --sans: "IBM Plex Sans", Arial, sans-serif;
-    --mono: ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+    --mono: "IBM Plex Mono", ui-monospace, "Cascadia Code", monospace;
   }
   * { box-sizing: border-box; margin: 0; }
-  html, body { width: 1200px; height: 630px; background: var(--ground); color: var(--ink); overflow: hidden; }
-  /* Everything that carries meaning sits in the centred 630 px column. */
-  main { position: absolute; left: 285px; top: 0; width: 630px; height: 630px; padding-top: 24px; }
-  h1 { font: 600 84px/1 var(--sans); letter-spacing: -0.02em; color: var(--accent); }
-  .job { margin-top: 8px; font: 400 36px/1.2 var(--sans); color: var(--muted); white-space: nowrap; }
-  pre { margin-top: 14px; padding: 8px 20px; font: 400 36px/38px var(--mono); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; }
-  pre.out { margin-top: 0; background: var(--wash); border: 2px solid var(--accent); }
-  .out b { font-weight: 400; color: var(--accent); }
-  svg { display: block; margin: 4px 0 4px 20px; }
-  .signature { position: absolute; left: 0; bottom: 16px; font: 400 36px/1.08 var(--sans); color: var(--muted); }
-  .url { font-size: 36px; color: var(--accent); }
+  html, body { width: 1200px; height: 630px; background: var(--ground); color: var(--ink); overflow: hidden; font-family: var(--sans); }
+  header {
+    margin: 0 72px; padding: 36px 0 22px; border-bottom: 2px solid var(--ink);
+    display: flex; align-items: baseline; justify-content: space-between;
+  }
+  .brand { display: inline-flex; align-items: center; gap: 18px; }
+  h1 { font: 400 58px/1 var(--display); letter-spacing: -0.02em; color: var(--ink); }
+  .url { font: 400 24px/1 var(--mono); color: var(--accent); }
+  main { padding: 24px 72px 0; }
+  .job { font: italic 400 34px/1.25 var(--display); color: var(--muted); }
+  .flow { margin-top: 28px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 24px; }
+  .card { background: var(--paper); border: 1px solid var(--line); border-radius: 2px; overflow: hidden; }
+  .card.out { background: var(--wash); border: 1.5px solid var(--accent); }
+  .card-head {
+    padding: 11px 20px; border-bottom: 1px solid var(--line);
+    font: 400 21px/1.2 var(--mono); color: var(--muted);
+  }
+  .card.out .card-head { color: var(--accent); border-bottom-color: rgba(15, 92, 67, 0.25); }
+  pre { padding: 18px 20px; font: 400 21px/1.5 var(--mono); color: var(--ink); }
+  .arrow { display: block; flex-shrink: 0; }
+  footer {
+    position: absolute; left: 72px; right: 72px; bottom: 32px;
+    display: flex; justify-content: space-between; align-items: center;
+    padding-top: 16px; border-top: 1px solid var(--line);
+    font: 400 22px/1.2 var(--sans); color: var(--muted);
+  }
 </style>
 </head>
 <body>
+<header>
+  <div class="brand">
+    <svg width="44" height="44" viewBox="0 0 24 24" aria-hidden="true">
+      <rect width="24" height="24" rx="3" fill="#0f5c43"/>
+      <path d="M9 6H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/>
+      <path d="M9.5 10h5M9.5 14h5" fill="none" stroke="#a5dbc0" stroke-width="2.1" stroke-linecap="round"/>
+    </svg>
+    <h1>citesync</h1>
+  </div>
+  <span class="url">simonvanlierde.com/citesync</span>
+</header>
 <main>
-  <h1>citesync</h1>
-  <p class="job">Generate and sync citation files</p>
-<pre>name = "synthagree"
-version = "1.2.3"
-license = "Apache-2.0"</pre>
-  <svg width="32" height="26" viewBox="0 0 30 26" fill="none" stroke="#176149" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3v19M6 14l9 9 9-9"/></svg>
-<pre class="out">title: synthagree
-version: 1.2.3
-license: Apache-2.0</pre>
-  <footer class="signature">
-    <p>Simon van Lierde · 2026</p>
-    <p>DOI: 10.5281/zenodo.23779706</p>
-    <p class="url">simonvanlierde.com/citesync</p>
-  </footer>
+  <p class="job">Sync and generate software citation files.</p>
+  <div class="flow">
+    <div class="card">
+      <div class="card-head">pyproject.toml</div>
+      <pre>[project]
+name = "lensgrind"
+version = "1.2.0"
+[[project.authors]]
+name = "Antonie van Leeuwenhoek"</pre>
+    </div>
+    <svg class="arrow" width="34" height="34" viewBox="0 0 36 36" fill="none" stroke="#0f5c43" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M5 18h25M21 9l9 9-9 9"/>
+    </svg>
+    <div class="card out">
+      <div class="card-head">CITATION.cff</div>
+      <pre>title: lensgrind
+version: 1.2.0
+authors:
+  - given-names: Antonie
+    family-names: van Leeuwenhoek</pre>
+    </div>
+  </div>
 </main>
+<footer>
+  <span>Simon van Lierde · 2026</span>
+  <span>DOI: 10.5281/zenodo.23779706</span>
+</footer>
 </body>
 </html>

@@ -101,6 +101,7 @@ ignore = [
 "src/citesync/cli.py" = ["T201"]
 # A byte-for-byte copy of CRediT Matrix's script, which reports to the terminal.
 "tests/contracts/shared-names/fetch_real_names.py" = ["T201"]
+"scripts/**" = ["INP001", "T201"] # command-line scripts print and are no package
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

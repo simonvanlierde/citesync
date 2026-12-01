@@ -7,9 +7,22 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+To upgrade from 0.8.0:
+
+- `check` can fail on a codemeta.json that passed before: a value whose type its term's range rules out is now a `wrong-type` error, such as `"author": {"@type": "SoftwareSourceCode"}`. `ignore = ["wrong-type"]` turns it off ([rules](docs/rules.md#wrong-type)).
+
 ### Added
 
-- `citesync lint` checks many `codemeta.json` files offline, with no source file or config: `unknown-term`, `foreign-term`, `role-dangling` and `unreadable`. It reads paths, directories or a `--files-from` list, and `--format jsonl` prints one object per file ([check](docs/check.md#lint-many-files), [decision 0008](docs/decisions/0008-lint-codemeta-offline.md)).
+- `check` and `lint` compare each codemeta.json value with its term's range, from codemeta-drift's export for the file's CodeMeta version. An object of a type outside the range, or a number or boolean where the range allows neither, is a [`wrong-type`](docs/rules.md#wrong-type) error. Text where the range lists only objects, such as `"author": "Ada Lovelace"`, is a [`text-not-object`](docs/rules.md#text-not-object) warning. Both are lenient, as schema.org's ranges are: an object with no `@type`, a Role, and values under another context pass ([check](docs/check.md)).
+
+- `citesync lint` checks many `codemeta.json` files offline, with no source file or config: `unknown-term`, `foreign-term`, `wrong-type`, `text-not-object`, `role-dangling` and `unreadable`. It reads paths, directories or a `--files-from` list, and `--format jsonl` prints one object per file ([check](docs/check.md#lint-many-files), [decision 0008](docs/decisions/0008-lint-codemeta-offline.md)).
+
+### Changed
+
+- Unified branding across the playground, documentation, favicon, and social card in a University Press / Monograph theme (warm rag paper, 2px ink-ruled masthead, `[=]` citation-sync mark, Newsreader display typography, self-hosted IBM Plex Mono, and distinct editable-input versus generated-output surfaces).
+- Added [PRODUCT.md](PRODUCT.md) at the repository root and updated [docs/roadmap.md](docs/roadmap.md) with mission, vision, and the path to v1.0.
+- A 3.0 or 3.1 codemeta.json no longer has the keys of a type only CodeMeta 4.0 defines, such as `DefinedTerm`, checked as CodeMeta terms. The types now come from codemeta-drift's export for each version, not a list in citesync.
+- The field mapping uses [codemeta-drift 0.11.0](https://github.com/simonvanlierde/codemeta-drift/releases/tag/v0.11.0), whose export adds each term's range, each context's types and each class's parents. Its mapping rows are the same as 0.10.0's.
 
 ### Fixed
 
@@ -17,6 +30,7 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `check` reports a codemeta.json nested about 1,000 levels deep as `unreadable`. It used to stop with an unexpected `RecursionError`.
 - `init` splits a one-string name by CRediT Matrix's shared name rules, version 4. It reads `Family, Given` and `Family, Given, Jr.`, keeps a compound family name led by a particle together (`de Sousa Santos`), and reads `Júnior` as a suffix ([init](docs/init.md#where-each-field-comes-from)).
 - `check` reads a `.zenodo.json` creator written `Carberry, Josiah, Jr.` with the suffix in the family name. It used to report a false `author-mismatch` against a CITATION.cff with `name-suffix: Jr.`.
+- The documentation header's theme toggle now hides the inactive sun or moon icon instead of stacking both.
 
 ## [0.8.0] - 2026-12-01
 

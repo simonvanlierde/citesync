@@ -11,7 +11,7 @@ import jsonschema
 import pytest
 
 from citesync import formats
-from citesync.formats import read_doc
+from citesync.formats import codemeta_rules, read_doc
 from citesync.lint import lint_file
 from citesync.mapping import load_mapping
 from citesync.rules import RULES
@@ -32,6 +32,7 @@ def _codemeta(**body: object) -> str:
 FILES: dict[str, tuple[str | bytes, list[tuple[str | None, str]]]] = {
     "valid": (_codemeta(author=[{"@type": "Person", "@id": ADA, "givenName": "Ada"}]), []),
     "typo": (_codemeta(licence="MIT"), [("licence", "unknown-term")]),
+    "wrong-type": (_codemeta(author={"@type": "SoftwareSourceCode", "name": "y"}), [("author", "wrong-type")]),
     "prefixed": (_codemeta(**{"ex:colour": "red"}), [("ex:colour", "foreign-term")]),
     "dangling": (
         _codemeta(author={"@type": "Role", "schema:author": ADA, "roleName": "Software"}),
@@ -50,6 +51,90 @@ FILES: dict[str, tuple[str | bytes, list[tuple[str | None, str]]]] = {
         [(None, "unreadable")],
     ),
 }
+
+
+# (CodeMeta version, term, value): the rule its range gives, or None when it passes
+RANGES = {
+    "typed object": ("3.0", "author", {"@type": "Person", "name": "Ada"}, None),
+    "subclass": ("3.0", "citation", {"@type": "ScholarlyArticle", "name": "x"}, None),
+    "type outside the range": ("3.0", "author", {"@type": "SoftwareSourceCode", "name": "y"}, "wrong-type"),
+    "schema: prefix read as the type": ("3.0", "author", {"@type": "schema:SoftwareSourceCode"}, "wrong-type"),
+    "one of two types fits": ("3.0", "author", {"@type": ["Person", "SoftwareSourceCode"]}, None),
+    "type from another vocabulary": ("3.0", "author", {"@type": "ex:Robot"}, None),
+    "no @type": ("3.0", "author", {"name": "Ada"}, None),
+    "@id only": ("3.0", "author", {"@id": ADA}, None),
+    "nested Role": ("3.0", "author", [{"@type": "Role", "schema:author": ADA, "roleName": "Software"}], None),
+    "bare text, classes only": ("3.0", "author", "Ada", "text-not-object"),
+    "bare text, Text allowed": ("3.0", "citation", "Lovelace 1843", None),
+    "bare text, URL allowed": ("3.0", "license", "https://spdx.org/licenses/MIT", None),
+    "number, Number allowed": ("3.0", "version", 2, None),
+    "number, no Number or Text": ("3.0", "codeRepository", 5, "wrong-type"),
+    "boolean, Text allowed": ("3.0", "version", True, None),
+    "boolean, no Boolean or Text": ("3.0", "author", False, "wrong-type"),
+    "boolean, Boolean allowed": ("3.0", "isAccessibleForFree", True, None),
+    "boolean is no number": ("3.0", "copyrightYear", True, "wrong-type"),
+    "number is no boolean": ("3.0", "isAccessibleForFree", 1, "wrong-type"),
+    "error wins over warning": ("3.0", "author", ["Ada", {"@type": "SoftwareSourceCode"}], "wrong-type"),
+    "4.0 range": ("4.0", "funding", {"@type": "Grant", "name": "g"}, None),
+    "subclass the export doesn't list": ("3.0", "author", {"@type": "ResearchOrganization"}, None),
+    "another unlisted subclass, 4.0": ("4.0", "funder", {"@type": "CollegeOrUniversity"}, None),
+    "empty @type": ("3.0", "author", {"@type": ""}, None),
+    "object where the range is Text only": ("3.0", "funding", {"@type": "Grant", "name": "g"}, None),
+    "DefinedTerm keyword, 4.0": ("4.0", "keywords", [{"@type": "DefinedTerm", "name": "lca"}], None),
+    "sibling class": ("3.0", "softwareRequirements", {"@type": "SoftwareApplication"}, "wrong-type"),
+    "@list items": ("3.0", "author", {"@list": [{"@type": "SoftwareSourceCode"}]}, "wrong-type"),
+    "@set items": ("3.0", "author", {"@set": ["Ada"]}, "text-not-object"),
+    "2.0 file unchecked": ("2.0", "author", "Ada", None),
+}
+
+
+@pytest.mark.parametrize(("version", "term", "value", "rule"), RANGES.values(), ids=RANGES.keys())
+def test_values_against_ranges(version: str, term: str, value: object, rule: str | None) -> None:
+    context = (
+        "https://doi.org/10.5063/schema/codemeta-2.0" if version == "2.0" else f"https://w3id.org/codemeta/{version}"
+    )
+    found = codemeta_rules({"@context": context, term: value}, version, "codemeta.json")
+    types = [r for key, r, _ in found if key == term and r in {"wrong-type", "text-not-object"}]
+    assert types == ([rule] if rule else [])
+
+
+@pytest.mark.parametrize(
+    "context",
+    [[CONTEXT, {"ex": "https://example.org/"}], [CONTEXT, "https://example.org/context.jsonld"]],
+    ids=["inline-term", "remote-context"],
+)
+def test_values_under_another_context_are_not_type_checked(context: list[object]) -> None:
+    data = {"@context": context, "author": "Ada"}
+    if isinstance(context[1], dict):
+        context[1]["author"] = "ex:author"  # the inline context redefines author
+    assert codemeta_rules(data, "3.0", "codemeta.json") == ()
+
+
+def test_an_error_in_a_later_list_item_replaces_an_earlier_warning() -> None:
+    """Paths drop list indexes, so both affiliations are ``author.affiliation``; the error must be the one kept."""
+    authors = [
+        {"@type": "Person", "affiliation": "Example University"},
+        {"@type": "Person", "affiliation": {"@type": "SoftwareSourceCode"}},
+    ]
+    found = codemeta_rules({"@context": CONTEXT, "author": authors}, "3.0", "codemeta.json")
+    assert [(key, rule) for key, rule, _ in found] == [("author.affiliation", "wrong-type")]
+
+
+def test_a_codemeta_prefixed_term_is_range_checked() -> None:
+    found = codemeta_rules({"@context": CONTEXT, "codemeta:author": "Ada"}, "3.0", "codemeta.json")
+    assert [(key, rule) for key, rule, _ in found] == [("codemeta:author", "text-not-object")]
+
+
+def test_text_not_object_names_the_expected_classes() -> None:
+    [(_, _, message)] = codemeta_rules(json.loads(_codemeta(author="Ada")), "3.0", "codemeta.json")
+    assert message == "text, CodeMeta 3.0 expects Organization or Person"
+
+
+def test_a_4_0_only_type_is_not_looked_past_in_a_3_x_file() -> None:
+    """DefinedTerm is a 4.0 context type. In a 3.x file its keys are schema.org's, not CodeMeta terms to check."""
+    status = {"@type": "DefinedTerm", "termCode": "active", "name": "Active"}
+    found = codemeta_rules({"@context": CONTEXT, "developmentStatus": status}, "3.0", "codemeta.json")
+    assert found == ()
 
 
 def _write(path: Path, content: str | bytes) -> None:

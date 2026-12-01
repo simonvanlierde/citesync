@@ -394,7 +394,7 @@ test("form validation uses the note colours and technical hints stay visible", a
   await page.locator("#title").fill("lensgrind");
   await expect(page.locator("#message")).toHaveAttribute("data-notice", "true");
   expect(await page.locator("#message").evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(
-    "rgb(255, 241, 210)",
+    "rgb(252, 240, 213)",
   );
   await page.locator('#authors [data-part="family"]').fill("Curie");
   await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
