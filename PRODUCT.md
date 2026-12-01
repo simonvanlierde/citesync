@@ -51,10 +51,10 @@ Three layers, in priority order:
 
 ## Evidence on Hand
 
-- Live CLI and PyPI package (`citesync` v0.8.0, Zenodo DOI `10.5281/zenodo.23779706`).
+- Live CLI and PyPI package (`citesync` v0.9.0, Zenodo DOI `10.5281/zenodo.23779706`).
 - Tested against five public repositories documented in `docs/tested-repositories.md`.
 - Browser playground and Zensical documentation site built from `playground/` and `docs/`.
-- Architectural decision records in `docs/decisions/0001` through `0007`.
+- Architectural decision records in `docs/decisions/0001` through `0008`.
 - **Absences not to fabricate:** No third-party testimonials, no adoption counts beyond tested repositories, and no claimed v1.0 stability guarantee while `README.md` still marks the project experimental.
 
 ## Product Principles

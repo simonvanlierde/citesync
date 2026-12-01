@@ -7,21 +7,22 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-02
+
 To upgrade from 0.8.0:
 
 - `check` can fail on a codemeta.json that passed before: a value whose type its term's range rules out is now a `wrong-type` error, such as `"author": {"@type": "SoftwareSourceCode"}`. `ignore = ["wrong-type"]` turns it off ([rules](docs/rules.md#wrong-type)).
+- `init` and `write` can split a one-string name differently, such as `Ana de Sousa Santos` with family name `de Sousa Santos`. Check the names `init` lists before you commit its files ([init](docs/init.md#where-each-field-comes-from)).
 
 ### Added
 
 - `check` and `lint` compare each codemeta.json value with its term's range, from codemeta-drift's export for the file's CodeMeta version. An object of a type outside the range, or a number or boolean where the range allows neither, is a [`wrong-type`](docs/rules.md#wrong-type) error. Text where the range lists only objects, such as `"author": "Ada Lovelace"`, is a [`text-not-object`](docs/rules.md#text-not-object) warning. Both are lenient, as schema.org's ranges are: an object with no `@type`, a Role, and values under another context pass ([check](docs/check.md)).
-
 - `citesync lint` checks many `codemeta.json` files offline, with no source file or config: `unknown-term`, `foreign-term`, `wrong-type`, `text-not-object`, `role-dangling` and `unreadable`. It reads paths, directories or a `--files-from` list, and `--format jsonl` prints one object per file ([check](docs/check.md#lint-many-files), [decision 0008](docs/decisions/0008-lint-codemeta-offline.md)).
 
 ### Changed
 
-- Unified branding across the playground, documentation, favicon, and social card in a University Press / Monograph theme (warm rag paper, 2px ink-ruled masthead, `[=]` citation-sync mark, Newsreader display typography, self-hosted IBM Plex Mono, and distinct editable-input versus generated-output surfaces).
-- Added [PRODUCT.md](PRODUCT.md) at the repository root and updated [docs/roadmap.md](docs/roadmap.md) with mission, vision, and the path to v1.0.
-- A 3.0 or 3.1 codemeta.json no longer has the keys of a type only CodeMeta 4.0 defines, such as `DefinedTerm`, checked as CodeMeta terms. The types now come from codemeta-drift's export for each version, not a list in citesync.
+- The playground, documentation, favicon and social card have a new look, with self-hosted fonts. The [roadmap](docs/roadmap.md) lists what remains before 1.0.
+- In a 3.0 or 3.1 codemeta.json, the keys of a type only CodeMeta 4.0 defines, such as `DefinedTerm`, are no longer checked as CodeMeta terms, so they no longer give `unknown-term`. The types now come from codemeta-drift's export for each version, not a list in citesync.
 - The field mapping uses [codemeta-drift 0.11.0](https://github.com/simonvanlierde/codemeta-drift/releases/tag/v0.11.0), whose export adds each term's range, each context's types and each class's parents. Its mapping rows are the same as 0.10.0's.
 
 ### Fixed
@@ -29,7 +30,7 @@ To upgrade from 0.8.0:
 - Every command exits 141, quietly, when the reader closes its output early, as `| head -1` does. It used to print `unexpected error: BrokenPipeError` and exit 120 or 3 ([exit codes](docs/check.md#findings-and-exit-codes)).
 - `check` reports a JSON file holding `NaN`, `Infinity` or `-Infinity` as `unreadable`. JSON doesn't allow them, but Python's parser read them as numbers.
 - `check` reports a codemeta.json nested about 1,000 levels deep as `unreadable`. It used to stop with an unexpected `RecursionError`.
-- `init`, `write` and `cite` split a one-string name by CRediT Matrix's shared name rules, version 4. It reads `Family, Given` and `Family, Given, Jr.`, keeps a compound family name led by a particle together (`de Sousa Santos`), and reads `Júnior` as a suffix ([init](docs/init.md#where-each-field-comes-from)).
+- `init`, `write` and `cite` split a one-string name by CRediT Matrix's shared name rules, version 4. They read `Family, Given` and `Family, Given, Jr.`, keeps a compound family name led by a particle together (`de Sousa Santos`), and reads `Júnior` as a suffix ([init](docs/init.md#where-each-field-comes-from)).
 - `check` reads a `.zenodo.json` creator written `Carberry, Josiah, Jr.` with the suffix in the family name. It used to report a false `author-mismatch` against a CITATION.cff with `name-suffix: Jr.`.
 - The documentation header's theme toggle now hides the inactive sun or moon icon instead of stacking both.
 
@@ -284,7 +285,8 @@ To upgrade from 0.1.0:
 - `citesync write`: rewrites the citation files that disagree with the source, and the manifest fields listed in `write-manifests`, keeping comments, key order, formatting and CRLF line ends, and writing through symlinks. Fields a file leaves out stay out. A value a file can't hold without losing something is left for you, with the reason: a compound licence in .zenodo.json, an `AND` licence in CITATION.cff or codemeta.json, a version semver can't spell in Cargo.toml or package.json, a version that isn't PEP 440 in pyproject.toml, or a renamed author whose old entry holds an email or affiliation. It reports the findings left as `check` does, each saying what to do, and never writes an ignored finding or an unreadable file. Exit 0 when the files agree afterwards, 1 when an error finding remains, 2 when it couldn't run and wrote nothing.
 - `citesync write --diff` prints the edits write would make as a unified diff and writes nothing. Exit 0 when there is nothing to change, 1 when there is or when a file can't be read (listed on stderr), as `ruff format --diff` does.
 
-[Unreleased]: https://github.com/simonvanlierde/citesync/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/simonvanlierde/citesync/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/simonvanlierde/citesync/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/simonvanlierde/citesync/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/simonvanlierde/citesync/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/simonvanlierde/citesync/compare/v0.5.0...v0.6.0

@@ -1,6 +1,6 @@
 # Roadmap
 
-Last reviewed: 2026-12-01
+Last reviewed: 2026-12-02
 
 ## Mission and vision
 
@@ -10,18 +10,17 @@ Last reviewed: 2026-12-01
 
 citesync sits in a small family of open-science metadata tools: it consumes CodeMeta crosswalks from [codemeta-drift](https://github.com/simonvanlierde/codemeta-drift) and reads dataset metadata produced by [sourceledger](https://github.com/simonvanlierde/sourceledger).
 
-## Where citesync is now (v0.8.0)
+## Where citesync is now (v0.9.0)
 
-Version 0.8.0 ships the core workflow: `init`, `check`, `write`, `export`, `cite`, `explain`, dataset metadata checks, required-field checks, and the [release metadata guide](release-metadata.md) comparing built wheels and source distributions with citation files. The browser playground supports file and form modes, field lookup, and searchable documentation. See the [release notes](../CHANGELOG.md) for the full history.
+Version 0.9.0 ships the core workflow: `init`, `check`, `lint`, `write`, `export`, `cite`, `explain`, dataset metadata checks, required-field checks, type checks against CodeMeta term ranges, and the [release metadata guide](release-metadata.md) comparing built wheels and source distributions with citation files. The browser playground supports file and form modes, field lookup, and searchable documentation. See the [release notes](../CHANGELOG.md) for the full history.
 
 ## Path to v1.0
 
-v1.0 marks a stable CLI, configuration schema, and exit-code contract—removing the experimental notice from the README. Four tracks remain before tagging v1.0:
+v1.0 marks a stable CLI, configuration schema, and exit-code contract, and the README drops its experimental notice. Three tracks remain before v1.0:
 
-1. **CodeMeta type and structure checks.** Bulk linting is implemented for CodeMeta files on `main`. Adopt the type and structure checks from `codemeta-drift` next. [Bulk linting](check.md#lint-many-files)
-2. **CodeMeta 4.0 and archival verification.** Test whether Software Heritage indexes a CodeMeta 4.0 record and preserves the fields used in the pilot. [CodeMeta version decision](decisions/0006-field-conversions-from-codemeta-drift-and-codemeta-3.md)
-3. **Accessibility and export verification.** Verify physical iPhone Safari, screen-reader control announcements, and native EndNote import.
-4. **Directory listing and outside adoption.** List citesync in the Research Software Directory, use the worked release example in an outside project, and use that feedback to propose `citesync check` for a research software template. The adoption goal is one template shipping the check and ten outside repositories running it.
+1. **CodeMeta 4.0 and archival verification.** Test whether Software Heritage indexes a CodeMeta 4.0 record and preserves the fields used in the pilot. [CodeMeta version decision](decisions/0006-field-conversions-from-codemeta-drift-and-codemeta-3.md)
+2. **Accessibility and export verification.** Verify physical iPhone Safari, screen-reader control announcements, and native EndNote import.
+3. **Directory listing and outside adoption.** List citesync in the Research Software Directory, use the worked release example in an outside project, and use that feedback to propose `citesync check` for a research software template. The adoption goal is one template shipping the check and ten outside repositories running it.
 
 ## Design boundaries
 
