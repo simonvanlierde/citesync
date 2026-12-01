@@ -26,6 +26,7 @@ To upgrade from 0.8.0:
 
 ### Fixed
 
+- Every command exits 141, quietly, when the reader closes its output early, as `| head -1` does. It used to print `unexpected error: BrokenPipeError` and exit 120 or 3 ([exit codes](docs/check.md#findings-and-exit-codes)).
 - `check` reports a JSON file holding `NaN`, `Infinity` or `-Infinity` as `unreadable`. JSON doesn't allow them, but Python's parser read them as numbers.
 - `check` reports a codemeta.json nested about 1,000 levels deep as `unreadable`. It used to stop with an unexpected `RecursionError`.
 - The documentation header's theme toggle now hides the inactive sun or moon icon instead of stacking both.
