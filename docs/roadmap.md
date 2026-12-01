@@ -1,10 +1,10 @@
 # Roadmap
 
-Last reviewed: 2026-11-30
+Last reviewed: 2026-12-01
 
 ## Current release
 
-Version 0.7.0 adds `citesync cite` for DOIs, arXiv IDs and GitHub repositories, an opt-in fill for missing citation fields, Composer and Maven imports, and JSON output for more CLI commands. It changes rules output and usage-error reporting. The [release metadata guide](release-metadata.md) compares the built wheel and source distribution with the citation files.
+Version 0.8.0 splits a one-string name with its particles and suffix in the family name, and takes arXiv author names from DataCite. `write` and `export` say when a file they write leaves out CodeMeta contribution roles. It also fixes ORCIDs written without `https://`, organisation names with a comma, and a crash on invalid Unicode escapes in YAML. The [release metadata guide](release-metadata.md) compares the built wheel and source distribution with the citation files.
 
 Physical iPhone Safari, screen-reader control announcements and native EndNote import still need verification.
 

@@ -7,6 +7,8 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-01
+
 ### Added
 
 - `write` and `export` say when a file they write leaves out CodeMeta contribution roles, such as CRediT roles from CRediT Matrix. CITATION.cff, .zenodo.json and the citation exports have no field for them; codemeta.json keeps them ([decision 0005](docs/decisions/0005-vocabulary-blind-roles.md)).
@@ -254,7 +256,8 @@ To upgrade from 0.1.0:
 - `citesync write`: rewrites the citation files that disagree with the source, and the manifest fields listed in `write-manifests`, keeping comments, key order, formatting and CRLF line ends, and writing through symlinks. Fields a file leaves out stay out. A value a file can't hold without losing something is left for you, with the reason: a compound licence in .zenodo.json, an `AND` licence in CITATION.cff or codemeta.json, a version semver can't spell in Cargo.toml or package.json, a version that isn't PEP 440 in pyproject.toml, or a renamed author whose old entry holds an email or affiliation. It reports the findings left as `check` does, each saying what to do, and never writes an ignored finding or an unreadable file. Exit 0 when the files agree afterwards, 1 when an error finding remains, 2 when it couldn't run and wrote nothing.
 - `citesync write --diff` prints the edits write would make as a unified diff and writes nothing. Exit 0 when there is nothing to change, 1 when there is or when a file can't be read (listed on stderr), as `ruff format --diff` does.
 
-[Unreleased]: https://github.com/simonvanlierde/citesync/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/simonvanlierde/citesync/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/simonvanlierde/citesync/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/simonvanlierde/citesync/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/simonvanlierde/citesync/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/simonvanlierde/citesync/compare/v0.4.0...v0.5.0

@@ -11,7 +11,7 @@ The [citation lookup guide](cite.md) describes the JSON report for `citesync cit
 ```json
 {
   "schema_version": 1,
-  "tool": { "name": "citesync", "version": "0.7.0" },
+  "tool": { "name": "citesync", "version": "0.8.0" },
   "summary": { "files": 3, "errors": 1, "warnings": 0, "info": 0 },
   "findings": [
     {
@@ -35,7 +35,7 @@ The [citation lookup guide](cite.md) describes the JSON report for `citesync cit
 ```json
 {
   "schema_version": 1,
-  "tool": { "name": "citesync", "version": "0.7.0" },
+  "tool": { "name": "citesync", "version": "0.8.0" },
   "errors": [{ "message": "CITATION.cff: the source file is missing from /home/ada/radium; name another with --source, or the repo with --root", "help": null }]
 }
 ```
