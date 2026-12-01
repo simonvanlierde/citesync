@@ -4,7 +4,7 @@ Run these checks before uploading a wheel and source distribution. Use the built
 
 ## Build the artifacts and copy their metadata
 
-The example uses CiteSync 0.7.0. Start in the release checkout with Python and `uv` available. For another project, substitute its artifact and archive member names, expected package name, and citation files.
+The example uses CiteSync 0.8.0. Start in the release checkout with Python and `uv` available. For another project, substitute its artifact and archive member names, expected package name, and citation files.
 
 ```sh
 release_check=$(mktemp -d) &&
@@ -18,15 +18,15 @@ from email.parser import BytesHeaderParser
 from pathlib import Path
 
 root = Path(sys.argv[1])
-with zipfile.ZipFile(root / "dist/citesync-0.7.0-py3-none-any.whl") as wheel:
-    header = wheel.read("citesync-0.7.0.dist-info/METADATA")
+with zipfile.ZipFile(root / "dist/citesync-0.8.0-py3-none-any.whl") as wheel:
+    header = wheel.read("citesync-0.8.0.dist-info/METADATA")
     (root / "METADATA").write_bytes(header)
     if "citesync/MAPPING_SOURCE" in wheel.namelist():
         pin = wheel.read("citesync/MAPPING_SOURCE").decode().splitlines()
         print(next(line for line in pin if line.startswith("tag ")))
 
-with tarfile.open(root / "dist/citesync-0.7.0.tar.gz", "r:gz") as sdist:
-    header = sdist.extractfile("citesync-0.7.0/PKG-INFO").read()
+with tarfile.open(root / "dist/citesync-0.8.0.tar.gz", "r:gz") as sdist:
+    header = sdist.extractfile("citesync-0.8.0/PKG-INFO").read()
     (root / "PKG-INFO").write_bytes(header)
 
 expected_name = "citesync"
@@ -44,7 +44,7 @@ The command copies just the two metadata members and checks their Python package
 Save this configuration as `citesync.toml` in the temporary directory. For a project that ships `.zenodo.json`, copy it there and add its own requirements.
 
 ```sh
-checker="$release_check/dist/citesync-0.7.0-py3-none-any.whl"
+checker="$release_check/dist/citesync-0.8.0-py3-none-any.whl"
 check_metadata() {
   uvx --from "$checker" citesync check --root "$release_check" --source "$1"
 }
@@ -83,7 +83,7 @@ check_metadata METADATA
 The check exits with status 1 and includes this finding.
 
 ```text
-error[version-mismatch] version: '0.6.0', METADATA has '0.7.0'
+error[version-mismatch] version: '0.7.0', METADATA has '0.8.0'
 ```
 
 Restore the file from the checked-out release and run both checks again.
