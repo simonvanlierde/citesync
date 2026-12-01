@@ -1,5 +1,6 @@
 """Where a finding's key sits in each format, found only once a finding needs it."""
 
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -81,6 +82,39 @@ def test_an_array_of_arrays_is_not_read_as_table_headers(tmp_path: Path) -> None
     assert keys[("project", "version")] == (6, 1)
     assert ("a",) not in keys
     assert ("b",) not in keys
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        '[\n  ["a"]\n]',  # the last inner array, with no comma, looks like a table header
+        '[\n  { name = "a",\n    email = "b" },\n]',  # TOML 1.1 lets an inline table span lines
+        '[\n  "[a]", # [b]\n  { name = "]" },\n]',  # brackets in strings and comments don't count
+        "1 ]",  # a stray closing bracket doesn't stop the scan
+        '["""x\n]\ny = 1\n"""]',  # a multi-line string in the array holds a bracket and a key
+        "[\n  '''a\n  x = 1 ]\n  ''',\n]",
+        '"""x \\""" y"""',  # an escaped quote before "" doesn't close the string
+        '"""x\n\\""" ]\ny = 1\n"""',
+    ],
+)
+def test_lines_inside_a_multiline_array_are_not_keys(value: str, tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(f'[project]\nmatrix = {value}\nversion = "1.0"\n', "utf-8")
+    keys = key_positions(tmp_path / "pyproject.toml")
+    assert keys[("project", "version")] == (value.count("\n") + 3, 1)
+    assert set(keys) == {("project",), ("project", "matrix"), ("project", "version")}
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+@pytest.mark.parametrize("ending", [4, 5])
+@pytest.mark.parametrize("newline", ["", "\n"])
+def test_toml_array_string_ending_in_quotes(quote: str, ending: int, newline: str, tmp_path: Path) -> None:
+    value = f"[{quote * 3}x{newline}{quote * ending}]"
+    text = f'[project]\nmatrix = {value}\nversion = "1.0"\n'
+    assert tomllib.loads(text)["project"]["matrix"] == [f"x{newline}{quote * (ending - 3)}"]
+    path = tmp_path / "pyproject.toml"
+    path.write_text(text, encoding="utf-8")
+    keys = key_positions(path)
+    assert keys.get(("project", "version")) == (3 + bool(newline), 1)
 
 
 def test_cargo_dotted_and_workspace_keys(tmp_path: Path) -> None:

@@ -3,10 +3,12 @@
 
     uv run python just/score_openalex_names.py
 
-The gold set is 15,309 author names an LLM split into parts (MIT, lowercase ASCII). Only the names written given
-name first in Latin script, with no title or credential, are what a manifest holds, so the figure is on those.
-The gold set keeps a leading particle only sometimes (``da silva`` is ``silva``), so particles before the family
-name are not counted.
+The gold set is 15,309 author names a large language model split into parts (MIT, lowercase ASCII). The sample keeps
+Latin-script names with a given-name label and skips names with a comma or title and synthetic credential cases.
+The gold set keeps a leading particle only sometimes (``da silva`` is ``silva``), so the
+second figure leaves out the particles before the family name.
+
+shortcut: CRediT Matrix's conformance/names/score.py will score this set; vendor it and keep only an adapter then.
 """
 
 import json
@@ -49,8 +51,8 @@ def want(row: dict) -> str:
     return f"{row['last']} {suffix}" if suffix.removesuffix(".") in _SUFFIXES else row["last"] or ""
 
 
-def given_first_latin(row: dict) -> bool:
-    """Whether a name is written the way a manifest holds one."""
+def in_sample(row: dict) -> bool:
+    """Whether the name meets the sample filters."""
     raw = row["raw_author_name"]
     return (
         not row["author_id"].startswith("cred-")
@@ -66,10 +68,12 @@ def main() -> None:
     if not CACHE.exists():
         CACHE.parent.mkdir(exist_ok=True)
         urllib.request.urlretrieve(URL, CACHE)
-    rows = [r for line in CACHE.read_text(encoding="utf-8").splitlines() if given_first_latin(r := json.loads(line))]
+    rows = [r for line in CACHE.read_text(encoding="utf-8").splitlines() if in_sample(r := json.loads(line))]
     misses: Counter[str] = Counter()
+    exact = 0
     for r in rows:
         got, gold = fold(_split_name(r["raw_author_name"])[1]), want(r)
+        exact += got == gold
         if core(got) != core(gold):
             first = fold(r["raw_author_name"]).split()[0]
             misses[
@@ -79,7 +83,9 @@ def main() -> None:
                 if core(gold) == first
                 else "other"
             ] += 1
-    print(f"{1 - misses.total() / len(rows):.1%} of {len(rows):,} family names right; missed: {dict(misses)}")
+    loose = 1 - misses.total() / len(rows)
+    print(f"{len(rows):,} names: {exact / len(rows):.1%} family-name agreement with particles, {loose:.1%} without")
+    print(f"missed without particles: {dict(misses)}")
 
 
 if __name__ == "__main__":

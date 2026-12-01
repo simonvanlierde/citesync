@@ -1339,6 +1339,16 @@ def _term_findings(tmp_path: Path, run: "Run", data: dict) -> list[tuple[str, st
             {"@context": CM3, "author": [{**PERSON, "nick": "a"}, {**PERSON, "nick": "b"}]},
             [("unknown-term", "author.nick", "not a CodeMeta 3.0 term")],
         ),
+        (
+            {"@context": CM3, "codemeta:softwareSuggestions": "x", "codemeta:softwareSuggestion": "y", "schema:z": 1},
+            [
+                (
+                    "unknown-term",
+                    "codemeta:softwareSuggestion",
+                    "not a CodeMeta 3.0 term; did you mean 'softwareSuggestions'?",
+                )
+            ],
+        ),
     ],
     ids=[
         "typos",
@@ -1350,6 +1360,7 @@ def _term_findings(tmp_path: Path, run: "Run", data: dict) -> list[tuple[str, st
         "type-list-with-a-non-string",
         "graph",
         "repeated-key-once",
+        "codemeta-prefix",
     ],
 )
 def test_unknown_codemeta_terms(data: dict, expected: list, tmp_path: Path, run: "Run") -> None:

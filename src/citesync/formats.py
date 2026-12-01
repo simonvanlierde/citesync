@@ -358,10 +358,11 @@ _CODEMETA_TYPES = frozenset(
 def stray_terms(data: dict[str, Any], version: str) -> tuple[tuple[str, str, str], ...]:
     """(key path, rule id, message) for each key in a codemeta.json that its CodeMeta ``version`` doesn't define.
 
-    A key is ``foreign-term`` when it may come from another context the file declares: a prefixed key or an
-    IRI, a term of an inline context object, any key when the file also names a remote context that isn't
-    CodeMeta or an ``@vocab``, and any key under an object with its own ``@context``. Otherwise it is
-    ``unknown-term``. A path joins nested keys with dots, without list indexes, and is reported once.
+    The version's term list also checks the suffix of a ``codemeta:`` key. A ``schema:`` key passes unchecked.
+    An unknown key is ``foreign-term`` when it may come from another context: an IRI, a key with another
+    prefix, or a term of an inline context object. This also applies when the file names a remote context
+    besides CodeMeta or sets ``@vocab``, or the key sits under an object with its own ``@context``. Otherwise
+    the key is ``unknown-term``. A path joins nested keys with dots, without list indexes, and is reported once.
     Neither is looked inside, and nor is ``@context`` or an object whose ``@type`` CodeMeta doesn't define,
     such as a schema.org ``PropertyValue``: its keys are that type's, which no CodeMeta list holds.
     """
@@ -406,11 +407,15 @@ def _walk(
 
 @functools.cache  # a key repeated in each of many list items is looked up once
 def _stray(key: str, version: str, terms: frozenset[str], *, foreign: bool) -> tuple[str, str] | None:
-    """(rule id, message) for a key ``terms`` lacks, or None for one under CodeMeta's own prefixes."""
-    prefix, colon, _ = key.partition(":")
-    # shortcut: any key under these prefixes passes, codemeta:typo too; check them against schema.org if one turns up
-    if colon and prefix in {"schema", "codemeta"}:
+    """(rule id, message) for a stray key, or None for an accepted key."""
+    prefix, colon, rest = key.partition(":")
+    # NOTE: citesync has no schema.org term list, so any schema: key passes
+    if colon and prefix == "schema":
         return None
+    if colon and prefix == "codemeta":
+        if rest in terms:
+            return None
+        colon, key = "", rest
     message = f"not a CodeMeta {version} term"
     if colon or foreign:
         return "foreign-term", f"{message}; from another context"

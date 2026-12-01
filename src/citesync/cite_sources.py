@@ -183,8 +183,8 @@ def _safe_person(value: Person) -> Person:
 
 
 # The last word of a two-word group such as "Google Brain" or "CMS Experiment". "AI" matches only in capitals,
-# so the family name Ai still splits. shortcut: a group with none of these words, such as "Hugging Face", splits;
-# arXiv's DataCite records call some groups Personal with a family name alone, so they can't tell either.
+# so the family name Ai still splits. A group with none of these words, such as "Hugging Face", still splits, and
+# no source can tell: arXiv's DataCite records call some groups Personal with a family name alone.
 _GROUP_WORDS = {
     "alliance", "association", "brain", "center", "centre", "collaboration", "committee", "community", "consortium",
     "contributors", "council", "developers", "experiment", "foundation", "group", "inc", "inc.", "initiative",
