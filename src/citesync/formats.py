@@ -387,7 +387,9 @@ def stray_terms(data: dict[str, Any], version: str) -> tuple[tuple[str, str, str
     remote = "@vocab" in inline or any(isinstance(item, str) and codemeta_version(item) is None for item in items)
     found: dict[str, tuple[str, str, str]] = {}
     for path, stray in _walk(data, "", version, vocab, inline, foreign=remote):
-        found.setdefault(path, (path, *stray))
+        # one finding per path, list indexes dropped, so an error in a later item replaces an earlier warning
+        if path not in found or (stray[0] == "wrong-type" and found[path][1] == "text-not-object"):
+            found[path] = (path, *stray)
     return tuple(found.values())
 
 
@@ -409,17 +411,25 @@ def _walk(
             continue
         if key.startswith("@"):
             yield from _walk(value, path, version, vocab, inline, foreign=foreign)
-        elif key in vocab.terms:
-            yield from _term(key, value, path, version, vocab, inline, foreign=foreign)
+        elif (term := key.removeprefix("codemeta:")) in vocab.terms:
+            yield from _term(key, term, value, path, version, vocab, inline, foreign=foreign)
         elif stray := _stray(key, version, vocab.terms, foreign=foreign or key in inline):
             yield f"{path}{key}", stray
 
 
 def _term(
-    key: str, value: object, path: str, version: str, vocab: Vocabulary, inline: frozenset[str], *, foreign: bool
+    key: str,
+    term: str,
+    value: object,
+    path: str,
+    version: str,
+    vocab: Vocabulary,
+    inline: frozenset[str],
+    *,
+    foreign: bool,
 ) -> Iterator[tuple[str, tuple[str, str]]]:
-    """The finding for a CodeMeta term's value off its range, then those inside the value."""
-    if not (foreign or key in inline) and (off := _off_range(value, vocab.ranges.get(key), vocab, version)):
+    """The finding for the value of ``key``, the CodeMeta ``term``, off its range, then those inside the value."""
+    if not (foreign or key in inline) and (off := _off_range(value, vocab.ranges.get(term), vocab, version)):
         yield f"{path}{key}", off
     yield from _walk(value, f"{path}{key}.", version, vocab, inline, foreign=foreign)
 
@@ -436,14 +446,17 @@ def _off_range(value: object, kinds: tuple[str, ...] | None, vocab: Vocabulary, 
 
     Ranges are guidelines (schema.org's data model), so this is lenient. An object passes with no ``@type``,
     as a Role (which may stand in for any value), or with a type that is in the range or below one there.
-    A prefixed or IRI type passes, since it comes from another vocabulary. Text passes wherever the range
+    A prefixed or IRI type passes, since it comes from another vocabulary, and so does a type the export
+    names no parents for, such as schema.org's ``Corporation``: it may sit below a class in the range.
+    The items of an ``@list`` or ``@set`` are checked as the value's own. Any object passes where the range
+    has only datatypes, such as ``funding`` (Text) in CodeMeta 3.x. Text passes wherever the range
     has a datatype; where it has only classes, it is ``text-not-object``, a warning. A number or boolean
     fails only where the range has no Number, Boolean or Text.
     """
     if not kinds:
         return None
     text = None
-    for item in value if isinstance(value, list) else [value]:
+    for item in _items(value):
         if isinstance(item, str):
             if not _TEXT_TYPES.intersection(kinds):
                 text = text or ("text-not-object", f"text, {_expects(kinds, version)}")
@@ -454,15 +467,26 @@ def _off_range(value: object, kinds: tuple[str, ...] | None, vocab: Vocabulary, 
                 kind = "a boolean" if isinstance(item, bool) else "a number"
                 return "wrong-type", f"{kind}, {_expects(kinds, version)}"
             continue
-        if not isinstance(item, dict):
-            continue
+        if not isinstance(item, dict) or _TEXT_TYPES.issuperset(kinds):
+            continue  # CodeMeta's tables say Text where schema.org often allows an entity too
         named = {t.removeprefix("schema:") for t in _types(item)}
         local = {t for t in named if ":" not in t}
-        if not named or "Role" in named or local != named:
+        if not named or "Role" in named or local != named or not local <= vocab.ancestors.keys():
             continue
-        if not any(vocab.ancestors.get(t, {t}).intersection(kinds) for t in local):
+        if not any(vocab.ancestors[t].intersection(kinds) for t in local):
             return "wrong-type", f"{' and '.join(sorted(local))}, {_expects(kinds, version)}"
     return text
+
+
+def _items(value: object) -> Iterator[object]:
+    """The items of a value, a list, or a JSON-LD ``@list`` or ``@set`` object, at any depth."""
+    if isinstance(value, list):
+        for item in value:
+            yield from _items(item)
+    elif isinstance(value, dict) and ("@list" in value or "@set" in value):
+        yield from _items(value.get("@list", value.get("@set")))
+    else:
+        yield value
 
 
 def _expects(kinds: tuple[str, ...], version: str) -> str:

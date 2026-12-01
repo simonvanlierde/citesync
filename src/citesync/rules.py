@@ -195,8 +195,10 @@ RULES = {
         " does. An object fails when its `@type`, and every schema.org class above that type, is outside the"
         ' range: `author: {"@type": "SoftwareSourceCode"}`. A number or boolean fails where the range has'
         " no Number, Boolean or Text. Ranges are guidelines in schema.org's data model, so these pass: an object"
-        " with no `@type`, a Role, a type with a prefix or an IRI, a term with no range, a CodeMeta 2.0 file, and"
-        " any value under another context. Text is `text-not-object`. `citesync lint` runs this rule too.",
+        " with no `@type`, a Role, a type with a prefix or an IRI, a type the export names no parents for (it may be"
+        " a subclass), any object where the range has only datatypes such as Text, a term with no range, a"
+        " CodeMeta 2.0 file, and any value under another context. Text is `text-not-object`. `citesync lint` runs"
+        " this rule too.",
     ),
     "text-not-object": Rule(
         "warning",

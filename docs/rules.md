@@ -154,7 +154,7 @@ To fix: Check the key is meant to come from that context, or use the CodeMeta te
 
 A codemeta.json value has a type its term's range doesn't allow. Severity: error.
 
-Each term's range comes from the codemeta-drift export for the file's CodeMeta version, as its term list does. An object fails when its `@type`, and every schema.org class above that type, is outside the range: `author: {"@type": "SoftwareSourceCode"}`. A number or boolean fails where the range has no Number, Boolean or Text. Ranges are guidelines in schema.org's data model, so these pass: an object with no `@type`, a Role, a type with a prefix or an IRI, a term with no range, a CodeMeta 2.0 file, and any value under another context. Text is `text-not-object`. `citesync lint` runs this rule too.
+Each term's range comes from the codemeta-drift export for the file's CodeMeta version, as its term list does. An object fails when its `@type`, and every schema.org class above that type, is outside the range: `author: {"@type": "SoftwareSourceCode"}`. A number or boolean fails where the range has no Number, Boolean or Text. Ranges are guidelines in schema.org's data model, so these pass: an object with no `@type`, a Role, a type with a prefix or an IRI, a type the export names no parents for (it may be a subclass), any object where the range has only datatypes such as Text, a term with no range, a CodeMeta 2.0 file, and any value under another context. Text is `text-not-object`. `citesync lint` runs this rule too.
 
 To fix: Use a value of a type the message names, or move the value to the term that expects it.
 

@@ -85,6 +85,7 @@ def vocabulary(version: str) -> Vocabulary | None:
     data = json.loads(Path(__file__).with_name(name).read_text(encoding="utf-8"))
     parents: dict[str, list[str]] = data["class_parents"]
 
+    @cache
     def above(kind: str) -> frozenset[str]:
         return frozenset({kind}).union(*(above(parent) for parent in parents.get(kind, ())))
 

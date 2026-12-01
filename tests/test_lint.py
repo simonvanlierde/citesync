@@ -76,6 +76,14 @@ RANGES = {
     "number is no boolean": ("3.0", "isAccessibleForFree", 1, "wrong-type"),
     "error wins over warning": ("3.0", "author", ["Ada", {"@type": "SoftwareSourceCode"}], "wrong-type"),
     "4.0 range": ("4.0", "funding", {"@type": "Grant", "name": "g"}, None),
+    "subclass the export doesn't list": ("3.0", "author", {"@type": "ResearchOrganization"}, None),
+    "another unlisted subclass, 4.0": ("4.0", "funder", {"@type": "CollegeOrUniversity"}, None),
+    "empty @type": ("3.0", "author", {"@type": ""}, None),
+    "object where the range is Text only": ("3.0", "funding", {"@type": "Grant", "name": "g"}, None),
+    "DefinedTerm keyword, 4.0": ("4.0", "keywords", [{"@type": "DefinedTerm", "name": "lca"}], None),
+    "sibling class": ("3.0", "softwareRequirements", {"@type": "SoftwareApplication"}, "wrong-type"),
+    "@list items": ("3.0", "author", {"@list": [{"@type": "SoftwareSourceCode"}]}, "wrong-type"),
+    "@set items": ("3.0", "author", {"@set": ["Ada"]}, "text-not-object"),
     "2.0 file unchecked": ("2.0", "author", "Ada", None),
 }
 
@@ -102,16 +110,31 @@ def test_values_under_another_context_are_not_type_checked(context: list[object]
     assert codemeta_rules(data, "3.0", "codemeta.json") == ()
 
 
+def test_an_error_in_a_later_list_item_replaces_an_earlier_warning() -> None:
+    """Paths drop list indexes, so both affiliations are ``author.affiliation``; the error must be the one kept."""
+    authors = [
+        {"@type": "Person", "affiliation": "Example University"},
+        {"@type": "Person", "affiliation": {"@type": "SoftwareSourceCode"}},
+    ]
+    found = codemeta_rules({"@context": CONTEXT, "author": authors}, "3.0", "codemeta.json")
+    assert [(key, rule) for key, rule, _ in found] == [("author.affiliation", "wrong-type")]
+
+
+def test_a_codemeta_prefixed_term_is_range_checked() -> None:
+    found = codemeta_rules({"@context": CONTEXT, "codemeta:author": "Ada"}, "3.0", "codemeta.json")
+    assert [(key, rule) for key, rule, _ in found] == [("codemeta:author", "text-not-object")]
+
+
 def test_text_not_object_names_the_expected_classes() -> None:
     [(_, _, message)] = codemeta_rules(json.loads(_codemeta(author="Ada")), "3.0", "codemeta.json")
     assert message == "text, CodeMeta 3.0 expects Organization or Person"
 
 
 def test_a_4_0_only_type_is_not_looked_past_in_a_3_x_file() -> None:
-    """DefinedTerm is a 4.0 context type. A 3.x file gets it typed against the 3.x range, and its keys unread."""
+    """DefinedTerm is a 4.0 context type. In a 3.x file its keys are schema.org's, not CodeMeta terms to check."""
     status = {"@type": "DefinedTerm", "termCode": "active", "name": "Active"}
     found = codemeta_rules({"@context": CONTEXT, "developmentStatus": status}, "3.0", "codemeta.json")
-    assert [(key, rule) for key, rule, _ in found] == [("developmentStatus", "wrong-type")]
+    assert found == ()
 
 
 def _write(path: Path, content: str | bytes) -> None:
