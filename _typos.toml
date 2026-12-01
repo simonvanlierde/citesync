@@ -9,6 +9,6 @@ WRITEABLE = "WRITEABLE"
 # The in-toto provenance bundle suffix, `<asset>.intoto.jsonl`.
 intoto    = "intoto"
 
-# Real people's names, copied byte for byte from CRediT Matrix and pinned by hash.
+# Name hashes, copied byte for byte from CRediT Matrix and pinned by hash.
 [files]
-extend-exclude = ["tests/contracts/shared-names/real-names-v1.json"]
+extend-exclude = ["tests/contracts/shared-names/real-names-v2.json"]

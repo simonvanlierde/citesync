@@ -99,6 +99,8 @@ ignore = [
 "**/tests/**" = ["S101", "D1", "INP001", "PLR2004", "ANN201"]
 # The command line reports to the terminal.
 "src/citesync/cli.py" = ["T201"]
+# A byte-for-byte copy of CRediT Matrix's script, which reports to the terminal.
+"tests/contracts/shared-names/fetch_real_names.py" = ["T201"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -109,6 +111,10 @@ allow-magic-value-types = ["int", "str"]
 max-args = 10
 
 # A rule set to "warn" reports without failing: ty otherwise exits 1 on warnings too.
+[tool.ty.src]
+# A copy of CRediT Matrix's script; it declares its own lxml dependency (PEP 723).
+exclude = ["tests/contracts/shared-names/fetch_real_names.py"]
+
 [tool.ty.terminal]
 error-on-warning = false
 

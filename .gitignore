@@ -62,3 +62,6 @@ test-results/
 
 # Staged Zensical docs sources
 /_docs-source/
+
+# Real names fetched by tests/contracts/shared-names/fetch_real_names.py
+tests/contracts/shared-names/.cache/
