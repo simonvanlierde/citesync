@@ -141,11 +141,10 @@ citation:
 release version:
     #!/usr/bin/env bash
     set -euo pipefail
-    version={{ version }}
+    version={{ quote(version) }}
     [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $version" >&2; exit 1; }
     tag=v$version
     repo=https://github.com/simonvanlierde/citesync
-    # The build takes its version from the manifest and refuses a tag that differs.
     [ "$(uv version --short --no-sync --directory .)" = "$version" ] || { echo "pyproject.toml is not at $version" >&2; exit 1; }
     # citesync fails while the manifests and citation files disagree. Run it before any file changes.
     prek run citesync --all-files
@@ -155,6 +154,10 @@ release version:
     if git show origin/main:CHANGELOG.md | grep "^## \[$version\] - " >/dev/null; then
         .github/scripts/tag-release.sh "$version"
         echo "Archive it in Software Heritage: https://archive.softwareheritage.org/save/ (git, $repo). Copy the release revision's SWHID from the completed archive visit."
+        exit 0
+    fi
+    if grep "^## \[$version\] - " CHANGELOG.md >/dev/null; then
+        echo "Merge the release commit to main, then run: just release $version"
         exit 0
     fi
     prev=$(sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' CHANGELOG.md | head -1)
