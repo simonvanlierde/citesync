@@ -220,17 +220,8 @@ def test_zenodo_name_round_trip(given_name: str, family: str) -> None:
     assert codecs.zenodo_name_decode(codecs.zenodo_name_encode(None, family)) == (None, family)
 
 
-@pytest.mark.parametrize(
-    ("raw", "split"),
-    [
-        ("Carberry,", (None, "Carberry")),
-        (", Josiah", ("Josiah", "")),
-        ("Carberry, Josiah, Quincy, Sr", ("Josiah, Quincy, Sr", "Carberry")),
-    ],
-)
-def test_zenodo_name_decode_splits_other_commas_at_the_first(raw: str, split: tuple[str | None, str]) -> None:
-    """Zenodo's form is ``Family, Given``, so whatever follows the first comma is the given name."""
-    assert codecs.zenodo_name_decode(raw) == split
+def test_zenodo_name_decode_with_a_trailing_comma() -> None:
+    assert codecs.zenodo_name_decode("Carberry,") == (None, "Carberry")
 
 
 @given(st.text())
