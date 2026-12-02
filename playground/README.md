@@ -1,7 +1,8 @@
 # Generate citation files in the browser
 
 [Open the playground](https://simonvanlierde.com/citesync/) to generate citation files without installing Python.
-Your input stays in the browser and isn't saved between visits. You need a network connection to load the converter.
+Pasted text stays in the browser and isn't saved between visits. **Fetch** in **Validate** sends the address
+you enter to the citesync service. You need a network connection to load the converter.
 
 ## Paste a file or enter project details
 
@@ -32,6 +33,21 @@ templates, so add your build settings and dependencies before use.
 **All citation files (.zip)** preserves filenames. If your browser saves
 `.zenodo.json` without the leading dot, rename it or use the ZIP.
 If copying is unavailable, download the file instead.
+
+## Check a CodeMeta record
+
+In **Validate**, paste one CodeMeta JSON-LD record and choose **Validate** to see the
+[`citesync lint`](../docs/check.md#lint-many-files) findings, grouped by severity. Each finding links to its rule.
+**Try an example** loads a record with one error and two warnings. Lint checks property names, value types
+and Role references. It doesn't check required fields or validate the full JSON-LD.
+
+To check a published record, enter its address and choose **Fetch**. This sends the address to the citesync
+service, which downloads the record and lints it. If that fails, open the address, copy the JSON and paste it.
+A link ending in `#validate=url:` and the encoded address opens the tab with the address filled in; it
+doesn't fetch until you choose **Fetch**.
+
+**Download findings (.jsonl)** saves the run as one line of `citesync lint --format jsonl` output.
+In a local build there is no service, so **Fetch** always fails; the browser tests stub it.
 
 ## Look up a field
 

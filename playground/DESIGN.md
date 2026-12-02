@@ -34,6 +34,9 @@ codemeta-drift and sourceledger without sharing a logo or stylesheet.
   pickers support name and group filtering as well as keyboard selection.
 - Activate entry tabs with Enter or Space. Preserve focus and the cursor during refresh.
   Announce loading, errors and completed actions without announcing each keystroke.
+- **Validate** swaps the output pane for findings. Group findings under severity headings,
+  with the term in monospace and the rule linked. Run on a button, not per keystroke.
+  Rule links open in a new tab, and a line above the list says so.
 - Follow the [draft and export rules](../PRODUCT.md#playground). Keep optional name
   correction separate from export eligibility. Field lookup runs without the converter.
 

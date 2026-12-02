@@ -36,7 +36,7 @@ for name in json.loads(wheel_names_json):
     with zipfile.ZipFile('/tmp/' + name) as wheel:
         wheel.extractall(site)
 sys.path.insert(0, str(site))
-from citesync.playground import generate
+from citesync.playground import generate, lint
 `);
       self.postMessage({ type: "ready", version: manifest.version });
       return python;
@@ -60,9 +60,11 @@ self.onmessage = async ({ data }) => {
   if (data.type === "warmup") return;
   try {
     python.globals.set("request_json", JSON.stringify(data.payload));
+    python.globals.set("request_type", data.type ?? "generate");
     const response = python.runPython(`
 try:
-    response_json = json.dumps({'result': generate(json.loads(request_json))}, ensure_ascii=False)
+    run = lint if request_type == 'lint' else generate
+    response_json = json.dumps({'result': run(json.loads(request_json))}, ensure_ascii=False)
 except Exception as error:
     response_json = json.dumps({'error': str(error)}, ensure_ascii=False)
 response_json

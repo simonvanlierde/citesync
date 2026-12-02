@@ -939,3 +939,88 @@ footer a {
   bottom: 0;
   margin: 0;
 }
+#validate-panel:not([hidden]) ~ #message,
+#validate-panel:not([hidden]) ~ #retry {
+  display: none;
+}
+.address-row {
+  display: flex;
+  gap: 8px;
+}
+.address-row button {
+  flex: none;
+}
+#validate-message {
+  margin: 0;
+  max-width: 70ch;
+  color: var(--note);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#validate-message:not(:empty) {
+  padding: 12px;
+  background: var(--note-wash);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.validate-tools {
+  margin-top: 16px;
+}
+#findings-summary {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+#findings-pane[aria-busy="true"] #findings {
+  opacity: 0.55;
+}
+#findings h3 {
+  margin: 24px 0 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--rule-strong);
+  font-size: 16px;
+}
+.findings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.findings li {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.findings p {
+  margin: 0;
+  max-width: 70ch;
+}
+.finding-head code {
+  padding: 1px 6px;
+  background: var(--wash);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 14px;
+  font-weight: 500;
+}
+.finding-help {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.finding-help code {
+  font-size: 13px;
+}
+.finding-help a {
+  font-family: var(--font-code);
+  font-variant-ligatures: none;
+}
+.findings-scope {
+  margin: 8px 0 0;
+  max-width: 60ch;
+  color: var(--muted);
+}
+#download-findings {
+  margin-top: 20px;
+  font-size: 14px;
+}

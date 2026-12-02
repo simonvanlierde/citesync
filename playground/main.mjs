@@ -32,6 +32,9 @@ let formDocument = {};
 let formSnapshot;
 let savedNames;
 let modeTransition = 0;
+let validating = false;
+let lintRun = 0;
+let lintLine; // the last run as a `citesync lint --format jsonl` line
 const transfers = new Map();
 const filenames = [
   "CITATION.cff",
@@ -273,7 +276,7 @@ function startWorker() {
     if (transfer) {
       clearTimeout(transfer.timer);
       transfers.delete(data.id);
-      if (data.type === "input-error") transfer.reject(new Error(data.error));
+      if (data.type === "input-error") transfer.reject(Object.assign(new Error(data.error), { input: true }));
       else transfer.resolve(data.result);
       return;
     }
@@ -539,7 +542,7 @@ function fillForm(details) {
   for (const author of details.authors) authorRow(author);
   if (!details.authors.length) authorRow();
 }
-function transferRequest(payload) {
+function transferRequest(payload, type) {
   if (blocked)
     return Promise.reject(new Error("The converter is unavailable. Your draft is kept; retry to switch views."));
   if (!worker) startWorker();
@@ -550,21 +553,32 @@ function transferRequest(payload) {
       reject(new Error("Switching views timed out. Your draft is kept. Try again."));
     }, 90000);
     transfers.set(id, { resolve, reject, timer });
-    worker.postMessage({ id, payload });
+    worker.postMessage({ id, payload, type });
   });
 }
-function showMode(entry, resetNames = true) {
-  mode = entry;
-  for (const other of ["file", "form"]) {
+function showTab(entry) {
+  validating = entry === "validate";
+  for (const other of ["file", "form", "validate"]) {
     $(`#${other}-panel`).hidden = other !== entry;
     $(`#${other}-tab`).setAttribute("aria-selected", String(other === entry));
     $(`#${other}-tab`).tabIndex = other === entry ? 0 : -1;
   }
+  $("#output-pane").hidden = validating;
+  $("#findings-pane").hidden = !validating;
+}
+function showMode(entry, resetNames = true) {
+  mode = entry;
+  showTab(entry);
   invalidate(resetNames);
 }
 async function setMode(entry) {
   const transition = ++modeTransition;
+  if (entry === "validate") {
+    showTab(entry);
+    return;
+  }
   if (mode === entry) {
+    if (validating) showTab(entry);
     announce("");
     return;
   }
@@ -622,7 +636,7 @@ async function setMode(entry) {
     if (stillCurrent()) announce(error.message, { notice: true });
   }
 }
-for (const entry of ["file", "form"]) {
+for (const entry of ["file", "form", "validate"]) {
   $(`#${entry}-tab`).addEventListener("click", () => setMode(entry));
 }
 for (const list of document.querySelectorAll('[role="tablist"]')) {
@@ -749,6 +763,194 @@ for (const button of document.querySelectorAll(".code-copy")) {
     }
   });
 }
+const lintExample = JSON.stringify(
+  {
+    "@context": "https://w3id.org/codemeta/3.0",
+    "@type": "SoftwareSourceCode",
+    name: "Rain Gauge Reader",
+    description: "Read tipping-bucket rain gauge logs.",
+    version: "2.1.0",
+    codeRepository: "https://example.org/rain-gauge-reader",
+    license: "https://spdx.org/licenses/Apache-2.0",
+    author: [
+      {
+        "@type": "Person",
+        "@id": "https://orcid.org/0000-0002-1825-0097",
+        givenName: "Josiah",
+        familyName: "Carberry",
+        affiliation: { "@type": "Organization", name: "Example University" },
+      },
+    ],
+    publisher: "Example Observatory",
+    programingLanguage: "Python",
+    "ex:gaugeModel": "TB-4",
+  },
+  null,
+  2,
+);
+const severities = [
+  ["error", "Error", "Errors"],
+  ["warning", "Warning", "Warnings"],
+  ["info", "Note", "Notes"],
+];
+function validateMessage(text) {
+  $("#validate-message").textContent = text;
+}
+function count(number, [, one, many]) {
+  return `${number} ${(number === 1 ? one : many).toLowerCase()}`;
+}
+function withCode(text) {
+  // rule help marks code with backticks, as in the CLI's Markdown
+  return text.split("`").map((part, index) => {
+    if (index % 2 === 0) return part;
+    const code = document.createElement("code");
+    code.textContent = part;
+    return code;
+  });
+}
+function showFindings(line, source) {
+  lintLine = line;
+  const groups = severities
+    .map((severity) => [severity, line.findings.filter((finding) => finding.severity === severity[0])])
+    .filter(([, found]) => found.length);
+  const counts = groups.map(([severity, found]) => count(found.length, severity)).join(", ");
+  $("#findings-summary").textContent = counts ? `${counts} in ${source}.` : `No findings in ${source}.`;
+  const nodes = [];
+  if (!groups.length) {
+    const clean = document.createElement("p");
+    clean.className = "findings-scope";
+    clean.textContent =
+      "citesync lint checked the property names, value types and Role references against the record’s CodeMeta version. It doesn’t check required fields or validate the full JSON-LD, and CodeMeta 2.0 terms aren’t checked.";
+    nodes.push(clean);
+  } else {
+    const note = document.createElement("p");
+    note.className = "hint";
+    note.textContent = "Rule links open in a new tab.";
+    nodes.push(note);
+  }
+  for (const [[, , heading], found] of groups) {
+    const title = document.createElement("h3");
+    title.textContent = `${heading} (${found.length})`;
+    const list = document.createElement("ul");
+    list.className = "findings";
+    for (const finding of found) {
+      const item = document.createElement("li");
+      const head = document.createElement("p");
+      head.className = "finding-head";
+      if (finding.term) {
+        const term = document.createElement("code");
+        term.textContent = finding.term;
+        head.append(term, " ");
+      }
+      const where = finding.line ? ` at line ${finding.line}, column ${finding.column}` : "";
+      head.append(`${finding.message}${where}`);
+      const help = document.createElement("p");
+      help.className = "finding-help";
+      const link = document.createElement("a");
+      link.href = finding.url;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = finding.rule;
+      help.append(...withCode(finding.help), " Rule: ", link);
+      item.append(head, help);
+      list.append(item);
+    }
+    nodes.push(title, list);
+  }
+  $("#findings").replaceChildren(...nodes);
+  $("#download-findings").hidden = false;
+  $("#findings-pane").setAttribute("aria-busy", "false");
+  validateMessage("");
+  $("#findings-title").focus();
+}
+function startLint() {
+  $("#findings-pane").setAttribute("aria-busy", "true");
+  $("#findings-summary").textContent = ready ? "Checking…" : "Loading the checker…";
+  return ++lintRun;
+}
+async function validatePasted() {
+  const text = $("#record").value;
+  if (!text.trim()) {
+    validateMessage("Paste a CodeMeta record first, or choose Try an example.");
+    $("#record").focus();
+    return;
+  }
+  if (blocked) {
+    blocked = false;
+    $("#retry").hidden = true;
+    startWorker();
+  }
+  const run = startLint();
+  try {
+    const line = await transferRequest(text, "lint");
+    if (run === lintRun) showFindings(line, "the pasted record");
+  } catch (error) {
+    if (run !== lintRun) return;
+    $("#findings-pane").setAttribute("aria-busy", "false");
+    $("#findings-summary").textContent = "Not checked.";
+    validateMessage(
+      error.input
+        ? error.message
+        : "The checker could not load. Your record is still here. Check your connection, then choose Validate again.",
+    );
+    $("#validate-message").focus();
+  }
+}
+async function validateAddress() {
+  const address = $("#address").value.trim();
+  if (!URL.canParse(address) || !["http:", "https:"].includes(new URL(address).protocol)) {
+    validateMessage("Enter the full address of a record, starting with https://.");
+    $("#address").focus();
+    return;
+  }
+  const run = startLint();
+  let problem;
+  try {
+    // relative, so it reaches the citesync service on the same origin as the page
+    const response = await fetch(`api/v1/lint?url=${encodeURIComponent(address)}`, {
+      headers: { Accept: "application/json, application/problem+json" },
+    });
+    const body = await response.json();
+    if (response.ok && Array.isArray(body.findings) && !body.errors?.length) {
+      if (run !== lintRun) return;
+      history.replaceState(null, "", `#validate=url:${encodeURIComponent(address)}`);
+      showFindings({ file: address, findings: body.findings }, address);
+      return;
+    }
+    problem = body.detail || body.title || body.errors?.[0]?.message;
+  } catch {
+    // no service here, or it sent something other than JSON
+  }
+  if (run !== lintRun) return;
+  $("#findings-pane").setAttribute("aria-busy", "false");
+  $("#findings-summary").textContent = "Not checked.";
+  validateMessage(
+    `${problem ? `${problem} ` : ""}The record could not be fetched. Open the address in your browser, copy the JSON and paste it here, then choose Validate.`,
+  );
+  $("#record").focus();
+}
+$("#validate").addEventListener("click", validatePasted);
+$("#fetch").addEventListener("click", validateAddress);
+$("#address").addEventListener("keydown", (event) => {
+  if (event.key === "Enter") validateAddress();
+});
+$("#validate-example").addEventListener("click", () => {
+  $("#record").value = lintExample;
+  validatePasted();
+});
+$("#download-findings").addEventListener("click", () =>
+  download(`${JSON.stringify(lintLine)}\n`, "citesync-lint.jsonl", "application/jsonl"),
+);
+const permalink = /^#validate=url:(.*)$/.exec(location.hash);
+if (permalink) {
+  try {
+    $("#address").value = decodeURIComponent(permalink[1]);
+  } catch {
+    // a malformed link still opens the tab, with an empty address
+  }
+  setMode("validate");
+}
+
 authorRow();
 picker($("#source-format"));
 picker($("#output-file"));

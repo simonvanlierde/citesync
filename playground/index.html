@@ -30,11 +30,11 @@
 <a class="skip" href="#workspace">Skip to citation files</a>
 <header><div class="header-inner"><h1><svg class="brand-mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect width="24" height="24" rx="3" fill="#0f5c43"/><path d="M9 6H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/><path d="M9.5 10h5M9.5 14h5" fill="none" stroke="#a5dbc0" stroke-width="2.1" stroke-linecap="round"/></svg>citesync</h1><p>Generate software citation files.</p><nav class="site-nav" aria-label="Site"><a href="./" aria-current="page">Playground</a><a href="https://simonvanlierde.com/citesync/docs/">Documentation</a></nav></div></header>
 <div class="wrap">
-<p class="preview-note">Paste a metadata file or enter project details. Your files stay in the browser.</p>
+<p class="preview-note">Paste a metadata file, enter project details or check a CodeMeta record. Pasted text stays in the browser.</p>
 <main id="workspace" tabindex="-1">
 <div class="workspace">
 <section aria-label="Your project">
-<div class="workspace-heading"><div class="tabs" id="entry-tabs" role="tablist" aria-label="How to start"><button type="button" id="file-tab" role="tab" aria-selected="true" aria-controls="file-panel">Use a file</button><button type="button" id="form-tab" role="tab" aria-selected="false" aria-controls="form-panel" tabindex="-1">Enter details</button></div></div>
+<div class="workspace-heading"><div class="tabs" id="entry-tabs" role="tablist" aria-label="How to start"><button type="button" id="file-tab" role="tab" aria-selected="true" aria-controls="file-panel">Use a file</button><button type="button" id="form-tab" role="tab" aria-selected="false" aria-controls="form-panel" tabindex="-1">Enter details</button><button type="button" id="validate-tab" role="tab" aria-selected="false" aria-controls="validate-panel" tabindex="-1">Validate</button></div></div>
 <div id="file-panel" role="tabpanel" aria-labelledby="file-tab">
 <div class="panehead"><h2><label for="input">Project metadata</label></h2><label for="source-format" class="sr-only">Input filename</label><select id="source-format"><option value="auto">Detect automatically</option><optgroup label="Citation files"><option>CITATION.cff</option><option>codemeta.json</option><option>.zenodo.json</option></optgroup><optgroup label="Java"><option>pom.xml</option></optgroup><optgroup label="JavaScript"><option>package.json</option></optgroup><optgroup label="Julia"><option>JuliaProject.toml</option><option>Project.toml</option></optgroup><optgroup label="PHP"><option>composer.json</option></optgroup><optgroup label="Python"><option>METADATA</option><option>PKG-INFO</option><option>pyproject.toml</option></optgroup><optgroup label="R"><option>DESCRIPTION</option></optgroup><optgroup label="Rust"><option>Cargo.toml</option></optgroup></select></div>
 <div class="file-tools"><button type="button" id="open">Open a file</button><button type="button" class="link" id="example">Try an example</button><input type="file" id="file-picker" hidden></div>
@@ -51,10 +51,20 @@
 <button type="button" class="link" id="add-author">Add another author</button>
 <details><summary>Version, licence and repository</summary><label for="version">Version</label><p class="hint field-hint" id="version-hint">Example: 1.4.0</p><input id="version" name="version" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="100" aria-describedby="version-hint"><details class="field-help"><summary>Which version format?</summary><p>Use your software’s release version. Python templates use <a href="https://packaging.python.org/en/latest/specifications/version-specifiers/">PEP 440</a>; Cargo and npm templates use <a href="https://semver.org/">Semantic Versioning</a>.</p></details><label for="licence">SPDX licence identifier</label><p class="hint field-hint" id="licence-hint">Examples: Apache-2.0 or MIT</p><input id="licence" name="license" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200" aria-describedby="licence-hint"><details class="field-help"><summary>Find a licence identifier</summary><p>Enter the identifier rather than the licence text. Browse the <a href="https://spdx.org/licenses/">SPDX licence list</a>.</p></details><label for="repo">Repository URL</label><p class="hint field-hint" id="repo-hint">The full address, starting with https://</p><input id="repo" name="repository" type="url" maxlength="2000" aria-describedby="repo-hint"></details>
 </form>
+<div id="validate-panel" role="tabpanel" aria-labelledby="validate-tab" hidden>
+<div class="panehead"><h2><label for="record">Record to check</label></h2></div>
+<p class="hint field-hint" id="record-hint">Paste one CodeMeta JSON-LD record, up to 1 MB. Pasted text stays in your browser.</p>
+<textarea id="record" wrap="off" spellcheck="false" aria-describedby="record-hint validate-message"></textarea>
+<label for="address">Address of a record <span class="hint">(optional)</span></label>
+<p class="hint field-hint" id="address-hint">Fetch sends this address to the citesync service, which downloads and checks the record.</p>
+<div class="address-row"><input id="address" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2000" placeholder="https://" aria-describedby="address-hint"><button type="button" id="fetch">Fetch</button></div>
+<div class="file-tools validate-tools"><button type="button" class="primary" id="validate">Validate</button><button type="button" class="link" id="validate-example">Try an example</button></div>
+<p id="validate-message" role="status" tabindex="-1"></p>
+</div>
 <p id="runtime" role="status">Loading the converter… You can keep editing.</p>
 <div id="message" role="status" tabindex="-1"></div><button type="button" id="retry" hidden>Retry conversion</button>
 </section>
-<section aria-label="Generated citation files">
+<section aria-label="Generated citation files" id="output-pane">
 <div class="workspace-heading"><h2 id="result-title" tabindex="-1">Your files</h2></div>
 <div id="empty-result"><p>Choose <strong>Try an example</strong> to see a preview.</p></div>
 <div class="panehead" id="output-choice" hidden><label for="output-file">Output file</label><select id="output-file"></select></div>
@@ -68,6 +78,12 @@
 <div id="template-warning" hidden><p class="hint">Metadata only. Add build settings and dependencies before use.</p><ul id="template-notes"></ul></div>
 <details class="review" id="name-review" hidden><summary id="review-title">Author names</summary><p>Names were split automatically. You can correct them here.</p><div id="review-fields"></div><button type="button" id="names-right">Names look right</button></details>
 <details id="details-notes" hidden><summary>What changed or could not be converted</summary><ul id="notes"></ul></details>
+</section>
+<section aria-labelledby="findings-title" id="findings-pane" hidden>
+<div class="workspace-heading"><h2 id="findings-title" tabindex="-1">Findings</h2></div>
+<p id="findings-summary" role="status">Paste a record and choose <strong>Validate</strong>, or choose <strong>Try an example</strong>.</p>
+<div id="findings"></div>
+<button type="button" id="download-findings" hidden>Download findings (.jsonl)</button>
 </section>
 </div>
 <details id="field-lookup">
@@ -102,7 +118,7 @@
 <a class="usage-docs" href="https://simonvanlierde.com/citesync/docs/getting-started/">Install, check and update your files</a>
 </section>
 </main>
-<footer aria-label="About citesync"><p>The converter needs a network connection to load. Your files are not uploaded or saved between visits.</p><!-- footer --></footer>
+<footer aria-label="About citesync"><p>The converter needs a network connection to load. Your files are not uploaded or saved between visits. <strong>Fetch</strong> sends the address you enter to the citesync service.</p><!-- footer --></footer>
 <noscript>This playground needs JavaScript and WebAssembly. You can also run citesync from the command line.</noscript>
 </div>
 </body>

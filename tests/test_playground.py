@@ -4,13 +4,17 @@ import json
 import tomllib
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from citesync.errors import CheckError
-from citesync.playground import generate
+from citesync.playground import generate, lint
+
+if TYPE_CHECKING:
+    from tests.conftest import Run
 
 
 def test_form_generates_matching_files():
@@ -463,3 +467,24 @@ def test_name_review_changes_only_the_author_with_a_proposed_split() -> None:
     cff = result["files"]["CITATION.cff"]
     assert "- given-names: Hua Luogeng" in cff
     assert "- given-names: L.\n    family-names: Hua" in cff
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"@context": "https://w3id.org/codemeta/3.0", "name": "rain-gauge", "programingLanguage": "Python"}',
+        '{"@context": "https://w3id.org/codemeta/3.0", "name": "rain-gauge"}',
+        '{"name": ',
+    ],
+    ids=["finding", "clean", "unreadable"],
+)
+def test_lint_matches_the_cli_jsonl_line(text: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run: "Run"):
+    (tmp_path / "codemeta.json").write_text(text, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    _, out, _ = run("lint", "codemeta.json", "--format", "jsonl")
+    assert lint(text) == json.loads(out)
+
+
+def test_lint_refuses_a_record_over_1_mb():
+    with pytest.raises(CheckError, match="1 MB"):
+        lint(" " * 1_000_001)

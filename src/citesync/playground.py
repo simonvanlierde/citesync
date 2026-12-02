@@ -18,6 +18,7 @@ from citesync.errors import CheckError
 from citesync.export import citations
 from citesync.formats import FORMAT_OF, Doc, Person, given_family, load, read_doc
 from citesync.formats import person as read_person
+from citesync.lint import lint_text
 from citesync.mapping import Mapping, load_mapping
 from citesync.playground_exports import package_templates
 from citesync.write import NEW_CODEMETA_VERSION, init, new_codemeta, write
@@ -43,6 +44,18 @@ def generate(payload: dict[str, Any]) -> dict[str, Any]:
     """
     with tempfile.TemporaryDirectory(prefix="citesync-preview-") as directory:
         return _generate(Path(directory), payload)
+
+
+def lint(text: str) -> dict[str, Any]:
+    """The ``citesync lint --format jsonl`` line for one CodeMeta JSON ``text``, named codemeta.json.
+
+    Raises:
+        CheckError: when ``text`` is over 1 MB, the playground's input limit.
+    """
+    if not isinstance(text, str) or len(text.encode("utf-8")) > 1_000_000:
+        msg = "Use a record smaller than 1 MB."
+        raise CheckError(msg)
+    return {"file": "codemeta.json", "findings": [f.as_dict() for f in lint_text(text, "codemeta.json")]}
 
 
 def _generate(root: Path, payload: dict[str, Any]) -> dict[str, Any]:  # noqa: C901 - input, review and output paths

@@ -21,6 +21,7 @@ To upgrade:
 
 ### Added
 
+- The playground has a **Validate** tab. Paste a CodeMeta JSON-LD record to see its `citesync lint` findings by severity, or enter an address and choose **Fetch** to have the citesync service download and lint it. Findings download as a JSON Lines line, and `#validate=url:` links fill in the address ([playground guide](playground/README.md#check-a-codemeta-record)).
 - `citesync lint` reads CodeMeta-like JSON-LD with an inline schema.org `@vocab` and no CodeMeta context, such as NASA HSSI records, as CodeMeta 4.0 instead of `unreadable`. It warns with [`context-not-codemeta`](docs/rules.md#context-not-codemeta), and with [`context-prefix-mismatch`](docs/rules.md#context-prefix-mismatch) where an inline context binds `codemeta` or `schema` to the wrong IRI or disables the prefix. A null context entry clears the earlier vocabulary and prefix definitions. A `foreign-term` message says when a key resolves under schema.org, and a JSON-LD `{"@value": ...}` is checked as its value.
 - `write --json` includes the paths it changed and the number of findings it fixed, even with `--quiet`. The installed package includes the versioned JSON schema ([output formats](docs/output.md#json)).
 
