@@ -317,6 +317,11 @@ VOCAB_FILES = {
     ),
     "no @vocab": ({k: v for k, v in HSSI_CONTEXT.items() if k != "@vocab"}, {}, [(None, "unreadable")]),
     "another @vocab": ({**HSSI_CONTEXT, "@vocab": "https://example.org/"}, {}, [(None, "unreadable")]),
+    "a later @vocab wins": ([HSSI_CONTEXT, {"@vocab": "https://example.org/"}], {}, [(None, "unreadable")]),
+    "null prefix": ({**HSSI_CONTEXT, "codemeta": None}, {}, [_NOT_CODEMETA, *_HSSI_FOREIGN]),
+    "prefix without @id": ({**HSSI_CONTEXT, "codemeta": {"@type": "@id"}}, {}, [_NOT_CODEMETA, *_HSSI_FOREIGN]),
+    "prefix as a list": ({**HSSI_CONTEXT, "codemeta": ["x"]}, {}, [_NOT_CODEMETA, _PREFIX, *_HSSI_FOREIGN]),
+    "@vocab as a list": ({**HSSI_CONTEXT, "@vocab": ["https://schema.org/"]}, {}, [(None, "unreadable")]),
 }
 
 
@@ -333,6 +338,29 @@ def test_lint_reads_a_schema_org_vocab_as_codemeta_4_0(
             assert f.message == "not a CodeMeta 4.0 term; resolves under @vocab (schema.org)"
         elif f.rule == "context-not-codemeta":
             assert f.message == "no CodeMeta context; read as CodeMeta 4.0 because @vocab is schema.org"
+
+
+@pytest.mark.parametrize(
+    "context",
+    [
+        {"@vocab": ["https://schema.org/"]},
+        {"@vocab": {"@id": "https://schema.org/"}},
+        {"codemeta": ["https://w3id.org/codemeta/terms/"]},
+        {"schema": {"@id": ["https://schema.org/"]}},
+    ],
+)
+def test_a_context_value_of_the_wrong_shape_is_read(context: dict[str, object]) -> None:
+    """A list or object where JSON-LD wants an IRI is a finding at most, never a crash."""
+    text = json.dumps({"@context": ["https://w3id.org/codemeta/3.0", context], "name": "Example Toolkit"})
+    assert all(f.rule != "unreadable" for f in lint_text(text, "codemeta.json"))
+
+
+def test_a_typo_under_a_schema_org_vocab_keeps_its_hint() -> None:
+    [finding] = [f for f in lint_text(json.dumps({**HSSI, "author": []}), "codemeta.json") if f.term == "author"]
+    assert (finding.rule, finding.message) == (
+        "foreign-term",
+        "not a CodeMeta 4.0 term; resolves under @vocab (schema.org); did you mean 'author'?",
+    )
 
 
 def test_check_still_needs_a_codemeta_context(tmp_path: Path) -> None:

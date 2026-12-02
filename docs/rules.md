@@ -140,7 +140,7 @@ An inline `@context` binds the `codemeta` or `schema` prefix to the wrong IRI. S
 
 `codemeta` must be a CodeMeta term namespace: `https://w3id.org/codemeta/terms/` (4.0) or `https://codemeta.github.io/terms/` (2.0 to 3.1). `schema` must be `https://schema.org/` or `http://schema.org/`. An IRI that doesn't end in `/` or `#`, such as a link to the CodeMeta context file, isn't even used as a prefix by JSON-LD 1.1, so `codemeta:` keys expand to nonsense IRIs. citesync still reads `codemeta:` keys as CodeMeta terms. One finding per prefix.
 
-To fix: Bind `codemeta` to `https://w3id.org/codemeta/terms/` and `schema` to `https://schema.org/`.
+To fix: Bind `codemeta` to the term namespace of the file's CodeMeta version and `schema` to `https://schema.org/`.
 
 ## role-dangling
 

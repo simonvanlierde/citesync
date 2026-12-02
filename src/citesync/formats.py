@@ -410,9 +410,14 @@ def _inline_contexts(data: dict[str, Any]) -> list[dict[str, Any]]:
     return [item for item in (context if isinstance(context, list) else [context]) if isinstance(item, dict)]
 
 
+def _vocab(data: dict[str, Any]) -> object:
+    """The ``@vocab`` in effect: the last inline ``@context`` object that sets one wins, as in JSON-LD."""
+    return next((item["@vocab"] for item in reversed(_inline_contexts(data)) if "@vocab" in item), None)
+
+
 def schema_vocab(data: dict[str, Any]) -> bool:
-    """Whether an inline ``@context`` object of ``data`` sets ``@vocab`` to schema.org."""
-    return any(item.get("@vocab") in _SCHEMA_ORG for item in _inline_contexts(data))
+    """Whether the ``@vocab`` in effect in ``data`` is schema.org."""
+    return isinstance(vocab := _vocab(data), str) and vocab in _SCHEMA_ORG
 
 
 def context_rules(data: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
@@ -432,10 +437,13 @@ def context_rules(data: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
                 iri = item[prefix]
                 bound[prefix] = iri.get("@id") if isinstance(iri, dict) else iri
     for prefix, iri in bound.items():
-        if prefix == "codemeta" and iri not in _CODEMETA_TERMS:
-            found.append(("@context", "context-prefix-mismatch", f"codemeta is {iri!r}, not a CodeMeta term namespace"))
-        elif prefix == "schema" and iri not in _SCHEMA_ORG:
-            found.append(("@context", "context-prefix-mismatch", f"schema is {iri!r}, not schema.org"))
+        if iri is None:  # null undefines the prefix, and a definition without @id binds no IRI
+            continue
+        if prefix == "codemeta" and not (isinstance(iri, str) and iri in _CODEMETA_TERMS):
+            message = f"codemeta is {json.dumps(iri)}, not a CodeMeta term namespace"
+            found.append(("@context", "context-prefix-mismatch", message))
+        elif prefix == "schema" and not (isinstance(iri, str) and iri in _SCHEMA_ORG):
+            found.append(("@context", "context-prefix-mismatch", f"schema is {json.dumps(iri)}, not schema.org"))
     return tuple(found)
 
 
@@ -461,12 +469,10 @@ def stray_terms(data: dict[str, Any], version: str) -> tuple[tuple[str, str, str
     context = data.get("@context")
     items = context if isinstance(context, list) else [context]
     inline = frozenset(key for item in items if isinstance(item, dict) for key in item)
-    remote = any(
-        (isinstance(item, str) and codemeta_version(item) is None)
-        or (isinstance(item, dict) and "@vocab" in item and item["@vocab"] not in _SCHEMA_ORG)
-        for item in items
-    )
     schema = schema_vocab(data)
+    remote = (_vocab(data) is not None and not schema) or any(
+        isinstance(item, str) and codemeta_version(item) is None for item in items
+    )
     found: dict[str, tuple[str, str, str]] = {}
     for path, stray in _walk(data, "", version, vocab, inline, foreign=remote, schema=schema):
         # one finding per path, list indexes dropped, so an error in a later item replaces an earlier warning
@@ -600,10 +606,11 @@ def _stray(key: str, version: str, terms: frozenset[str], *, foreign: bool, sche
     message = f"not a CodeMeta {version} term"
     if colon or foreign:
         return "foreign-term", f"{message}; from another context"
-    if schema:
-        return "foreign-term", f"{message}; resolves under @vocab (schema.org)"
     other = next((v for v in ("3.1", "4.0") if key in (context_terms(v) or ())), None)
-    return "unknown-term", message + (f"; CodeMeta {other} has it" if other else did_you_mean(key, terms))
+    hint = f"; CodeMeta {other} has it" if other else did_you_mean(key, terms)
+    if schema:  # a schema.org term or a typo: keep the hint for the typo
+        return "foreign-term", f"{message}; resolves under @vocab (schema.org){hint}"
+    return "unknown-term", message + hint
 
 
 def dangling_roles(data: dict[str, Any]) -> tuple[tuple[str, str], ...]:
