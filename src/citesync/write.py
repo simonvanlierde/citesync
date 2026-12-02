@@ -25,6 +25,7 @@ from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.scalarstring import ScalarString
 from ruamel.yaml.util import load_yaml_guess_indent
+from tomlkit.items import AoT, Whitespace
 
 from citesync import codecs, export
 from citesync.check import (
@@ -1010,15 +1011,33 @@ def _relist(old: list[Any], new: list[Any]) -> None:
 
     In place keeps the list's own layout (a multi-line TOML array, a YAML sequence's comments).
     """
+    last = old[-1] if isinstance(old, AoT) and old else None
     kept = [el for el in old if any(el is n for n in new)]
     if len(kept) <= len(new) and all(a is b for a, b in zip(kept, new, strict=False)):
         for i in reversed(range(len(old))):
             if not any(old[i] is n for n in kept):
                 del old[i]
-        old.extend(new[len(kept) :])
+        added = new[len(kept) :]
+        old.extend(added)
     else:  # a reorder: rebuild the list
         old.clear()
         old.extend(new)
+        return
+
+    if last is not None and added:
+        # tomlkit attaches the gap and comments before the next header to the last author table.
+        body = last.value.body
+        end = len(body)
+        for key, _ in reversed(body):
+            if key is not None:
+                break
+            end -= 1
+        tail = body[end:]
+        del body[end:]
+        if tail and isinstance(tail[0][1], Whitespace):
+            last.add(tomlkit.nl())
+        for _, trivia in tail:
+            old[-1].append(None, trivia)
 
 
 def _matches(decoded: list[Person | None], people: tuple[Person, ...]) -> list[int | None]:

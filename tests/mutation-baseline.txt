@@ -99,8 +99,8 @@ citesync.write.x__encode__mutmut_81  the codeRepository branch reads neither sou
 citesync.write.x__encode__mutmut_85  the codeRepository branch reads neither source nor keyword_key
 citesync.write.x__identifier__mutmut_24  a PropertyValue's value or url is a string, and spelling a string never calls decode
 citesync.write.x__keywords__mutmut_24  ruamel.yaml 0.19 keeps a replaced scalar's quotes by itself
-citesync.write.x__relist__mutmut_14  zip's strict=None is falsy, the same as False
-citesync.write.x__relist__mutmut_17  zip's strict defaults to False
+citesync.write.x__relist__mutmut_16  zip's strict=None is falsy, the same as False
+citesync.write.x__relist__mutmut_19  zip's strict defaults to False
 citesync.write.x__set__mutmut_26  a comment stands after its value, so its new column is never below 1
 citesync.write.x__new_cff__mutmut_7  _encode reads only the stand-in Doc's format
 citesync.write.x__new_cff__mutmut_8  _encode reads only the stand-in Doc's format
@@ -123,7 +123,7 @@ citesync.write.x__new_cff__mutmut_88  the licence form is picked by an "http" pr
 citesync.write.x__new_cff__mutmut_150  mapping's default is 2
 citesync.write.x__new_cff__mutmut_153  init writes no mapping inside a mapping, the only place this indent shows
 citesync.write.x__new_cff__mutmut_5  a new file's Doc is only encoded into, and encoding never reads its path
-citesync.check.x_read_docs__mutmut_70  readable is only read as a truth value, and None is falsy like False
+citesync.check.x_read_docs__mutmut_76  readable is only read as a truth value, and None is falsy like False
 citesync.write.x__cff_license_field__mutmut_3  the CFF licence path has one separator, so partition and rpartition agree
 citesync.write.x__apply__mutmut_42  write passes only terms read_doc found, and locate finds each again in the raw data, so slot is never None
 citesync.write.x__apply__mutmut_116  ruamel.yaml 0.19 keeps a replaced scalar's quotes by itself
@@ -184,6 +184,5 @@ citesync.write.x__new_cff__mutmut_156  a new CITATION.cff has no mapping nested 
 citesync.write.x__new_zenodo__mutmut_138  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
 citesync.write.x_write__mutmut_289  a new file's Doc is only encoded into, and encoding never reads its path
 citesync.write.x_write__mutmut_302  a new file's Doc is only encoded into, and encoding never reads its path
-citesync.check.x__show_people__mutmut_13  a person with a given name always has a name, so the stand-in is never read
 citesync.formats.x_given_family__mutmut_11  a person with no name has no words, so the given name never ends it and the family name stays empty
 citesync.formats.x_given_family__mutmut_19  with no words before the given name, joining none gives the same empty family name

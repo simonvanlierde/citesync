@@ -63,6 +63,21 @@ _URL = re.compile(r"https?://\S+")
 _SPDX_PAGES = "https://spdx.org/licenses/"
 
 
+def _spdx_ids(expression: str) -> list[str]:
+    """The distinct ids of an SPDX id or a pure ``A OR B`` disjunction, else ``[]``.
+
+    One pair of parentheses around the whole expression is allowed. Anything else is refused: ``AND`` and
+    ``WITH`` have no list form, and `license_decode` reads a list back as ``OR``, so listing an ``AND`` would
+    change its meaning on a round trip. A ``LicenseRef-`` id has no licence page. This is not
+    `codecs.license_choices`, which matches ``or`` in any case and accepts unbalanced parentheses.
+    """
+    inner = expression[1:-1] if expression.startswith("(") and expression.endswith(")") else expression
+    ids = inner.split(" OR ")  # SPDX operators are case-sensitive (spec v2.3.1, Annex D.2)
+    if not all(_SPDX_ID.fullmatch(i) for i in ids):
+        return []
+    return list(dict.fromkeys(ids))
+
+
 def export_format_of(path: str) -> str | None:
     """The export format a path's suffix names, or None."""
     name = PurePosixPath(path).name
@@ -342,8 +357,9 @@ def _jsonld(rec: dict[str, Any], _day: tuple[int, ...] | None) -> str:
     if doi := rec.get("identifier"):
         data["identifier"] = f"https://doi.org/{doi}"
     if licence := rec.get("license"):
-        if _SPDX_ID.fullmatch(licence):
-            data["license"] = f"https://spdx.org/licenses/{licence}"
+        if ids := _spdx_ids(licence):
+            urls = [f"{_SPDX_PAGES}{i}" for i in ids]
+            data["license"] = urls if len(urls) > 1 else urls[0]  # schema.org `license` takes several values
         elif _URL.fullmatch(licence):
             data["license"] = licence  # schema.org takes a URL here; an expression or LicenseRef has none
     if keywords := rec.get("keywords"):

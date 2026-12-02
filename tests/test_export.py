@@ -27,6 +27,7 @@ def _many(n: int) -> tuple[Person, ...]:
     return tuple(Person(f"G{i} Family{i}", given=f"G{i}", family=f"Family{i}") for i in range(n))
 
 
+SPDX = "https://spdx.org/licenses/"
 LENSGRIND = {
     "name": "lensgrind",
     "version": "1.4.0",
@@ -196,13 +197,72 @@ def test_jsonld_is_plain_schema_org() -> None:
     [
         ("MIT", "https://spdx.org/licenses/MIT"),
         ("https://example.org/licence", "https://example.org/licence"),
-        ("MIT OR Apache-2.0", None),
+        ("MIT OR Apache-2.0", [f"{SPDX}MIT", f"{SPDX}Apache-2.0"]),
+        ("MIT OR MIT", f"{SPDX}MIT"),
+        ("GPL-2.0-only OR GPL-3.0-or-later", [f"{SPDX}GPL-2.0-only", f"{SPDX}GPL-3.0-or-later"]),
+        ("(MIT OR Apache-2.0)", [f"{SPDX}MIT", f"{SPDX}Apache-2.0"]),
+        # an AND would read back as OR (license_decode), so only a pure disjunction is listed
+        ("MIT AND Apache-2.0", None),
+        ("(MIT AND (Apache-2.0 OR GPL-2.0+))", None),
+        # SPDX operators are case-sensitive (Annex D.2)
+        ("GPL-2.0 or later", None),
+        ("mit or apache-2.0", None),
+        ("MIT)OR(Apache-2.0", None),
+        ("(MIT", None),
+        ("MIT)", None),
+        ("proprietary OR MIT", None),
+        ("DocumentRef-a:LicenseRef-b", None),
+        ("GPL-2.0 WITH Classpath-exception-2.0", None),
+        ("MIT OR LicenseRef-lab-terms", None),
         ("LicenseRef-lab-terms", None),
         ("see LICENSE", None),
     ],
 )
 def test_jsonld_licence_is_a_real_url_or_left_out(licence: str, expected: str | None) -> None:
     assert json.loads(render("jsonld", {"name": "x", "license": licence})[0]).get("license") == expected
+
+
+@pytest.mark.parametrize(
+    ("source", "formats", "content"),
+    [
+        (
+            "codemeta.json",
+            ("jsonld", "bibtex", "datacite"),
+            json.dumps(
+                {
+                    "@context": "https://w3id.org/codemeta/3.0",
+                    "name": "jsonvet",
+                    "author": [{"@type": "Person", "givenName": "Marie", "familyName": "Curie"}],
+                    "publisher": {"@type": "Organization", "name": "Example Press"},
+                    "identifier": "10.5555/jsonvet",
+                    "datePublished": "2026-10-31",
+                    "license": [f"{SPDX}MIT", f"{SPDX}Apache-2.0"],
+                }
+            ),
+        ),
+        (
+            "CITATION.cff",
+            ("jsonld", "bibtex"),  # DataCite also needs a publisher, which a CFF file has no field for
+            (
+                "cff-version: 1.2.0\nmessage: Cite this software.\ntitle: jsonvet\nauthors:\n  - family-names: Curie\n"
+                "doi: 10.5555/jsonvet\ndate-released: 2026-10-31\nlicense: [MIT, Apache-2.0]\n"
+            ),
+        ),
+    ],
+)
+def test_every_export_keeps_both_licences_of_a_multi_licence_source(
+    tmp_path: Path, run: "Run", source: str, formats: tuple[str, ...], content: str
+) -> None:
+    (tmp_path / source).write_text(content, encoding="utf-8")
+    (tmp_path / "citesync.toml").write_text(f'source = "{source}"\n', encoding="utf-8")
+    for fmt in formats:
+        code, out, err = run("export", "--root", str(tmp_path), "--format", fmt)
+        assert code == 0, err
+        if fmt != "jsonld":
+            assert "MIT" in out, fmt
+            assert "Apache-2.0" in out, fmt
+        else:
+            assert json.loads(out)["license"] == [f"{SPDX}MIT", f"{SPDX}Apache-2.0"]
 
 
 def test_credit_matrix_fixture_matches_its_about_page() -> None:
@@ -795,9 +855,6 @@ def test_family_given_needs_both_parts() -> None:
     name = _creator(FULL | {"author": (only_family,)}).find("d:creatorName", NS)
     assert name is not None
     assert (name.get("nameType"), name.text) == ("Personal", "Plato")
-
-
-SPDX = "https://spdx.org/licenses/"
 
 
 @pytest.mark.parametrize(
