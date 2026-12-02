@@ -341,6 +341,30 @@ def test_lint_reads_a_schema_org_vocab_as_codemeta_4_0(
 
 
 @pytest.mark.parametrize(
+    ("bindings", "messages"),
+    [
+        (
+            {"codemeta": {"@id": "https://example.org/terms/"}, "schema": {"@id": "https://example.org/schema/"}},
+            [
+                'codemeta is "https://example.org/terms/", not a CodeMeta term namespace',
+                'schema is "https://example.org/schema/", not schema.org',
+            ],
+        ),
+        # null undefines codemeta, which must not stop the schema check after it
+        (
+            {"codemeta": None, "schema": "https://example.org/schema/"},
+            ['schema is "https://example.org/schema/", not schema.org'],
+        ),
+    ],
+    ids=["@id objects", "null then schema"],
+)
+def test_a_prefix_bound_elsewhere_says_which_iri(bindings: dict[str, object], messages: list[str]) -> None:
+    text = json.dumps({**HSSI, "@context": {**HSSI_CONTEXT, **bindings}})
+    found = [f.message for f in lint_text(text, "codemeta.json") if f.rule == "context-prefix-mismatch"]
+    assert found == messages
+
+
+@pytest.mark.parametrize(
     "context",
     [
         {"@vocab": ["https://schema.org/"]},
