@@ -15,7 +15,7 @@ import pytest
 
 from citesync import formats
 from citesync.formats import codemeta_rules, read_doc
-from citesync.lint import lint_file, lint_text
+from citesync.lint import _key, lint_file, lint_text
 from citesync.mapping import load_mapping
 from citesync.rules import RULES
 from tests.conftest import OUTPUT_SCHEMA
@@ -781,6 +781,25 @@ def test_a_nul_byte_in_the_list_is_one_unreadable_path(
     assert out.count("unreadable") >= 2  # both bad paths reach the report, in every format
 
 
+@pytest.mark.parametrize("fmt", ["jsonl", "sarif"])
+def test_a_nul_path_with_dotdot_does_not_stop_lint(
+    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch, fmt: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    bad = "folder/../missing\0name/codemeta.json"
+    _write(tmp_path / "later.json", _codemeta(licence="MIT"))
+    monkeypatch.setattr("sys.stdin", _stdin(f"{bad}\nlater.json\n".encode()))
+    code, out, err = run("lint", "--format", fmt, "--files-from", "-")
+    assert (code, err) == (1, "")
+    if fmt == "jsonl":
+        first, second = map(json.loads, out.splitlines())
+        assert (first["file"], first["findings"][0]["rule"]) == (bad, "unreadable")
+        assert (second["file"], second["findings"][0]["rule"]) == ("later.json", "unknown-term")
+    else:
+        results = json.loads(out)["runs"][0]["results"]
+        assert {result["ruleId"] for result in results} == {"unreadable", "unknown-term"}
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows drops trailing spaces from file names")
 def test_files_from_splits_only_at_newlines(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch) -> None:
     """U+2028 and a name of spaces are file names, not separators or blank lines."""
@@ -846,7 +865,7 @@ def test_a_walked_metadata_path_that_is_not_a_file_is_unreadable(tmp_path: Path,
     found = sorted((Path(f["file"]).parent.name, f["rule"], f["message"]) for f in json.loads(out)["findings"])
     assert found == [
         ("fifo", "unreadable", "not a regular file"),
-        ("link", "unreadable", "a symlink, not followed in a directory: name it to lint it"),
+        ("link", "unreadable", "a symlink, not followed in a directory"),
     ]
 
 
@@ -1087,3 +1106,62 @@ def test_a_folder_named_like_a_metadata_file_is_walked_not_read(tmp_path: Path) 
     (tmp_path / "codemeta.json").mkdir()
     (tmp_path / "codemeta.json" / "CITATION.cff").write_text("cff-version: 1.2.0\n", encoding="utf-8")
     assert [path for path, _ in _under(str(tmp_path))] == [(tmp_path / "codemeta.json" / "CITATION.cff").as_posix()]
+
+
+@pytest.mark.parametrize(
+    "linked_marker",
+    [False, pytest.param(True, marks=pytest.mark.skipif(os.name != "posix", reason="needs symlinks"))],
+)
+def test_venv_is_skipped_during_walk_but_explicit_files_still_work(
+    tmp_path: Path, run: "Run", *, linked_marker: bool
+) -> None:
+    venv = tmp_path / "example-environment"
+    venv.mkdir()
+    marker = venv / "pyvenv.cfg"
+    content = "include-system-site-packages = false\n"
+    if linked_marker:
+        target = tmp_path / "venv-settings.cfg"
+        _write(target, content)
+        marker.symlink_to(target)
+    else:
+        _write(marker, content)
+    venv_file = venv / "lib" / "docs" / "DESCRIPTION"
+    venv_file.parent.mkdir(parents=True)
+    _write(venv_file, "not a description file")
+    repo_file = tmp_path / "docs" / "DESCRIPTION"
+    repo_file.parent.mkdir()
+    _write(repo_file, "Package: lensgrind\n")
+    for args, files in [([tmp_path], [repo_file]), ([venv_file], [venv_file])]:
+        _, out, _ = run("lint", "--format", "jsonl", *(str(path) for path in args))
+        assert [json.loads(line)["file"] for line in out.splitlines()] == [path.as_posix() for path in files]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
+@pytest.mark.parametrize("fmt", ["json", "jsonl", "text", "github", "sarif"])
+def test_walked_symlink_explains_how_to_lint_it(tmp_path: Path, run: "Run", fmt: str) -> None:
+    (tmp_path / "codemeta.json").symlink_to(tmp_path / "other.json")
+    _, out, _ = run("lint", "--format", fmt, str(tmp_path))
+    hint = "Name the symlink explicitly to lint it."
+    if fmt in {"json", "jsonl"}:
+        assert json.loads(out)["findings"][0]["help"] == hint
+    else:
+        assert hint in out
+
+
+def test_jsonl_records_match_the_schema(tmp_path: Path, run: "Run") -> None:
+    _, out, _ = run("lint", "--format", "jsonl", str(tmp_path / "missing.json"))
+    record = json.loads(out)
+    # The envelope's constraints do not apply to a JSONL record.
+    validator = jsonschema.Draft202012Validator({"$defs": OUTPUT_SCHEMA["$defs"], "$ref": "#/$defs/jsonl_record"})
+    validator.validate(record)
+    assert not validator.is_valid({"file": record["file"]})
+    assert not validator.is_valid({"file": record["file"], "findings": [{}]})
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
+def test_dotdot_keys_follow_directory_symlinks_but_keep_the_leaf(tmp_path: Path) -> None:
+    (tmp_path / "actual" / "sub").mkdir(parents=True)
+    (tmp_path / "actual" / "codemeta.json").symlink_to(tmp_path / "other.json")
+    (tmp_path / "alias").symlink_to(tmp_path / "actual" / "sub", target_is_directory=True)
+    assert Path(_key("alias/..", str(tmp_path))) == tmp_path / "actual"
+    assert Path(_key("alias/../codemeta.json", str(tmp_path))) == tmp_path / "actual" / "codemeta.json"

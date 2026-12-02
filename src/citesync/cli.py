@@ -2,7 +2,7 @@
 
 Exit codes: 0 when the files agree (after ``write``, once it has written), 1 on any error
 finding (that ``write`` may not fix), 2 on a usage error, 3 when citesync couldn't run, 130 after
-Ctrl-C, 141 when the reader closed the output early. ``write --diff`` exits 1 when it would change
+Ctrl-C, 141 when the reader closed the output early, 143 after SIGTERM. ``write --diff`` exits 1 when it would change
 a file or can't read one, as ``ruff format --diff`` does. ``write`` then wrote nothing, unless moving a
 written file into place failed: files moved before it stay written.
 """
@@ -14,7 +14,7 @@ import errno
 import io
 import json
 import os
-import re
+import signal
 import stat
 import sys
 from dataclasses import replace
@@ -23,6 +23,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
+from citesync._text import UNSAFE
 from citesync.check import Finding, check
 from citesync.config import Config, as_dict, find_root, git_top, load_config, parse_override, render
 from citesync.errors import CheckError, did_you_mean
@@ -39,6 +40,7 @@ if TYPE_CHECKING:
 JSON_SCHEMA_VERSION = 1
 EXIT_COULD_NOT_RUN = 3
 EXIT_INTERRUPTED = 130
+EXIT_TERMINATED = 143  # 128 + SIGTERM
 EXIT_CLOSED_PIPE = 141  # 128 + SIGPIPE
 # the keys of citesync.export._WRITERS, spelled out so the parser needs no import of that module
 _EXPORT_FORMATS = ("bibtex", "csl-json", "apa", "jsonld", "datacite", "ris", "endnote")
@@ -49,7 +51,6 @@ _LINT_FORMATS = (*_REPORT_FORMATS, "jsonl")
 _SARIF_SHOWN, _SARIF_LIMIT = 5_000, 25_000
 _CITATION_FILES = ("cff", "codemeta", "zenodo")  # made by write's builders, so never under exports
 _ANSI = {"error": "1;31", "warning": "1;33", "info": "1;34"}
-_GITHUB_LEVEL = {"error": "error", "warning": "warning", "info": "notice"}
 _SARIF_LEVEL = {"error": "error", "warning": "warning", "info": "note"}
 
 
@@ -230,12 +231,14 @@ _EXIT_CODES = """exit codes:
   2  usage error: an unknown command, option, option value or rule
   3  citesync couldn't run: a bad config, a missing source file
   130  interrupted with Ctrl-C
-  141  the reader closed the output early, as head -1 does"""
+  141  the reader closed the output early, as head -1 does
+  143  terminated by SIGTERM (non-Windows)"""
 _CONFIG = f"""config: the first of citesync.toml, .citesync.toml, [tool.citesync] in pyproject.toml,
 [workspace.metadata.citesync] or [package.metadata.citesync] in Cargo.toml, or "citesync" in package.json
 
 docs: {DOCS_URL.rstrip("/").rsplit("/", 1)[0] + "/"}"""
-_EPILOG = f"""{_EXIT_CODES.format(diff="; with write --diff, a change to make or a file it can't read")}
+_WRITE_EXIT_CODES = _EXIT_CODES.format(diff="; with write --diff, a change to make or a file it can't read")
+_EPILOG = f"""{_WRITE_EXIT_CODES}
 
 examples:
   citesync check --json        one JSON report: findings, summary, errors
@@ -257,6 +260,7 @@ _LINT_EPILOG = f"""exit codes:
   3  citesync couldn't run: the --files-from list can't be read
   130  interrupted with Ctrl-C
   141  the reader closed the output early, as head -1 does
+  143  terminated by SIGTERM (non-Windows)
 
 examples:
   citesync lint CITATION.cff pyproject.toml
@@ -273,7 +277,9 @@ def _parser() -> _Parser:
 
     def command(name: str, example: str = "", **kwargs: Any) -> _Parser:  # noqa: ANN401
         if example:
-            kwargs["epilog"] = f"example:\n  citesync {name} {example}"
+            kwargs["epilog"] = "\n\n".join(
+                filter(None, (f"example:\n  citesync {name} {example}", kwargs.get("epilog")))
+            )
         leaf = sub.add_parser(name, **kwargs)
         leaf.set_defaults(command_parser=leaf)
         return leaf
@@ -332,7 +338,7 @@ def _parser() -> _Parser:
         parents=[lint_format, colour],
         help="check metadata files on their own, with no source or config",
         description="Check each metadata file offline, with no source or config.\n"
-        "Directories are searched for supported metadata filenames, skipping hidden directories and node_modules. "
+        "Directory searches skip hidden directories, node_modules and Python virtual environments. "
         "An explicitly named file with any other name is read as CodeMeta.",
         epilog=_LINT_EPILOG,
     )
@@ -352,6 +358,7 @@ def _parser() -> _Parser:
         help=write,
         description=f"{write.capitalize()}, changing only what check reports,\nand a manifest only for the fields"
         " in write-manifests.",
+        epilog=f"{_WRITE_EXIT_CODES}\n\n{_CONFIG}",
     )
     write_.add_argument("--diff", action="store_true", help="print the changes as a unified diff and write nothing")
     init = "write a CITATION.cff from codemeta.json, .zenodo.json and the manifests"
@@ -414,7 +421,8 @@ def _add_cite_options(cite: _Parser) -> None:
 def main(argv: list[str] | None = None) -> int:
     """Run the command line and return its exit code."""
     global _JSON_ARGV  # noqa: PLW0603
-    _JSON_ARGV = _json_requested(sys.argv[1:] if argv is None else argv)
+    argv = sys.argv[1:] if argv is None else argv
+    _JSON_ARGV = _json_requested(argv)
     as_json = _JSON_ARGV
     args = None
     try:
@@ -435,11 +443,18 @@ def main(argv: list[str] | None = None) -> int:
         return _failed(message, EXIT_COULD_NOT_RUN, as_json=as_json)
 
 
+def _terminated(_signum: int, _frame: object) -> NoReturn:
+    """Let file staging clean up before the CLI exits on SIGTERM."""
+    raise SystemExit(EXIT_TERMINATED)
+
+
 def entry() -> NoReturn:
     """The ``citesync`` command: run :func:`main`, and after Ctrl-C die of SIGINT, as the shell expects.
 
     A shell loop stops on Ctrl-C only when the command was killed by the signal; exit 130 alone doesn't stop it.
     """
+    if sys.platform != "win32":
+        signal.signal(signal.SIGTERM, _terminated)
     # The shell closed the stream (`2>&-`): Python gives None, so write it nowhere instead of crashing.
     sys.stdout = sys.stdout or Path(os.devnull).open("w", encoding="utf-8")  # noqa: SIM115
     sys.stderr = sys.stderr or Path(os.devnull).open("w", encoding="utf-8")  # noqa: SIM115
@@ -462,8 +477,6 @@ def entry() -> NoReturn:
             _discard(sys.stderr)
         code = EXIT_INTERRUPTED
     if code == EXIT_INTERRUPTED and sys.platform != "win32":
-        import signal  # noqa: PLC0415
-
         signal.signal(signal.SIGINT, signal.SIG_DFL)
         os.kill(os.getpid(), signal.SIGINT)
     sys.exit(code)
@@ -568,6 +581,9 @@ def _lint_names(args: argparse.Namespace) -> Iterator[str]:
     if not files_from:
         yield from args.paths or ["."]
         return
+    if files_from == "-" and sys.stdin is None:
+        msg = "-: cannot read the list of paths (standard input is closed)"
+        raise CheckError(msg)
     try:
         with nullcontext(sys.stdin.buffer) if files_from == "-" else Path(files_from).open("rb") as lines:
             yield from args.paths
@@ -582,7 +598,7 @@ def _lint_names(args: argparse.Namespace) -> Iterator[str]:
 
 def _lint(args: argparse.Namespace) -> int:
     """Lint each file in ``args.paths`` and ``--files-from``; exit 1 on any error finding."""
-    from citesync.lint import lint, shown  # noqa: PLC0415
+    from citesync.lint import lint, scan_path, shown  # noqa: PLC0415
 
     cwd = Path.cwd() if args.format in {"github", "sarif"} else None
     top = (git_top(cwd) or cwd) if cwd is not None else None
@@ -594,8 +610,8 @@ def _lint(args: argparse.Namespace) -> int:
         if args.format == "jsonl":
             _print(json.dumps({"file": path, "findings": [f.as_dict() for f in found]}))
             _flush(sys.stdout)
-        elif top is not None and found:
-            scanning_path = _in_repo(path, top, absolute_external=args.format == "sarif")
+        elif top is not None and cwd is not None and found:
+            scanning_path = scan_path(path, cwd, top, absolute_external=args.format == "sarif")
             if args.format == "github":
                 scanning_path = shown(scanning_path)
             findings.extend(replace(f, file=scanning_path) for f in found)
@@ -617,19 +633,6 @@ def _sarif_note(results: int) -> str | None:
     if results > _SARIF_SHOWN:
         return f"citesync: {results} results; GitHub code scanning shows only the top {_SARIF_SHOWN} by severity"
     return None
-
-
-def _in_repo(file: str, top: Path, *, absolute_external: bool) -> str:
-    """Locate a scan artifact without replacing a symlink with its target."""
-    try:
-        path = Path(file).absolute()
-        if ".." in path.parts:  # URI resolution would otherwise collapse these before following any symlinks
-            path = path.resolve() if path.name == ".." else path.parent.resolve() / path.name
-    except (OSError, ValueError):  # ValueError: a NUL byte in a --files-from line
-        return file
-    if path.is_relative_to(top):
-        return path.relative_to(top).as_posix()
-    return path.as_posix() if absolute_external else file
 
 
 def _config(args: argparse.Namespace, config: Config) -> int:
@@ -678,14 +681,17 @@ def _report_unfilled(
             _print(f"{path!r}: leaving out {term}: {reason!r}", file=sys.stderr)
 
 
-def _parse(argv: list[str] | None) -> argparse.Namespace:
+def _parse(argv: list[str]) -> argparse.Namespace:
     """The parsed command line; with no command, the help on stderr and exit 2."""
     parser = _parser()
-    args = parser.parse_args(argv)
+    args, unrecognized = parser.parse_known_args(argv)
+    command = getattr(args, "command_parser", parser)
+    if unrecognized:
+        target = command if argv[0] == args.command else parser
+        target.error(f"unrecognized arguments: {' '.join(unrecognized)}")
     if args.command is None:
         parser.print_help(sys.stderr)
         parser.exit(2)
-    command = args.command_parser
     if getattr(args, "diff", False) and getattr(args, "format", "text") != "text":
         other = "--json" if args.command == "init" else "--json or a non-text --format"
         command.error(f"--diff prints a unified diff and cannot be combined with {other}")
@@ -847,11 +853,11 @@ def _report(
 
     ``fixed`` counts what write fixed, or what it could fix after a failed check; None when not counted.
     """
-    counts = {s: sum(f.severity == s for f in findings) for s in ("error", "warning", "info")}
     if args.format == "json":
         changes = {} if written_files is None else {"written_files": written_files, "fixed": fixed}
         _print(json_report(findings, files, **changes))
         return
+    counts = {s: sum(f.severity == s for f in findings) for s in ("error", "warning", "info")}
     if args.quiet:
         findings = [f for f in findings if f.severity == "error"]
     elif not args.verbose:
@@ -865,8 +871,9 @@ def _report(
         for f in findings:
             where = f"file={_escape(_printable(prefix + f.file, keep='\r\n'), property_=True)}," if f.file else ""
             where += f"line={f.line},col={f.column}," if f.line else ""
-            message = _escape(f"{_printable(f.text)}\nhelp: {RULES[f.rule].help}")
-            _print(f"::{_GITHUB_LEVEL[f.severity]} {where}title=citesync {f.rule}::{message}")
+            message = _escape(f"{_printable(f.text)}\nhelp: {f.help}")
+            level = "notice" if f.severity == "info" else f.severity
+            _print(f"::{level} {where}title=citesync {f.rule}::{message}")
         if not args.quiet:  # GitHub shows only the first 10 annotations of a level, so give the totals
             _print(f"::notice::citesync: {total}")
         return
@@ -874,7 +881,7 @@ def _report(
     for f in findings:
         where = _printable(f"{f.where}: ") if f.file else ""
         severity = f"\033[{_ANSI[f.severity]}m{f.severity}\033[0m" if colour else f.severity
-        _print(f"{where}{severity}[{f.rule}] {_printable(f.text)}\n  help: {RULES[f.rule].help}")
+        _print(f"{where}{severity}[{f.rule}] {_printable(f.text)}\n  help: {f.help}")
     if not args.quiet:
         _print(total)
 
@@ -908,7 +915,7 @@ def _sarif(findings: list[Finding], prefix: str) -> dict[str, Any]:
         result: dict[str, Any] = {
             "ruleId": f.rule,
             "level": _SARIF_LEVEL[f.severity],
-            "message": {"text": f.text},
+            "message": {"text": f"{f.text}\nHelp: {f.hint}" if f.hint else f.text},
         }
         path = Path(f.file)
         uri = path.as_uri() if path.is_absolute() else quote_from_bytes(os.fsencode(prefix + path.as_posix()), safe="/")
@@ -1035,12 +1042,9 @@ def _rules(args: argparse.Namespace) -> int:
 # C0, C1, line separators, bidi overrides and lone surrogates (undecodable filename bytes): a file's ESC could
 # retitle the terminal, and a bidi override could make a path read differently. Joiners and spaces stay, so names
 # with ZWNJ, emoji ZWJ sequences or NBSP print as written.
-_UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
-
-
 def _printable(text: str, keep: str = "") -> str:
     """Escape terminal-unsafe characters in a diagnostic, except those the format escapes itself."""
-    return _UNSAFE.sub(lambda m: m[0] if m[0] in keep else _escape_char(m[0]), text)
+    return UNSAFE.sub(lambda m: m[0] if m[0] in keep else _escape_char(m[0]), text)
 
 
 def _escape_char(char: str) -> str:
