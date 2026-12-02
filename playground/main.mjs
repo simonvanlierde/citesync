@@ -34,6 +34,7 @@ let savedNames;
 let modeTransition = 0;
 let validating = false;
 let lintRun = 0;
+let recordRead = 0;
 let lintLine; // the last run as a `citesync lint --format jsonl` line
 let lintFetch; // { controller, timer } of the running Fetch
 const transfers = new Map();
@@ -1107,6 +1108,9 @@ async function validateAddress() {
 }
 async function openRecordFile(file) {
   if (!file) return;
+  const read = ++recordRead;
+  const run = lintRun;
+  const current = () => read === recordRead && run === lintRun;
   $("#validate-file-picker").value = "";
   if (file.size > 1000000) {
     validateMessage("Choose a CodeMeta record smaller than 1 MB.");
@@ -1114,11 +1118,13 @@ async function openRecordFile(file) {
   }
   try {
     const content = await file.arrayBuffer();
+    if (!current()) return;
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
     $("#record").value = text;
     $("#clear-record").hidden = !text.length;
     validatePasted();
   } catch {
+    if (!current()) return;
     validateMessage("The file could not be read as UTF-8 text. Check its encoding, then try again.");
   }
 }

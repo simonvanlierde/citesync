@@ -403,6 +403,57 @@ test("Cancel aborts a running Fetch and Ctrl+Enter validates the pasted record",
   await expect(page.locator("#findings-summary")).toHaveText("No findings in the pasted record.", { timeout: 90000 });
 });
 
+for (const change of ["edited", "cleared", "reopened"]) {
+  test(`an in-flight record read leaves the newer draft alone when ${change}`, async ({ page }) => {
+    await page.addInitScript(() => {
+      const read = File.prototype.arrayBuffer;
+      window.recordReads = {};
+      File.prototype.arrayBuffer = async function () {
+        const bytes = await read.call(this);
+        if (this.name.startsWith("pending-")) {
+          await new Promise((resolve) => {
+            window.recordReads[this.name] = resolve;
+          });
+        }
+        return bytes;
+      };
+    });
+    await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+    await page.goto("/");
+    await page.getByRole("tab", { name: "Validate CodeMeta" }).click();
+    const record = page.locator("#record");
+    const choose = (name, value) =>
+      page.locator("#validate-file-picker").setInputFiles({
+        name,
+        mimeType: "application/json",
+        buffer: Buffer.from(value),
+      });
+    const waiting = (name) => page.waitForFunction((file) => Boolean(window.recordReads[file]), name);
+    const release = (name) =>
+      page.evaluate(async (file) => {
+        window.recordReads[file]();
+        await new Promise(requestAnimationFrame);
+      }, name);
+
+    const draft = clean.replace("Rain Gauge Reader", "New draft");
+    await record.fill(clean);
+    await choose("pending-first.json", '{"name":"older file"}');
+    await waiting("pending-first.json");
+    if (change === "edited") await record.fill(draft);
+    if (change === "cleared") await page.locator("#clear-record").click();
+    if (change === "reopened") {
+      await choose("pending-second.json", draft);
+      await waiting("pending-second.json");
+    }
+    await release("pending-first.json");
+    await expect(record).toHaveValue({ edited: draft, cleared: "", reopened: clean }[change]);
+    if (change === "reopened") {
+      await release("pending-second.json");
+      await expect(record).toHaveValue(draft);
+    }
+  });
+}
+
 test("a pasted record never leaves the browser", async ({ page }) => {
   const requests = [];
   page.on("request", (request) =>
