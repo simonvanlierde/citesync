@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
@@ -144,6 +145,20 @@ test("the project footer and canonical docs URLs survive the migration", async (
     "href",
     "https://simonvanlierde.com/citesync/docs/decisions/0002-vendored-mapping/",
   );
+});
+
+test("the documentation menu lists every numbered decision", async ({ page }) => {
+  const decisions = readdirSync(new URL("../docs/decisions/", import.meta.url))
+    .filter((name) => /^\d{4}-.*\.md$/.test(name))
+    .sort()
+    .map((name) => `/docs/decisions/${name.slice(0, -3)}/`);
+  await page.goto("docs/");
+  const links = await page
+    .locator(".md-nav--primary a")
+    .evaluateAll((items) =>
+      items.map((item) => new URL(item.href).pathname).filter((path) => path.startsWith("/docs/decisions/")),
+    );
+  expect(links).toEqual(["/docs/decisions/", ...decisions]);
 });
 
 test("mobile reference tables preserve identifiers and scroll with the keyboard", async ({ page }) => {
