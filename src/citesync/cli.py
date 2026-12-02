@@ -240,15 +240,16 @@ docs: {DOCS_URL.rstrip("/").rsplit("/", 1)[0] + "/"}"""
 
 _LINT_EPILOG = f"""exit codes:
   0  no error finding (warnings don't fail)
-  1  an error finding, such as a file that isn't CodeMeta JSON
+  1  an error finding, such as an unreadable metadata file
   2  usage error
   3  citesync couldn't run: the --files-from list can't be read
   130  interrupted with Ctrl-C
   141  the reader closed the output early, as head -1 does
 
 examples:
+  citesync lint CITATION.cff pyproject.toml
   citesync lint corpus/ --format jsonl
-  find corpus -name '*.json' | citesync lint --files-from -
+  find corpus -name 'record-*.json' | citesync lint --files-from -
 
 docs: {DOCS_URL.rstrip("/").rsplit("/", 1)[0] + "/check/#lint-many-files"}"""
 
@@ -317,14 +318,15 @@ def _parser() -> _Parser:
     lint_ = command(
         "lint",
         parents=[lint_format, colour],
-        help="check many codemeta.json files on their own, with no source or config",
-        description="Check many codemeta.json files on their own, with no source or config: the term and Role"
-        " rules, not the comparisons.\n"
-        "A file is read as CodeMeta whatever its name; a directory is searched for codemeta.json,"
-        " skipping hidden directories.",
+        help="check metadata files on their own, with no source or config",
+        description="Check each metadata file offline, with no source or config.\n"
+        "Directories are searched for supported metadata filenames, skipping hidden directories and node_modules. "
+        "An explicitly named file with any other name is read as CodeMeta.",
         epilog=_LINT_EPILOG,
     )
-    lint_.add_argument("-q", "--quiet", action="store_true", help="print only errors, and no summary")
+    lint_.add_argument(
+        "-q", "--quiet", action="store_true", help="show only errors and no summary outside JSON and JSONL"
+    )
     lint_.set_defaults(verbose=False)  # no lint rule gives info findings
     lint_.add_argument("paths", nargs="*", metavar="PATH", help="files or directories (default: .)")
     lint_.add_argument(
@@ -572,7 +574,7 @@ def _lint(args: argparse.Namespace) -> int:
         else:
             findings += found
     if not files and not args.quiet:
-        _print("citesync: warning: no codemeta.json file found to lint", file=sys.stderr)
+        _print("citesync: warning: no supported metadata file found to lint", file=sys.stderr)
     if args.format != "jsonl":
         _report(sorted(findings, key=Finding.sort_key), files, args, None)
         if args.format == "sarif" and not args.quiet and (note := _sarif_note(len(findings))):
@@ -712,13 +714,13 @@ def _export(root: Path, config: Config, fmt: str) -> int:
     from citesync.check import dataset_codemeta_path, read_docs, software_docs  # noqa: PLC0415
     from citesync.export import record, render  # noqa: PLC0415
     from citesync.mapping import load_mapping  # noqa: PLC0415
-    from citesync.write import _merged, citation_file, union  # noqa: PLC0415
+    from citesync.write import citation_file, merged, skipped_notes, union  # noqa: PLC0415
 
     mapping = load_mapping()
     if fmt == "cff":  # built as init builds it, so it needs no CITATION.cff to read
-        source, left_out = _merged(root, config, mapping)
+        source, left_out = merged(root, config, mapping)
         text, skipped = citation_file(fmt, root, config, source, mapping)
-        notes = [f"leaving out {term}: {why}" for term, why in skipped.items()] + left_out
+        notes = skipped_notes(skipped) + left_out
     else:
         docs, read = read_docs(root, config, mapping)
         docs = software_docs(docs, dataset_codemeta_path(root, config))
@@ -728,7 +730,7 @@ def _export(root: Path, config: Config, fmt: str) -> int:
             raise CheckError(msg)
         if fmt in _CITATION_FILES:
             text, skipped = citation_file(fmt, root, config, replace(docs[0], record=union(docs, config)), mapping)
-            notes = [f"leaving out {term}: {why}" for term, why in skipped.items()]
+            notes = skipped_notes(skipped)
         else:
             text, notes = render(fmt, record(docs))
     _print(text, end="")
@@ -759,7 +761,7 @@ def _cite(args: argparse.Namespace) -> int:
 
 def _init(root: Path, config: Config, *, diff: bool, as_json: bool) -> int:
     """Write a new CITATION.cff, or with ``diff`` print it as a diff from nothing."""
-    from citesync.write import init  # noqa: PLC0415
+    from citesync.write import init, skipped_text  # noqa: PLC0415
 
     text, skipped, splits, left_out = init(root, config, dry_run=diff)
     if as_json:
@@ -772,7 +774,7 @@ def _init(root: Path, config: Config, *, diff: bool, as_json: bool) -> int:
             )
         )
         return 0
-    left = "; ".join(f"{term}: {why}" for term, why in skipped.items())
+    left = skipped_text(skipped)
     notes = [
         f"check the name split: {name!r} became given {given!r}, family {family!r}" for name, given, family in splits
     ] + left_out

@@ -166,7 +166,7 @@ def write(  # noqa: C901, PLR0912, PLR0915 - preserve each format and create req
         if fmt == "codemeta":
             ref = ds_source if rel == ds_path else source
             rtype = "https://schema.org/Dataset" if rel == ds_path else "SoftwareSourceCode"
-            texts[rel], reasons = _new_codemeta(rel, ref, version, mapping, key, resource_type=rtype)
+            texts[rel], reasons = new_codemeta(rel, ref, version, mapping, key, resource_type=rtype)
         else:
             texts[rel], reasons = _new_zenodo(rel, source, mapping, key, config.zenodo_contributor_type)
         skipped |= {(rel, term): reason for term, reason in reasons.items()}
@@ -231,17 +231,27 @@ def init(
         msg = "CITATION.cff already exists; `citesync write` makes it agree with another file"
         raise CheckError(msg)
     mapping = mapping or load_mapping()
-    source, left_out = _merged(root, config, mapping)
+    source, left_out = merged(root, config, mapping)
     text, skipped = _new_cff(root, source, config, mapping)
     if not dry_run:
         _replace(root, {"CITATION.cff": text})
     splits = []
-    for p in source.record["author"]:  # _merged makes sure there is one
+    for p in source.record["author"]:  # merged makes sure there is one
         given, family = codecs.split_name(p.name)
         # one word is listed too: it may be an unspaced CJK name ("华罗庚") the string can't split
         if p.family is None and not p.organization and family:
             splits.append((str(p.name), given, family))
     return text, skipped, splits, left_out
+
+
+def skipped_text(skipped: dict[str, str]) -> str:
+    """``term: reason`` for each skipped term, joined with ``; ``."""
+    return "; ".join(f"{term}: {why}" for term, why in skipped.items())
+
+
+def skipped_notes(skipped: dict[str, str]) -> list[str]:
+    """One ``leaving out term: reason`` note per skipped term."""
+    return [f"leaving out {term}: {why}" for term, why in skipped.items()]
 
 
 def citation_file(
@@ -264,7 +274,7 @@ def citation_file(
         return _new_cff(root, source, config, mapping, resource_type=resource_type)
     key = keyword_key(config)
     if fmt == "codemeta":
-        return _new_codemeta(
+        return new_codemeta(
             "codemeta.json",
             source,
             config.codemeta_version or NEW_CODEMETA_VERSION,
@@ -289,7 +299,7 @@ def _new_cff(
         ]
     )
     license_path = mapping[cff.format, "license"] or "license"
-    blank = {  # the CFF key, and a blank whose shape picks the form, as in _new_codemeta
+    blank = {  # the CFF key, and a blank whose shape picks the form, as in new_codemeta
         "name": ("title", ""),
         "description": ("abstract", ""),
         "version": ("version", ""),
@@ -323,7 +333,7 @@ def _new_cff(
     return out.getvalue(), skipped
 
 
-def _merged(root: Path, config: Config, mapping: Mapping) -> tuple[Doc, list[str]]:
+def merged(root: Path, config: Config, mapping: Mapping) -> tuple[Doc, list[str]]:
     """The first file :func:`init` reads, holding each term from the first file that has it, and the skip notes.
 
     A manifest check skips (``manifest-skipped``) gives nothing and gets a note, so CITATION.cff holds no value
@@ -591,7 +601,7 @@ def _append_identifier(fmt: str, term: str, data: dict[str, Any], key: str, entr
     data[key] = [*old, entry]
 
 
-def _new_codemeta(
+def new_codemeta(
     rel: str,
     source: Doc,
     version: str,

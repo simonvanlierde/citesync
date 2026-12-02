@@ -5,6 +5,10 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
+To upgrade:
+
+- **Breaking:** `citesync lint` scans for all supported metadata filenames. If a CodeMeta corpus uses a name reserved for another format, lint a copy with a different filename ([lint guide](docs/check.md#lint-many-files)).
+
 ### Changed
 
 - **Breaking:** Invalid values for `--source`, `--dataset-codemeta` and `--dataset-license` now exit 2. A valid source path whose file is missing and an invalid project config still exit 3 ([exit codes](docs/check.md#findings-and-exit-codes)).
@@ -12,6 +16,7 @@ Releases before 1.0 may include breaking changes.
 - `lint --files-from` reads paths as they arrive. JSONL can emit each result before the producer closes its output ([lint](docs/check.md#lint-many-files)).
 - Plain text respects `CLICOLOR`, `CLICOLOR_FORCE` and `TERM=dumb` in addition to the existing colour settings. Console reports use UTF-8 with LF line endings ([accessibility](docs/accessibility.md)).
 - The [quickstart](docs/getting-started.md) now separates checking, previewing and applying changes. The playground’s copyable command only checks the repository.
+- `citesync lint` checks supported metadata files offline, without a source or config. Directory searches skip `node_modules`, which you can still name explicitly ([lint guide](docs/check.md#lint-many-files)).
 
 ### Added
 

@@ -133,7 +133,8 @@ log_level = "INFO"
 # Coverage is opt-in via `pytest --cov` (`just py-cov`), not addopts, because it
 # slows every plain test run. CI enables coverage and requires 80%.
 # Mutation testing covers check, codecs, write and jsonsplice via `just mutation`
-# and the weekly or manually triggered workflow.
+# and the weekly or manually triggered workflow. formats.py stays out: its 6191 mutants
+# take about 65 minutes, past the workflow's 45-minute timeout.
 [tool.mutmut]
 source_paths = ["src/citesync"]
 only_mutate = ["src/citesync/check.py", "src/citesync/codecs.py", "src/citesync/write.py", "src/citesync/jsonsplice.py"]

@@ -61,7 +61,7 @@ _URL = re.compile(r"https?://\S+")
 _SPDX_PAGES = "https://spdx.org/licenses/"
 
 
-def format_of(path: str) -> str | None:
+def export_format_of(path: str) -> str | None:
     """The export format a path's suffix names, or None."""
     name = PurePosixPath(path).name
     return next((fmt for suffix, fmt in SUFFIXES.items() if name.endswith(suffix) and name != suffix), None)
@@ -69,7 +69,7 @@ def format_of(path: str) -> str | None:
 
 def text(path: str, rec: dict[str, Any]) -> str:
     """The text the export at ``path`` should hold; config has checked its suffix."""
-    return render(str(format_of(path)), rec)[0]
+    return render(str(export_format_of(path)), rec)[0]
 
 
 def record(docs: list[Doc]) -> dict[str, Any]:

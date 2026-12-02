@@ -1,4 +1,4 @@
-"""``citesync lint``: the rules that read one codemeta.json alone, over many files, with no source or config."""
+"""``citesync lint``: the rules that read one metadata file alone, over many files, with no source or config."""
 
 import os
 from collections.abc import Iterable, Iterator
@@ -6,7 +6,11 @@ from pathlib import Path
 
 from citesync.check import Finding
 from citesync.errors import UnreadableError
-from citesync.formats import codemeta_rules, detect_version, parse_data, read_text
+from citesync.formats import FORMAT_OF, codemeta_rules, detect_version, parse_data, read_standalone_doc, read_text
+from citesync.mapping import load_mapping
+
+_WALK_NAMES = FORMAT_OF.keys() | {"dataset.codemeta.json"}
+_CODEMETA = Path("codemeta.json")
 
 _WALKED_SYMLINK = "a symlink, not followed in a directory: name it to lint it"
 
@@ -14,10 +18,10 @@ _WALKED_SYMLINK = "a symlink, not followed in a directory: name it to lint it"
 def lint(
     args: Iterable[str], *, explicit: Iterable[str] = (), raw_paths: bool = False
 ) -> Iterator[tuple[str, list[Finding]]]:
-    """(file, findings) for each file in ``args``, and each codemeta.json under a directory there.
+    """(file, findings) for each file in ``args`` and each known metadata filename under a directory there.
 
-    Hidden directories are skipped, and a path named twice is linted once. A directory that
-    can't be listed gives an ``unreadable`` finding of its own, so a corpus never looks clean by accident.
+    Directory walks skip hidden directories and ``node_modules``. A path named twice is linted once.
+    A directory that can't be listed gives an ``unreadable`` finding, so a corpus never looks clean by accident.
     Symlinks in ``explicit``, the command-line subset of ``args``, are opened only when reached as operands.
     With ``raw_paths``, the outer file name retains the file-system spelling for code scanning.
     """
@@ -42,11 +46,15 @@ def _key(path: str, cwd: str) -> str:
 
 
 def _files(arg: str) -> Iterator[tuple[str, str | None]]:
-    yield from _under(arg) if Path(arg).is_dir() else [(arg, None)]
+    try:
+        directory = Path(arg).is_dir()
+    except OSError:  # Python 3.13 can raise for paths the current user cannot traverse
+        directory = False
+    yield from _under(arg) if directory else [(arg, None)]
 
 
 def _under(top: str) -> Iterator[tuple[str, str | None]]:
-    """Each codemeta.json under ``top`` in name order, with what stops it being read, if anything.
+    """Each known metadata filename under ``top`` in name order, with what stops it being read, if anything.
 
     Entry types come from the directory listing, so there is no stat per entry. A symlink isn't followed: it
     could point outside the corpus, and the findings would print that file's keys. It is still reported.
@@ -58,28 +66,33 @@ def _under(top: str) -> Iterator[tuple[str, str | None]]:
         yield top, f"cannot list: {err.strerror}"
         return
     for entry in entries:
-        if entry.name == "codemeta.json" and entry.is_symlink():
-            yield Path(entry.path).as_posix(), _WALKED_SYMLINK
-        elif entry.name == "codemeta.json" and not entry.is_dir(follow_symlinks=False):
-            yield Path(entry.path).as_posix(), None  # lint_file reports a FIFO or device as not a regular file
-        elif entry.is_dir(follow_symlinks=False) and not entry.name.startswith("."):
+        if entry.name in _WALK_NAMES and not entry.is_dir(follow_symlinks=False):
+            problem = _WALKED_SYMLINK if entry.is_symlink() else None
+            yield Path(entry.path).as_posix(), problem
+        elif entry.name != "node_modules" and not entry.name.startswith(".") and entry.is_dir(follow_symlinks=False):
             yield from _under(entry.path)
 
 
 def shown(path: str) -> str:
-    r"""``path`` as printable UTF-8: a byte the file system name doesn't decode becomes ``\xNN``."""
-    return os.fsencode(path).decode(errors="backslashreplace")
+    r"""``path`` with slash separators and undecodable bytes written as ``\xNN``."""
+    return os.fsencode(path.replace(os.sep, "/")).decode(errors="backslashreplace")
 
 
 def lint_file(path: str) -> list[Finding]:
-    """The findings for the codemeta.json at ``path``, read as CodeMeta whatever its name.
+    """The findings for the metadata at ``path``, read as CodeMeta if its name is unrecognized.
 
     A file that can't be read, parsed or used gives one ``unreadable`` finding instead.
     """
-    name = shown(path)
+    file, name = Path(path), shown(path)
+    fmt = FORMAT_OF.get(file.name, "codemeta")
     try:
-        data = parse_data(read_text(Path(path), name), Path("codemeta.json"), name)  # the name picks the JSON parser
-        found = codemeta_rules(data, detect_version("codemeta", data, name) or "", name)
+        if fmt == "codemeta":
+            # The vocabulary rules don't need to extract a record with the field mapping.
+            data = parse_data(read_text(file, name), _CODEMETA, name)
+            found = codemeta_rules(data, detect_version(fmt, data, name) or "", name)
+        else:
+            doc = read_standalone_doc(file, name, load_mapping(), fmt=fmt)
+            found = (*doc.file_rules, *((term, "metadata-omitted", message) for term, message in doc.import_notes))
     except UnreadableError as err:
         return [Finding(err.path, None, "unreadable", err.message, err.line, err.column)]
     return [Finding(name, key, rule, message) for key, rule, message in found]

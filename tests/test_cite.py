@@ -11,7 +11,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from citesync.cite_sources import _given_family, _preferred, _publication_date, doi
+from citesync.cite_sources import _given_family, _kind, _preferred, _publication_date, doi
 from citesync.cli import main
 from citesync.codecs import doi_decode
 from citesync.errors import CheckError
@@ -855,3 +855,112 @@ def test_saved_responses_keep_a_setgid_parent(
         os.umask(old)
     capsys.readouterr()
     assert stat.S_IMODE((shared / "capture").stat().st_mode) == 0o2755
+
+
+_CROSSREF = "https://api.crossref.org/works/10.5555%2Fexample"
+_DATACITE = "https://api.datacite.org/dois/10.5555%2Fexample"
+_COMMITS = "https://api.github.com/repos/lens-methods/lens-calibration/commits?per_page=1"
+_RAW = "https://raw.githubusercontent.com/lens-methods/lens-calibration/" + "e" * 40
+_REPO = "https://github.com/lens-methods/lens-calibration"
+_ATOM = '<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/abs/2510.09999</id></entry></feed>'
+
+
+def _crossref(**message: object) -> tuple[int, bytes]:
+    base = {"DOI": "10.5555/example", "title": ["Lens notes"], "type": "journal-article"}
+    return 200, json.dumps({"message": {**base, **message}}).encode()
+
+
+def _commit() -> tuple[int, bytes]:
+    return 200, json.dumps([{"sha": "e" * 40}]).encode()
+
+
+@pytest.mark.parametrize(
+    ("query", "provider", "message"),
+    [
+        ("10.5555/example", {_CROSSREF: (404, b""), _DATACITE: (404, b"")}, "no record at Crossref or DataCite"),
+        ("10.5555/example", {_CROSSREF: _crossref(DOI="10.5555/other")}, "returned DOI does not match"),
+        ("10.5555/example", {_CROSSREF: _crossref(title=[])}, "has no title"),
+        (_REPO, {_COMMITS: (200, b"[]")}, "did not return a commit"),
+        (
+            _REPO,
+            {_COMMITS: _commit(), _RAW + "/CITATION.cff": (404, b""), _RAW + "/codemeta.json": (404, b"")},
+            "no root",
+        ),
+        (_REPO, {_COMMITS: _commit(), _RAW + "/CITATION.cff": (200, b"\xff\xfe")}, "is not UTF-8"),
+        (
+            "arxiv:2510.01234",
+            {"https://export.arxiv.org/api/query?id_list=2510.01234": (200, _ATOM.encode())},
+            "no matching record",
+        ),
+        (
+            "arxiv:2510.01234",
+            {"https://export.arxiv.org/api/query?id_list=2510.01234": (200, b"<!DOCTYPE feed><feed/>")},
+            "unexpected XML declaration",
+        ),
+        (
+            "W9999",
+            {
+                "https://api.openalex.org/works/W9999": (
+                    200,
+                    b'{"id": "https://openalex.org/W9999", "authorships": []}',
+                ),
+                "https://api.openalex.org/works/W9999/references": (200, b'{"references": []}'),
+            },
+            "no DOI or arXiv identifier",
+        ),
+    ],
+)
+def test_cite_refuses_a_provider_response_that_cannot_be_cited(
+    query: str,
+    provider: dict[str, tuple[int, bytes]],
+    message: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    monkeypatch.setattr("citesync.cite_http.fetch", provider.__getitem__)
+    assert message in _cite_error(["cite", query], capsys)
+
+
+@pytest.mark.parametrize(
+    ("type_", "kind"),
+    [(["SoftwareSourceCode", "schema:Thing"], "software"), ("SoftwareSourceCode", "software")],
+)
+def test_cite_repository_reads_codemeta_software_type(
+    type_: str | list[str], kind: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    codemeta = {"@context": "https://w3id.org/codemeta/3.0", "@type": type_, "name": "Lens calibration"}
+    provider = {
+        _COMMITS: _commit(),
+        _RAW + "/CITATION.cff": (404, b""),
+        _RAW + "/codemeta.json": (200, json.dumps(codemeta).encode()),
+    }
+    monkeypatch.setattr("citesync.cite_http.fetch", provider.__getitem__)
+    assert main(["cite", _REPO, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["work"]["kind"] == kind
+
+
+def test_cite_repository_without_preferred_citation(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+):
+    cff = (
+        b"cff-version: 1.2.0\nmessage: Please cite this software.\ntype: software\n"
+        b"title: Lens calibration\nauthors:\n  - name: Lens Methods Group\n"
+    )
+    provider = {_COMMITS: _commit(), _RAW + "/CITATION.cff": (200, cff)}
+    monkeypatch.setattr("citesync.cite_http.fetch", provider.__getitem__)
+    assert main(["cite", _REPO, "--json"]) == 0
+    work = json.loads(capsys.readouterr().out)["work"]
+    assert work["preferred"] is None
+    assert work["preferred_issue"] is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "kind"),
+    [(["Software", "https://schema.org/SoftwareSourceCode"], "software"), (["Software", "Dataset"], None), ([], None)],
+)
+def test_kind_needs_one_known_type_in_a_list(raw: list[str], kind: str | None):
+    if kind is None:
+        with pytest.raises(CheckError, match="supported resource type"):
+            _kind(raw, "src")
+    else:
+        assert _kind(raw, "src") == kind

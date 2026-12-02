@@ -11,8 +11,8 @@ from email.utils import getaddresses
 from typing import Any
 
 from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
-from packaging.utils import InvalidName, canonicalize_name
-from packaging.version import InvalidVersion, Version
+from packaging.utils import canonicalize_name
+from packaging.version import Version
 
 from citesync.errors import UnreadableError
 
@@ -50,7 +50,7 @@ def parse(text: str, rel: str) -> dict[str, Any]:  # noqa: C901 - independent op
     try:
         canonicalize_name(headers["Name"], validate=True)
         Version(headers["Version"])
-    except (InvalidName, InvalidVersion) as err:
+    except ValueError as err:
         raise UnreadableError(rel, f"invalid Name or Version: {err}") from err
     if summary := one("Summary"):  # Description and the body hold the README, not a summary
         headers["Summary"] = summary
@@ -98,7 +98,11 @@ def _authors(message: Message, rel: str) -> dict[str, list[str]]:
     An address with no name names no one, so it is left out.
     """
     contacts: dict[str, dict[str, str]] = {}
-    for raw_name, address in getaddresses(message.get_all("Author-email", [])):
+    try:
+        addresses = getaddresses(message.get_all("Author-email", []))
+    except RecursionError as err:
+        raise UnreadableError(rel, "Author-email comments are nested too deeply") from err
+    for raw_name, address in addresses:
         if not address or "@" not in address or any(c.isspace() for c in address):
             raise UnreadableError(rel, "Author-email must contain valid addresses with optional display names")
         if raw_name:

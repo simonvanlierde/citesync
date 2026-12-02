@@ -2,13 +2,13 @@
 
 ## How data moves
 
-`check`, `write` and `export` use the same format readers. The readers parse files as
+`check`, `write`, `export` and `lint` share format readers. The readers parse files as
 data and return records keyed by CodeMeta terms. The pinned codemeta-drift mapping
 tells them where to find fields. Codecs translate values between formats.
 
 `check` compares each record with the configured source. `write` uses that source to
 update selected fields, and `export` renders citations from it. `lint` checks each
-CodeMeta file on its own, without a source or configuration. `cite` builds a record
+metadata file on its own, without a source or configuration. `cite` builds a record
 from public metadata and uses the same export renderers. The playground calls the
 engine in a browser worker and uses a temporary repository for each request.
 
@@ -19,6 +19,7 @@ engine in a browser worker and uses a temporary repository for each request.
 | Add a command, argument or output format | `cli` parses arguments and reports findings. `config` finds the repository root and loads settings. |
 | Read or map a field | `formats` reads metadata. `mapping` locates fields and `codecs` handles value conversions. `maven`, `core_metadata` and `research_metadata` parse specific file types. |
 | Add a check or change a finding | `check` discovers files and compares records. `rules` holds rule IDs, severity and help. `positions` locates keys in files. |
+| Check files outside a project | `lint` finds metadata files and reports what the readers can check in each file alone. |
 | Change how files are written | `write` implements `write` and `init`. `jsonsplice` updates JSON without replacing the rest of the text. |
 | Change citations | `export` renders citations. `cite`, `cite_sources`, `cite_http` and `cite_evidence` resolve public metadata. |
 | Change the browser converter | `playground` handles worker requests. `playground_exports` creates package templates. Citation exports use `export`. |

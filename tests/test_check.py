@@ -959,7 +959,7 @@ to match one source file.
 positional arguments:
   command
     check        report disagreements with the source and missing configured required-fields
-    lint         check many codemeta.json files on their own, with no source or config
+    lint         check metadata files on their own, with no source or config
     write        rewrite the files to agree with the source
     init         write a CITATION.cff from codemeta.json, .zenodo.json and the manifests
     export       print a citation or citation file made from the source, writing nothing
