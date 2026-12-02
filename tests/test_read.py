@@ -1,14 +1,15 @@
 """Every fixture file reads into the record written by hand in its directory's record.json."""
 
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
-from citesync.errors import UnreadableError
-from citesync.formats import Doc, Person, load, read_doc
+from citesync.errors import CheckError, UnreadableError
+from citesync.formats import FORMAT_OF, Doc, Person, format_of, load, locate, parse_data, person, read_doc, read_text
 from citesync.mapping import PEOPLE, load_mapping
 
 if TYPE_CHECKING:
@@ -230,3 +231,257 @@ def test_lone_surrogate_in_yaml_is_unreadable(tmp_path: Path, run: "Run") -> Non
     findings = [f for f in json.loads(out)["findings"] if f["rule"] == "unreadable"]
     assert [(f["file"], f["message"]) for f in findings] == [("CITATION.cff", "contains an invalid Unicode escape")]
     assert code != 0
+
+
+SWHID = "swh:1:dir:d198bc9d7a6bcf6db04f476d29314f157507d505"
+ADA_ORCID = "https://orcid.org/0000-0002-1825-0097"
+
+
+# file name, text: the record read_doc gives it
+RECORDS = {
+    "zenodo keeps no empty contributors unless asked": (".zenodo.json", '{"contributors": []}', {}),
+    "pep621 dynamic field is skipped": (
+        "pyproject.toml",
+        '[project]\nname = "x"\nversion = "1.0"\ndynamic = ["version"]\n',
+        {"name": "x"},
+    ),
+    "blank related identifier gives way to the next": (
+        ".zenodo.json",
+        json.dumps(
+            {
+                "related_identifiers": [
+                    {"relation": "isSupplementTo", "identifier": ""},
+                    {"relation": "isSupplementTo", "identifier": "https://github.com/o/r"},
+                ]
+            }
+        ),
+        {"codeRepository": "https://github.com/o/r"},
+    ),
+    "swhid with another scheme is not one": (
+        ".zenodo.json",
+        json.dumps({"related_identifiers": [{"relation": "isSupplementTo", "identifier": SWHID, "scheme": "url"}]}),
+        {},
+    ),
+    "a bare licence string before an entity is passed over": (
+        "croissant.json",
+        json.dumps({"@context": {}, "license": ["Apache-2.0", {"@id": "https://spdx.org/licenses/MIT"}]}),
+        {"license": "MIT"},
+    ),
+    "composer licence operators in any case": (
+        "composer.json",
+        '{"license": "MIT Or Apache-2.0"}',
+        {"license": "MIT OR Apache-2.0"},
+    ),
+    "codemeta 2.0 by its DOI context": (
+        "codemeta.json",
+        '{"@context": "https://doi.org/10.5063/schema/codemeta-2.0", "name": "x"}',
+        {"name": "x"},
+    ),
+}
+
+
+@pytest.mark.parametrize(("name", "text", "record"), RECORDS.values(), ids=RECORDS.keys())
+def test_read_doc_record(tmp_path: Path, name: str, text: str, record: dict[str, object]) -> None:
+    assert _read(tmp_path, name, text) == record
+
+
+def test_codemeta_rules_read_codemeta_only(tmp_path: Path) -> None:
+    """A Role under a CFF key named like CodeMeta's is not a CodeMeta Role, so no role-dangling."""
+    role = '  - {"@type": Role, "schema:author": "' + ADA_ORCID + '"}\n'
+    (tmp_path / "CITATION.cff").write_text(CFF + "contributor:\n" + role, encoding="utf-8")
+    assert read_doc(tmp_path, "CITATION.cff", load_mapping()).file_rules == ()
+
+
+# file name, text: the UnreadableError's (message, line, column)
+UNREADABLE = {
+    "TOML error at a position": ("pyproject.toml", "[x]\n[x]\n", ("Cannot declare ('x',) twice", 2, 3)),
+    "TOML error at the end": ("pyproject.toml", 'a = "', ("Unterminated string", None, None)),
+    "YAML problem": ("CITATION.cff", "a: [\n", ("expected the node content, but found '<stream end>'", 2, 1)),
+    "not a mapping": ("codemeta.json", "[]", ("the top level is not a mapping", None, None)),
+    "NaN": ("codemeta.json", '{"version": NaN}', ("NaN is not valid JSON", None, None)),
+    "nested too deeply": ("codemeta.json", "[" * 99_999 + "]" * 99_999, ("metadata is nested too deeply", None, None)),
+    "no @context": ("codemeta.json", '{"name": "x"}', ("has no @context, so it isn't CodeMeta", None, None)),
+    "another @context": (
+        "codemeta.json",
+        '{"@context": "https://schema.org"}',
+        ("@context 'https://schema.org' is not CodeMeta 2.0, 3.0, 3.1, 4.0", None, None),
+    ),
+    "no root data entity": (
+        "ro-crate-metadata.json",
+        '{"@graph": []}',
+        ("no root data entity (an @graph entry with @id ./), so citesync can't read it", None, None),
+    ),
+}
+
+
+@pytest.mark.parametrize(("name", "text", "expected"), UNREADABLE.values(), ids=UNREADABLE.keys())
+def test_unreadable_names_the_file_and_the_problem(
+    tmp_path: Path, name: str, text: str, expected: tuple[str, int | None, int | None]
+) -> None:
+    (tmp_path / name).write_text(text, encoding="utf-8")
+    with pytest.raises(UnreadableError) as raised:
+        read_doc(tmp_path, name, load_mapping())
+    assert (raised.value.path, raised.value.message, raised.value.line, raised.value.column) == (name, *expected)
+
+
+def test_parse_data_refuses_a_byte_order_mark_by_name() -> None:
+    with pytest.raises(UnreadableError) as raised:
+        parse_data("\ufeff{}", Path("codemeta.json"), "sub/codemeta.json")
+    assert raised.value.path == "sub/codemeta.json"
+
+
+def test_read_text_names_a_path_with_a_nul_byte() -> None:
+    with pytest.raises(UnreadableError) as raised:
+        read_text(Path("code\0meta.json"), "codemeta.json")
+    assert (raised.value.path, raised.value.message.startswith("cannot read: ")) == ("codemeta.json", True)
+
+
+def test_load_names_a_missing_distribution_file(tmp_path: Path) -> None:
+    with pytest.raises(UnreadableError) as raised:
+        load(tmp_path / "PKG-INFO", "PKG-INFO")
+    assert str(raised.value) == "PKG-INFO: cannot read: No such file or directory"
+
+
+@pytest.mark.parametrize(("name", "size", "too_big"), [("PKG-INFO", 1_000_000, False), ("PKG-INFO", 1_000_001, True)])
+def test_distribution_metadata_over_1_mb_is_refused(tmp_path: Path, name: str, size: int, *, too_big: bool) -> None:
+    head = "Metadata-Version: 2.1\nName: x\nVersion: 1.0\n\n"
+    (tmp_path / name).write_text(head + "d" * (size - len(head)), encoding="utf-8")
+    if too_big:
+        with pytest.raises(UnreadableError) as raised:
+            load(tmp_path / name, name)
+        assert str(raised.value) == f"{name}: use a metadata file smaller than 1 MB"
+    else:
+        assert load(tmp_path / name, name)["Name"] == "x"
+
+
+def test_a_large_manifest_is_not_size_checked(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text('{"name": "x", "description": "' + "d" * 1_000_001 + '"}', encoding="utf-8")
+    assert load(tmp_path / "package.json", "package.json")["name"] == "x"
+
+
+# files: the record of the member crate at crates/a/Cargo.toml
+CARGO_MEMBER = '[package]\nname = "a"\nversion.workspace = true\n'
+WORKSPACES = {
+    "workspace two levels up": ({"Cargo.toml": '[workspace.package]\nversion = "2.0.0"\n'}, {"version": "2.0.0"}),
+    "workspace one level up": ({"crates/Cargo.toml": '[workspace.package]\nversion = "2.0.0"\n'}, {"version": "2.0.0"}),
+    "workspace with no package table": ({"crates/Cargo.toml": "[workspace]\n"}, {}),
+    "nearest manifest is no workspace": ({"crates/Cargo.toml": '[package]\nname = "c"\n'}, {}),
+}
+
+
+@pytest.mark.parametrize(("files", "inherited"), WORKSPACES.values(), ids=WORKSPACES.keys())
+def test_cargo_member_inherits_from_its_workspace(
+    tmp_path: Path, files: dict[str, str], inherited: dict[str, str]
+) -> None:
+    for rel, text in {**files, "crates/a/Cargo.toml": CARGO_MEMBER}.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    assert read_doc(tmp_path, "crates/a/Cargo.toml", load_mapping()).record == {"name": "a", **inherited}
+
+
+def test_cargo_workspace_with_no_package_table_inherits_nothing(tmp_path: Path) -> None:
+    text = '[workspace]\n[package]\nname = "x"\nversion.workspace = true\n'
+    assert _read(tmp_path, "Cargo.toml", text) == {"name": "x"}
+
+
+def test_an_unreadable_workspace_is_named(tmp_path: Path) -> None:
+    (tmp_path / "Cargo.toml").write_text("[workspace\n", encoding="utf-8")
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / "Cargo.toml").write_text(CARGO_MEMBER, encoding="utf-8")
+    with pytest.raises(UnreadableError) as raised:
+        read_doc(tmp_path, "a/Cargo.toml", load_mapping())
+    assert raised.value.path == "Cargo.toml"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
+def test_a_workspace_outside_the_root_is_not_read(tmp_path: Path) -> None:
+    outside, root = tmp_path / "outside", tmp_path / "repo"
+    outside.mkdir()
+    (outside / "Cargo.toml").write_text('[workspace.package]\nversion = "6.6.6"\n', encoding="utf-8")
+    (root / "a").mkdir(parents=True)
+    (root / "Cargo.toml").symlink_to(outside / "Cargo.toml")
+    (root / "a" / "Cargo.toml").write_text(CARGO_MEMBER, encoding="utf-8")
+    assert read_doc(root, "a/Cargo.toml", load_mapping()).record == {"name": "a"}
+
+
+def test_locate_in_a_manifest_with_no_package_or_workspace() -> None:
+    assert locate("cargo", "version", {"dependencies": {}}, str(load_mapping()["cargo", "version"])) is None
+
+
+# format, entry: the Person read from it
+PEOPLE_CASES = {
+    "cff given names and a name": (
+        "cff-1.2.0",
+        {"given-names": "Ada", "name": "Lovelace Lab"},
+        Person("Ada", "Ada", None),
+        False,
+    ),
+    "cff malformed orcid kept to report": (
+        "cff-1.2.0",
+        {"given-names": "Ada", "family-names": "Lovelace", "orcid": "https://orcid.org/0000-0002-1825-009"},
+        Person("Ada Lovelace", "Ada", "Lovelace", "0000-0002-1825-009"),
+        False,
+    ),
+    "preferred citation particle": (
+        "cff-preferred",
+        {"given-names": "Simon", "name-particle": "van", "family-names": "Lierde"},
+        Person("Simon van Lierde", "Simon", "van Lierde"),
+        False,
+    ),
+    "preferred citation entity": ("cff-preferred", {"name": "ACME Lab"}, Person("ACME Lab", None, "ACME Lab"), True),
+    "codemeta name and given name": (
+        "codemeta",
+        {"name": "Ada Lovelace", "givenName": "Ada"},
+        Person("Ada", "Ada", None),
+        False,
+    ),
+    "codemeta name and family name": (
+        "codemeta",
+        {"name": "Ada Lovelace", "familyName": "Lovelace"},
+        Person("Lovelace", None, "Lovelace"),
+        False,
+    ),
+    "codemeta organization": (
+        "codemeta",
+        {"@type": "Organization", "name": "ACME Lab"},
+        Person("ACME Lab", None, "ACME Lab"),
+        True,
+    ),
+    "maven name with an email": (
+        "maven",
+        {"name": "Ada Lovelace <ada@example.org>"},
+        Person("Ada Lovelace <ada@example.org>"),
+        False,
+    ),
+    "datacite personal name split": (
+        "datacite",
+        {"nameType": "Personal", "name": "Lovelace, Ada"},
+        Person("Ada Lovelace", "Ada", "Lovelace"),
+        False,
+    ),
+    "datacite family name is kept as written": (
+        "datacite",
+        {"nameType": "Personal", "familyName": "Lovelace, Ada"},
+        Person("Lovelace, Ada", None, "Lovelace, Ada"),
+        False,
+    ),
+    "datacite personal name with no comma": (
+        "datacite",
+        {"nameType": "Personal", "name": "Lovelace"},
+        Person("Lovelace"),
+        False,
+    ),
+}
+
+
+@pytest.mark.parametrize(("fmt", "entry", "expected", "organization"), PEOPLE_CASES.values(), ids=PEOPLE_CASES.keys())
+def test_person(fmt: str, entry: dict[str, str], expected: Person, *, organization: bool) -> None:
+    mapping = load_mapping()
+    found = person(fmt, entry, str(mapping[fmt, "author"]), mapping, "author")
+    assert (found, found and found.organization) == (expected, organization)
+
+
+def test_an_unsupported_file_lists_the_supported_names() -> None:
+    with pytest.raises(CheckError) as raised:
+        format_of("docs/setup.cfg")
+    assert str(raised.value) == f"docs/setup.cfg: not one of {', '.join(FORMAT_OF)}"
