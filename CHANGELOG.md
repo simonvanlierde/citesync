@@ -11,6 +11,7 @@ To upgrade:
 
 ### Changed
 
+- The lint API warms CodeMeta 4.0 before it starts accepting requests. Lint skips a redundant Unicode scan for ASCII JSON without Unicode escapes and avoids walking scalar values twice.
 - New [design decisions](docs/decisions/index.md) appear in the documentation menu automatically.
 - The [roadmap](docs/roadmap.md) puts checks on built Python releases and a stable v1.0 interface first. Browser validation and interoperability checks are still being explored.
 - **Breaking:** Invalid values for `--source`, `--dataset-codemeta` and `--dataset-license` now exit 2. A valid source path whose file is missing and an invalid project config still exit 3 ([exit codes](docs/check.md#findings-and-exit-codes)).
@@ -22,6 +23,7 @@ To upgrade:
 
 ### Added
 
+- `just bench-api` and `just profile-api` measure the HTTP lint engine locally. The Python CI job saves benchmark results for comparison across commits.
 - An HTTP API runs `citesync lint` on any supported citation or package metadata file by URL or in the request body (with optional `?filename=` override) and answers with the JSON report, for catalogues that can't install citesync. It takes files up to 100 kB, does not cache lint reports, and supports conditional GET from browsers on any site ([lint over HTTP](docs/check.md#lint-over-http)).
 - The playground has a **Validate metadata** tab. Paste, open or drop any supported citation or package metadata file to see its `citesync lint` findings by severity, or enter an address and choose **Fetch** to have the citesync service download and lint it. Findings copy as text or download as a JSON Lines line, and `#validate=url:` links fill in the address ([playground guide](playground/README.md#check-a-metadata-file)).
 - `citesync lint` reads CodeMeta-like JSON-LD with an inline schema.org `@vocab` and no CodeMeta context, such as NASA HSSI records, as CodeMeta 4.0 instead of `unreadable`. It warns with [`context-not-codemeta`](docs/rules.md#context-not-codemeta), and with [`context-prefix-mismatch`](docs/rules.md#context-prefix-mismatch) where an inline context binds `codemeta` or `schema` to the wrong IRI or disables the prefix. A null context entry clears the earlier vocabulary and prefix definitions. A `foreign-term` message says when a key resolves under schema.org, and a JSON-LD `{"@value": ...}` is checked as its value.

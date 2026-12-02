@@ -11,6 +11,7 @@ import posixpath
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
+from functools import cache
 from http import HTTPStatus
 from importlib.resources import files
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
@@ -21,8 +22,7 @@ from citesync.formats import FORMAT_OF
 from citesync.lint import lint_text
 
 BASE = "/citesync/api/v1"
-# A lint costs about 0.06 ms of CPU a kB under CPython and more under Pyodide, against the Free
-# plan's 10 ms a request; the CLI has no such limit.
+# Limit input buffering. Record structure, not just byte size, drives lint CPU time.
 MAX_BYTES = 100_000
 MAX_SIZE = "100 kB"
 TOO_BIG = f"the record is larger than {MAX_SIZE}: run `citesync lint` on it locally"
@@ -243,11 +243,17 @@ def lint_reply(body: bytes, name: str, *, filename: str | None = None, if_none_m
     return _json_reply(report, "no-store", if_none_match)
 
 
+def warm_lint() -> None:
+    """Load common CodeMeta vocabularies and the typo matcher before the Worker snapshot."""
+    lint_reply(b'{"@context":"https://w3id.org/codemeta/3.0","name":"Example"}', POST_NAME)
+    lint_reply(b'{"@context":{"@vocab":"https://schema.org/"},"authors":[]}', POST_NAME)
+
+
 def _json_reply(body: str, cache_control: str, if_none_match: str | None) -> Reply:
     etag = f'"{hashlib.sha256(body.encode()).hexdigest()[:32]}"'
     tags = {tag.strip().removeprefix("W/") for tag in (if_none_match or "").split(",")}
     if etag in tags or "*" in tags:
-        # no-store: Workers Cache must not keep an empty 304 to answer later requests with.
+        # An empty 304 cannot answer a later unconditional request.
         return Reply(304, "", {"cache-control": "no-store", "etag": etag})
     return Reply(200, body, {"content-type": "application/json", "cache-control": cache_control, "etag": etag})
 
@@ -386,8 +392,12 @@ def openapi() -> str:
     )
 
 
-RULES_JSON = rules_report()
-OPENAPI_JSON = openapi()
+@cache
+def _static_report(*, rules: bool) -> str:
+    """Build descriptions on a cache miss, never when importing the lint handler."""
+    return rules_report() if rules else openapi()
+
+
 _READ_ONLY = {BASE, f"{BASE}/openapi.json", f"{BASE}/rules"}
 
 
@@ -427,9 +437,7 @@ async def _route(  # noqa: C901, PLR0911, PLR0912 - one return per route and ref
     if path in _READ_ONLY:
         if not reading:
             return problem(405, f"use GET for {path}", {"allow": "GET, HEAD, OPTIONS"})
-        return _json_reply(
-            RULES_JSON if path.endswith("/rules") else OPENAPI_JSON, _STATIC, headers.get("if-none-match")
-        )
+        return _json_reply(_static_report(rules=path.endswith("/rules")), _STATIC, headers.get("if-none-match"))
     if not reading and method != "POST":
         return problem(405, "use GET with ?url= or POST the record", {"allow": "GET, HEAD, POST, OPTIONS"})
     if not await allow():

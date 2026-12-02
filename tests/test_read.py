@@ -16,7 +16,9 @@ from citesync.formats import (
     _list_keys,
     _off_range,
     _read_term,
+    _term,
     _walk,
+    dangling_roles,
     format_of,
     given_family,
     load,
@@ -640,3 +642,66 @@ def test_off_range_checks_a_class_that_is_the_whole_vocabulary() -> None:
 )
 def test_given_family_takes_the_words_before_a_trailing_given_name(person: Person, parts: tuple) -> None:
     assert given_family(person) == parts
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "needs_scan", "invalid"),
+    [
+        ("codemeta.json", '{"name":"Example"}', False, False),
+        ("codemeta.json", '{"name":"Josiah é"}', True, False),
+        ("codemeta.json", r'{"name":"\ud83d\ude00"}', True, False),
+        ("codemeta.json", r'{"name":"\ud800"}', True, True),
+        ("codemeta.json", r'{"\udc00":"Example"}', True, True),
+        ("Cargo.toml", 'name = "Example"', False, False),
+    ],
+)
+def test_surrogate_scan_only_runs_when_needed(
+    name: str, text: str, monkeypatch: pytest.MonkeyPatch, *, needs_scan: bool, invalid: bool
+) -> None:
+
+    from citesync import formats  # noqa: PLC0415 - the parser is exercised directly here
+
+    checked = []
+    real_scan = formats._refuse_surrogates  # noqa: SLF001 - spy on the costly validation pass
+
+    def scan(value: object) -> None:
+        checked.append(value)
+        real_scan(value)
+
+    monkeypatch.setattr(formats, "_refuse_surrogates", scan)
+    if invalid:
+        with pytest.raises(formats.UnreadableError, match="invalid Unicode escape"):
+            formats.parse_data(text, Path(name), name)
+    else:
+        assert formats.parse_data(text, Path(name), name)
+    assert bool(checked) is needs_scan
+
+
+def test_off_range_does_not_unwrap_a_scalar_string(monkeypatch: pytest.MonkeyPatch) -> None:
+    from citesync import formats  # noqa: PLC0415 - spy on the object/list traversal
+
+    def unexpected_items(_value: object) -> None:
+        pytest.fail("a scalar string does not need unwrapping")
+
+    monkeypatch.setattr(formats, "_items", unexpected_items)
+    assert _off_range("Example", ("Person",), STUB, "3.0") == ("text-not-object", "text, CodeMeta 3.0 expects Person")
+
+
+def test_term_does_not_visit_a_leaf_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    from citesync import formats  # noqa: PLC0415 - spy on the recursive walk
+
+    def unexpected_walk(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("the term walk must not recurse into a scalar")
+
+    monkeypatch.setattr(formats, "_walk", unexpected_walk)
+    assert list(_term("name", "name", "Example", "", "3.0", STUB, frozenset(), foreign=False, schema=False)) == []
+
+
+def test_role_validation_does_not_decode_ids_when_there_are_no_roles(monkeypatch: pytest.MonkeyPatch) -> None:
+    from citesync import formats  # noqa: PLC0415 - spy on identifier decoding
+
+    def unexpected_decode(_value: object) -> None:
+        pytest.fail("identifiers are not needed without roles")
+
+    monkeypatch.setattr(formats, "codemeta_orcid", unexpected_decode)
+    assert dangling_roles({"author": [{"@type": "Person", "@id": "https://example.org/person"}]}) == ()

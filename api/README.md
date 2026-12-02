@@ -31,7 +31,7 @@ curl -s -H 'content-type: application/json' --data-binary @codemeta.json \
   https://simonvanlierde.com/citesync/api/v1/lint
 ```
 
-Records are limited to 100 kB because the Workers Free plan gives a request 10 ms of CPU, and a lint costs about 0.06 ms a kB under CPython and more under Pyodide. Lint larger records with the CLI.
+The API accepts records up to 100 kB. Send a record you already have with POST to skip the upstream fetch. Use the CLI for larger records or batches. Record structure as well as size affects CPU time.
 
 Lint reports use `Cache-Control: no-store`. The rules and OpenAPI description can be cached for one hour.
 GET responses have an `ETag`. Send `If-None-Match` to get 304 when the response is unchanged.
@@ -51,7 +51,15 @@ uvx --from workers-py@1.17.9 pywrangler sync   # citesync from this checkout int
 pnpm exec wrangler dev                          # http://localhost:8787/citesync/api/v1/
 ```
 
-Run `sync` again after changing citesync. `pywrangler dev` does both steps, but with the latest Wrangler. The logic in `src/lint_api.py` is tested under CPython by `tests/test_api.py` (`just py-test tests/test_api.py`); `src/entry.py` holds the Workers runtime glue.
+Run `sync --force` after changing citesync source without changing the Worker lockfile. `pywrangler dev` does both steps, but with the latest Wrangler. The logic in `src/lint_api.py` is tested under CPython by `tests/test_api.py` (`just py-test tests/test_api.py`); `src/entry.py` holds the Workers runtime glue.
+
+## Measure performance
+
+From the repository root, `just bench-api` prints JSON Lines with warm CPU p50 and p95 and separately measured peak Python allocations. It runs the same reply function as the Worker on small, catalogue-shaped and dense author records. It makes no HTTP requests. `just profile-api` writes a CPU profile to `profile/api.html`, and `just profile` includes it with the other profiles.
+
+The existing Python 3.14 CI job saves an `api-benchmark-3.14` artifact on ready PRs and pushes to main. Compare runs with the same Python version and runner, or run the two commits back-to-back locally. CI records measurements without failing on timing noise.
+
+For a deployed Worker, read `workersInvocationsAdaptive` for script `citesync-api` in [Cloudflare Analytics](https://developers.cloudflare.com/analytics/graphql-api/tutorials/querying-workers-metrics/). Record invocation count, CPU p50 and p95, startup CPU, and errors separately from wall time. Use [Worker Preview profiling](https://developers.cloudflare.com/changelog/post/2026-11-23-previews-profiling/) for runtime comparisons, with POST first to exclude upstream latency and GET as a separate check. Use the same records and compare findings and response status before comparing speed.
 
 ## Deploy
 
@@ -64,4 +72,4 @@ To deploy by hand, run `pnpm exec wrangler deploy` after `pywrangler sync`, with
 
 The `global_fetch_strictly_public` compatibility flag sends a fetch to `simonvanlierde.com` through the public path, Workers included, not straight to the origin. The Worker also refuses record URLs on its own route and `workers.dev` host, so it can't call itself.
 
-The Worker runs on the Workers Free plan: 10 ms of CPU a request and 100,000 requests a day. Module-level code, including a first lint, runs at deploy time and is kept in the memory snapshot, so a request pays only for its own lint.
+The Worker warms the common CodeMeta vocabularies and typo matcher in its deploy-time memory snapshot. The Free plan's 10 ms CPU limit is a useful performance target, not a guarantee for every accepted record.
