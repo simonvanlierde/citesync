@@ -421,7 +421,8 @@ def _add_cite_options(cite: _Parser) -> None:
 def main(argv: list[str] | None = None) -> int:
     """Run the command line and return its exit code."""
     global _JSON_ARGV  # noqa: PLW0603
-    _JSON_ARGV = _json_requested(sys.argv[1:] if argv is None else argv)
+    argv = sys.argv[1:] if argv is None else argv
+    _JSON_ARGV = _json_requested(argv)
     as_json = _JSON_ARGV
     args = None
     try:
@@ -680,13 +681,14 @@ def _report_unfilled(
             _print(f"{path!r}: leaving out {term}: {reason!r}", file=sys.stderr)
 
 
-def _parse(argv: list[str] | None) -> argparse.Namespace:
+def _parse(argv: list[str]) -> argparse.Namespace:
     """The parsed command line; with no command, the help on stderr and exit 2."""
     parser = _parser()
     args, unrecognized = parser.parse_known_args(argv)
     command = getattr(args, "command_parser", parser)
     if unrecognized:
-        command.error(f"unrecognized arguments: {' '.join(unrecognized)}")
+        target = command if argv[0] == args.command else parser
+        target.error(f"unrecognized arguments: {' '.join(unrecognized)}")
     if args.command is None:
         parser.print_help(sys.stderr)
         parser.exit(2)

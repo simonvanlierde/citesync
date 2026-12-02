@@ -262,6 +262,17 @@ def test_an_unknown_option_points_to_its_subcommand(*, as_json: bool) -> None:
         assert result.stderr.startswith(b"usage: citesync check ")
 
 
+@pytest.mark.parametrize("as_json", [False, True])
+def test_an_unknown_root_option_points_to_the_root_command(*, as_json: bool) -> None:
+    args = ["--unknown", "check", *(["--json"] if as_json else [])]
+    result = subprocess.run([*COMMAND, *args], capture_output=True, check=False, timeout=5)  # noqa: S603
+    assert result.returncode == 2
+    if as_json:
+        assert json.loads(result.stdout)["errors"][0]["help"] == "see `citesync --help`"
+    else:
+        assert result.stderr.startswith(b"usage: citesync [-h]")
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell redirection")
 def test_files_from_reports_stdin_closed_by_the_shell() -> None:
     result = subprocess.run(  # noqa: S603

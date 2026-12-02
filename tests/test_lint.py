@@ -781,6 +781,25 @@ def test_a_nul_byte_in_the_list_is_one_unreadable_path(
     assert out.count("unreadable") >= 2  # both bad paths reach the report, in every format
 
 
+@pytest.mark.parametrize("fmt", ["jsonl", "sarif"])
+def test_a_nul_path_with_dotdot_does_not_stop_lint(
+    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch, fmt: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    bad = "folder/../missing\0name/codemeta.json"
+    _write(tmp_path / "later.json", _codemeta(licence="MIT"))
+    monkeypatch.setattr("sys.stdin", _stdin(f"{bad}\nlater.json\n".encode()))
+    code, out, err = run("lint", "--format", fmt, "--files-from", "-")
+    assert (code, err) == (1, "")
+    if fmt == "jsonl":
+        first, second = map(json.loads, out.splitlines())
+        assert (first["file"], first["findings"][0]["rule"]) == (bad, "unreadable")
+        assert (second["file"], second["findings"][0]["rule"]) == ("later.json", "unknown-term")
+    else:
+        results = json.loads(out)["runs"][0]["results"]
+        assert {result["ruleId"] for result in results} == {"unreadable", "unknown-term"}
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows drops trailing spaces from file names")
 def test_files_from_splits_only_at_newlines(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch) -> None:
     """U+2028 and a name of spaces are file names, not separators or blank lines."""

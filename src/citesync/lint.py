@@ -45,6 +45,8 @@ def lint(
 def _key(path: str, cwd: str) -> str:
     """Match absolute and relative spellings without collapsing ``..`` across a symlink."""
     absolute = os.path.join(cwd, path)  # noqa: PTH118 - no per-file Path object for ordinary names
+    if "\0" in absolute:  # an invalid list entry still gets its own unreadable finding
+        return absolute
     if ".." not in absolute or ".." not in Path(absolute).parts:
         return os.path.normpath(absolute)
     # Resolve the directory, so `..` follows symlinks as the OS does, but keep a final symlink unresolved.
@@ -56,7 +58,7 @@ def scan_path(file: str, cwd: Path, top: Path, *, absolute_external: bool) -> st
     """Locate a scan artifact without replacing a symlink with its target."""
     try:
         path = Path(_key(file, str(cwd)))
-    except (OSError, ValueError):  # ValueError: a NUL byte in a --files-from line
+    except (OSError, ValueError):
         return file
     if path.is_relative_to(top):
         return path.relative_to(top).as_posix()
