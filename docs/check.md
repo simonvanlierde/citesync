@@ -52,6 +52,7 @@ Text findings use colour on a terminal unless an override applies. See [terminal
 | 3 | Could not run, for example because of a bad config, missing source file, failed write, conflicting edits to one file (`write`) or internal error. |
 | 130 | Interrupted with Ctrl-C. Files already moved into place by `write` stay written. |
 | 141 | The reader closed the output early, for example with `head`. There is no broken-pipe diagnostic. |
+| 143 | SIGTERM (non-Windows). Temporary files are cleaned up. Files already moved into place by `write` stay written. |
 
 For exit 2 or 3, text mode explains the error on stderr. In JSON mode, read the [error report](output.md#json) from stdout. If stdout fails, citesync reports the failure on stderr and the output may be incomplete.
 
@@ -71,7 +72,7 @@ find corpus -name 'record-*.json' | citesync lint --files-from -
 citesync lint corpus --format jsonl
 ```
 
-Directory searches use supported filenames, including `dataset.codemeta.json`. They skip generated exports, other filenames, hidden directories and `node_modules`. To lint dependencies, pass `node_modules` or a file inside it explicitly. Explicit files with unrecognized names read as CodeMeta. If a CodeMeta file uses a filename reserved for another format, lint a copy with a different name.
+Directory searches use supported filenames, including `dataset.codemeta.json`. They skip generated exports, other filenames, hidden directories, `node_modules` and directories with a `pyvenv.cfg` file. You can still lint individual files in those directories by naming them, or name `node_modules` to search it. Explicit files with unrecognized names read as CodeMeta. If a CodeMeta file uses a filename reserved for another format, lint a copy with a different name.
 
 Directory searches don’t follow symlinks. A walked symlink with a supported filename is `unreadable` unless you name it on the command line. In that case, lint reads its target at that operand, even if a directory walk reaches it first.
 
