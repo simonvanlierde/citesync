@@ -12,7 +12,7 @@ To upgrade:
 ### Changed
 
 - The [quickstart](docs/getting-started.md) now separates checking, previewing and applying changes. The playground’s copyable command only checks the repository.
-- `citesync lint` checks supported metadata files offline, without a source or config. It reports reader errors and import warnings alongside the existing CodeMeta rules ([lint guide](docs/check.md#lint-many-files)).
+- `citesync lint` checks supported metadata files offline, without a source or config. Directory searches skip `node_modules`, which you can still name explicitly ([lint guide](docs/check.md#lint-many-files)).
 
 ## [0.9.0] - 2026-12-02
 

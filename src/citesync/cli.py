@@ -253,7 +253,7 @@ def _parser() -> argparse.ArgumentParser:
         parents=[lint_format, colour],
         help="check metadata files on their own, with no source or config",
         description="Check each metadata file offline, with no source or config.\n"
-        "Directories are searched for supported metadata filenames, skipping hidden directories. "
+        "Directories are searched for supported metadata filenames, skipping hidden directories and node_modules. "
         "An explicitly named file with any other name is read as CodeMeta.",
         epilog=_LINT_EPILOG,
     )

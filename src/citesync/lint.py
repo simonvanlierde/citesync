@@ -16,8 +16,8 @@ _CODEMETA = Path("codemeta.json")
 def lint(args: Iterable[str]) -> Iterator[tuple[str, list[Finding]]]:
     """(file, findings) for each file in ``args`` and each known metadata filename under a directory there.
 
-    Hidden directories are skipped, and a path named twice is linted once. A directory that
-    can't be listed gives an ``unreadable`` finding of its own, so a corpus never looks clean by accident.
+    Directory walks skip hidden directories and ``node_modules``. A path named twice is linted once.
+    A directory that can't be listed gives an ``unreadable`` finding, so a corpus never looks clean by accident.
     """
     seen = set()
     for arg in args:
@@ -58,7 +58,7 @@ def _under(top: str) -> Iterator[tuple[str, str | None]]:
         if entry.name in _WALK_NAMES and not entry.is_dir(follow_symlinks=False):
             problem = "a symlink: name it before its directory to lint it" if entry.is_symlink() else None
             yield Path(entry.path).as_posix(), problem
-        elif not entry.name.startswith(".") and entry.is_dir(follow_symlinks=False):
+        elif entry.name != "node_modules" and not entry.name.startswith(".") and entry.is_dir(follow_symlinks=False):
             yield from _under(entry.path)
 
 

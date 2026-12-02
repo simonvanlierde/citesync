@@ -257,6 +257,28 @@ def test_lint_discovers_and_checks_a_mixed_batch(tmp_path: Path, run: "Run", mon
     assert (toml["line"], toml["column"]) == (1, 9)
 
 
+@pytest.mark.parametrize(
+    "paths",
+    [(), ("packages/app/node_modules",), ("packages/app/node_modules/lensgrind/package.json",)],
+    ids=["default-scan", "explicit-directory", "explicit-file"],
+)
+def test_lint_skips_dependency_directories_unless_named(
+    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch, paths: tuple[str, ...]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    dependency = Path("packages/app/node_modules/lensgrind/package.json")
+    dependency.parent.mkdir(parents=True)
+    _write(dependency, "{")
+    _write(Path("packages/app/package.json"), '{"name": "lensgrind-app"}')
+
+    code, out, err = run("lint", "--format", "jsonl", *paths)
+
+    expected = [(dependency.as_posix(), ["unreadable"])] if paths else [("packages/app/package.json", [])]
+    assert (code, err) == (int(bool(paths)), "")
+    lines = [json.loads(line) for line in out.splitlines()]
+    assert [(line["file"], [finding["rule"] for finding in line["findings"]]) for line in lines] == expected
+
+
 def test_lint_accepts_every_canonical_metadata_filename(
     tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch
 ) -> None:

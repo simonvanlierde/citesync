@@ -71,7 +71,7 @@ find corpus -name 'record-*.json' | citesync lint --files-from -
 citesync lint corpus --format jsonl
 ```
 
-Directory searches use supported filenames, including `dataset.codemeta.json`. They skip generated exports, other filenames and hidden directories. Explicit paths with unrecognized names read as CodeMeta. If a CodeMeta file uses a filename reserved for another format, lint a copy with a different name.
+Directory searches use supported filenames, including `dataset.codemeta.json`. They skip generated exports, other filenames, hidden directories and `node_modules`. To lint dependencies, pass `node_modules` or a file inside it explicitly. Explicit files with unrecognized names read as CodeMeta. If a CodeMeta file uses a filename reserved for another format, lint a copy with a different name.
 
 Directory searches don't follow symlinks. A walked symlink with a supported filename is `unreadable`. To lint its target, name the symlink on its own or before the directory that contains it. A path named twice is linted once.
 
