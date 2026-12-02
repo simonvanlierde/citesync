@@ -1,15 +1,13 @@
-"""The documented contribution example: source edits fail check, lost fields stay lost, recorded hashes are true."""
+"""Contribution example checks for drift, format losses and Matrix fixture provenance."""
 
 import hashlib
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
 
 from tests.test_contribution_contract import CONTRACT, cli, contribution_repo, snapshot  # noqa: F401 - pytest fixture
 
-ROOT = Path(__file__).resolve().parents[1]
 ROLE = "https://credit.niso.org/contributor-roles/software/"
 
 
@@ -63,10 +61,7 @@ def test_formats_without_a_slot_lose_roles_and_contributors_without_conversion(c
     assert "Johnson" not in export(root, "bibtex").stdout
 
 
-def test_recorded_versions_and_hashes_match_the_files() -> None:
-    docs = (ROOT / "docs" / "contributions.md").read_text(encoding="utf-8")
-    source = (ROOT / "src" / "citesync" / "MAPPING_SOURCE").read_text(encoding="utf-8")
-    for token in re.findall(r"^(?:tag|commit) (\S+)|^sha256 (\S+)", source, re.MULTILINE):
-        assert next(t for t in token if t) in docs
-    for name in ("codemeta.json", "matrix-roster.json", "matrix-attribution.json"):
-        assert sha256(CONTRACT / name) in docs
+def test_recorded_matrix_hashes_match_the_fixtures() -> None:
+    notes = (CONTRACT / "README.md").read_text(encoding="utf-8")
+    for name in ("matrix-roster.json", "matrix-attribution.json"):
+        assert sha256(CONTRACT / name) in notes

@@ -28,9 +28,9 @@
 </head>
 <body>
 <a class="skip" href="#workspace">Skip to citation files</a>
-<header><div class="header-inner"><h1><svg class="brand-mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect width="24" height="24" rx="3" fill="#0f5c43"/><path d="M9 6H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/><path d="M9.5 10h5M9.5 14h5" fill="none" stroke="#a5dbc0" stroke-width="2.1" stroke-linecap="round"/></svg>citesync</h1><p>Sync and generate software citation files.</p><nav class="site-nav" aria-label="Site"><a href="./" aria-current="page">Playground</a><a href="https://simonvanlierde.com/citesync/docs/">Documentation</a></nav></div></header>
+<header><div class="header-inner"><h1><svg class="brand-mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect width="24" height="24" rx="3" fill="#0f5c43"/><path d="M9 6H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/><path d="M9.5 10h5M9.5 14h5" fill="none" stroke="#a5dbc0" stroke-width="2.1" stroke-linecap="round"/></svg>citesync</h1><p>Generate software citation files.</p><nav class="site-nav" aria-label="Site"><a href="./" aria-current="page">Playground</a><a href="https://simonvanlierde.com/citesync/docs/">Documentation</a></nav></div></header>
 <div class="wrap">
-<p class="preview-note">Start with a metadata file or a few project details. Your citation files update automatically. The converter downloads from cdn.jsdelivr.net; your files are not uploaded.</p>
+<p class="preview-note">Paste a metadata file or enter project details. Your files stay in the browser.</p>
 <main id="workspace" tabindex="-1">
 <div class="workspace">
 <section aria-label="Your project">
@@ -56,7 +56,7 @@
 </section>
 <section aria-label="Generated citation files">
 <div class="workspace-heading"><h2 id="result-title" tabindex="-1">Your files</h2></div>
-<div id="empty-result"><h3>Preview your citation files</h3><p>Paste or open a metadata file, or enter your project details. You can also choose Try an example to see how it works.</p><p>Review the generated file here, then copy or download it.</p></div>
+<div id="empty-result"><p>Choose <strong>Try an example</strong> to see a preview.</p></div>
 <div class="panehead" id="output-choice" hidden><label for="output-file">Output file</label><select id="output-file"></select></div>
 <div class="output-toolbar">
 <div class="controls" id="exports" hidden><button type="button" class="primary" id="copy" disabled>Copy file</button><button type="button" id="download" disabled>Download file</button><button type="button" class="link" id="zip" disabled>All citation files (.zip)</button></div>
@@ -83,15 +83,12 @@
 </details>
 <section class="use" aria-labelledby="use-title">
 <h2 id="use-title">Use citesync in your repository</h2>
-<p>Keep citation files in sync as your project changes.</p>
 <div class="tabs" role="tablist" aria-label="Use citesync">
 <button type="button" role="tab" id="use-cli" aria-selected="true" aria-controls="snippet-cli">Command line</button>
 <button type="button" role="tab" id="use-hook" aria-selected="false" aria-controls="snippet-hook" tabindex="-1">Pre-commit</button>
 <button type="button" role="tab" id="use-ci" aria-selected="false" aria-controls="snippet-ci" tabindex="-1">CI</button>
 </div>
-<div role="tabpanel" id="snippet-cli" aria-labelledby="use-cli"><p>Run with <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a> from your repository. Review changes before committing.</p><div class="code-block"><button type="button" class="code-copy" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="1.5"/><path d="M16 8V3H3v13h5"/></svg></button><pre tabindex="0" aria-label="Shell commands">uvx citesync init    # create CITATION.cff if you do not have one
-uvx citesync write   # update the other citation files
-uvx citesync check   # check that the files agree</pre></div></div>
+<div role="tabpanel" id="snippet-cli" aria-labelledby="use-cli"><p>Run with <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a> from a repository with a <code>CITATION.cff</code>.</p><div class="code-block"><button type="button" class="code-copy" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="1.5"/><path d="M16 8V3H3v13h5"/></svg></button><pre tabindex="0" aria-label="Shell commands">uvx citesync check</pre></div></div>
 <div role="tabpanel" id="snippet-hook" aria-labelledby="use-hook" hidden><p>Add to <code>.pre-commit-config.yaml</code>, then run <code>prek install</code> or <code>pre-commit install</code>.</p><div class="code-block"><button type="button" class="code-copy" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="1.5"/><path d="M16 8V3H3v13h5"/></svg></button><pre tabindex="0" aria-label="Pre-commit configuration">repos:
   - repo: https://github.com/simonvanlierde/citesync
     rev: v0.9.0
@@ -102,10 +99,10 @@ uvx citesync check   # check that the files agree</pre></div></div>
   - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
   - run: uvx --from citesync==0.9.0 citesync check</pre></div></div>
 <span id="snippet-status" class="hint" role="status"></span>
-<a class="usage-docs" href="https://simonvanlierde.com/citesync/docs/">Setup and configuration</a>
+<a class="usage-docs" href="https://simonvanlierde.com/citesync/docs/getting-started/">Install, check and update your files</a>
 </section>
 </main>
-<footer aria-label="About citesync"><p>Your files are processed in this browser and are not uploaded or saved between visits. Loading the converter requires a network connection.</p><!-- footer --></footer>
+<footer aria-label="About citesync"><p>The converter needs a network connection to load. Your files are not uploaded or saved between visits.</p><!-- footer --></footer>
 <noscript>This playground needs JavaScript and WebAssembly. You can also run citesync from the command line.</noscript>
 </div>
 </body>

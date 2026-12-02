@@ -62,7 +62,10 @@ def secure_docs(site: Path, root: Path) -> None:
         if page.relative_to(site).as_posix() == "roadmap/index.html":
             for old, current in (
                 ("before-06", "current-release"),
-                ("after-06", "next"),
+                ("where-citesync-is-now-v080", "current-release"),
+                ("where-citesync-is-now-v090", "current-release"),
+                ("after-06", "path-to-v10"),
+                ("next", "path-to-v10"),
                 ("not-planned", "design-boundaries"),
             ):
                 heading = f'<h2 id="{current}">'

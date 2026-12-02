@@ -1,19 +1,17 @@
 # Keep software and dataset metadata separate
 
-A repository can contain software and data with different licences. Keep software metadata in `codemeta.json` and dataset metadata in a separate file. citesync can keep their shared release details in step without replacing the software licence.
+Use a separate CodeMeta file when your data has a different licence from your software. citesync can copy shared release fields and keep the two licences separate.
 
 ## Configure dataset CodeMeta
 
-Start with a `CITATION.cff` that describes the software. Review the dataset's rights before choosing a licence: a software licence does not grant permission to redistribute the data.
-
-Add these settings to `citesync.toml`, or the existing [configuration](config.md):
+Start with a `CITATION.cff` that describes the software. Add these settings to `citesync.toml` or your existing [configuration](config.md):
 
 ```toml
 dataset-codemeta = "dataset.codemeta.json"
 dataset-license = "CC-BY-4.0"
 ```
 
-`CC-BY-4.0` is an example. Replace it with the dataset's actual licence, expressed as an SPDX identifier, expression or licence URL. Do not choose a licence when its terms are unknown.
+Replace `CC-BY-4.0` with the dataset's actual licence. Use an SPDX identifier, expression or licence URL.
 
 Preview the changes:
 
@@ -27,9 +25,9 @@ The preview exits 1 when it would change files. Review its output, then write an
 citesync write && citesync check
 ```
 
-citesync creates the dataset file with `@type: https://schema.org/Dataset`. It takes shared fields from the software source and uses `dataset-license` for the dataset licence. Other citation files keep the software licence. The dataset path must be distinct from every software input and export.
+The resulting file declares `https://schema.org/Dataset`. Its path must differ from every software input and export.
 
-When only `dataset-license` is set, the dataset path defaults to `dataset.codemeta.json`. An existing file with that name is discovered automatically. When `dataset-license` is absent, the dataset uses the source licence; use an explicit setting whenever the rights differ.
+The default dataset path is `dataset.codemeta.json` when you set only `dataset-license`. An existing file with that name is discovered automatically. Without `dataset-license`, the dataset uses the source licence.
 
 This file derives shared release details from the source. If the dataset has its own title, authors, version or release date, maintain its metadata independently instead of overwriting it from the software record.
 
@@ -43,7 +41,7 @@ required-fields = { "dataset.codemeta.json" = ["name", "author", "license", "ver
 
 Use the configured dataset path if it differs from this example. Run `citesync check` again. A missing or empty normalized value reports `required-field-missing` and exits 1, even when the software source also lacks it.
 
-Requirements check completeness, not the truth of the metadata. They do not invent missing authors, licences, identifiers or dates. See [required fields](config.md#require-values-in-selected-files) for supported terms and limits.
+See [required fields](config.md#require-values-in-selected-files) for supported terms.
 
 ## Use the file with sourceledger
 
@@ -53,7 +51,7 @@ For an existing [sourceledger](https://github.com/simonvanlierde/sourceledger) p
 sourceledger release release/ --codemeta dataset.codemeta.json
 ```
 
-Choose a new output directory for each release. To check the generated metadata with citesync, include the existing files under `manifests`:
+Choose a new output directory for each release. To check generated files, list them under `manifests`:
 
 ```toml
 manifests = ["release/ro-crate-metadata.json", "release/croissant.json"]

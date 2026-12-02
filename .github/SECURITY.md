@@ -1,8 +1,5 @@
 # Security
 
-<!-- The advisories link below works only once Settings > Code security >
-     Private vulnerability reporting is on. `just repo-settings` turns it on. -->
-
 ## Report a vulnerability
 
 Report it privately, through
@@ -16,8 +13,8 @@ Please include:
 - Steps to reproduce it, or a proof of concept.
 - The impact you expect, and the release or commit you saw it in.
 
-I acknowledge a report within 14 days, then tell you whether I can reproduce it and when I
-expect a fix.
+I acknowledge reports within 14 days. Then I’ll tell you whether I can reproduce the
+problem and when I expect a fix.
 
 ## Fixes and disclosure
 
@@ -26,9 +23,6 @@ it, with a CVE where one applies, and credit you unless you'd rather not be name
 CHANGELOG entry for that release links the advisory.
 
 ## Scope
-
-<!-- Say what this project is and what it is not: a server, stored user data, a
-     published package. Keep the lists below in line with it. -->
 
 In scope:
 

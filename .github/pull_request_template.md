@@ -8,4 +8,4 @@ What this fixes or adds, and why, in a sentence or two.
 
 Tested: the command and its result, or the test that fails when the change is reverted.
 
-Not checked: what did not run and why, and any design choice, public API, numerics or security path that only a person can judge. "Nothing" is fine.
+Not checked: what did not run and why, and anything that still needs a reviewer’s judgment. "Nothing" is fine.
