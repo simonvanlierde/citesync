@@ -332,7 +332,10 @@ def _parser() -> _Parser:
         help="output format (default: text); jsonl prints one line per file as it goes",
     )
     check = "report disagreements with the source and missing configured required-fields"
-    command("check", parents=[report], help=check, description=f"{check.capitalize()}.", epilog=_CHECK_EPILOG)
+    check_ = command("check", parents=[report], help=check, description=f"{check.capitalize()}.", epilog=_CHECK_EPILOG)
+    check_.add_argument(
+        "--credit-review", type=Path, help="check citation files against an approved release credit JSON"
+    )
     lint_ = command(
         "lint",
         parents=[lint_format, colour],
@@ -554,7 +557,7 @@ def _run(args: argparse.Namespace) -> int:
     if getattr(args, "diff", False):
         return _write_diff(args.root, config, quiet=args.quiet)
     written, skipped, fixed = _write(args.root, config) if args.command == "write" else ({}, {}, None)
-    findings, files, unused = check(args.root, config)
+    findings, files, unused = check(args.root, config, credit_review=getattr(args, "credit_review", None))
     failed = any(f.severity == "error" for f in findings)
     if args.command == "check" and failed and args.format == "text" and not args.quiet:
         fixed = _fixable(args.root, config, findings)  # only a failing check pays for write's imports

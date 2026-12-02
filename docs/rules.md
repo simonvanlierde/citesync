@@ -222,6 +222,30 @@ Every selected file must hold each listed value, even if discovery excludes the 
 
 To fix: Set the verified value in the selected file, or remove the requirement if it does not apply.
 
+## credit-review-mismatch
+
+A citation file disagrees with the approved release credit record. Severity: error.
+
+With `check --credit-review`, the release version, author identities and order, and any listed contributors must match the approval. Moving an author to the contributor list or a contributor to the author list is an error.
+
+To fix: Check the approved review and correct the citation file. `write` does not use the review.
+
+## credit-review-incomplete
+
+A citation file leaves out an approved contributor or ORCID. Severity: warning.
+
+With `check --credit-review`, a contributor may be missing even in a format that supports them. An approved ORCID that is missing in the file falls back to an unambiguous name match.
+
+To fix: Copy the approved details into the file if this is where the project wants them recorded.
+
+## credit-review-unsupported
+
+The file format has no separate contributor list. Severity: info.
+
+With `check --credit-review`, this finding distinguishes an unsupported acknowledgement from a missing contributor in a format that supports contributors.
+
+To fix: Keep non-author contributors in a format that can record them. Do not add them as authors.
+
 ## export-stale
 
 A file listed under `exports` is missing or differs from what the source gives. Severity: error.

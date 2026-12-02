@@ -264,6 +264,28 @@ RULES = {
         " An unreadable file produces `unreadable` instead. A missing source or explicitly listed manifest stops"
         " discovery with exit 3. To copy an omitted value from the source, also select it under `fill-missing`.",
     ),
+    "credit-review-mismatch": Rule(
+        "error",
+        "A citation file disagrees with the approved release credit record.",
+        "Check the approved review and correct the citation file. `write` does not use the review.",
+        "With `check --credit-review`, the release version, author identities and order, and any listed"
+        " contributors must match the approval. Moving an author to the contributor list or a contributor"
+        " to the author list is an error.",
+    ),
+    "credit-review-incomplete": Rule(
+        "warning",
+        "A citation file leaves out an approved contributor or ORCID.",
+        "Copy the approved details into the file if this is where the project wants them recorded.",
+        "With `check --credit-review`, a contributor may be missing even in a format that supports them."
+        " An approved ORCID that is missing in the file falls back to an unambiguous name match.",
+    ),
+    "credit-review-unsupported": Rule(
+        "info",
+        "The file format has no separate contributor list.",
+        "Keep non-author contributors in a format that can record them. Do not add them as authors.",
+        "With `check --credit-review`, this finding distinguishes an unsupported acknowledgement"
+        " from a missing contributor in a format that supports contributors.",
+    ),
     "export-stale": Rule(
         "error",
         "A file listed under `exports` is missing or differs from what the source gives.",

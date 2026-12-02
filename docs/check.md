@@ -11,12 +11,37 @@ Use [`citesync lint`](#lint-many-files) to check metadata files without comparin
 | `--source pyproject.toml` | Compare against a different source. |
 | `--dataset-codemeta dataset.json` | Read a different dataset CodeMeta file. |
 | `--dataset-license CC-BY-4.0` | Compare datasets against a separate licence. |
+| `--credit-review review.json` | Compare selected software citation files with an approved release credit record. |
 | `--root path/to/repo` | Use an existing directory as the root. |
 | `--format json`, `github` or `sarif` | Produce a [machine-readable report](output.md). |
 | `--json` | Same as `--format json`. |
 | `-v` | Show skipped fields and manifests. |
 | `-q` | Show only errors in text output, without a summary. |
 | `--color always` or `never` | Override the default terminal detection. |
+
+## Check approved release credit
+
+Use a credit record that the project has already reviewed. The check does not decide authorship or write any changes from this record.
+
+```sh
+citesync check --credit-review review.json --json
+```
+
+The path is relative to the working directory, even with `--root`. The JSON uses this format:
+
+```json
+{
+  "schema_version": 1,
+  "release": "tidepool v1.2.3",
+  "version": "1.2.3",
+  "authors": [{"name": "Ada Example"}],
+  "acknowledged": [{"name": "Kim Example"}]
+}
+```
+
+Use a nonempty release label and version, and list authors in their approved order. Use an empty array if no contributors are acknowledged. A person can also have an `orcid` (bare or URL). Use each identity once across the two lists. An ORCID match still requires the name to agree.
+
+The review checks the software `CITATION.cff`, `codemeta.json` and `.zenodo.json` selected by the normal check. It requires at least one of those files and does not check live Zenodo records. Version, author order and unexpected or misclassified people are errors. An absent approved ORCID or contributor is a warning if the format can hold it. CFF has no contributor list, so it reports that limitation as info, visible with `--verbose` or `--json`. The review compares people, not role labels or contributor types.
 
 ## Which files it reads
 

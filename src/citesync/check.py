@@ -214,13 +214,17 @@ _NOT_RELEASED = {
 }
 
 
-def check(root: Path, config: Config) -> tuple[list[Finding], int, list[str]]:
+def check(root: Path, config: Config, *, credit_review: Path | None = None) -> tuple[list[Finding], int, list[str]]:
     """Every finding for the repo at ``root``, sorted, the number of files checked, and the unused ignore entries."""
     mapping = load_mapping()
     docs, read = read_docs(root, config, mapping)
     required, additional = required_findings(root, docs, config, mapping)
     extra = [*read, *required, *version_behind_tag(docs[0], git_tags(root))]
     ds_path = dataset_codemeta_path(root, config)
+    if credit_review is not None:
+        from citesync.credit_review import compare_credit_review  # noqa: PLC0415
+
+        extra.extend(compare_credit_review(credit_review, docs, ds_path))
     if config.exports:
         from citesync.export import stale  # noqa: PLC0415
 

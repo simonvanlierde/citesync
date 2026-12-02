@@ -300,7 +300,7 @@ def test_unknown_rule_is_a_usage_error(run: "Run") -> None:
 
 
 def test_ctrl_c_exits_130(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch) -> None:
-    def interrupt(*_: object) -> None:
+    def interrupt(*_: object, **_kwargs: object) -> None:
         raise KeyboardInterrupt
 
     monkeypatch.setattr("citesync.cli.check", interrupt)

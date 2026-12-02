@@ -385,7 +385,7 @@ def test_unreadable_source_leaves_the_rest_checked(tmp_path: Path, run: "Run") -
 
 
 def test_unexpected_error_is_exit_3(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch) -> None:
-    def boom(*_: object) -> None:
+    def boom(*_: object, **_kwargs: object) -> None:
         msg = "boom"
         raise RuntimeError(msg)
 
@@ -1015,6 +1015,7 @@ options:
 usage: citesync check [-h] [--root ROOT] [--source SOURCE] [--dataset-codemeta DATASET_CODEMETA]
                       [--dataset-license DATASET_LICENSE] [--json]
                       [--format {text,json,github,sarif}] [--color {auto,always,never}] [-v | -q]
+                      [--credit-review CREDIT_REVIEW]
 
 Report disagreements with the source and missing configured required-fields.
 
@@ -1035,6 +1036,8 @@ options:
                         environment variables)
   -v, --verbose         also print info: fields not compared, manifests left out
   -q, --quiet           print only errors, and no summary
+  --credit-review CREDIT_REVIEW
+                        check citation files against an approved release credit JSON
 
 """,
         ),
