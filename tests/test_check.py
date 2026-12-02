@@ -932,6 +932,7 @@ exit codes:
   3  citesync couldn't run: a bad config, a missing source file
   130  interrupted with Ctrl-C
   141  the reader closed the output early, as head -1 does
+  143  terminated by SIGTERM (non-Windows)
 
 examples:
   citesync check --json        one JSON report: findings, summary, errors

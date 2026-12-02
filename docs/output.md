@@ -30,12 +30,14 @@
 ```
 
 A finished run can contain error findings and still have an empty `errors`
-array. If citesync cannot finish (exit 2, 3 or 130), the report contains only
+array. If citesync cannot finish (exit 2 or 3), the error report contains only
 `schema_version`, `tool` and `errors`. Each error has a `message` and a
 `help` string or `null`. For a usage error, the last supported format option
 before a standalone `--` determines whether citesync prints JSON.
 
-If stdout fails or Ctrl-C interrupts the transfer, a report already started may be incomplete.
+Ctrl-C before output starts gives the same error report with the message
+`interrupted` and exit status 130 as seen by the shell. If stdout fails or
+Ctrl-C interrupts the transfer, a report already started may be incomplete.
 citesync does not append another JSON object. It reports the failure on stderr if available,
 except that a closed pipe exits quietly.
 
@@ -79,7 +81,8 @@ pass `-q`.
 ## JSON Lines
 
 `citesync lint --format jsonl` prints one object per file as it goes. Each
-object has `file` and `findings`. There is no summary object.
+object has `file` and `findings`. Validate each object against
+`#/$defs/jsonl_record` in the shipped schema. There is no summary object.
 With `--files-from -`, lint prints results while stdin is still open.
 It doesn't retain previous findings, but it remembers each path to avoid
 duplicates and sorts the entries in each directory it walks.
@@ -96,8 +99,8 @@ For other files, `lint` uses absolute `file:` URIs.
 citesync check --format sarif > citesync.sarif
 ```
 
-Exit 1 means check found errors but produced a report. Exit 2 or 3 means the
-command failed before it could produce the report. Upload a completed log
+Exit 1 means the command found errors but produced a report. Exit 2 or 3 means
+the report is missing or incomplete. Upload a completed log
 using the `sarif_file` input of `github/codeql-action/upload-sarif`.
 The job needs `security-events: write`. See the
 [Scorecard workflow](../.github/workflows/scorecard.yml) for an upload example.

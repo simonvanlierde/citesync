@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, unquote, urlsplit
 
 from citesync import codecs
+from citesync._text import UNSAFE
 from citesync.cite_evidence import json_object, openalex_work, work_id
 from citesync.errors import CheckError
 from citesync.formats import (
@@ -38,7 +39,6 @@ _ARXIV_PREFIX = re.compile(r"(?:https?://(?:www\.)?arxiv\.org/(?:abs|pdf)/|arxiv
 _REPO = re.compile(r"https?://(?:www\.)?github\.com/([A-Za-z0-9-]{1,39})/([A-Za-z0-9_.-]{1,100})/?", re.IGNORECASE)
 _SHA = re.compile(r"[0-9a-f]{40}")
 _ORCID = re.compile(r"[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X]")
-_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _ATOM = "{http://www.w3.org/2005/Atom}"
 _TYPES = {
     "Software": "software",
@@ -164,7 +164,7 @@ def _checked_orcid(person: Person) -> Person:
 
 
 def _safe_text(value: str) -> str:
-    return codecs.clean(_CONTROL.sub(" ", value))
+    return codecs.clean(UNSAFE.sub(" ", value))
 
 
 def _safe_person(value: Person) -> Person:
