@@ -10,6 +10,22 @@ function documentBox(locator) {
   });
 }
 
+test("names the converter download host", async ({ page }) => {
+  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.goto("/");
+  await expect(page.getByRole("contentinfo", { name: "About citesync" })).toContainText("cdn.jsdelivr.net");
+});
+
+test("empty preview applies to both entry tabs", async ({ page }) => {
+  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.goto("/");
+  const hint = page.locator("#empty-result");
+  await expect(hint).toContainText("Your citation files will appear here when you add project metadata.");
+  await page.getByRole("tab", { name: "Enter details" }).click();
+  await expect(hint).toBeVisible();
+  await expect(hint).toContainText("Your citation files will appear here when you add project metadata.");
+});
+
 test("format selection shows its chevron without image policy violations", async ({ page }) => {
   await page.addInitScript(() => {
     window.imagePolicyViolations = [];

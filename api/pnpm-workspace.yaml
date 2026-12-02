@@ -1,0 +1,9 @@
+# Its own workspace root, so the Worker's Wrangler is locked here and not installed with the playground.
+# esbuild and workerd ship their binaries as platform packages; their install scripts only check them.
+allowBuilds:
+  esbuild: false
+  workerd: false
+
+# Remove once this Miniflare pin no longer needs the GHSA-37g9-w4hg-h9qr fix.
+overrides:
+  "miniflare@5.20261117.0-beta>ws": 8.23.0

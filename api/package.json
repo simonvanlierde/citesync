@@ -1,0 +1,8 @@
+{
+  "name": "citesync-api",
+  "private": true,
+  "packageManager": "pnpm@12.23.0",
+  "devDependencies": {
+    "wrangler": "4.164.0"
+  }
+}
