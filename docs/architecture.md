@@ -1,6 +1,24 @@
 # Architecture
 
+Last reviewed: 2026-12-02
+
 ## How data moves
+
+```text
+Metadata files and manifests
+  |
+  v
+Format readers (mapping and codecs)
+  |
+  v
+Records keyed by CodeMeta terms
+  |-- check and lint --> CLI findings (text, JSON, SARIF)
+  |-- write -----------> updated metadata files
+  `-- export ----------> citations (BibTeX, CSL-JSON, APA, RIS, ...)
+       ^
+       |
+      cite (Crossref, OpenAlex, DataCite)
+```
 
 `check`, `write`, `export` and `lint` share format readers. The readers parse files as
 data and return records keyed by CodeMeta terms. The pinned codemeta-drift mapping

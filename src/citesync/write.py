@@ -222,8 +222,8 @@ def init(
     With ``dry_run``, nothing is written.
 
     Returns:
-        Its text, the reason for each term left out, each one-string author name split on its
-        last space with the given and family names it became, and a note on each manifest it skipped.
+        Its text, the reason for each term left out, each author name to review with the given
+        and family names it became, and a note on each manifest it skipped.
 
     Raises:
         CheckError: when CITATION.cff exists, a file can't be read, or no file gives a title or authors.
@@ -238,7 +238,7 @@ def init(
         _replace(root, {"CITATION.cff": text})
     splits = []
     for p in source.record["author"]:  # merged makes sure there is one
-        given, family = given_family(p)
+        given, family = _writable_name(p)
         # one word is listed too: it may be an unspaced CJK name ("华罗庚") the string can't split
         if p.family is None and not p.organization and family:
             splits.append((str(p.name), given or "", family))
@@ -505,7 +505,8 @@ def _rewrite(
         out = io.StringIO()
         yaml.dump(data, out)
         head = re.match(r"(?:[ \t]*(?:#.*)?\n)*(?=---)", text)  # ruamel drops the comments above a ---
-        return (head[0] if head else "") + out.getvalue(), skipped
+        end = re.search(r"^\.\.\.(?:[ \t]+(?:#[^\n]*)?)?$", text, re.MULTILINE)
+        return (head[0] if head else "") + out.getvalue() + (text[end.start() :] if end else ""), skipped
     if doc.path.endswith(".toml"):
         data = tomlkit.parse(text)
         skipped = apply(data)
@@ -857,21 +858,13 @@ def _cff_license_field(path: str, value: str) -> str:
     return spdx_key
 
 
-def _ungrouped(item: str) -> str:
-    """``item`` without the expression's grouping parentheses, keeping balanced ones inside a URL."""
-    item = item.strip().lstrip("(").strip()
-    while item.endswith(")") and item.count(")") > item.count("("):
-        item = item[:-1].strip()
-    return item
-
-
 def _license(fmt: str, spdx: str, old: Any) -> Any:  # noqa: ANN401
     """CFF and codemeta write ``A OR B`` as a list, codemeta as SPDX URLs where the file does.
 
     Raises:
         CannotWrite: for any compound expression in Zenodo, and ``AND`` or ``WITH`` in CFF and codemeta.
     """
-    operators = set(spdx.split()) & {"AND", "OR", "WITH"}
+    operators = set(spdx.upper().split()) & {"AND", "OR", "WITH"}
     if fmt == "zenodo":
         if (
             operators
@@ -892,11 +885,11 @@ def _license(fmt: str, spdx: str, old: Any) -> Any:  # noqa: ANN401
     first = old[0] if isinstance(old, list) and old else old
     form = "spdx-url" if isinstance(first, str) and first.startswith("http") else "spdx"
     ids = []
-    for item in spdx.split(" OR "):
-        value = _ungrouped(item)
+    choices = codecs.license_choices(spdx)
+    for value in choices:
         is_url = value.lower().startswith(("http://", "https://", "ftp://", "sftp://"))
         proprietary = value.casefold() == "proprietary"
-        if fmt == "cff-1.2.0" and (proprietary or (is_url and " OR " in spdx)):
+        if fmt == "cff-1.2.0" and (proprietary or (is_url and len(choices) > 1)):
             msg = "cff-1.2.0 needs a specific licence"
             raise CannotWrite(msg)
         ids.append(
@@ -1047,12 +1040,23 @@ def _match(decoded: list[Person | None], used: set[int], p: Person) -> int | Non
     return next(by_name, next(by_orcid, None))
 
 
+def _writable_name(p: Person) -> tuple[str | None, str]:
+    """Keep the whole name when a partial name does not identify a split."""
+    given, family = given_family(p)
+    if not (given and family) and p.name and codecs.name_key(p.name) != codecs.name_key(given or family):
+        return None, p.name
+    return given, family
+
+
 def _fields(fmt: str, p: Person, path: str, mapping: Mapping, term: str) -> dict[str, str]:
     """A person's name and ORCID under the keys ``fmt`` keeps them in."""
     gkey, fkey, okey = (relative(at, path) if (at := mapping[fmt, t]) else None for t in person_terms(term))
-    given, family = given_family(p)
+    given, family = _writable_name(p)
     if gkey == fkey:
-        fields = {gkey: codecs.zenodo_name_encode(given, family) if fmt == "zenodo" else p.name}
+        fields = {gkey: codecs.zenodo_name_encode(given, family) if fmt == "zenodo" and family else p.name}
+    elif fmt == "codemeta" and p.name and bool(p.given) != bool(p.family):
+        nkey = relative(str(mapping[fmt, f"{term}.name"]), path)
+        fields = {gkey: p.given, fkey: p.family, nkey: p.name if p.name != (p.given or p.family) else None}
     else:
         fields = {gkey: given, fkey: family}
     if okey and p.orcid:
@@ -1077,10 +1081,6 @@ def _new_person(
         fields["type"] = zenodo_contributor_type
     if fmt in {"cargo", "typst", "quarto"} or (fmt == "npm" and not isinstance(like, dict)):
         return p.name or ""
-    if fmt == "pep621":
-        table = tomlkit.inline_table()
-        table.update(fields)
-        return table
     if p.organization and fmt in {"codemeta", "cff-1.2.0"}:
         return {"@type": "Organization", "name": p.name} if fmt == "codemeta" else CommentedMap(name=p.name)
     if fmt == "codemeta":
@@ -1097,6 +1097,8 @@ def _rename(fmt: str, element: Any, p: Person, path: str, mapping: Mapping, term
         element["name"] = p.name
         return
     keys = {relative(str(mapping[fmt, t]), path) for t in person_terms(term)[:2]}
+    if fmt == "codemeta":
+        keys.add(relative(str(mapping[fmt, f"{term}.name"]), path))
     if fmt == "cff-1.2.0" and cff_person(element).get("family-names") == fields.get("family-names"):
         keys.discard("family-names")  # only the given name changed: the particle and suffix stay as they are
     elif fmt == "cff-1.2.0":
@@ -1104,7 +1106,7 @@ def _rename(fmt: str, element: Any, p: Person, path: str, mapping: Mapping, term
             element.pop(key, None)  # folded into family-names by now
     for key in keys:
         if key in fields:
-            element[key] = _styled(fields[key], element.get(key))
+            element[key] = fields[key]
         else:
             element.pop(key, None)
 

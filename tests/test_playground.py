@@ -433,3 +433,33 @@ def test_a_row_that_is_not_a_plain_key_path_stops_the_plugin_templates(monkeypat
         monkeypatch.setattr(playground_exports, "load_mapping", lambda patched=patched: patched)
         with pytest.raises(CheckError, match=match):
             playground_exports.package_templates({"name": "lensgrind"})
+
+
+@pytest.mark.parametrize(
+    "person",
+    [{"givenName": "Ada"}, {"name": "Ada Lovelace", "givenName": "A."}, {"name": "Ada Lovelace", "familyName": "L."}],
+    ids=["given-only", "unmatched-given", "unmatched-family"],
+)
+def test_editing_a_title_keeps_a_partial_author(person: dict[str, str]) -> None:
+    author = {"@type": "Person", **person}
+    source = {"@context": "https://w3id.org/codemeta/3.0", "name": "Demo", "author": [author]}
+    details = generate({"filename": "codemeta.json", "text": json.dumps(source), "edit": True})["details"]
+    details["title"] = "Updated demo"
+    draft = json.loads(generate({"details": details, "draft": True})["draft"])
+    assert draft["author"] == [author]
+
+
+def test_name_review_changes_only_the_author_with_a_proposed_split() -> None:
+    name = "Hua Luogeng"
+    text = json.dumps(
+        {
+            "@context": "https://w3id.org/codemeta/3.0",
+            "name": "Demo",
+            "author": [{"name": name, "givenName": name}, {"name": name, "givenName": "Luogeng"}],
+        }
+    )
+    result = generate({"text": text, "names": [{"given": "L.", "family": "Hua"}]})
+    assert result["review"] == [{"original": name, "given": "Luogeng", "family": "Hua"}]
+    cff = result["files"]["CITATION.cff"]
+    assert "- given-names: Hua Luogeng" in cff
+    assert "- given-names: L.\n    family-names: Hua" in cff
