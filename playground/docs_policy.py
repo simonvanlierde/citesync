@@ -50,13 +50,13 @@ def script_hashes(html: str) -> set[str]:
 
 def secure_docs(site: Path, root: Path) -> None:
     """Put the CSP before executable resources and keep playground links site-relative."""
-    metadata = tomllib.loads((root / "pyproject.toml").read_text())["project"]
-    footer = (root / "playground/footer.html").read_text().replace("{version}", metadata["version"])
-    pinned = set((root / "playground/docs-script-hashes.txt").read_text().splitlines())
+    metadata = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    footer = (root / "playground/footer.html").read_text(encoding="utf-8").replace("{version}", metadata["version"])
+    pinned = set((root / "playground/docs-script-hashes.txt").read_text(encoding="utf-8").splitlines())
     observed: set[str] = set()
     for page in site.rglob("*.html"):
         prefix = Path(relpath(site.parent, page.parent)).as_posix() + "/"
-        html = page.read_text().replace("CITESYNC_COLOPHON", footer)
+        html = page.read_text(encoding="utf-8").replace("CITESYNC_COLOPHON", footer)
         html = LINK.sub(r"\g<1>" + prefix, html)
         html = html.replace(' style="text-align: right;"', ' class="align-right"')
         if page.relative_to(site).as_posix() == "roadmap/index.html":
@@ -93,7 +93,7 @@ def secure_docs(site: Path, root: Path) -> None:
             raise ValueError(msg)
         tag = f'<meta http-equiv="Content-Security-Policy" content="{policy}">'
         html = html.replace(CHARSET, f"{CHARSET}\n      {tag}", 1)
-        page.write_text(html)
+        page.write_text(html, encoding="utf-8")
     if pinned != observed:
         msg = (
             f"Review changes to docs scripts. New hashes: {sorted(observed - pinned)}. "

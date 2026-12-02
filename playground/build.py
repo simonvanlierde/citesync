@@ -28,8 +28,8 @@ def main() -> None:
     for old in WHEELS.glob("*.whl"):
         old.unlink()
     subprocess.run(["uv", "build", "--wheel", "--out-dir", str(WHEELS)], cwd=ROOT, check=True)  # noqa: S603, S607
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-    locked = {p["name"]: p for p in tomllib.loads((ROOT / "uv.lock").read_text())["package"]}
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    locked = {p["name"]: p for p in tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))["package"]}
     environment: dict[str, str] = {key: str(value) for key, value in default_environment().items()} | {
         "python_version": "3.14",
         "python_full_version": "3.14.0",
@@ -65,11 +65,11 @@ def main() -> None:
             {"name": p.name, "sha256": hashlib.sha256(p.read_bytes()).hexdigest()} for p in sorted(WHEELS.glob("*.whl"))
         ],
     }
-    (OUTPUT / "runtime.json").write_text(json.dumps(manifest) + "\n")
+    (OUTPUT / "runtime.json").write_text(json.dumps(manifest) + "\n", encoding="utf-8")
     package = ROOT / "src" / "citesync"
     pin = source_pin()
-    mapping = json.loads((package / "mapping-local.json").read_text())
-    (OUTPUT / "lookup.json").write_text(json.dumps({"rows": mapping["rows"], **pin}) + "\n")
+    mapping = json.loads((package / "mapping-local.json").read_text(encoding="utf-8"))
+    (OUTPUT / "lookup.json").write_text(json.dumps({"rows": mapping["rows"], **pin}) + "\n", encoding="utf-8")
     _site(manifest)
     build_docs()
 
@@ -112,14 +112,18 @@ def _site(manifest: dict[str, object]) -> None:
         (target / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(OUTPUT / name, target / name)
     shutil.copytree(WHEELS, target / "wheels")
-    html = (OUTPUT / "index.html").read_text().replace("<!-- footer -->", _footer("./", str(manifest["version"])))
+    html = (
+        (OUTPUT / "index.html")
+        .read_text(encoding="utf-8")
+        .replace("<!-- footer -->", _footer("./", str(manifest["version"])))
+    )
     for name in ("theme.mjs", "fonts/plex-sans-latin.woff2", "fonts/plex.css", "style.css", "main.mjs"):
         html = html.replace(f'"{name}"', f'"{folder}/{name}"')
     html = html.replace('href="https://simonvanlierde.com/citesync/docs/', 'href="docs/')
     # Platforms cache a link preview by image URL, so the card URL carries the PNG's hash.
     card = hashlib.sha256((OUTPUT / "og.png").read_bytes()).hexdigest()[:8]
     html = html.replace('/og.png"', f'/og.png?v={card}"')
-    (site / "index.html").write_text(html)
+    (site / "index.html").write_text(html, encoding="utf-8")
     for name in ("favicon.svg", "logo.svg", "og.png"):
         shutil.copyfile(OUTPUT / name, site / name)
 
@@ -127,7 +131,7 @@ def _site(manifest: dict[str, object]) -> None:
 def _footer(prefix: str, version: str) -> str:
     return (
         (OUTPUT / "footer.html")
-        .read_text()
+        .read_text(encoding="utf-8")
         .replace("https://simonvanlierde.com/citesync/", prefix)
         .replace("{version}", escape(version))
     )
