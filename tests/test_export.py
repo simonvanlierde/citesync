@@ -1016,3 +1016,19 @@ def test_jsonld_retains_the_parts_the_source_actually_gives() -> None:
     text, _ = render("jsonld", {"name": "Demo", "author": (partial,), "contributor": (partial,)})
     data = json.loads(text)
     assert data["author"] == data["contributor"] == [{"@type": "Person", "name": "Hua Luogeng", "givenName": "Luogeng"}]
+
+
+@pytest.mark.parametrize(
+    ("fmt", "author"),
+    [
+        ("apa", "The Rust Project Developers. (n.d.)."),
+        ("bibtex", "author = {{The Rust Project Developers}},"),
+        ("ris", "AU  - The Rust Project Developers"),
+    ],
+)
+def test_export_keeps_a_group_author_whole(fmt: str, author: str, tmp_path: Path, run: "Run") -> None:
+    """A one-string author that reads as a group is not split into a given and family name."""
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "x"\nversion = "1.0.0"\nauthors = ["The Rust Project Developers"]\n', encoding="utf-8"
+    )
+    assert author in run("export", "--format", fmt, "--root", str(tmp_path), "--source", "Cargo.toml")[1]

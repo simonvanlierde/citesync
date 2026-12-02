@@ -301,6 +301,23 @@ def _comma_name(text: str) -> tuple[str, str] | None:
     return None
 
 
+# The last word of a group such as "Google Brain" or "CMS Experiment". "AI" matches only in capitals,
+# so the family name Ai still splits. A group with none of these words, such as "Hugging Face", still splits, and
+# no source can tell: arXiv's DataCite records call some groups Personal with a family name alone.
+_GROUP_WORDS = {
+    "alliance", "association", "brain", "center", "centre", "collaboration", "committee", "community", "consortium",
+    "contributors", "council", "developers", "experiment", "foundation", "group", "inc", "inc.", "initiative",
+    "institute", "lab", "laboratory", "labs", "llc", "ltd", "ltd.", "network", "observatory", "project",
+    "research", "society", "survey", "team", "university",
+}  # fmt: skip
+
+
+def is_group_name(name: str) -> bool:
+    """Whether a one-string name reads as a group ("The Rust Project Developers"), which is never split."""
+    words = name.split()
+    return bool(words) and (words[-1].casefold() in _GROUP_WORDS or words[-1] == "AI")
+
+
 def split_name(name: str | None) -> tuple[str, str]:
     """The given and family names of a one-string name, given first; given is empty for one word.
 

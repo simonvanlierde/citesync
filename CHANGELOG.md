@@ -26,7 +26,7 @@ To upgrade:
 
 - `write` no longer crashes with "Unsupported insert value type: InlineTable" when `pyproject.toml` lists authors as `[[project.authors]]` tables. It renames and adds authors there as tables ([write](docs/write.md)).
 - A CodeMeta person whose `name` ends with their `givenName` ("Hua Luogeng" with given name "Luogeng") keeps their given name in CFF. If the known part does not match the full name, CFF keeps the full name rather than shortening it. CodeMeta and schema.org JSON-LD exports preserve partial names ([init](docs/init.md)).
-- Citation exports (APA, BibTeX, CSL-JSON, RIS, EndNote, DataCite) split an author kept as one string, such as a Cargo or npm author, as `init` splits it for CITATION.cff. APA now prints `Lovelace, A.`, not `Ada Lovelace` ([export](docs/export.md)).
+- Citation exports (APA, BibTeX, CSL-JSON, RIS, EndNote, DataCite) split an author kept as one string, such as a Cargo or npm author, as `init` splits it for CITATION.cff. APA now prints `Lovelace, A.`, not `Ada Lovelace`. A group such as "The Rust Project Developers" stays whole ([export](docs/export.md)).
 - Licence expressions joined only by `OR` compare in any order regardless of the case or spacing of `OR`. For example, `MIT OR Apache-2.0` and a CFF list `[Apache-2.0, MIT]` agree.
 - `ssh://git@host:2222/owner/repo` reads as `https://host/owner/repo`, without the port. This also works for bracketed IPv6 hosts.
 - `write` keeps a CITATION.cff's closing `...` marker and any comments that follow it.

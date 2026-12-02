@@ -178,24 +178,13 @@ def _safe_person(value: Person) -> Person:
     )
 
 
-# The last word of a two-word group such as "Google Brain" or "CMS Experiment". "AI" matches only in capitals,
-# so the family name Ai still splits. A group with none of these words, such as "Hugging Face", still splits, and
-# no source can tell: arXiv's DataCite records call some groups Personal with a family name alone.
-_GROUP_WORDS = {
-    "alliance", "association", "brain", "center", "centre", "collaboration", "committee", "community", "consortium",
-    "contributors", "council", "developers", "experiment", "foundation", "group", "inc", "inc.", "initiative",
-    "institute", "lab", "laboratory", "labs", "llc", "ltd", "ltd.", "network", "observatory", "project",
-    "research", "society", "survey", "team", "university",
-}  # fmt: skip
-
-
 def _given_family(p: Person, structured: dict[str, Person] | None = None) -> Person:
     """Split an arXiv author, which arrives as one string, by its ``structured`` DataCite name.
 
     With none, only a two-word name is split; longer names and groups stay whole.
     """
     words = (p.name or "").split()
-    if p.family or p.organization or (words and (words[-1].casefold() in _GROUP_WORDS or words[-1] == "AI")):
+    if p.family or p.organization or codecs.is_group_name(p.name or ""):
         return p
     if found := (structured or {}).get(codecs.name_key(p.name or "")):
         return replace(p, given=found.given, family=found.family)

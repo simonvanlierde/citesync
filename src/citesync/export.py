@@ -14,6 +14,7 @@ from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from citesync import codecs
 from citesync.check import Finding
 from citesync.config import Config
 from citesync.errors import CheckError
@@ -97,7 +98,7 @@ def _split(p: Person) -> Person:
     Citation styles print the family name first (APA's "Lovelace, A."), so a Cargo or npm author needs it.
     `cite` passes ``split=False`` to :func:`render`: it splits names itself and keeps whole the ones it can't.
     """
-    if p.organization or p.family or not p.name:
+    if p.organization or p.family or not p.name or codecs.is_group_name(p.name):
         return p
     given, family = given_family(p)
     return replace(p, given=given, family=family or None)
