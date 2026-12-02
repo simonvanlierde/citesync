@@ -79,7 +79,13 @@ uv tool install prek   # once per machine
 prek install           # git hooks
 ```
 
-Run `just check` before submitting a change. `just` lists the other tasks.
+Run the checks before submitting a change.
+
+```sh
+just check
+```
+
+`just` lists the other tasks.
 See [Contributing](.github/CONTRIBUTING.md) and [release verification](https://simonvanlierde.com/citesync/docs/getting-started/#verify-a-release-download).
 
 ## Licence
