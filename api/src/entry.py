@@ -6,7 +6,7 @@ pays only for its own lint. Nothing here logs: URLs and records stay out of the 
 
 import lint_api
 from js import AbortSignal, Object, fetch  # ty: ignore[import-not-found]
-from lint_api import ACCEPT, MAX_BYTES, TIMEOUT_SECONDS, USER_AGENT, Upstream, UpstreamError
+from lint_api import ACCEPT, MAX_BYTES, TIMEOUT_SECONDS, USER_AGENT, Upstream, UpstreamError, rate_key, wants_body
 from pyodide.ffi import JsException, to_js  # ty: ignore[import-not-found]
 from workers import Response, WorkerEntrypoint  # ty: ignore[import-not-found]
 
@@ -49,15 +49,17 @@ def _fetcher(signal: object) -> lint_api.FetchOne:
                     }
                 ),
             )
+            content_type = got.headers.get("content-type") or ""
             length = got.headers.get("content-length") or ""
             too_big = length.isdigit() and int(length) > MAX_BYTES
-            if too_big or got.status in {301, 302, 303, 307, 308}:
+            # A redirect, an error page or HTML is refused on its status and type alone.
+            if too_big or not wants_body(got.status, content_type):
                 if got.body:
                     await got.body.cancel()
                 body = None if too_big else b""
             else:
                 body = await _read(got.body)
-            return Upstream(got.status, got.headers.get("location"), got.headers.get("content-type") or "", body)
+            return Upstream(got.status, got.headers.get("location"), content_type, body)
         except JsException as err:
             raise UpstreamError(timeout=err.name == "TimeoutError") from None
 
@@ -73,7 +75,7 @@ class Default(WorkerEntrypoint):
         headers = {k.lower(): v for k, v in request.headers.items()}  # ty: ignore[missing-attribute]
 
         async def allow() -> bool:
-            key = headers.get("cf-connecting-ip", "unknown")
+            key = rate_key(headers.get("cf-connecting-ip", "unknown"))
             outcome = await self.env.LINT_LIMITER.limit(_js({"key": key}))
             return bool(outcome.success)
 

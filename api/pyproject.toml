@@ -9,6 +9,8 @@ dependencies = ["citesync"]
 
 [tool.uv]
 exclude-newer = "1 week"
+# Pyodide's index lists ruamel-yaml with no upload date, which the week's wait would refuse.
+exclude-newer-package = { ruamel-yaml = false }
 package = false
 
 # The Worker runs the citesync of the same commit, so a deploy never lags the code.

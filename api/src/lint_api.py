@@ -7,22 +7,29 @@ tests run this module under CPython with fakes.
 import hashlib
 import ipaddress
 import json
+import posixpath
 import re
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from http import HTTPStatus
 from importlib.resources import files
-from urllib.parse import parse_qs, urljoin, urlsplit
+from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
 from citesync.check import Finding
 from citesync.cli import _version, json_report, rules_report
 from citesync.lint import lint_text
 
 BASE = "/citesync/api/v1"
-MAX_BYTES = 1_000_000  # the size citesync's own readers refuse above
+# A lint costs about 0.06 ms of CPU a kB under CPython and more under Pyodide, against the Free
+# plan's 10 ms a request; the CLI has no such limit.
+MAX_BYTES = 100_000
+MAX_SIZE = "100 kB"
+TOO_BIG = f"the record is larger than {MAX_SIZE}: run `citesync lint` on it locally"
 MAX_REDIRECTS = 3
 TIMEOUT_SECONDS = 10
 REPO = "https://github.com/simonvanlierde/citesync"
+SITE = "simonvanlierde.com"  # the zone the Worker's route is on
+WORKER = "citesync-api"  # the Worker's name in wrangler.jsonc, the first label of its workers.dev host
 USER_AGENT = f"citesync-api/{_version()} (+{REPO})"
 ACCEPT = "application/ld+json, application/json;q=0.9, text/plain;q=0.5"
 POST_NAME = "codemeta.json"
@@ -32,6 +39,20 @@ _REDIRECTS = {301, 302, 303, 307, 308}
 # WHATWG URL parsing, which fetch() uses, reads a host whose last label is a number as IPv4: 2130706433, 0x7f.1.
 _NUMERIC_LABEL = re.compile(r"(0x[0-9a-f]*|[0-9]+)", re.IGNORECASE)
 _LOCAL_SUFFIXES = (".localhost", ".local", ".internal", ".home.arpa")
+# Only hosts that urlsplit and WHATWG parsing read the same: plain ASCII DNS names.
+_DNS_NAME = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")
+_CHARSET = re.compile(r';\s*charset\s*=\s*"?([^";\s]*)', re.IGNORECASE)
+_PREFLIGHT = {
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+    "access-control-allow-headers": "content-type",
+    "access-control-max-age": "86400",
+}
+# On every answer: any origin may call the API, without credentials, and read these headers.
+_EVERY_REPLY = {
+    "access-control-allow-origin": "*",
+    "access-control-expose-headers": "etag, retry-after",
+    "x-content-type-options": "nosniff",
+}
 _CACHED = "public, max-age=300"  # read by Workers Cache, keyed by path, query and Worker version
 _STATIC = "public, max-age=3600"
 
@@ -77,10 +98,20 @@ def problem(status: int, detail: str, headers: Mapping[str, str] | None = None) 
     )
 
 
-def check_url(url: str) -> str | None:  # noqa: PLR0911 - one return per refusal
-    """Why ``url`` may not be fetched, or None when it may."""
-    if len(url) > 2048 or any(c.isspace() or ord(c) < 0x20 for c in url):
-        return "the url must be one URL of at most 2048 characters, without spaces"
+def check_url(url: str) -> str | None:  # noqa: C901, PLR0911 - one return per refusal
+    """Why ``url`` may not be fetched, or None when it may.
+
+    urlsplit checks the URL, but fetch() parses it the WHATWG way, which reads backslashes as
+    slashes and decodes percent-escapes and full-width digits in the host. So the URL must be
+    ASCII and the host a plain DNS name, which both parsers read the same.
+    """
+    if len(url) > 2048 or not url.isascii() or any(c.isspace() or ord(c) < 0x20 or c == "\x7f" for c in url):
+        return (
+            "the url must be one URL of at most 2048 characters, without spaces, control characters"
+            " or non-ASCII characters (percent-encode them in the path)"
+        )
+    if "\\" in url:
+        return "the url must not contain a backslash"
     try:
         parts = urlsplit(url)
         port = parts.port
@@ -90,16 +121,42 @@ def check_url(url: str) -> str | None:  # noqa: PLR0911 - one return per refusal
         return "the url must start with https://"
     if "@" in parts.netloc:
         return "the url must not hold a user name or password"
+    if "%" in parts.netloc:
+        return "the url's host name must not be percent-encoded"
     if port not in {None, 443}:
         return "the url must use the default HTTPS port"
-    host = (parts.hostname or "").rstrip(".")
+    host = (parts.hostname or "").removesuffix(".")
     if not host:
         return "the url has no host name"
     if _is_ip(host) or _NUMERIC_LABEL.fullmatch(host.rsplit(".", 1)[-1]):
         return "the url must name a host, not an IP address"
     if "." not in host or host == "localhost" or host.endswith(_LOCAL_SUFFIXES):
         return "the url must name a public host"
+    if not _DNS_NAME.fullmatch(host):
+        return "the url's host name may hold only ASCII letters, digits, hyphens and dots"
+    if _is_self(host, parts.path):
+        return "the url points at this API"
     return None
+
+
+def _is_self(host: str, path: str) -> bool:
+    """Whether the URL reaches this Worker: its route on :data:`SITE` or its workers.dev host."""
+    if host.endswith(".workers.dev") and host.split(".", 1)[0].endswith(WORKER):  # preview hosts too
+        return True
+    # fetch() resolves dot segments and %2e; the route may match on a decoded path.
+    path = posixpath.normpath("/" + unquote(path).lstrip("/")).lower()
+    return host == SITE and (path + "/").startswith("/citesync/api/")
+
+
+def rate_key(ip: str) -> str:
+    """The rate limiter's key for a client: its IPv4 address, or its IPv6 /64, which one host often holds whole."""
+    try:
+        address = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if address.version == 6:
+        return str(ipaddress.ip_network(f"{address}/64", strict=False))
+    return ip
 
 
 def _is_ip(host: str) -> bool:
@@ -112,6 +169,15 @@ def _is_ip(host: str) -> bool:
 
 def _media_type(content_type: str) -> str:
     return content_type.split(";", 1)[0].strip().lower()
+
+
+def _is_json(media: str) -> bool:
+    return media in _UPSTREAM_TYPES or media.endswith("+json")
+
+
+def wants_body(status: int, content_type: str) -> bool:
+    """Whether an upstream answer is worth reading: a 2xx of a type :func:`fetch_record` lints."""
+    return 200 <= status < 300 and _is_json(_media_type(content_type))
 
 
 async def fetch_record(url: str, fetch_one: FetchOne) -> bytes | Reply:  # noqa: C901, PLR0911 - one return per refusal
@@ -139,10 +205,10 @@ async def fetch_record(url: str, fetch_one: FetchOne) -> bytes | Reply:  # noqa:
                 "the record URL returned an HTML page, not a JSON-LD record: use the URL of the record's JSON"
                 " (on HSSI, the record URL with ?view=jsonld)",
             )
-        if media not in _UPSTREAM_TYPES and not media.endswith("+json"):
+        if not _is_json(media):
             return problem(502, f"the record URL returned {media or 'no content type'}, not JSON")
         if got.body is None:
-            return problem(502, f"the record is larger than {MAX_BYTES:,} bytes")
+            return problem(502, TOO_BIG)
         return got.body
     return problem(502, f"the record URL redirects more than {MAX_REDIRECTS} times")
 
@@ -159,25 +225,57 @@ def lint_reply(body: bytes, name: str, *, cacheable: bool, if_none_match: str | 
 
 def _json_reply(body: str, cache_control: str, if_none_match: str | None) -> Reply:
     etag = f'"{hashlib.sha256(body.encode()).hexdigest()[:32]}"'
-    headers = {"content-type": "application/json", "cache-control": cache_control, "etag": etag}
-    if if_none_match and etag in {tag.strip().removeprefix("W/") for tag in if_none_match.split(",")}:
-        return Reply(304, "", headers)
-    return Reply(200, body, headers)
+    tags = {tag.strip().removeprefix("W/") for tag in (if_none_match or "").split(",")}
+    if etag in tags or "*" in tags:
+        # no-store: Workers Cache must not keep an empty 304 to answer later requests with.
+        return Reply(304, "", {"cache-control": "no-store", "etag": etag})
+    return Reply(200, body, {"content-type": "application/json", "cache-control": cache_control, "etag": etag})
+
+
+def _response(description: str, schema: str, headers: tuple[str, ...] = ()) -> dict:
+    media = "application/problem+json" if schema == "Problem" else "application/json"
+    response: dict = {
+        "description": description,
+        "content": {media: {"schema": {"$ref": f"#/components/schemas/{schema}"}}},
+    }
+    if headers:
+        response["headers"] = {name: {"$ref": f"#/components/headers/{name}"} for name in headers}
+    return response
 
 
 def openapi() -> str:
-    """The OpenAPI 3.1 description of this API, with citesync's report schema as the response body."""
-    report = json.loads(files("citesync").joinpath("output.schema.json").read_text(encoding="utf-8"))
-    report.pop("$schema", None)
-    report_response = {
-        "description": "The report `citesync --format json` prints.",
-        "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Report"}}},
+    """The OpenAPI 3.1 description of this API, with citesync's output schema for the response bodies."""
+    text = files("citesync").joinpath("output.schema.json").read_text(encoding="utf-8")
+    # Inlined, the schema's own references must name its place in this document.
+    output = json.loads(text.replace('"#/$defs/', '"#/components/schemas/Output/$defs/'))
+    output.pop("$schema", None)
+    output_ref = {"$ref": "#/components/schemas/Output"}
+    not_modified = {
+        "description": "The `If-None-Match` ETag still matches.",
+        "headers": {"ETag": {"$ref": "#/components/headers/ETag"}},
     }
-    problem_response = {
-        "description": "No lint ran (RFC 9457).",
-        "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}},
+    descriptions = {
+        400: "The url is missing, given twice, not alone in the query, or may not be fetched.",
+        413: f"The body is larger than {MAX_SIZE}.",
+        415: "The body is not UTF-8 `application/json` or `application/ld+json`.",
+        429: "Over 20 lint requests a minute from one client.",
+        500: "The lint failed.",
+        502: f"The record URL failed, was not JSON, or was larger than {MAX_SIZE}.",
+        504: f"The record URL took longer than {TIMEOUT_SECONDS} seconds.",
     }
-    errors = {str(code): problem_response for code in (400, 413, 415, 429, 502, 504)}
+
+    def errors(*codes: int) -> dict:
+        return {
+            str(code): _response(descriptions[code], "Problem", ("Retry-After",) if code == 429 else ())
+            for code in codes
+        }
+
+    def static(summary: str, schema: str) -> dict:
+        ok = _response(summary, schema, ("ETag",))
+        return {"get": {"summary": summary, "responses": {"200": ok, "304": not_modified}}}
+
+    report = _response("The report `citesync lint --format json` prints.", "Report", ("ETag",))
+    openapi_doc = static("This OpenAPI description", "OpenAPI")
     return json.dumps(
         {
             "openapi": "3.1.0",
@@ -185,34 +283,46 @@ def openapi() -> str:
                 "title": "citesync lint API",
                 "version": _version(),
                 "description": (
-                    "Lint a CodeMeta JSON-LD record with `citesync lint`. A record with error findings still"
-                    " answers 200: the findings are the result. Clients may make 20 lint requests a minute."
+                    "Lint a CodeMeta JSON-LD record with `citesync lint --format json`. A record with error"
+                    " findings still answers 200: the findings are the result. Clients may make 20 lint requests"
+                    " a minute. Any origin may call the API (CORS, without credentials). A method a path does not"
+                    " list answers 405 with an `Allow` header."
                 ),
                 "license": {"name": "Apache-2.0", "identifier": "Apache-2.0"},
             },
             "externalDocs": {"url": "https://simonvanlierde.com/citesync/docs/check/"},
-            "servers": [{"url": f"https://simonvanlierde.com{BASE}"}],
+            "servers": [{"url": f"https://{SITE}{BASE}"}],
             "paths": {
                 "/lint": {
                     "get": {
                         "summary": "Fetch the record at an https URL and lint it",
-                        "parameters": [{"name": "url", "in": "query", "required": True, "schema": {"type": "string"}}],
-                        "responses": {"200": report_response, **errors},
+                        "parameters": [
+                            {
+                                "name": "url",
+                                "in": "query",
+                                "required": True,
+                                "description": "The record's https URL, URL-encoded; no other parameter may be given.",
+                                "schema": {"type": "string", "format": "uri"},
+                            }
+                        ],
+                        "responses": {"200": report, "304": not_modified, **errors(400, 429, 500, 502, 504)},
                     },
                     "post": {
-                        "summary": "Lint the record in the body (at most 1 MB)",
-                        "requestBody": {
-                            "required": True,
-                            "content": {t: {"schema": {"type": "object"}} for t in sorted(_JSON_TYPES)},
-                        },
-                        "responses": {"200": report_response, **errors},
+                        "summary": f"Lint the record in the body (at most {MAX_SIZE})",
+                        "requestBody": {"required": True, "content": {t: {"schema": {}} for t in sorted(_JSON_TYPES)}},
+                        "responses": {"200": report, **errors(413, 415, 429, 500)},
                     },
                 },
-                "/rules": {"get": {"summary": "The lint rules", "responses": {"200": report_response}}},
+                "/rules": static("The lint rules, as `citesync rules --format json` prints them", "Rules"),
+                "/": openapi_doc,
+                "/openapi.json": openapi_doc,
             },
             "components": {
                 "schemas": {
-                    "Report": report,
+                    "Output": output,
+                    "Report": {"allOf": [output_ref, {"required": ["summary", "findings"]}]},
+                    "Rules": {"allOf": [output_ref, {"required": ["rules"]}]},
+                    "OpenAPI": {"type": "object", "required": ["openapi", "paths"]},
                     "Problem": {
                         "type": "object",
                         "required": ["type", "title", "status", "detail"],
@@ -223,7 +333,14 @@ def openapi() -> str:
                             "detail": {"type": "string"},
                         },
                     },
-                }
+                },
+                "headers": {
+                    "ETag": {
+                        "description": "The answer's entity tag, for `If-None-Match`.",
+                        "schema": {"type": "string"},
+                    },
+                    "Retry-After": {"description": "Seconds to wait.", "schema": {"type": "integer"}},
+                },
             },
         },
         indent=2,
@@ -232,9 +349,10 @@ def openapi() -> str:
 
 RULES_JSON = rules_report()
 OPENAPI_JSON = openapi()
+_READ_ONLY = {BASE, f"{BASE}/openapi.json", f"{BASE}/rules"}
 
 
-async def handle(  # noqa: C901, PLR0911 - one return per route and refusal
+async def handle(
     method: str,
     url: str,
     headers: Mapping[str, str],
@@ -244,35 +362,60 @@ async def handle(  # noqa: C901, PLR0911 - one return per route and refusal
     allow: Allow,
 ) -> Reply:
     """Answer one request. ``headers`` has lower-case names."""
+    try:
+        reply = await _route(method, url, headers, read_body=read_body, fetch_one=fetch_one, allow=allow)
+    except Exception:  # noqa: BLE001 - a traceback could hold the record or URL, so none is logged or sent
+        reply = problem(500, "the lint failed")
+    return replace(reply, headers={**reply.headers, **_EVERY_REPLY})
+
+
+async def _route(  # noqa: C901, PLR0911, PLR0912 - one return per route and refusal
+    method: str,
+    url: str,
+    headers: Mapping[str, str],
+    *,
+    read_body: ReadBody,
+    fetch_one: FetchOne,
+    allow: Allow,
+) -> Reply:
     parts = urlsplit(url)
     path = parts.path.removesuffix("/")
     reading = method in {"GET", "HEAD"}
-    if path in {BASE, f"{BASE}/openapi.json"} and reading:
-        return _json_reply(OPENAPI_JSON, _STATIC, headers.get("if-none-match"))
-    if path == f"{BASE}/rules" and reading:
-        return _json_reply(RULES_JSON, _STATIC, headers.get("if-none-match"))
-    if path != f"{BASE}/lint":
-        if path in {BASE, f"{BASE}/openapi.json", f"{BASE}/rules"}:
-            return problem(405, f"use GET for {path}", {"allow": "GET, HEAD"})
+    if path not in {*_READ_ONLY, f"{BASE}/lint"}:
         return problem(404, f"no such endpoint; see {BASE}/openapi.json")
+    if method == "OPTIONS":
+        return Reply(204, "", _PREFLIGHT)
+    if path in _READ_ONLY:
+        if not reading:
+            return problem(405, f"use GET for {path}", {"allow": "GET, HEAD, OPTIONS"})
+        return _json_reply(
+            RULES_JSON if path.endswith("/rules") else OPENAPI_JSON, _STATIC, headers.get("if-none-match")
+        )
     if not reading and method != "POST":
-        return problem(405, "use GET with ?url= or POST the record", {"allow": "GET, HEAD, POST"})
+        return problem(405, "use GET with ?url= or POST the record", {"allow": "GET, HEAD, POST, OPTIONS"})
     if not await allow():
         return problem(429, "too many lint requests; try again in a minute", {"retry-after": "60"})
     if method == "POST":
-        if _media_type(headers.get("content-type", "")) not in _JSON_TYPES:
+        content_type = headers.get("content-type", "")
+        if _media_type(content_type) not in _JSON_TYPES:
             return problem(415, "send the record as application/json or application/ld+json")
+        charset = _CHARSET.search(content_type)
+        if charset and charset.group(1).lower() not in {"utf-8", "utf8"}:
+            return problem(415, "send the record as UTF-8, with charset=utf-8 or no charset")
         length = headers.get("content-length", "")
         body = None if length.isdigit() and int(length) > MAX_BYTES else await read_body()
         if body is None:
-            return problem(413, f"the record is larger than {MAX_BYTES:,} bytes")
+            return problem(413, TOO_BIG)
         return lint_reply(body, POST_NAME, cacheable=False)
-    targets = parse_qs(parts.query).get("url", [])
-    if len(targets) != 1:
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    if any(name != "url" for name, _ in query):
+        return problem(400, "give only ?url=, and URL-encode the record URL so its own & and = stay in it")
+    if len(query) != 1:
         return problem(400, "give one record URL as ?url=https://...")
-    if reason := check_url(targets[0]):
+    target = query[0][1]
+    if reason := check_url(target):
         return problem(400, reason)
-    record = await fetch_record(targets[0], fetch_one)
+    record = await fetch_record(target, fetch_one)
     if isinstance(record, Reply):
         return record
-    return lint_reply(record, targets[0], cacheable=True, if_none_match=headers.get("if-none-match"))
+    return lint_reply(record, target, cacheable=True, if_none_match=headers.get("if-none-match"))

@@ -1,0 +1,5 @@
+# Its own workspace root, so the Worker's Wrangler is locked here and not installed with the playground.
+# esbuild and workerd ship their binaries as platform packages; their install scripts only check them.
+allowBuilds:
+  esbuild: false
+  workerd: false

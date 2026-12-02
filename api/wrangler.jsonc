@@ -5,7 +5,9 @@
 	"main": "src/entry.py",
 	// 2026-09-08 or later runs Python 3.14 (Pyodide 314). Wrangler 4.164.0 runs dates up to 2026-11-24.
 	"compatibility_date": "2026-11-17",
-	"compatibility_flags": ["python_workers"],
+	// global_fetch_strictly_public: a fetch to simonvanlierde.com goes through the public
+	// internet path, Workers and WAF included, not straight to the zone's origin.
+	"compatibility_flags": ["python_workers", "global_fetch_strictly_public"],
 	"workers_dev": false,
 	"routes": [{ "pattern": "simonvanlierde.com/citesync/api/*", "zone_name": "simonvanlierde.com" }],
 	// Workers Cache answers a repeated GET from the edge without running the Worker. It keys on

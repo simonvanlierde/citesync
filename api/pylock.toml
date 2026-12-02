@@ -14,7 +14,10 @@ wheels = [{ url = "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f
 [[packages]]
 name = "ruamel-yaml"
 version = "0.19.1"
-wheels = [{ url = "https://files.pythonhosted.org/packages/b8/0c/51f6841f1d84f404f92463fc2b1ba0da357ca1e3db6b7fbda26956c3b82a/ruamel_yaml-0.19.1-py3-none-any.whl", upload-time = 2026-01-02T16:50:29Z, size = 118102, hashes = { sha256 = "27592957fedf6e0b62f281e96effd28043345e0e66001f97683aa9a40c667c93" } }]
+wheels = [
+    { url = "https://cdn.jsdelivr.net/pyodide/v314.0.7/full/ruamel_yaml-0.19.1-py3-none-any.whl", hashes = { sha256 = "d55a64174c8c5762b070e8b23ac8e1d39578e589dbecbb2e8501b0d83c04bc19" } },
+    { url = "https://files.pythonhosted.org/packages/b8/0c/51f6841f1d84f404f92463fc2b1ba0da357ca1e3db6b7fbda26956c3b82a/ruamel_yaml-0.19.1-py3-none-any.whl", hashes = { sha256 = "27592957fedf6e0b62f281e96effd28043345e0e66001f97683aa9a40c667c93" } },
+]
 
 [[packages]]
 name = "tomlkit"
