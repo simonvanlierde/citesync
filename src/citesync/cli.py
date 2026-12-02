@@ -191,15 +191,16 @@ docs: {DOCS_URL.rstrip("/").rsplit("/", 1)[0] + "/"}"""
 
 _LINT_EPILOG = f"""exit codes:
   0  no error finding (warnings don't fail)
-  1  an error finding, such as a file that isn't CodeMeta JSON
+  1  an error finding, such as an unreadable metadata file
   2  usage error
   3  citesync couldn't run: the --files-from list can't be read
   130  interrupted with Ctrl-C
   141  the reader closed the output early, as head -1 does
 
 examples:
+  citesync lint CITATION.cff pyproject.toml
   citesync lint corpus/ --format jsonl
-  find corpus -name '*.json' | citesync lint --files-from -
+  find corpus -name 'record-*.json' | citesync lint --files-from -
 
 docs: {DOCS_URL.rstrip("/").rsplit("/", 1)[0] + "/check/#lint-many-files"}"""
 
@@ -250,14 +251,15 @@ def _parser() -> argparse.ArgumentParser:
     lint_ = sub.add_parser(
         "lint",
         parents=[lint_format, colour],
-        help="check many codemeta.json files on their own, with no source or config",
-        description="Check many codemeta.json files on their own, with no source or config: the term and Role"
-        " rules, not the comparisons.\n"
-        "A file is read as CodeMeta whatever its name; a directory is searched for codemeta.json,"
-        " skipping hidden directories.",
+        help="check metadata files on their own, with no source or config",
+        description="Check each metadata file offline, with no source or config.\n"
+        "Directories are searched for supported metadata filenames, skipping hidden directories. "
+        "An explicitly named file with any other name is read as CodeMeta.",
         epilog=_LINT_EPILOG,
     )
-    lint_.add_argument("-q", "--quiet", action="store_true", help="print only errors, and no summary")
+    lint_.add_argument(
+        "-q", "--quiet", action="store_true", help="show only errors and no summary outside JSON and JSONL"
+    )
     lint_.set_defaults(verbose=False)  # no lint rule gives info findings
     lint_.add_argument("paths", nargs="*", metavar="PATH", help="files or directories (default: .)")
     lint_.add_argument(
@@ -453,7 +455,7 @@ def _lint(args: argparse.Namespace) -> int:
         else:
             findings += found
     if not files and not args.quiet:
-        print("citesync: warning: no codemeta.json file found to lint", file=sys.stderr)
+        print("citesync: warning: no supported metadata file found to lint", file=sys.stderr)
     if args.format != "jsonl":
         args.root = git_top(Path.cwd()) or Path.cwd()
         if args.format in {"github", "sarif"}:  # code scanning places a file by its path in the repo

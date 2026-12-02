@@ -7,6 +7,14 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+To upgrade:
+
+- **Breaking:** `citesync lint` scans directories for all supported metadata filenames. When you pass a file explicitly, its supported filename takes precedence over the CodeMeta fallback. If a CodeMeta corpus uses a name reserved for another format, lint a copy with a different filename ([lint guide](docs/check.md#lint-many-files)).
+
+### Changed
+
+- `citesync lint` checks supported metadata files offline, without a source or config. It reports reader errors and import warnings alongside the existing CodeMeta rules ([lint guide](docs/check.md#lint-many-files)).
+
 ## [0.9.0] - 2026-12-02
 
 To upgrade from 0.8.0:

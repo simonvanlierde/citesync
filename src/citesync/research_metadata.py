@@ -2,9 +2,9 @@
 
 import ast
 import re
-import tomllib
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -12,7 +12,7 @@ from uuid import UUID
 from packaging.licenses import InvalidLicenseExpression, canonicalize_license_expression
 
 from citesync.errors import UnreadableError
-from citesync.formats import codemeta_orcid
+from citesync.formats import codemeta_orcid, parse_data
 
 R_PACKAGE = re.compile(r"[A-Za-z][A-Za-z0-9.]*[A-Za-z0-9]")
 """A valid R package name, as the DESCRIPTION import and template both check it."""
@@ -73,10 +73,7 @@ def _orcid(value: object, rel: str) -> str:
 
 
 def _julia(text: str, rel: str) -> dict[str, Any]:  # noqa: C901, PLR0912 - validate each optional field and author shape
-    try:
-        raw = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as err:
-        raise UnreadableError(rel, str(err)) from err
+    raw = parse_data(text, Path("Project.toml"), rel)
     for key in ("name", "version"):
         if key in raw:
             _text(raw[key], key, rel)

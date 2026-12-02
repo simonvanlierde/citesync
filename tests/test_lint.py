@@ -1,4 +1,4 @@
-"""``citesync lint``: the per-file CodeMeta rules over many files, with no source or config."""
+"""``citesync lint``: check metadata files on their own, with no source or config."""
 
 import io
 import json
@@ -154,13 +154,13 @@ def _corpus(root: Path) -> Path:
         _write(root / name / "codemeta.json", content)
     (root / ".hidden").mkdir()
     (root / ".hidden" / "codemeta.json").write_text("{", encoding="utf-8")  # skipped: hidden directory
-    (root / "valid" / "other.json").write_text("{", encoding="utf-8")  # skipped: not codemeta.json
+    (root / "valid" / "other.json").write_text("{", encoding="utf-8")  # skipped: not a recognized name
     return root
 
 
 @pytest.mark.parametrize(("name", "expected"), [(n, e) for n, (_, e) in FILES.items()])
 def test_lint_file(tmp_path: Path, name: str, expected: list[tuple[str | None, str]]) -> None:
-    path = tmp_path / f"{name}.json"  # read as CodeMeta whatever its name
+    path = tmp_path / f"{name}.json"  # explicitly named files with no known format are read as CodeMeta
     _write(path, FILES[name][0])
     assert [(f.term, f.rule) for f in lint_file(str(path))] == expected
 
@@ -226,6 +226,160 @@ def test_lint_exits_0_on_warnings_only(tmp_path: Path, run: "Run") -> None:
     code, out, _ = run("lint", str(path))
     assert code == 0
     assert out.endswith("0 errors, 1 warning in 1 file\n")
+
+
+def test_lint_discovers_and_checks_a_mixed_batch(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    files = {
+        "CITATION.cff": "cff-version: 1.1.0\n",
+        "codemeta.json": _codemeta(licence="MIT"),
+        "pyproject.toml": "[project\n",
+        "typst.toml": '[package]\nname = "lensgrind"\nversion = "1.0.0"\n',
+        "arbitrary.json": "{",
+        "citation.bib": "{",
+        ".citesync.toml": "[",
+    }
+    for name, content in files.items():
+        _write(tmp_path / name, content)
+    hidden = tmp_path / ".hidden"
+    hidden.mkdir()
+    _write(hidden / "package.json", "{")
+    code, out, err = run("lint", "--format", "jsonl")
+    assert (code, err) == (1, "")
+    lines = [json.loads(line) for line in out.splitlines()]
+    assert [(line["file"], [f["rule"] for f in line["findings"]]) for line in lines] == [
+        ("CITATION.cff", ["unreadable"]),
+        ("codemeta.json", ["unknown-term"]),
+        ("pyproject.toml", ["unreadable"]),
+        ("typst.toml", []),
+    ]
+    [toml] = lines[2]["findings"]
+    assert (toml["line"], toml["column"]) == (1, 9)
+
+
+def test_lint_accepts_every_canonical_metadata_filename(
+    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    core_metadata = "Metadata-Version: 2.6\nName: lensgrind\nVersion: 1.0\n"
+    julia = 'name = "Lensgrind"\nversion = "1.0.0"\n'
+    quarto = "title: Lensgrind\nversion: 1.0.0\n"
+    samples = {
+        ".zenodo.json": '{"title": "Lens Grind"}',
+        "CITATION.cff": "cff-version: 1.2.0\ntitle: Lensgrind\nversion: 1.0.0\n",
+        "Cargo.toml": '[package]\nname = "lensgrind"\nversion = "1.0.0"\n',
+        "DESCRIPTION": "Package: lensgrind\nVersion: 1.0.0\n",
+        "JuliaProject.toml": julia,
+        "METADATA": core_metadata,
+        "PKG-INFO": core_metadata,
+        "Project.toml": julia,
+        "_extension.yaml": quarto,
+        "_extension.yml": quarto,
+        "codemeta.json": _codemeta(name="Lensgrind", version="2.0.0"),
+        "composer.json": '{"name": "optics/lensgrind"}',
+        "croissant.json": '{"@type": "sc:Dataset", "name": "Lens shapes"}',
+        "dataset.codemeta.json": _codemeta(name="Lens shapes", **{"@type": "Dataset"}),
+        "package.json": '{"name": "lensgrind", "version": "1.0.0"}',
+        "pom.xml": "<project><artifactId>lensgrind</artifactId></project>",
+        "pyproject.toml": '[project]\nname = "lensgrind"\nversion = "1.0.0"\n',
+        "ro-crate-metadata.json": '{"@graph": [{"@id": "./", "@type": "Dataset", "name": "Lens shapes"}]}',
+        "typst.toml": '[package]\nname = "lensgrind"\nversion = "1.0.0"\n',
+    }
+    assert set(samples) == formats.FORMAT_OF.keys() | {"dataset.codemeta.json"}
+    for name, content in samples.items():
+        _write(tmp_path / name, content)
+    code, out, err = run("lint", "--format", "jsonl")
+    assert (code, err) == (0, "")
+    assert [json.loads(line) for line in out.splitlines()] == [
+        {"file": name, "findings": []} for name in sorted(samples)
+    ]
+
+
+@pytest.mark.parametrize(("name", "rules"), [("package.json", []), ("dataset.codemeta.json", ["unknown-term"])])
+def test_lint_uses_the_named_format(tmp_path: Path, name: str, rules: list[str]) -> None:
+    path = tmp_path / name
+    _write(path, _codemeta(licence="MIT"))
+    assert [finding.rule for finding in lint_file(str(path))] == rules
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "diagnostic"),
+    [
+        ("_extension.yaml", "author: [Ada, Grace]\n", "author holds a list"),
+        ("ro-crate-metadata.json", '{"@graph": []}', "no root data entity"),
+        ("METADATA", "Metadata-Version: 2.6\nName: lensgrind\n", "Version"),
+    ],
+)
+def test_lint_reports_errors_from_metadata_adapters(tmp_path: Path, name: str, content: str, diagnostic: str) -> None:
+    path = tmp_path / name
+    _write(path, content)
+    [finding] = lint_file(str(path))
+    assert (finding.file, finding.rule) == (path.as_posix(), "unreadable")
+    assert diagnostic in finding.message
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "position"),
+    [
+        ("METADATA", "Metadata-Version: 2.6\nName: lensgrind\nVersion: " + "1" * 10_000, (None, None)),
+        (
+            "METADATA",
+            "Metadata-Version: 2.6\nName: lensgrind\nVersion: 1.0\nAuthor-email: " + "(" * 2_000 + "x" + ")" * 2_000,
+            (None, None),
+        ),
+        ("Project.toml", "version = " + "1" * 10_000, (None, None)),
+        ("JuliaProject.toml", "[package\n", (1, 9)),
+    ],
+    ids=["oversized-version-number", "deep-address-comments", "oversized-toml-number", "bad-julia-toml"],
+)
+def test_lint_continues_after_unusable_import(
+    tmp_path: Path, run: "Run", name: str, content: str, position: tuple[int | None, int | None]
+) -> None:
+    bad = tmp_path / name
+    good = tmp_path / "package.json"
+    _write(bad, content + "\n")
+    _write(good, '{"name": "lensgrind"}')
+    code, out, err = run("lint", "--format", "jsonl", str(bad), str(good))
+    assert (code, err) == (1, "")
+    failure, success = map(json.loads, out.splitlines())
+    assert failure["file"] == bad.as_posix()
+    [finding] = failure["findings"]
+    assert finding["rule"] == "unreadable"
+    assert (finding.get("line"), finding.get("column")) == position
+    assert success == {"file": good.as_posix(), "findings": []}
+
+
+def test_lint_reports_import_omissions_as_warnings(tmp_path: Path, run: "Run") -> None:
+    path = tmp_path / "METADATA"
+    _write(path, "Metadata-Version: 2.6\nName: lensgrind\nVersion: 1.0\nLicense: Custom lab terms\n")
+    code, out, err = run("lint", "--json", "-q", str(path))
+    assert (code, err) == (0, "")
+    [finding] = json.loads(out)["findings"]
+    assert (finding["file"], finding["rule"], finding["term"], finding["severity"]) == (
+        path.as_posix(),
+        "metadata-omitted",
+        "license",
+        "warning",
+    )
+
+
+def test_lint_does_not_read_parent_cargo_manifests(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "member").mkdir()
+    _write(tmp_path / "Cargo.toml", "[workspace\n")
+    _write(tmp_path / "member" / "Cargo.toml", '[package]\nname = "lensgrind"\nversion.workspace = true\n')
+    code, out, err = run("lint", "--format", "jsonl", "member/Cargo.toml")
+    assert (code, err) == (0, "")
+    assert json.loads(out) == {"file": "member/Cargo.toml", "findings": []}
+
+
+@pytest.mark.parametrize("has_zenodo", [True, False])
+def test_lint_does_not_depend_on_zenodo_sibling(tmp_path: Path, *, has_zenodo: bool) -> None:
+    path = tmp_path / "CITATION.cff"
+    _write(path, "cff-version: 1.2.0\ntitle: Lensgrind\nlicense: [MIT, BSD-3-Clause]\n")
+    if has_zenodo:
+        _write(tmp_path / ".zenodo.json", "{")
+    assert lint_file(str(path)) == []
 
 
 def test_jsonl_prints_one_line_per_file(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch) -> None:
@@ -343,21 +497,55 @@ def test_files_from_reads_any_file_name_and_crlf(
 
 
 @pytest.mark.skipif(os.name != "posix", reason="needs symlinks and FIFOs")
-def test_a_walked_codemeta_json_that_is_not_a_file_is_unreadable(tmp_path: Path, run: "Run") -> None:
+@pytest.mark.parametrize("name", ["codemeta.json", "CITATION.cff"])
+def test_a_walked_metadata_path_that_is_not_a_file_is_unreadable(tmp_path: Path, run: "Run", name: str) -> None:
     """A symlink could point outside the corpus, so it is reported, not followed; a FIFO would block the read."""
     (tmp_path / "outside.json").write_text('{"secret_key_name": 1}', encoding="utf-8")
-    for name in ("link", "fifo"):
-        (tmp_path / "corpus" / name).mkdir(parents=True)
-    (tmp_path / "corpus" / "link" / "codemeta.json").symlink_to(tmp_path / "outside.json")
-    os.mkfifo(tmp_path / "corpus" / "fifo" / "codemeta.json")
+    for subdir in ("link", "fifo"):
+        (tmp_path / "corpus" / subdir).mkdir(parents=True)
+    (tmp_path / "corpus" / "link" / name).symlink_to(tmp_path / "outside.json")
+    os.mkfifo(tmp_path / "corpus" / "fifo" / name)
     code, out, _ = run("lint", "--json", str(tmp_path / "corpus"))
     assert code == 1
     assert "secret_key_name" not in out
     found = sorted((Path(f["file"]).parent.name, f["rule"], f["message"]) for f in json.loads(out)["findings"])
     assert found == [
         ("fifo", "unreadable", "not a regular file"),
-        ("link", "unreadable", "a symlink, not followed in a directory: name it to lint it"),
+        ("link", "unreadable", "a symlink: name it before its directory to lint it"),
     ]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
+def test_an_explicit_symlink_uses_the_named_format(tmp_path: Path, run: "Run") -> None:
+    (tmp_path / "corpus").mkdir()
+    _write(tmp_path / "outside.txt", "cff-version: 1.2.0\ntitle: Lensgrind\n")
+    path = tmp_path / "corpus" / "CITATION.cff"
+    path.symlink_to(tmp_path / "outside.txt")
+    code, out, err = run("lint", "--format", "jsonl", str(path), str(path.parent))
+    assert (code, err) == (0, "")
+    assert json.loads(out) == {"file": path.as_posix(), "findings": []}
+
+
+def test_lint_continues_if_an_explicit_path_cannot_be_statted(
+    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bad = tmp_path / "missing" / "Cargo.toml"
+    good = tmp_path / "package.json"
+    _write(good, '{"name": "lensgrind"}')
+    is_dir = Path.is_dir
+
+    def blocked(path: Path) -> bool:
+        if path == bad:
+            raise PermissionError
+        return is_dir(path)
+
+    monkeypatch.setattr(Path, "is_dir", blocked)
+    code, out, err = run("lint", "--format", "jsonl", str(bad), str(good))
+    assert (code, err) == (1, "")
+    failure, success = map(json.loads, out.splitlines())
+    assert failure["file"] == bad.as_posix()
+    assert [finding["rule"] for finding in failure["findings"]] == ["unreadable"]
+    assert success == {"file": good.as_posix(), "findings": []}
 
 
 @pytest.mark.parametrize("args", [["rules"], ["lint", "--json", "--files-from", "/nonexistent"]])
@@ -386,7 +574,7 @@ def test_a_symlink_reached_twice_is_reported_once(tmp_path: Path, run: "Run") ->
 def test_an_empty_directory_says_so(tmp_path: Path, run: "Run") -> None:
     code, _, err = run("lint", str(tmp_path))
     assert code == 0
-    assert "no codemeta.json file found" in err
+    assert "no supported metadata file found to lint" in err
 
 
 @pytest.mark.skipif(os.name != "posix", reason="needs control characters in file names")

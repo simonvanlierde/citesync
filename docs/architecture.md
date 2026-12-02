@@ -16,7 +16,7 @@ flowchart TD
     source --> check["check: rules and term-by-term comparison"]
     source --> write["write, init: edit files in place"]
     source --> export["export: BibTeX, CSL-JSON, APA, ..."]
-    formats -.-> lint["lint: per-file CodeMeta rules, no source"]
+    formats -.-> lint["lint: per-file metadata checks, no source"]
     check --> positions["positions: line and column of a key"]
     positions --> findings["findings"]
     lint --> findings
@@ -31,7 +31,7 @@ flowchart TD
     pyodide -.-> export
 ```
 
-`check`, `write` and `export` all read files through `formats`, so they read each file the same way. Only `check` adds line and column positions. `lint` skips the source and config and reads one `codemeta.json` at a time. `jsonl` is for `lint` only. `cite` reads no source: it builds a record from public metadata and reuses the `export` renderers and `write`'s file creation. The playground calls `citesync.playground.generate` instead of the command line, in a temporary repository per request.
+`check`, `write`, `export` and `lint` use the readers in `formats`. Only `check` uses `positions` to locate fields. `lint` skips the source and config and checks one metadata file at a time. `jsonl` is for `lint` only. `cite` reads no source: it builds a record from public metadata and reuses the `export` renderers and `write`'s file creation. The playground calls `citesync.playground.generate` instead of the command line, in a temporary repository per request.
 
 Why the mapping is copied from codemeta-drift, and why value conversions stay in citesync, is in [decision 0002](decisions/0002-vendored-mapping.md) and [decision 0006](decisions/0006-field-conversions-from-codemeta-drift-and-codemeta-3.md).
 
@@ -52,7 +52,7 @@ Why the mapping is copied from codemeta-drift, and why value conversions stay in
 | `write` | `write` and `init`: format-preserving edits, and filling selected omissions. |
 | `jsonsplice` | Replacing JSON values in the original text, so other bytes stay. |
 | `export` | BibTeX, CSL-JSON, APA 7, JSON-LD, DataCite XML, RIS and EndNote, and the `export-stale` check. |
-| `lint` | `citesync lint`: the per-file CodeMeta rules over many files. |
+| `lint` | Finding metadata files and reporting what can be checked in each file alone. |
 | `cite` | `citesync cite`: a citation from public metadata. |
 | `cite_sources` | Parsing an identifier and resolving it through a provider. |
 | `cite_http` | Fetching from known services, and replaying recorded responses in tests. |

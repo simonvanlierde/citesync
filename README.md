@@ -20,7 +20,7 @@ citesync compares eleven fields, from title to release date, with one file: the 
 uv tool install citesync            # or run it once with uvx citesync check
 citesync check                      # exit 0: no error finding; 1: an error finding; 2: usage error; 3: couldn't run
 citesync check --source pyproject.toml
-citesync lint corpus/               # check many codemeta.json files offline, with no source file
+citesync lint corpus/               # check supported metadata files offline, with no source file
 citesync write --diff               # print what write would change, and change nothing
 citesync write                      # rewrite the other files to agree with the source
 citesync init                       # write a CITATION.cff from codemeta.json, .zenodo.json and the manifests

@@ -214,13 +214,33 @@ def read_doc(
     fmt = fmt or format_of(rel)
     if not inside(root, rel):  # an untrusted clone could point it at any file the user can read
         raise UnreadableError(rel, "resolves outside the repo root")
-    data = load(root / rel, rel, mapping=mapping)
+    return _read_doc(root / rel, rel, mapping, fmt=fmt, root=root, keep_empty_contributors=keep_empty_contributors)
+
+
+def read_standalone_doc(path: Path, rel: str, mapping: Mapping, *, fmt: str) -> Doc:
+    """Read a named file without checking or reading its neighbors, using ``rel`` in diagnostics."""
+    return _read_doc(path, rel, mapping, fmt=fmt)
+
+
+def _read_doc(
+    file: Path,
+    rel: str,
+    mapping: Mapping,
+    *,
+    fmt: str,
+    root: Path | None = None,
+    keep_empty_contributors: bool = False,
+) -> Doc:
+    data = load(file, rel, mapping=mapping)
     is_dataset = fmt == "codemeta" and codemeta_is_dataset(data)
     version = detect_version(fmt, data, rel)
     release = _is_release(fmt, data)
     record, file_rules, roles, unusable = {}, (), 0, []
-    no_zenodo = not (root / rel).with_name(".zenodo.json").is_file()
-    gaps = zenodo_gaps(data) if fmt == CITATION_FILES["CITATION.cff"] and no_zenodo else ()
+    gaps = (
+        zenodo_gaps(data)
+        if root is not None and fmt == CITATION_FILES["CITATION.cff"] and not file.with_name(".zenodo.json").is_file()
+        else ()
+    )
     try:
         if fmt == "codemeta" and version:
             file_rules = codemeta_rules(data, version, rel)
@@ -238,6 +258,8 @@ def read_doc(
                 unusable.append(term)
     except (AttributeError, TypeError) as err:  # a key holding a shape its format doesn't allow
         raise UnreadableError(rel, f"unexpected shape ({err})") from err
+    except RecursionError as err:
+        raise UnreadableError(rel, "metadata is nested too deeply") from err
     if keep_empty_contributors and fmt == "zenodo" and data.get("contributors") == []:
         record["contributor"] = ()
     return Doc(
@@ -567,13 +589,7 @@ def load(path: Path, rel: str, *, mapping: Mapping | None = None) -> dict[str, A
     Raises:
         UnreadableError: when it can't be read or parsed, or its top level isn't a mapping.
     """
-    try:
-        too_big = path.name in IMPORTS and path.stat().st_size > 1_000_000
-    except OSError as err:
-        raise UnreadableError(rel, f"cannot read: {err.strerror}") from err
-    if too_big:
-        raise UnreadableError(rel, "use a metadata file smaller than 1 MB")
-    text = read_text(path, rel)
+    text = read_text(path, rel, size_limited=path.name in IMPORTS)
     _refuse_bom(text, path, rel)
     if path.name == "pom.xml":
         from citesync.maven import parse  # noqa: PLC0415 - import-only adapter
@@ -589,17 +605,20 @@ def load(path: Path, rel: str, *, mapping: Mapping | None = None) -> dict[str, A
     return parse_data(text, path, rel)
 
 
-def read_text(path: Path, rel: str) -> str:
+def read_text(path: Path, rel: str, *, size_limited: bool = False) -> str:
     """The UTF-8 text at ``path``, named ``rel`` in errors.
 
     Raises:
-        UnreadableError: when it can't be read, isn't a regular file or isn't UTF-8.
+        UnreadableError: when it can't be read, isn't a regular file, isn't UTF-8 or exceeds the size limit.
     """
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))  # a plain open of a FIFO blocks
         with open(fd, encoding="utf-8") as file:  # noqa: PTH123 - Path.open can't take the descriptor
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode):
                 raise UnreadableError(rel, "not a regular file")
+            if size_limited and info.st_size > 1_000_000:
+                raise UnreadableError(rel, "use a metadata file smaller than 1 MB")
             return file.read()
     except OSError as err:
         raise UnreadableError(rel, f"cannot read: {err.strerror}") from err
@@ -709,7 +728,7 @@ def _is_release(fmt: str, data: dict[str, Any]) -> bool:
     return True
 
 
-def _adapt(fmt: str, data: dict[str, Any], root: Path, rel: str, mapping: Mapping) -> dict[str, Any]:
+def _adapt(fmt: str, data: dict[str, Any], root: Path | None, rel: str, mapping: Mapping) -> dict[str, Any]:
     if fmt == "cargo":
         return _adapt_cargo(data, root, rel)
     if fmt == "pep621" and isinstance(project := data.get("project"), dict):
@@ -834,9 +853,11 @@ def _adapt_npm(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
-def _adapt_cargo(data: dict[str, Any], root: Path, rel: str) -> dict[str, Any]:
+def _adapt_cargo(data: dict[str, Any], root: Path | None, rel: str) -> dict[str, Any]:
     """Present a crate or a virtual workspace as ``package``, with ``.workspace = true`` keys resolved."""
-    workspace = data if "workspace" in data else _find_workspace(root, rel)
+    workspace = data if "workspace" in data else None
+    if workspace is None and root is not None:
+        workspace = _find_workspace(root, rel)
     inherited = workspace.get("workspace", {}).get("package", {}) if workspace else {}
     package = data.get("package")
     if package is None:
