@@ -106,6 +106,7 @@ ignore = [
 # A byte-for-byte copy of CRediT Matrix's script, which reports to the terminal.
 "tests/contracts/shared-names/fetch_real_names.py" = ["T201"]
 "scripts/**" = ["INP001", "T201"] # command-line scripts print and are no package
+"api/src/*.py" = ["INP001"] # the Worker loads its modules from api/src, not as a package
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -120,6 +121,10 @@ max-args = 10
 # A copy of CRediT Matrix's script; it declares its own lxml dependency (PEP 723).
 exclude = ["tests/contracts/shared-names/fetch_real_names.py"]
 
+# The Worker's modules import each other from api/src, as the tests do.
+[tool.ty.environment]
+extra-paths = ["api/src"]
+
 [tool.ty.terminal]
 error-on-warning = false
 
@@ -130,6 +135,7 @@ error-on-warning = false
 minversion = "9.0"
 addopts = ["-ra", "--import-mode=importlib"]
 testpaths = ["tests"]
+pythonpath = ["api/src"]  # the lint API Worker's modules, tested in tests/test_api.py
 strict = true
 filterwarnings = ["error"]
 log_level = "INFO"
@@ -145,6 +151,7 @@ source_paths = ["src/citesync"]
 only_mutate = ["src/citesync/check.py", "src/citesync/codecs.py", "src/citesync/write.py", "src/citesync/jsonsplice.py", "src/citesync/formats.py"]
 pytest_add_cli_args_test_selection = ["tests"]
 also_copy = [
+    "api/src",
     "docs",
     "playground",
     "README.md",

@@ -84,3 +84,14 @@ An [unreadable file](rules.md#unreadable) does not stop the batch. Parser errors
 Lint uses the [same exit codes](#findings-and-exit-codes) and [report formats](output.md) as check, plus [JSON Lines](output.md#json-lines) for large batches. JSON and JSON Lines keep warnings even with `-q`. A run that cannot finish, for example because its `--files-from` list cannot be read, exits 3. In JSON Lines mode, that error goes to stderr as text.
 
 Run `just bench-lint` to time a 10,000-file CodeMeta corpus and a single file against the [performance budget](decisions/0008-lint-codemeta-offline.md).
+
+### Lint over HTTP
+
+To lint a published record without installing citesync, send its URL to the lint API. It answers with the report `citesync lint --format json` prints:
+
+```sh
+curl -sG https://simonvanlierde.com/citesync/api/v1/lint \
+  --data-urlencode 'url=https://hssi.hsdcloud.org/api/view/software/geospacelab/?view=jsonld'
+```
+
+`POST` the record as `application/json` to lint it without a URL. The [API README](https://github.com/simonvanlierde/citesync/blob/main/api/README.md) lists the endpoints, limits and errors, and `https://simonvanlierde.com/citesync/api/v1/openapi.json` describes them.
