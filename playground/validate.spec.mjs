@@ -32,10 +32,10 @@ const foreign = {
   column: null,
 };
 
-test("the Validate tab follows the entry tab keyboard pattern and keeps the file draft", async ({ page }) => {
+test("the workspace mode tabs follow the keyboard pattern and keep the file draft", async ({ page }) => {
   await page.goto("/");
   await page.locator("#input").fill("[project]\n");
-  await page.locator("#form-tab").focus();
+  await page.locator("#generate-tab").focus();
   await page.keyboard.press("ArrowRight");
   await expect(page.locator("#validate-tab")).toBeFocused();
   await expect(page.locator("#file-panel")).toBeVisible();
@@ -45,7 +45,7 @@ test("the Validate tab follows the entry tab keyboard pattern and keeps the file
   await expect(page.locator("#output-pane")).toBeHidden();
   await expect(page.getByRole("heading", { name: "Findings" })).toBeVisible();
   await page.keyboard.press("ArrowRight");
-  await expect(page.locator("#file-tab")).toBeFocused();
+  await expect(page.locator("#generate-tab")).toBeFocused();
   await page.keyboard.press("End");
   await expect(page.locator("#validate-tab")).toBeFocused();
   await page.keyboard.press("Home");
@@ -161,7 +161,8 @@ test("a failed fetch asks the user to paste the record instead", async ({ page }
   await expect(page.locator("#validate-message")).toHaveText(
     "The record could not be fetched. Open the address in your browser, copy the JSON and paste it here, then choose Validate.",
   );
-  await expect(page.locator("#record")).toBeFocused();
+  await expect(page.locator("#findings")).toContainText("Could not fetch record");
+  await expect(page.locator("#address")).toBeFocused();
   await page.route("**/api/v1/lint?*", (route) =>
     route.fulfill({
       status: 502,
@@ -213,7 +214,7 @@ function gate() {
   return { opened, release };
 }
 
-test("a failed run or an edited record clears the previous findings", async ({ page }) => {
+test("a failed run clears previous findings and an edited record marks them stale", async ({ page }) => {
   let reply = { json: envelope([foreign]) };
   await page.route("**/api/v1/lint?*", (route) => route.fulfill(reply));
   await openValidate(page);
@@ -223,15 +224,19 @@ test("a failed run or an edited record clears the previous findings", async ({ p
   reply = badGateway;
   await page.getByRole("button", { name: "Fetch" }).click();
   await expect(page.locator("#validate-message")).toHaveText(/^The host returned 404\./);
-  await expect(page.locator("#findings")).toBeEmpty();
-  await expect(page.locator("#download-findings")).toBeHidden();
+  await expect(page.locator("#findings")).toContainText("Could not fetch record");
+  await expect(page.locator("#findings-actions")).toBeHidden();
   reply = { json: envelope([foreign]) };
   await page.getByRole("button", { name: "Fetch" }).click();
   await expect(page.locator("#download-findings")).toBeVisible();
   await page.locator("#record").fill("{");
-  await expect(page.locator("#findings")).toBeEmpty();
-  await expect(page.locator("#download-findings")).toBeHidden();
-  await expect(page.locator("#findings-summary")).toHaveText(/^Paste a record and choose Validate/);
+  await expect(page.locator("#findings")).toHaveAttribute("data-stale", "true");
+  await expect(page.locator("#findings-stale")).toBeVisible();
+  await expect(page.locator("#download-findings")).toBeDisabled();
+  await expect(page.locator("#copy-findings")).toBeDisabled();
+  await page.locator("#record").fill("");
+  await expect(page.locator("#findings-empty")).toBeVisible();
+  await expect(page.locator("#findings-actions")).toBeHidden();
   const hash = () => page.evaluate(() => location.hash);
   expect(await hash()).toBe(`#validate=url:${encodeURIComponent(address)}`);
   await page.locator("#address").fill("https://example.org/records/other.json");
@@ -300,13 +305,13 @@ test("one Fetch runs at a time and a result never takes focus from another tab",
   await page.locator("#fetch").dblclick();
   await expect(page.locator("#fetch")).toBeDisabled();
   await expect(page.locator("#findings")).toHaveAttribute("aria-busy", "true");
-  await page.getByRole("tab", { name: "Use a file" }).click();
+  await page.getByRole("tab", { name: "Generate citation files" }).click();
   release();
   await expect(page.locator("#findings-summary")).toHaveText(`1 warning in ${address}.`);
   expect(requests).toHaveLength(1);
   await expect(page.locator("#file-panel")).toBeVisible();
   await expect(page.locator("#output-pane")).toBeVisible();
-  await expect(page.locator("#file-tab")).toBeFocused();
+  await expect(page.locator("#generate-tab")).toBeFocused();
   await page.getByRole("tab", { name: "Validate" }).click();
   await expect(page.locator("#findings h3")).toHaveText(["Warnings (1)"]);
   await expect(page.locator("#fetch")).toBeEnabled();
@@ -352,7 +357,7 @@ test("going back from Validate keeps the converter's message and shows a switch 
   await page.getByRole("tab", { name: "Enter details" }).click();
   await expect(page.locator("#message")).toHaveText(/^Enter a software title/);
   await page.getByRole("tab", { name: "Validate" }).click();
-  await page.getByRole("tab", { name: "Enter details" }).click();
+  await page.getByRole("tab", { name: "Generate citation files" }).click();
   await expect(page.locator("#message")).toHaveText(/^Enter a software title/);
   await page.route("**/runtime.json", async (route) => {
     await opened;
@@ -360,11 +365,25 @@ test("going back from Validate keeps the converter's message and shows a switch 
   });
   await page.locator("#title").fill("lensgrind");
   await page.getByRole("tab", { name: "Validate" }).click();
+  await page.getByRole("tab", { name: "Generate citation files" }).click();
   await page.getByRole("tab", { name: "Use a file" }).click();
   await expect(page.locator("#message")).toBeVisible();
   await expect(page.locator("#message")).toHaveText("Opening the file draft…");
   await expect(page.locator("#form-panel")).toBeVisible();
   release();
+});
+
+test("Cancel aborts a running Fetch and Ctrl+Enter validates the pasted record", async ({ page }) => {
+  await page.route("**/api/v1/lint?*", () => {}); // never answers
+  await openValidate(page);
+  await page.getByRole("button", { name: "Fetch" }).click();
+  await expect(page.locator("#cancel-fetch")).toBeVisible();
+  await page.locator("#cancel-fetch").click();
+  await expect(page.locator("#validate-message")).toHaveText("Fetch cancelled.");
+  await expect(page.locator("#address")).toBeFocused();
+  await page.locator("#record").fill(clean);
+  await page.locator("#record").press("Control+Enter");
+  await expect(page.locator("#findings-summary")).toHaveText("No findings in the pasted record.", { timeout: 90000 });
 });
 
 test("a pasted record never leaves the browser", async ({ page }) => {

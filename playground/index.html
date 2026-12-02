@@ -30,14 +30,20 @@
 <a class="skip" href="#workspace">Skip to citation files</a>
 <header><div class="header-inner"><h1><svg class="brand-mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect width="24" height="24" rx="3" fill="#0f5c43"/><path d="M9 6H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/><path d="M9.5 10h5M9.5 14h5" fill="none" stroke="#a5dbc0" stroke-width="2.1" stroke-linecap="round"/></svg>citesync</h1><p>Generate software citation files.</p><nav class="site-nav" aria-label="Site"><a href="./" aria-current="page">Playground</a><a href="https://simonvanlierde.com/citesync/docs/">Documentation</a></nav></div></header>
 <div class="wrap">
-<p class="preview-note">Paste a metadata file, enter project details or check a CodeMeta record. Opened files, pasted text and form details stay in the browser.</p>
+<div class="workspace-bar">
+<div class="mode-tabs" id="mode-tabs" role="tablist" aria-label="Workspace mode">
+<button type="button" id="generate-tab" role="tab" aria-selected="true" aria-controls="output-pane">Generate citation files</button>
+<button type="button" id="validate-tab" role="tab" aria-selected="false" aria-controls="findings-pane" tabindex="-1">Validate CodeMeta</button>
+</div>
+<p class="preview-note">Local files and pasted text stay in your browser.</p>
+</div>
 <main id="workspace" tabindex="-1">
 <div class="workspace">
 <section aria-label="Your project">
-<div class="workspace-heading"><div class="tabs" id="entry-tabs" role="tablist" aria-label="How to start"><button type="button" id="file-tab" role="tab" aria-selected="true" aria-controls="file-panel">Use a file</button><button type="button" id="form-tab" role="tab" aria-selected="false" aria-controls="form-panel" tabindex="-1">Enter details</button><button type="button" id="validate-tab" role="tab" aria-selected="false" aria-controls="validate-panel" tabindex="-1">Validate</button></div></div>
+<div class="workspace-heading" id="entry-heading"><div class="tabs" id="entry-tabs" role="tablist" aria-label="How to start"><button type="button" id="file-tab" role="tab" aria-selected="true" aria-controls="file-panel">Use a file</button><button type="button" id="form-tab" role="tab" aria-selected="false" aria-controls="form-panel" tabindex="-1">Enter details</button></div></div>
 <div id="file-panel" role="tabpanel" aria-labelledby="file-tab">
 <div class="panehead"><h2><label for="input">Project metadata</label></h2><label for="source-format" class="sr-only">Input filename</label><select id="source-format"><option value="auto">Detect automatically</option><optgroup label="Citation files"><option>CITATION.cff</option><option>codemeta.json</option><option>.zenodo.json</option></optgroup><optgroup label="Java"><option>pom.xml</option></optgroup><optgroup label="JavaScript"><option>package.json</option></optgroup><optgroup label="Julia"><option>JuliaProject.toml</option><option>Project.toml</option></optgroup><optgroup label="PHP"><option>composer.json</option></optgroup><optgroup label="Python"><option>METADATA</option><option>PKG-INFO</option><option>pyproject.toml</option></optgroup><optgroup label="R"><option>DESCRIPTION</option></optgroup><optgroup label="Rust"><option>Cargo.toml</option></optgroup></select></div>
-<div class="file-tools"><button type="button" id="open">Open a file</button><button type="button" class="link" id="example">Try an example</button><input type="file" id="file-picker" hidden></div>
+<div class="file-tools"><button type="button" id="open">Open a file</button><button type="button" class="link" id="example">Try an example</button><button type="button" class="link" id="clear-input" hidden>Clear</button><input type="file" id="file-picker" hidden></div>
 <textarea id="input" wrap="off" spellcheck="false" aria-describedby="input-hint message"></textarea>
 <p class="hint" id="detected-format" role="status"></p>
 <p class="hint" id="input-hint">Paste or drop a file, up to 1 MB.</p>
@@ -52,21 +58,25 @@
 <details><summary>Version, licence and repository</summary><label for="version">Version</label><p class="hint field-hint" id="version-hint">Example: 1.4.0</p><input id="version" name="version" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="100" aria-describedby="version-hint"><details class="field-help"><summary>Which version format?</summary><p>Use your software’s release version. Python templates use <a href="https://packaging.python.org/en/latest/specifications/version-specifiers/">PEP 440</a>; Cargo and npm templates use <a href="https://semver.org/">Semantic Versioning</a>.</p></details><label for="licence">SPDX licence identifier</label><p class="hint field-hint" id="licence-hint">Examples: Apache-2.0 or MIT</p><input id="licence" name="license" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200" aria-describedby="licence-hint"><details class="field-help"><summary>Find a licence identifier</summary><p>Enter the identifier rather than the licence text. Browse the <a href="https://spdx.org/licenses/">SPDX licence list</a>.</p></details><label for="repo">Repository URL</label><p class="hint field-hint" id="repo-hint">The full address, starting with https://</p><input id="repo" name="repository" type="url" maxlength="2000" aria-describedby="repo-hint"></details>
 </form>
 <div id="validate-panel" role="tabpanel" aria-labelledby="validate-tab" hidden>
-<div class="panehead"><h2><label for="record">Record to check</label></h2></div>
-<p class="hint field-hint" id="record-hint">Paste one CodeMeta JSON-LD record, up to 1 MB. Pasted text stays in your browser.</p>
-<textarea id="record" wrap="off" spellcheck="false" aria-describedby="record-hint"></textarea>
-<label for="address">Address of a record <span class="hint">(optional)</span></label>
-<p class="hint field-hint" id="address-hint">Fetch sends this address to the citesync service, which downloads and checks the record. Leave out addresses that hold a token or password: after a check, the address also appears in this page’s link.</p>
-<div class="address-row"><input id="address" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2000" placeholder="https://" aria-describedby="address-hint"><button type="button" id="fetch">Fetch</button></div>
-<div class="file-tools validate-tools"><button type="button" class="primary" id="validate">Validate</button><button type="button" class="link" id="validate-example">Try an example</button></div>
+<div class="panehead"><h2><label for="record">CodeMeta record</label></h2></div>
+<div class="validate-record-tools"><button type="button" id="validate-open">Open a file</button><button type="button" class="link" id="validate-example">Try an example</button><button type="button" class="link" id="clear-record" hidden>Clear</button><input type="file" id="validate-file-picker" accept=".json,.jsonld,application/json,application/ld+json" hidden></div>
+<textarea id="record" wrap="off" spellcheck="false" placeholder='{&#10;  "@context": "https://w3id.org/codemeta/3.0",&#10;  "@type": "SoftwareSourceCode",&#10;  "name": "..."&#10;}' aria-describedby="record-hint"></textarea>
+<div class="validate-actions"><button type="button" class="primary" id="validate">Validate</button><span class="hint shortcut-hint" aria-hidden="true">Ctrl / ⌘ + Enter</span></div>
+<p class="hint" id="record-hint">Paste or drop one CodeMeta JSON-LD record, up to 1 MB.</p>
+<div class="fetch-section">
+<label for="address">Or fetch a published record URL</label>
+<div class="address-row"><input id="address" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2000" placeholder="https://example.org/codemeta.json" aria-describedby="address-hint"><button type="button" id="fetch">Fetch</button></div>
+<button type="button" class="link" id="cancel-fetch" hidden>Cancel fetch</button>
+<p class="hint field-hint" id="address-hint">Fetch sends this address to the citesync service and adds it to this page’s link after a check. Avoid addresses that hold a token or password.</p>
+</div>
 <p id="validate-message" role="status" tabindex="-1"></p>
 </div>
 <p id="runtime" role="status">Loading the converter… You can keep editing.</p>
 <div id="message" role="status" tabindex="-1"></div><button type="button" id="retry" hidden>Retry conversion</button>
 </section>
 <section aria-label="Generated citation files" id="output-pane">
-<div class="workspace-heading"><h2 id="result-title" tabindex="-1">Your files</h2></div>
-<div id="empty-result"><p>Choose <strong>Try an example</strong> to see a preview.</p></div>
+<div class="workspace-heading"><h2 id="result-title" tabindex="-1">Your files</h2><button type="button" class="link" id="validate-generated" hidden>Validate this record</button></div>
+<div id="empty-result" class="empty-state"><h3>Ready to convert</h3><p>Paste or open a metadata file on the left, or preview how citesync splits authors and formats citations.</p><button type="button" class="primary" id="empty-example">Load an example</button></div>
 <div class="panehead" id="output-choice" hidden><label for="output-file">Output file</label><select id="output-file"></select></div>
 <div class="output-toolbar">
 <div class="controls" id="exports" hidden><button type="button" class="primary" id="copy" disabled>Copy file</button><button type="button" id="download" disabled>Download file</button><button type="button" class="link" id="zip" disabled>All citation files (.zip)</button></div>
@@ -81,9 +91,11 @@
 </section>
 <section aria-labelledby="findings-title" id="findings-pane" hidden>
 <div class="workspace-heading"><h2 id="findings-title" tabindex="-1">Findings</h2></div>
-<p id="findings-summary" role="status">Paste a record and choose <strong>Validate</strong>, or choose <strong>Try an example</strong>.</p>
+<div id="findings-empty" class="empty-state"><h3>Check a CodeMeta record</h3><p>Paste or drop a JSON-LD record on the left, fetch a published URL, or inspect a sample with common mistakes.</p><button type="button" id="empty-validate-example">Load a sample record</button></div>
+<p id="findings-summary" role="status" hidden></p>
+<p id="findings-stale" class="stale-banner" role="status" hidden>Record edited — choose <strong>Validate</strong> to re-check.</p>
 <div id="findings"></div>
-<button type="button" id="download-findings" hidden>Download findings (.jsonl)</button>
+<div class="findings-actions" id="findings-actions" hidden><button type="button" id="copy-findings">Copy findings</button><button type="button" id="download-findings">Download findings (.jsonl)</button><span id="findings-copy-status" class="hint" role="status"></span></div>
 </section>
 </div>
 <details id="field-lookup">

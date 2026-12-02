@@ -155,7 +155,7 @@ function progress(waiting) {
   $("#output-panel").setAttribute("aria-busy", String(waiting));
 }
 function exportsEnabled(enabled) {
-  for (const id of ["zip", "copy", "download"]) $(`#${id}`).disabled = !enabled;
+  for (const id of ["zip", "copy", "download", "validate-generated"]) $(`#${id}`).disabled = !enabled;
 }
 function invalidate(resetNames = true) {
   progress(false);
@@ -204,7 +204,7 @@ function authorRow({ given = "", family = "", metadata = {}, organization = fals
   }
   const remove = document.createElement("button");
   remove.type = "button";
-  remove.className = "link";
+  remove.className = "link danger-link";
   remove.textContent = "Remove author";
   remove.addEventListener("click", () => {
     if ($("#authors").children.length === 1) {
@@ -255,9 +255,12 @@ function payload() {
   }
   return { details };
 }
+function syncRuntime() {
+  $("#runtime").hidden = ready || blocked || validating;
+}
 function startWorker() {
-  $("#runtime").hidden = false;
   $("#runtime").textContent = "Loading the converter… You can keep editing.";
+  syncRuntime();
   startupTimeout = setTimeout(failedLoad, 90000);
   worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
   worker.onmessage = ({ data }) => {
@@ -268,7 +271,7 @@ function startWorker() {
     if (data.type === "ready") {
       clearTimeout(startupTimeout);
       ready = true;
-      $("#runtime").hidden = true;
+      syncRuntime();
       $("#version-label").textContent = data.version;
       return;
     }
@@ -379,6 +382,7 @@ function selectOutput(filename) {
   $("#filename-note").hidden = filename !== ".zenodo.json";
   $("#template-warning").hidden = !isTemplate();
   $("#zip").hidden = isTemplate();
+  $("#validate-generated").hidden = filename !== "codemeta.json" || !result.files?.["codemeta.json"];
   $("#template-notes").replaceChildren(
     ...result.template_notes
       .filter((note) => note.startsWith(`${filename}:`))
@@ -516,6 +520,7 @@ async function openFile(file) {
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
     exampleText = undefined;
     $("#input").value = text;
+    $("#clear-input").hidden = !text.length;
     originalFile = { text, value: $("#input").value };
     $("#source-format").value = "auto";
     fileHint = filenames.includes(file.name) ? file.name : undefined;
@@ -559,13 +564,21 @@ function transferRequest(payload, type) {
 }
 function showTab(entry) {
   validating = entry === "validate";
-  for (const other of ["file", "form", "validate"]) {
-    $(`#${other}-panel`).hidden = other !== entry;
-    $(`#${other}-tab`).setAttribute("aria-selected", String(other === entry));
-    $(`#${other}-tab`).tabIndex = other === entry ? 0 : -1;
+  $("#generate-tab").setAttribute("aria-selected", String(!validating));
+  $("#generate-tab").tabIndex = validating ? -1 : 0;
+  $("#validate-tab").setAttribute("aria-selected", String(validating));
+  $("#validate-tab").tabIndex = validating ? 0 : -1;
+  $("#entry-heading").hidden = validating;
+  $("#validate-panel").hidden = !validating;
+  for (const other of ["file", "form"]) {
+    const active = !validating && other === entry;
+    $(`#${other}-panel`).hidden = !active;
+    $(`#${other}-tab`).setAttribute("aria-selected", String(other === mode));
+    $(`#${other}-tab`).tabIndex = other === mode ? 0 : -1;
   }
   $("#output-pane").hidden = validating;
   $("#findings-pane").hidden = !validating;
+  syncRuntime();
 }
 function showMode(entry, resetNames = true) {
   mode = entry;
@@ -640,6 +653,7 @@ async function setMode(entry) {
     if (stillCurrent()) announce(error.message, { notice: true });
   }
 }
+$("#generate-tab").addEventListener("click", () => setMode(mode));
 for (const entry of ["file", "form", "validate"]) {
   $(`#${entry}-tab`).addEventListener("click", () => setMode(entry));
 }
@@ -657,14 +671,24 @@ for (const list of document.querySelectorAll('[role="tablist"]')) {
           : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
     for (const tab of tabs) tab.tabIndex = tab === tabs[next] ? 0 : -1;
     tabs[next].focus();
-    if (list.id !== "entry-tabs") tabs[next].click();
+    if (!["entry-tabs", "mode-tabs"].includes(list.id)) tabs[next].click();
   });
 }
 $("#input").addEventListener("input", () => {
   originalFile = undefined;
   exampleText = undefined;
   fileHint = undefined;
+  $("#clear-input").hidden = !$("#input").value.length;
   invalidate();
+});
+$("#clear-input").addEventListener("click", () => {
+  originalFile = undefined;
+  exampleText = undefined;
+  fileHint = undefined;
+  $("#input").value = "";
+  $("#clear-input").hidden = true;
+  invalidate();
+  $("#input").focus();
 });
 $("#source-format").addEventListener("change", () => {
   const filename = $("#source-format").value;
@@ -720,7 +744,17 @@ $("#example").addEventListener("click", () => {
   originalFile = undefined;
   exampleText = examples[filename];
   $("#input").value = exampleText;
+  $("#clear-input").hidden = false;
   invalidate();
+});
+$("#empty-example").addEventListener("click", () => $("#example").click());
+$("#validate-generated").addEventListener("click", () => {
+  const generated = result?.files?.["codemeta.json"];
+  if (!generated) return;
+  $("#record").value = generated;
+  $("#clear-record").hidden = false;
+  setMode("validate");
+  validatePasted();
 });
 $("#open").addEventListener("click", () => $("#file-picker").click());
 $("#file-picker").addEventListener("change", (event) => openFile(event.target.files[0]));
@@ -799,7 +833,6 @@ const severities = [
 ];
 const otherSeverity = ["other", "Other", "Other"];
 const findingFields = ["rule", "severity", "message", "help", "url"];
-const validatePrompt = $("#findings-summary").innerHTML;
 function validateMessage(text) {
   $("#validate-message").textContent = text;
 }
@@ -815,6 +848,24 @@ function withCode(text) {
     return code;
   });
 }
+function externalIcon() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "ext-icon");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "13");
+  svg.setAttribute("height", "13");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", "M6.5 3.5H3.5v9h9v-3M9.5 2.5h4v4M13.5 2.5 7 9");
+  svg.append(path);
+  return svg;
+}
 function pythonJSON(value) {
   // json.dumps defaults, so a download matches `citesync lint --format jsonl` byte for byte
   if (Array.isArray(value)) return `[${value.map(pythonJSON).join(", ")}]`;
@@ -827,9 +878,27 @@ function pythonJSON(value) {
     (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
   );
 }
+function findingsExportsEnabled(enabled) {
+  $("#copy-findings").disabled = !enabled;
+  $("#download-findings").disabled = !enabled;
+}
+function resetFindingsEmpty() {
+  $("#findings").replaceChildren();
+  $("#findings").dataset.stale = "false";
+  $("#findings-stale").hidden = true;
+  $("#findings-actions").hidden = true;
+  $("#findings-copy-status").textContent = "";
+  $("#findings-summary").hidden = true;
+  $("#findings-summary").textContent = "";
+  $("#findings-empty").hidden = false;
+  lintLine = undefined;
+}
 function clearFindings() {
   $("#findings").replaceChildren();
-  $("#download-findings").hidden = true;
+  $("#findings").dataset.stale = "false";
+  $("#findings-stale").hidden = true;
+  $("#findings-actions").hidden = true;
+  $("#findings-copy-status").textContent = "";
   lintLine = undefined;
 }
 function stopFetch() {
@@ -838,6 +907,8 @@ function stopFetch() {
   lintFetch.controller.abort();
   lintFetch = undefined;
   $("#fetch").disabled = false;
+  $("#cancel-fetch").hidden = true;
+  syncRuntime();
 }
 function clearPermalink() {
   if (location.hash.startsWith("#validate=")) history.replaceState(null, "", location.pathname + location.search);
@@ -846,6 +917,8 @@ function startLint(status) {
   stopFetch();
   clearFindings();
   validateMessage("");
+  $("#findings-empty").hidden = true;
+  $("#findings-summary").hidden = false;
   $("#findings").setAttribute("aria-busy", "true");
   $("#findings-summary").textContent = status;
   return { id: ++lintRun, starter: document.activeElement };
@@ -855,9 +928,21 @@ function settle(run, target) {
   // only take focus back from the control that started the run, never from someone typing elsewhere
   if ([run.starter, document.body].includes(document.activeElement)) target.focus();
 }
-function failLint(run, message, target) {
+function failLint(run, message, target, { fetchError = false } = {}) {
+  $("#findings-empty").hidden = true;
+  $("#findings-summary").hidden = false;
   $("#findings-summary").textContent = "Not checked.";
   validateMessage(message);
+  if (fetchError) {
+    const card = document.createElement("div");
+    card.className = "fetch-error";
+    const heading = document.createElement("h3");
+    heading.textContent = "Could not fetch record";
+    const body = document.createElement("p");
+    body.textContent = message;
+    card.append(heading, body);
+    $("#findings").replaceChildren(card);
+  }
   settle(run, target);
 }
 function showFindings(run, line, source) {
@@ -875,46 +960,56 @@ function showFindings(run, line, source) {
     clean.textContent =
       "citesync lint checked the property names, value types and Role references against the record’s CodeMeta version. It doesn’t check required fields or validate the full JSON-LD, and CodeMeta 2.0 terms aren’t checked.";
     nodes.push(clean);
-  } else {
-    const note = document.createElement("p");
-    note.className = "hint";
-    note.textContent = "Rule links open in a new tab.";
-    nodes.push(note);
   }
-  for (const [[, , heading], found] of groups) {
+  for (const [[level, , heading], found] of groups) {
     const title = document.createElement("h3");
-    title.textContent = `${heading} (${found.length})`;
+    title.className = "severity-heading";
+    title.dataset.severity = level;
+    const badge = document.createElement("span");
+    badge.className = "severity-badge";
+    badge.setAttribute("aria-hidden", "true");
+    title.append(badge, `${heading} (${found.length})`);
     const list = document.createElement("ul");
     list.className = "findings";
     for (const finding of found) {
       const item = document.createElement("li");
+      item.dataset.severity = level;
       const head = document.createElement("p");
       head.className = "finding-head";
       if (finding.term) {
         const term = document.createElement("code");
         term.textContent = finding.term;
-        head.append(term, " ");
+        head.append(term, " — ");
       }
       const where = finding.line ? ` at line ${finding.line}, column ${finding.column}` : "";
       head.append(`${finding.message}${where}`);
       const help = document.createElement("p");
       help.className = "finding-help";
+      help.append(...withCode(finding.help));
+      const meta = document.createElement("p");
+      meta.className = "finding-meta";
       let rule = finding.rule;
       if (URL.canParse(finding.url) && new URL(finding.url).protocol === "https:") {
         rule = document.createElement("a");
         rule.href = finding.url;
         rule.target = "_blank";
         rule.rel = "noopener";
-        rule.textContent = finding.rule;
+        rule.title = "Opens in a new tab";
+        rule.append(finding.rule, externalIcon());
       }
-      help.append(...withCode(finding.help), " Rule: ", rule);
-      item.append(head, help);
+      meta.append("Rule: ", rule);
+      item.append(head, help, meta);
       list.append(item);
     }
     nodes.push(title, list);
   }
+  $("#findings-empty").hidden = true;
+  $("#findings-summary").hidden = false;
+  $("#findings-stale").hidden = true;
+  $("#findings").dataset.stale = "false";
   $("#findings").replaceChildren(...nodes);
-  $("#download-findings").hidden = false;
+  $("#findings-actions").hidden = false;
+  findingsExportsEnabled(true);
   // the live summary reads the counts; the heading only takes focus from the control that started the run
   $("#findings-summary").textContent = counts ? `${counts} in ${source}.` : `No findings in ${source}.`;
   settle(run, $("#findings-title"));
@@ -972,6 +1067,8 @@ async function validateAddress() {
   const controller = new AbortController();
   lintFetch = { controller, timer: setTimeout(() => controller.abort(), 30000) };
   $("#fetch").disabled = true;
+  $("#cancel-fetch").hidden = false;
+  syncRuntime();
   const paste = "Open the address in your browser, copy the JSON and paste it here, then choose Validate.";
   let message = `The record could not be fetched. ${paste}`;
   try {
@@ -1001,28 +1098,106 @@ async function validateAddress() {
   }
   if (run.id !== lintRun) return;
   stopFetch();
-  failLint(run, message, $("#record"));
+  failLint(run, message, $("#address"), { fetchError: true });
+}
+async function openRecordFile(file) {
+  if (!file) return;
+  $("#validate-file-picker").value = "";
+  if (file.size > 1000000) {
+    validateMessage("Choose a CodeMeta record smaller than 1 MB.");
+    return;
+  }
+  try {
+    const content = await file.arrayBuffer();
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
+    $("#record").value = text;
+    $("#clear-record").hidden = !text.length;
+    validatePasted();
+  } catch {
+    validateMessage("The file could not be read as UTF-8 text. Check its encoding, then try again.");
+  }
 }
 $("#validate").addEventListener("click", validatePasted);
 $("#fetch").addEventListener("click", validateAddress);
+$("#cancel-fetch").addEventListener("click", () => {
+  lintRun++;
+  stopFetch();
+  resetFindingsEmpty();
+  validateMessage("Fetch cancelled.");
+  $("#address").focus();
+});
 $("#address").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.isComposing && !$("#fetch").disabled) validateAddress();
 });
 $("#address").addEventListener("input", () => {
   if (location.hash !== `#validate=url:${encodeURIComponent($("#address").value.trim())}`) clearPermalink();
 });
+$("#record").addEventListener("keydown", (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !event.isComposing) {
+    event.preventDefault();
+    validatePasted();
+  }
+});
 $("#record").addEventListener("input", () => {
-  // findings describe the record as it was checked
   stopFetch();
   lintRun++;
-  clearFindings();
   validateMessage("");
   $("#findings").setAttribute("aria-busy", "false");
-  $("#findings-summary").innerHTML = validatePrompt;
+  const hasText = $("#record").value.length > 0;
+  $("#clear-record").hidden = !hasText;
+  if (lintLine && hasText) {
+    // keep previous findings visible while fixing issues, marked stale until re-checked
+    $("#findings").dataset.stale = "true";
+    $("#findings-stale").hidden = false;
+    findingsExportsEnabled(false);
+  } else {
+    resetFindingsEmpty();
+  }
+});
+$("#clear-record").addEventListener("click", () => {
+  stopFetch();
+  lintRun++;
+  $("#record").value = "";
+  $("#clear-record").hidden = true;
+  validateMessage("");
+  resetFindingsEmpty();
+  $("#record").focus();
+});
+$("#validate-open").addEventListener("click", () => $("#validate-file-picker").click());
+$("#validate-file-picker").addEventListener("change", (event) => openRecordFile(event.target.files[0]));
+$("#validate-panel").addEventListener("dragover", (event) => {
+  event.preventDefault();
+  $("#record").classList.add("drop-active");
+});
+$("#validate-panel").addEventListener("dragleave", () => $("#record").classList.remove("drop-active"));
+$("#validate-panel").addEventListener("drop", (event) => {
+  event.preventDefault();
+  $("#record").classList.remove("drop-active");
+  openRecordFile(event.dataTransfer.files[0]);
 });
 $("#validate-example").addEventListener("click", () => {
   $("#record").value = lintExample;
+  $("#clear-record").hidden = false;
   validatePasted();
+});
+$("#empty-validate-example").addEventListener("click", () => $("#validate-example").click());
+$("#copy-findings").addEventListener("click", async () => {
+  if (!lintLine) return;
+  const text = lintLine.findings.length
+    ? lintLine.findings
+        .map((finding) => {
+          const term = finding.term ? `${finding.term}: ` : "";
+          const where = finding.line ? ` (line ${finding.line}, column ${finding.column})` : "";
+          return `[${finding.severity}] ${term}${finding.message}${where} — ${finding.help} (${finding.rule})`;
+        })
+        .join("\n")
+    : `No findings in ${lintLine.file}.`;
+  try {
+    await navigator.clipboard.writeText(text);
+    $("#findings-copy-status").textContent = "Copied findings.";
+  } catch {
+    $("#findings-copy-status").textContent = "Copy was blocked. Download the JSONL file instead.";
+  }
 });
 $("#download-findings").addEventListener("click", () =>
   download(`${pythonJSON(lintLine)}\n`, "citesync-lint.jsonl", "application/jsonl"),

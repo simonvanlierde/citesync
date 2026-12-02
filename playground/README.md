@@ -36,7 +36,7 @@ If copying is unavailable, download the file instead.
 
 ## Check a CodeMeta record
 
-In **Validate**, paste one CodeMeta JSON-LD record and choose **Validate** to see the
+In **Validate CodeMeta**, paste, open or drop one CodeMeta JSON-LD record and choose **Validate** (or press Ctrl/⌘ + Enter) to see the
 [`citesync lint`](../docs/check.md#lint-many-files) findings, grouped by severity. Each finding links to its rule.
 **Try an example** loads a record with one error and two warnings. Lint checks property names, value types
 and Role references. It doesn't check required fields or validate the full JSON-LD.
@@ -48,7 +48,7 @@ also appears in the page's link.
 A link ending in `#validate=url:` and the encoded address opens the tab with the address filled in; it
 doesn't fetch until you choose **Fetch**.
 
-**Download findings (.jsonl)** saves the run as one line of `citesync lint --format jsonl` output.
+**Copy findings** copies a plain-text summary, and **Download findings (.jsonl)** saves the run as one line of `citesync lint --format jsonl` output.
 In a local build there is no service, so **Fetch** always fails; the browser tests stub it.
 
 ## Look up a field
