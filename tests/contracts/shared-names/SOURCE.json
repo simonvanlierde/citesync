@@ -1,5 +1,6 @@
 [
   {
+    "path": "src/citesync/shared-names.json",
     "source_repository": "https://github.com/simonvanlierde/credit-matrix",
     "source_path": "conformance/names/people.json",
     "source_revision_kind": "git-blob",
@@ -9,6 +10,7 @@
     "license_file": "LICENSE"
   },
   {
+    "path": "tests/contracts/shared-names/real-names-v2.json",
     "source_repository": "https://github.com/simonvanlierde/credit-matrix",
     "source_path": "conformance/names/real-names-v2.json",
     "source_revision_kind": "git-blob",
@@ -18,6 +20,7 @@
     "license_file": "LICENSE"
   },
   {
+    "path": "tests/contracts/shared-names/fetch_real_names.py",
     "source_repository": "https://github.com/simonvanlierde/credit-matrix",
     "source_path": "conformance/names/fetch_real_names.py",
     "source_revision_kind": "git-blob",

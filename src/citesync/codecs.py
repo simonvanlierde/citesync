@@ -5,8 +5,11 @@ Each codec has ``decode``, from what a file holds to the normalised value, and
 ``key`` gives what two normalised values are compared by.
 """
 
+import json
 import re
 import unicodedata
+from functools import cache
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from citesync.errors import CannotWrite
@@ -243,74 +246,14 @@ def repo_key(url: str) -> str:
 # Person name: given and family, Zenodo's "Family, Given", or one "Name <email> (url)" string.
 
 
-# Shared name rules pinned in tests/contracts/shared-names/people.json.
-_PARTICLES = frozenset(
-    {
-        "van",
-        "von",
-        "de",
-        "del",
-        "della",
-        "di",
-        "da",
-        "du",
-        "le",
-        "la",
-        "den",
-        "der",
-        "ten",
-        "ter",
-        "dos",
-        "das",
-        "do",
-        "los",
-        "las",
-        "degli",
-        "dei",
-        "dalla",
-        "dal",
-        "zu",
-        "zur",
-        "af",
-        "bin",
-        "ibn",
-        "el",
-        "al",
-        "van't",
-    }
-)
-_SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "junior"})
-_GIVEN_NAME_ENDS = frozenset(
-    {
-        "angeles",
-        "belen",
-        "carmen",
-        "carmo",
-        "cassia",
-        "concepcion",
-        "conceicao",
-        "deus",
-        "dios",
-        "dolores",
-        "dores",
-        "fatima",
-        "graca",
-        "gracas",
-        "guadalupe",
-        "lourdes",
-        "lurdes",
-        "luz",
-        "mar",
-        "mercedes",
-        "montserrat",
-        "nazare",
-        "penha",
-        "pilar",
-        "rocio",
-        "rosario",
-        "socorro",
-    }
-)
+@cache
+def _name_parts() -> dict[str, frozenset[str]]:
+    """The particle, suffix and given-name-end words of CRediT Matrix's shared name rules.
+
+    Read on first use from the vendored corpus, pinned in tests/contracts/shared-names/SOURCE.json.
+    """
+    data = json.loads(Path(__file__).with_name("shared-names.json").read_text(encoding="utf-8"))
+    return {kind: frozenset(words) for kind, words in data["name_parts"].items()}
 
 
 def _without_marks(word: str) -> str:
@@ -320,7 +263,7 @@ def _without_marks(word: str) -> str:
 
 
 def _is_suffix(word: str) -> bool:
-    return _without_marks(word).casefold().removesuffix(".") in _SUFFIXES
+    return _without_marks(word).casefold().removesuffix(".") in _name_parts()["suffixes"]
 
 
 def _is_initial(word: str) -> bool:
@@ -329,7 +272,7 @@ def _is_initial(word: str) -> bool:
 
 
 def _is_particle(word: str) -> bool:
-    return word.casefold().replace("\u2019", "'").replace("\u02bc", "'") in _PARTICLES
+    return word.casefold().replace("\u2019", "'").replace("\u02bc", "'") in _name_parts()["particles"]
 
 
 def _comma_name(text: str) -> tuple[str, str] | None:
@@ -361,7 +304,7 @@ def split_name(name: str | None) -> tuple[str, str]:
         lead >= 1
         and _is_particle(words[lead])
         and (words[lead].islower() or text.isupper())
-        and _without_marks(words[lead + 1]).casefold() not in _GIVEN_NAME_ENDS
+        and _without_marks(words[lead + 1]).casefold() not in _name_parts()["given_name_ends"]
         and not any(_is_initial(word) for word in words[lead + 1 : end])
     ):
         start = lead
@@ -377,12 +320,8 @@ def zenodo_name_decode(raw: object) -> tuple[str | None, str] | None:
     """
     if not isinstance(raw, str) or not raw.strip():
         return None
-    if split := _comma_name(raw):
-        return split
-    family, sep, given = raw.partition(",")
-    if not sep:
-        return None, clean(family)
-    return (clean(given) or None), clean(family)
+    family, _, given = raw.partition(",")
+    return _comma_name(raw) or (clean(given) or None, clean(family))
 
 
 def zenodo_name_encode(given: str | None, family: str) -> str:
