@@ -1,0 +1,30 @@
+nav:
+  - Documentation: README.md
+  - Playground: https://simonvanlierde.com/citesync/
+  - Start here:
+      - getting-started.md
+      - Browser playground: playground.md
+  - Use citesync:
+      - Create a CITATION.cff: init.md
+      - Check metadata: check.md
+      - Preview and apply edits: write.md
+      - release-metadata.md
+      - datasets.md
+      - export.md
+      - cite.md
+      - pandoc.md
+  - Reference:
+      - config.md
+      - formats.md
+      - rules.md
+      - output.md
+      - contributions.md
+  - Project:
+      - contributing.md
+      - Security and download verification: assurance.md
+      - architecture.md
+      - Design decisions: decisions
+      - tested-repositories.md
+      - changelog.md
+      - roadmap.md
+      - accessibility.md

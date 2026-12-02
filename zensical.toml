@@ -10,45 +10,7 @@ site_dir = "site/docs"
 extra_css = ["assets/fonts/plex.css", "assets/docs-tokens.css", "assets/docs.css"]
 extra_javascript = ["assets/docs.js"]
 
-nav = [
-  { "Documentation" = "README.md" },
-  { "Playground" = "https://simonvanlierde.com/citesync/" },
-  { "Start here" = [
-    "getting-started.md",
-    { "Browser playground" = "playground.md" },
-  ] },
-  { "Use citesync" = [
-    { "Create a CITATION.cff" = "init.md" },
-    { "Check metadata" = "check.md" },
-    { "Preview and apply edits" = "write.md" },
-    "release-metadata.md",
-    "datasets.md",
-    "export.md",
-    "cite.md",
-    "pandoc.md",
-  ] },
-  { "Reference" = ["config.md", "formats.md", "rules.md", "output.md", "contributions.md"] },
-  { "Project" = [
-    "contributing.md",
-    { "Security and download verification" = "assurance.md" },
-    "architecture.md",
-    { "Design decisions" = [
-      "decisions/index.md",
-      "decisions/0001-pluggable-source.md",
-      "decisions/0002-vendored-mapping.md",
-      "decisions/0003-manifests-opt-in.md",
-      "decisions/0004-python-and-ruamel.md",
-      "decisions/0005-vocabulary-blind-roles.md",
-      "decisions/0006-field-conversions-from-codemeta-drift-and-codemeta-3.md",
-      "decisions/0007-check-release-metadata.md",
-      "decisions/0008-lint-codemeta-offline.md",
-    ] },
-    "tested-repositories.md",
-    "changelog.md",
-    "roadmap.md",
-    "accessibility.md",
-  ] },
-]
+[project.plugins.awesome-nav]
 
 [project.theme]
 font = false
