@@ -545,7 +545,8 @@ def _term(
     """The finding for the value of ``key``, the CodeMeta ``term``, off its range, then those inside the value."""
     if not (foreign or key in inline) and (off := _off_range(value, vocab.ranges.get(term), vocab, version)):
         yield f"{path}{key}", off
-    yield from _walk(value, f"{path}{key}.", version, vocab, inline, foreign=foreign, schema=schema)
+    if isinstance(value, dict | list):
+        yield from _walk(value, f"{path}{key}.", version, vocab, inline, foreign=foreign, schema=schema)
 
 
 def _types(node: dict[str, Any]) -> set[str]:
@@ -570,9 +571,9 @@ def _off_range(value: object, kinds: tuple[str, ...] | None, vocab: Vocabulary, 
     if not kinds:
         return None
     text = None
-    for item in _items(value):
+    for item in (value,) if isinstance(value, str) else _items(value):
         if isinstance(item, str):
-            if not _TEXT_TYPES.intersection(kinds):
+            if _TEXT_TYPES.isdisjoint(kinds):
                 text = text or ("text-not-object", f"text, {_expects(kinds, version)}")
             continue
         if isinstance(item, bool | int | float):
@@ -642,12 +643,15 @@ def dangling_roles(data: dict[str, Any]) -> tuple[tuple[str, str], ...]:
     with no ORCID there is skipped. The Role itself is never read.
     """
     entries = _people_entries(data)
+    roles = [(key, entry) for key, entry in entries if _ld(entry, "type") == "Role"]
+    if not roles:
+        return ()
     people = {codemeta_orcid(_ld(e, "id")) for _, e in entries if _ld(e, "type") != "Role"}
     found = []
-    for key, entry in entries:
+    for key, entry in roles:
         target = entry.get("schema:author")
         orcid = codemeta_orcid(_ld(target, "id") if isinstance(target, dict) else target)
-        if _ld(entry, "type") == "Role" and orcid and orcid not in people:
+        if orcid and orcid not in people:
             found.append((key, orcid))
     return tuple(found)
 
@@ -768,7 +772,8 @@ def parse_data(text: str, path: Path, rel: str) -> dict[str, Any]:  # noqa: C901
             yaml = YAML(typ="base")  # preserve version 1.10 as written
             yaml.Constructor = _MetadataYAMLConstructor
             data = yaml.load(text)
-        if path.suffix != ".toml":
+        # ASCII JSON without a Unicode escape cannot decode to a lone surrogate.
+        if path.suffix != ".toml" and (path.suffix != ".json" or not text.isascii() or "\\u" in text):
             _refuse_surrogates(data)
     except json.JSONDecodeError as err:
         raise UnreadableError(rel, err.msg, err.lineno, err.colno) from err

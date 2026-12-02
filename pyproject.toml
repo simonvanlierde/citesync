@@ -150,6 +150,7 @@ only_mutate = ["src/citesync/check.py", "src/citesync/codecs.py", "src/citesync/
 pytest_add_cli_args_test_selection = ["tests"]
 also_copy = [
     "api/src",
+    "api/README.md",  # linked from the staged documentation
     "docs",
     "playground",
     "README.md",

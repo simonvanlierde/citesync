@@ -118,6 +118,15 @@ bench-lint:
     hyperfine -N -i -w 1 -r 5 ".venv/bin/citesync lint $dir"
     hyperfine -N -i -w 3 -r 30 '.venv/bin/citesync lint codemeta.json'
 
+# Measure warm lint API CPU and peak Python allocations without network I/O.
+bench-api:
+    PYTHONPATH=api/src uv run --locked python scripts/bench_api.py
+
+# Profile the lint API using the same sampler and output directory as `just profile`.
+profile-api:
+    mkdir -p profile
+    PYTHONPATH=api/src uv run --locked pyinstrument -r html -o profile/api.html scripts/bench_api.py
+
 # Profile `check` on this repo and `write --diff` on tests/write/planted: the slowest imports,
 # a CPU profile (text here, html in profile/) and peak memory. Output goes to profile/.
 profile:
@@ -139,7 +148,8 @@ profile:
         $py -m memray run -q -f -o profile/$name.memray -m citesync $args >/dev/null 2>&1
         echo "-- peak memory: $($py -m memray stats profile/$name.memray 2>/dev/null | grep -A1 'Peak memory' | tail -1 | tr -d '\t')"
     done
-    echo "HTML profiles: profile/check.html profile/write.html"
+    just profile-api || exit
+    echo "HTML profiles: profile/check.html profile/write.html profile/api.html"
 
 # Fix and format every stack here, as each stack's `fmt` recipe does.
 fmt:
