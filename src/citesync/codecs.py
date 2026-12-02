@@ -320,12 +320,8 @@ def zenodo_name_decode(raw: object) -> tuple[str | None, str] | None:
     """
     if not isinstance(raw, str) or not raw.strip():
         return None
-    if split := _comma_name(raw):
-        return split
-    family, sep, given = raw.partition(",")
-    if not sep:
-        return None, clean(family)
-    return (clean(given) or None), clean(family)
+    family, _, given = raw.partition(",")
+    return _comma_name(raw) or (clean(given) or None, clean(family))
 
 
 def zenodo_name_encode(given: str | None, family: str) -> str:
