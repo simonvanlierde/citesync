@@ -20,7 +20,7 @@ from citesync.formats import FORMAT_OF, Doc, load, read_doc
 from citesync.formats import person as read_person
 from citesync.mapping import Mapping, load_mapping
 from citesync.playground_exports import package_templates
-from citesync.write import NEW_CODEMETA_VERSION, _new_codemeta, init, write
+from citesync.write import NEW_CODEMETA_VERSION, init, new_codemeta, write
 
 _FORM_FIELDS = (
     ("title", "name"),
@@ -78,9 +78,9 @@ def _generate(root: Path, payload: dict[str, Any]) -> dict[str, Any]:  # noqa: C
         if "names" in payload:
             authors = read_doc(root, "CITATION.cff", mapping).record["author"]
             metadata_source = replace(source, record=source.record | {"author": authors})
-        document = _new_codemeta(
-            "codemeta.json", metadata_source, NEW_CODEMETA_VERSION, mapping, keyword_key(Config())
-        )[0]
+        document = new_codemeta("codemeta.json", metadata_source, NEW_CODEMETA_VERSION, mapping, keyword_key(Config()))[
+            0
+        ]
         (root / "codemeta.json").write_text(document, encoding="utf-8")
     config = Config(files=("codemeta.json", ".zenodo.json"), manifests=())
     _, omitted, unreadable, _ = write(root, config, mapping)
@@ -160,7 +160,7 @@ def _partial_details(source: Doc, text: str, mapping: Mapping) -> dict[str, Any]
     document = (
         text
         if source.format == "codemeta"
-        else _new_codemeta("codemeta.json", source, NEW_CODEMETA_VERSION, mapping, keyword_key(Config()))[0]
+        else new_codemeta("codemeta.json", source, NEW_CODEMETA_VERSION, mapping, keyword_key(Config()))[0]
     )
     return {"details": _form_details(source.record, json.loads(document))}
 

@@ -3,6 +3,7 @@
 import json
 import re
 from collections.abc import Callable
+from typing import Any
 
 from citesync.errors import CheckError
 
@@ -36,7 +37,7 @@ def openalex_evidence(work: str, request: Callable[[str], bytes]) -> dict[str, o
     doi = _nullable_text(record, "doi", "work")
     location = record.get("primary_location")
     landing_page = (
-        _nullable_text(_object(location, "primary_location"), "landing_page_url", "primary_location")
+        _nullable_text(json_object(location, "primary_location"), "landing_page_url", "primary_location")
         if location is not None
         else None
     )
@@ -53,9 +54,9 @@ def openalex_evidence(work: str, request: Callable[[str], bytes]) -> dict[str, o
 
 
 def _authorship(item: object) -> dict[str, object]:
-    authorship = _object(item, "authorships entry")
+    authorship = json_object(item, "authorships entry")
     identity = authorship.get("author")
-    author = _object(identity, "authorships.author") if identity is not None else {}
+    author = json_object(identity, "authorships.author") if identity is not None else {}
     roles = _array(authorship.get("contributor_roles", []), "authorships.contributor_roles")
     return {
         "author_id": _nullable_text(author, "id", "authorships.author"),
@@ -67,7 +68,7 @@ def _authorship(item: object) -> dict[str, object]:
 
 def _role(item: object) -> dict[str, str | None]:
     field = "authorships.contributor_roles"
-    role = _object(item, field)
+    role = json_object(item, field)
     identity = _nullable_text(role, "id", field)
     if not identity:
         msg = f"OpenAlex {field}.id is missing"
@@ -76,7 +77,7 @@ def _role(item: object) -> dict[str, str | None]:
 
 
 def _reference(item: object) -> dict[str, str | None]:
-    reference = _object(item, "references entry")
+    reference = json_object(item, "references entry")
     return {key: _nullable_text(reference, key, "references") for key in ("raw_reference_string", "raw_doi", "work_id")}
 
 
@@ -87,13 +88,13 @@ def _response(request: Callable[[str], bytes], url: str) -> dict[str, object]:
     except (ValueError, RecursionError) as error:
         msg = "OpenAlex returned invalid JSON"
         raise CheckError(msg) from error
-    return _object(parsed, "response")
+    return json_object(parsed, "response")
 
 
-def _object(value: object, field: str) -> dict[str, object]:
+def json_object(value: object, name: str, template: str = "OpenAlex {} is not an object") -> dict[str, Any]:
+    """``value`` if it is a JSON object, else a CheckError from ``template`` with ``name`` filled in."""
     if not isinstance(value, dict):
-        msg = f"OpenAlex {field} is not an object"
-        raise CheckError(msg)
+        raise CheckError(template.format(name))
     return value
 
 
