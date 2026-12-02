@@ -406,11 +406,6 @@ pre {
   border: 1px dashed var(--line);
   border-radius: var(--radius);
 }
-#empty-result h3 {
-  margin: 0;
-  font-size: 22px;
-  color: var(--ink);
-}
 #empty-result p {
   max-width: 40ch;
   margin: 0;

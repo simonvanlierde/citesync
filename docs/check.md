@@ -9,8 +9,11 @@ Use [`citesync lint`](#lint-many-files) to check metadata files without comparin
 | Option | Use |
 | --- | --- |
 | `--source pyproject.toml` | Compare against a different source. |
+| `--dataset-codemeta dataset.json` | Read a different dataset CodeMeta file. |
+| `--dataset-license CC-BY-4.0` | Compare datasets against a separate licence. |
 | `--root path/to/repo` | Use an existing directory as the root. |
 | `--format json`, `github` or `sarif` | Produce a [machine-readable report](output.md). |
+| `--json` | Same as `--format json`. |
 | `-v` | Show skipped fields and manifests. |
 | `-q` | Show only errors in text output, without a summary. |
 | `--color always` or `never` | Override the default terminal detection. |
