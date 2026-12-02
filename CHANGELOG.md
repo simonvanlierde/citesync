@@ -14,6 +14,11 @@ To upgrade:
 - The [quickstart](docs/getting-started.md) now separates checking, previewing and applying changes. The playground’s copyable command only checks the repository.
 - `citesync lint` checks supported metadata files offline, without a source or config. Directory searches skip `node_modules`, which you can still name explicitly ([lint guide](docs/check.md#lint-many-files)).
 
+### Fixed
+
+- On Windows, output piped into a reader that stops early, such as `citesync rules | more`, now ends quietly with exit 141, as on Linux and macOS, instead of a traceback and exit 120.
+- On Windows, `citesync lint` reports a directory named in a `--files-from` list as `cannot read: Is a directory`, not `Permission denied`.
+
 ## [0.9.0] - 2026-12-02
 
 To upgrade from 0.8.0:

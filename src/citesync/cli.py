@@ -10,10 +10,12 @@ written file into place failed: files moved before it stay written.
 from __future__ import annotations
 
 import argparse
+import errno
 import io
 import json
 import os
 import re
+import stat
 import sys
 from dataclasses import replace
 from itertools import pairwise
@@ -340,9 +342,9 @@ def main(argv: list[str] | None = None) -> int:
         return _failed(message, EXIT_COULD_NOT_RUN, as_json=as_json)
     except KeyboardInterrupt:
         return _failed("interrupted", EXIT_INTERRUPTED, as_json=as_json)
-    except BrokenPipeError:
-        raise  # entry() handles a closed reader, which isn't a crash
-    except Exception as err:  # noqa: BLE001 - a crash is "couldn't check", never exit 1 ("they disagree")
+    except Exception as err:  # a crash is "couldn't check", never exit 1 ("they disagree")
+        if _closed_pipe(err):
+            raise  # entry() handles a closed reader, which isn't a crash
         where = f"{args.root}: " if getattr(args, "root", None) else ""
         message = f"{where}unexpected error: {type(err).__name__}: {err}"
         if args.command == "cite" and not as_json:
@@ -358,7 +360,9 @@ def entry() -> NoReturn:
     try:
         code = main()
         sys.stdout.flush()  # here, not at exit, where a closed pipe can only be reported as exit 120
-    except BrokenPipeError:
+    except OSError as err:
+        if not _closed_pipe(err):
+            raise
         # The reader stopped early ("| head -1"): stop quietly with the status a shell gives a SIGPIPE death.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         code = EXIT_CLOSED_PIPE
@@ -370,6 +374,18 @@ def entry() -> NoReturn:
         signal.signal(signal.SIGINT, signal.SIG_DFL)
         os.kill(os.getpid(), signal.SIGINT)
     sys.exit(code)
+
+
+def _closed_pipe(err: Exception) -> bool:
+    """Whether ``err`` is a write to a reader that stopped early: Windows reports that as EINVAL, not EPIPE."""
+    if isinstance(err, BrokenPipeError):
+        return True
+    if sys.platform != "win32" or not isinstance(err, OSError) or err.errno != errno.EINVAL:
+        return False
+    try:
+        return stat.S_ISFIFO(os.fstat(sys.stdout.fileno()).st_mode)
+    except (OSError, ValueError):
+        return False
 
 
 def _failed(message: str, code: int, *, as_json: bool, help_: str | None = None) -> int:
