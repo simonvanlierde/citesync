@@ -277,7 +277,11 @@ def test_every_sarif_result_has_a_location(tmp_path: Path, run: "Run") -> None:
     [
         ({"codemeta.json": _codemeta()}, [], "CITATION.cff: the source file is missing"),
         ({"CITATION.cff": CFF, "citesync.toml": 'manifests = ["sub/package.json"]'}, [], "sub/package.json: listed"),
-        ({"CITATION.cff": CFF}, ["--source", "README.md"], "--source: source must name one of"),
+        (
+            {"CITATION.cff": CFF, "citesync.toml": 'source = "README.md"'},
+            [],
+            "citesync.toml: source must name one of",
+        ),
     ],
 )
 def test_exit_3(files: dict[str, str], args: list[str], message: str, tmp_path: Path, run: "Run") -> None:
@@ -924,7 +928,7 @@ EPILOG = """\
 exit codes:
   0  no error finding (warnings and info don't fail)
   1  an error finding; with write --diff, a change to make or a file it can't read
-  2  usage error: an unknown command, option or rule
+  2  usage error: an unknown command, option, option value or rule
   3  citesync couldn't run: a bad config, a missing source file
   130  interrupted with Ctrl-C
   141  the reader closed the output early, as head -1 does
@@ -992,8 +996,8 @@ options:
   --format {text,json,github,sarif}
                         output format (default: text)
   --color {auto,always,never}
-                        colour the text output (default: auto, on a terminal unless NO_COLOR or
-                        FORCE_COLOR say otherwise)
+                        colour the text output (default: auto, using the terminal and colour
+                        environment variables)
   -v, --verbose         also print info: fields not compared, manifests left out
   -q, --quiet           print only errors, and no summary
 
@@ -1006,7 +1010,11 @@ def test_help(args: list[str], head: str, capsys: pytest.CaptureFixture[str], mo
     monkeypatch.setenv("COLUMNS", "100")
     with pytest.raises(SystemExit) as exc:
         main(args)
-    assert (exc.value.code, capsys.readouterr().out) == (0, head + EPILOG)
+    epilog = EPILOG
+    if args[0] == "check":  # check's help keeps to check: no write --diff exit, no explain example
+        epilog = epilog.replace("; with write --diff, a change to make or a file it can't read", "")
+        epilog = epilog.replace("examples:", "example:").replace("  citesync explain version-mismatch --json\n", "")
+    assert (exc.value.code, capsys.readouterr().out) == (0, head + epilog)
 
 
 def test_no_command_prints_the_help_and_exits_2(capsys: pytest.CaptureFixture[str]) -> None:

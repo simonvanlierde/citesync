@@ -28,9 +28,9 @@ Check your repository. By default, citesync compares files against `CITATION.cff
 citesync check
 ```
 
-If you want a different source, such as a package manifest, pass `--source pyproject.toml`
-to both `check` and each `write` below. [Check](check.md#findings-and-exit-codes)
-explains the findings and exit codes.
+To keep a different source, set it in [the project config](config.md) before running these commands.
+For a one-off check against pyproject.toml, pass `--source pyproject.toml` to `check`, the preview and `write`.
+[Check](check.md#findings-and-exit-codes) explains the findings and exit codes.
 
 Preview the edits. An exit code of 1 can mean that the preview found changes to make.
 

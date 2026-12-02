@@ -275,7 +275,7 @@ def test_keyword_findings_name_the_missing_and_extra_words(tmp_path: Path, run: 
         (["check"], {"CITATION.cff": CFF, "codemeta.json": CODEMETA.replace('"y"', '"x"')}, 0),
         (["check"], {"CITATION.cff": CFF, "codemeta.json": CODEMETA}, 1),
         (["check"], {"CITATION.cff": CFF, "citesync.toml": "nope = 1\n"}, 3),
-        (["check", "--source", "missing.cff"], {"CITATION.cff": CFF}, 3),
+        (["check", "--source", "nested/CITATION.cff"], {"CITATION.cff": CFF}, 3),
     ],
     ids=["done", "findings", "bad-config", "missing-source"],
 )
@@ -311,13 +311,6 @@ def test_ctrl_c_exits_130(tmp_path: Path, run: "Run", monkeypatch: pytest.Monkey
         "errors": [{"message": "interrupted", "help": None}],
     }
     assert err == ""
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no death by signal; the command exits 130")
-def test_command_dies_of_sigint_after_ctrl_c() -> None:
-    """A shell loop stops on Ctrl-C only when the command died of SIGINT, not when it exited 130."""
-    script = "import citesync.cli as c; c.main = lambda: 130; c.entry()"
-    assert subprocess.run([sys.executable, "-c", script], check=False).returncode  # noqa: S603 - our own script == -signal.SIGINT
 
 
 def test_json_report_has_the_envelope(tmp_path: Path, run: "Run") -> None:

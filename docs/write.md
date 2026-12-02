@@ -11,10 +11,15 @@ is unreadable. Review the diff, then run `citesync write` to apply the changes
 it can make. If you used `--source` to check a different file, use the same
 option for preview and write.
 
+The patch, the `wrote` lines and `written_files` name the target of an in-repo symlink and leave the link alone.
+Preview and write exit 3 if two paths need different edits to the same target or an edit
+would change the source through a different path. No files change in either case.
+
 ## What it writes
 
 Write edits selected citation files to match the source, CITATION.cff by
-default. It never rewrites the source. It changes supported manifest fields
+default. It leaves values in the source alone, but can change the source CodeMeta
+context when you set `codemeta-version`. It changes supported manifest fields
 only when you opt in with [`write-manifests`](config.md#other-settings).
 Read-only imports, RO-Crate and Croissant stay unchanged. See
 [supported files](formats.md) for what write can edit.

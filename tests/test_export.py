@@ -502,7 +502,9 @@ authors = [{name = "Antonie van Leeuwenhoek"}]
 
 
 def test_export_cff_is_the_file_init_writes(tmp_path: Path, run: "Run") -> None:
-    (tmp_path / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
+    (tmp_path / "pyproject.toml").write_text(
+        PYPROJECT + '\n[build-system]\nrequires = ["uv_build"]\nbuild-backend = "uv_build"\n', encoding="utf-8"
+    )
     package = {"name": "lensgrind", "version": "1.0.0", "keywords": ["beta"], "author": "Antonie van Leeuwenhoek"}
     (tmp_path / "package.json").write_text(json.dumps(package), encoding="utf-8")
     code, out, err = run("export", "--root", str(tmp_path), "--format", "cff")  # no CITATION.cff, no config
@@ -562,6 +564,18 @@ def test_export_says_what_a_citation_file_needs(tmp_path: Path, run: "Run", fmt:
     )
     (tmp_path / "citesync.toml").write_text('source = "codemeta.json"\n', encoding="utf-8")
     assert run("export", "--root", str(tmp_path), "--format", fmt) == (3, "", f"citesync: {needs}\n")
+
+
+def test_export_preserves_an_explicit_unreleased_manifest_source(tmp_path: Path, run: "Run") -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "private-example"\nauthors = [{name = "Josiah Carberry"}]\n', encoding="utf-8"
+    )
+    (tmp_path / "package.json").write_text(
+        '{"name": "released-example", "author": "Josiah Carberry"}', encoding="utf-8"
+    )
+    code, out, err = run("export", "--format", "csl-json", "--source", "pyproject.toml", "--root", str(tmp_path))
+    assert code == 0, err
+    assert json.loads(out)[0]["title"] == "private-example"
 
 
 _FORMAT = {

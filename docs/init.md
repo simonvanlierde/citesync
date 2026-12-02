@@ -21,10 +21,10 @@ For each field, init uses the first file with a value. The file set by
 npm, Typst and Quarto, followed by any explicitly listed read-only imports.
 Keywords are the exception: init combines them from all these files.
 
-By default, init skips private package.json files and pyproject.toml files
-without a `[build-system]` table. If the first available file becomes the source,
-init can still use it. Use [`manifests`](config.md) to include files that would
-otherwise be skipped. Derived dataset metadata never supplies fallback values.
+Use [`files` and `manifests`](config.md) to select inputs, including nested paths.
+Init skips unselected files unless you name one as the source. It also skips private package.json
+files and pyproject.toml files without `[build-system]`, unless no eligible input remains.
+Use `manifests` to include such a file. Derived datasets never supply fallback values.
 
 Check the name splits that init prints. It can read `Family, Given` and uses
 name particles when splitting names without commas. A string such as

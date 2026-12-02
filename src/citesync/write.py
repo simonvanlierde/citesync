@@ -36,6 +36,7 @@ from citesync.check import (
     findings,
     has_slot,
     keyword_key,
+    metadata_order,
     missing,
     near_misses,
     read_docs,
@@ -59,7 +60,6 @@ from citesync.formats import (
     codemeta_version,
     format_of,
     given_family,
-    inside,
     locate,
     person,
     same_name,
@@ -183,26 +183,30 @@ def write(  # noqa: C901, PLR0912, PLR0915 - preserve each format and create req
     if rec["_roles"]:
         skipped |= dict.fromkeys(((path, "roles") for path in exports), _ROLES_REASON)
     done |= {(path, None) for path in exports}
-    _check_fill_destinations(root, source.path, texts, texts.keys() & fill_targets.keys())
+    _check_destinations(root, source.path, texts, texts.keys() & fill_targets.keys())
     if not dry_run:
-        for rel in texts:  # read_doc refuses an existing file outside; this catches a dangling link to one
-            if not inside(root, rel):
-                msg = f"{rel}: resolves outside the repo root, so write won't write it"
-                raise CheckError(msg)
         _replace(root, texts)
     fixed = [*(f for f in errors if (f.file, f.term) in done), *fills]
     return dict(sorted(texts.items())), skipped, [f for f in unreadable if f.rule == "unreadable"], fixed
 
 
-def _check_fill_destinations(root: Path, source: str, texts: dict[str, str], selected: set[str]) -> None:
-    """Refuse aliases that would overwrite the source or another planned edit."""
-    if not selected:
+def _check_destinations(root: Path, source: str, texts: dict[str, str], selected: set[str]) -> None:
+    """Reject conflicting edits and indirect edits to the source before a write or preview."""
+    if not texts:
         return
+    root = root.resolve()
     destinations = {(root / source).resolve(): source}
-    for rel in texts:
-        other = destinations.setdefault((root / rel).resolve(), rel)
-        if other != rel and (rel in selected or other in selected):
+    for rel, text in texts.items():
+        path = (root / rel).resolve()
+        if not path.is_relative_to(root):
+            msg = f"{rel}: resolves outside the repo root, so write won't write it"
+            raise CheckError(msg)
+        other = destinations.setdefault(path, rel)
+        if other != rel and (other == source or rel in selected or other in selected):
             msg = f"{rel!r} and {other!r} resolve to the same file, so write won't write them"
+            raise CheckError(msg)
+        if other != rel and texts[other] != text:
+            msg = f"{rel!r} and {other!r} resolve to the same file with different edits"
             raise CheckError(msg)
 
 
@@ -343,12 +347,25 @@ def merged(root: Path, config: Config, mapping: Mapping) -> tuple[Doc, list[str]
     if config.source != "CITATION.cff" and not (root / config.source).is_file():
         msg = f"{config.source}: the source file is missing from {root}"
         raise CheckError(msg)
-    manifests = MANIFESTS if config.manifests is None else config.manifests  # as discover lists them
-    first = next((p for p in (config.source, *CITATION_FILES, *manifests) if (root / p).is_file()), None)
+    citations = tuple(CITATION_FILES) if config.files is None else sorted(config.files, key=metadata_order)
+    manifests = (
+        MANIFESTS
+        if config.manifests is None
+        else sorted(
+            (path for path in config.manifests if PurePosixPath(path).name not in DATASET_FILES),
+            key=metadata_order,
+        )
+    )
+    first = next((p for p in (config.source, *citations, *manifests) if (root / p).is_file()), None)
     if first is None:
         msg = f"no codemeta.json, .zenodo.json or package manifest in {root} to make a CITATION.cff from"
         raise CheckError(msg)
-    docs, read = read_docs(root, replace(config, source=first), mapping)
+    docs, read = read_docs(
+        root,
+        replace(config, source=first),
+        mapping,
+        prefer_released_manifest=first != config.source and first in MANIFESTS,
+    )
     ds_path = dataset_codemeta_path(root, config)
     copies = {
         d.path for d in docs[1:] if d.format in DATASETS or d.path == ds_path
@@ -416,8 +433,8 @@ def _replace(root: Path, texts: dict[str, str]) -> None:
     rel = ""
     try:
         for rel, text in texts.items():
-            (root / rel).parent.mkdir(parents=True, exist_ok=True)  # a listed docs/codemeta.json may be the first there
             path = (root / rel).resolve()
+            path.parent.mkdir(parents=True, exist_ok=True)  # a new citation file may be the first there
             fd, name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
             temps[Path(name)] = rel, path
             with os.fdopen(fd, "w", encoding="utf-8", newline="") as file:
