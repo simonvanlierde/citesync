@@ -33,7 +33,7 @@
 <div class="workspace-bar">
 <div class="mode-tabs" id="mode-tabs" role="tablist" aria-label="Workspace mode">
 <button type="button" id="generate-tab" role="tab" aria-selected="true" aria-controls="output-pane">Generate citation files</button>
-<button type="button" id="validate-tab" role="tab" aria-selected="false" aria-controls="findings-pane" tabindex="-1">Validate CodeMeta</button>
+<button type="button" id="validate-tab" role="tab" aria-selected="false" aria-controls="findings-pane" tabindex="-1">Validate metadata</button>
 </div>
 <p class="preview-note">Local files and pasted text stay in your browser.</p>
 </div>
@@ -58,11 +58,11 @@
 <details><summary>Version, licence and repository</summary><label for="version">Version</label><p class="hint field-hint" id="version-hint">Example: 1.4.0</p><input id="version" name="version" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="100" aria-describedby="version-hint"><details class="field-help"><summary>Which version format?</summary><p>Use your software’s release version. Python templates use <a href="https://packaging.python.org/en/latest/specifications/version-specifiers/">PEP 440</a>; Cargo and npm templates use <a href="https://semver.org/">Semantic Versioning</a>.</p></details><label for="licence">SPDX licence identifier</label><p class="hint field-hint" id="licence-hint">Examples: Apache-2.0 or MIT</p><input id="licence" name="license" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200" aria-describedby="licence-hint"><details class="field-help"><summary>Find a licence identifier</summary><p>Enter the identifier rather than the licence text. Browse the <a href="https://spdx.org/licenses/">SPDX licence list</a>.</p></details><label for="repo">Repository URL</label><p class="hint field-hint" id="repo-hint">The full address, starting with https://</p><input id="repo" name="repository" type="url" maxlength="2000" aria-describedby="repo-hint"></details>
 </form>
 <div id="validate-panel" role="tabpanel" aria-labelledby="validate-tab" hidden>
-<div class="panehead"><h2><label for="record">CodeMeta record</label></h2></div>
-<div class="validate-record-tools"><button type="button" id="validate-open">Open a file</button><button type="button" class="link" id="validate-example">Try an example</button><button type="button" class="link" id="clear-record" hidden>Clear</button><input type="file" id="validate-file-picker" accept=".json,.jsonld,application/json,application/ld+json" hidden></div>
+<div class="panehead"><h2><label for="record">Metadata file</label></h2><label for="validate-format" class="sr-only">Format to check</label><select id="validate-format"><option value="auto">Detect automatically</option><optgroup label="Citation files"><option>CITATION.cff</option><option>codemeta.json</option><option>.zenodo.json</option></optgroup><optgroup label="Java"><option>pom.xml</option></optgroup><optgroup label="JavaScript"><option>package.json</option></optgroup><optgroup label="Julia"><option>JuliaProject.toml</option><option>Project.toml</option></optgroup><optgroup label="PHP"><option>composer.json</option></optgroup><optgroup label="Python"><option>METADATA</option><option>PKG-INFO</option><option>pyproject.toml</option></optgroup><optgroup label="R"><option>DESCRIPTION</option></optgroup><optgroup label="Rust"><option>Cargo.toml</option></optgroup></select></div>
+<div class="validate-record-tools"><button type="button" id="validate-open">Open a file</button><button type="button" class="link" id="validate-example">Try an example</button><button type="button" class="link" id="clear-record" hidden>Clear</button><input type="file" id="validate-file-picker" hidden></div>
 <textarea id="record" wrap="off" spellcheck="false" placeholder='{&#10;  "@context": "https://w3id.org/codemeta/3.0",&#10;  "@type": "SoftwareSourceCode",&#10;  "name": "..."&#10;}' aria-describedby="record-hint"></textarea>
 <div class="validate-actions"><button type="button" class="primary" id="validate">Validate</button><span class="hint shortcut-hint" aria-hidden="true">Ctrl / ⌘ + Enter</span></div>
-<p class="hint" id="record-hint">Paste or drop one CodeMeta JSON-LD record, up to 1 MB.</p>
+<p class="hint" id="record-hint">Paste or drop any supported citation or package metadata file, up to 1 MB.</p>
 <div class="fetch-section">
 <label for="address">Or fetch a published record URL</label>
 <div class="address-row"><input id="address" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2000" placeholder="https://example.org/codemeta.json" aria-describedby="address-hint"><button type="button" id="fetch">Fetch</button></div>
@@ -75,7 +75,7 @@
 <div id="message" role="status" tabindex="-1"></div><button type="button" id="retry" hidden>Retry conversion</button>
 </section>
 <section aria-label="Generated citation files" id="output-pane">
-<div class="workspace-heading"><h2 id="result-title" tabindex="-1">Your files</h2><button type="button" class="link" id="validate-generated" hidden>Validate this record</button></div>
+<div class="workspace-heading"><h2 id="result-title" tabindex="-1">Your files</h2><button type="button" class="link" id="validate-generated" hidden>Validate this file</button></div>
 <div id="empty-result" class="empty-state"><h3>Ready to convert</h3><p id="empty-file-hint">Your citation files will appear here when you add project metadata.</p><p id="empty-form-hint" hidden>Enter a software title and each author’s family name to see your files.</p><button type="button" class="primary" id="empty-example">Load an example</button></div>
 <div class="panehead" id="output-choice" hidden><label for="output-file">Output file</label><select id="output-file"></select></div>
 <div class="output-toolbar">
@@ -91,7 +91,7 @@
 </section>
 <section aria-labelledby="findings-title" id="findings-pane" hidden>
 <div class="workspace-heading"><h2 id="findings-title" tabindex="-1">Findings</h2></div>
-<div id="findings-empty" class="empty-state"><h3>Check a CodeMeta record</h3><p>Paste or drop a JSON-LD record on the left, fetch a published URL, or inspect a sample with common mistakes.</p><button type="button" id="empty-validate-example">Load a sample record</button></div>
+<div id="findings-empty" class="empty-state"><h3>Check a metadata file</h3><p>Paste or drop any supported citation or package file on the left, fetch a published URL, or inspect a sample with common mistakes.</p><button type="button" id="empty-validate-example">Load a sample record</button></div>
 <p id="findings-summary" role="status" hidden></p>
 <p id="findings-stale" class="stale-banner" role="status" hidden>Record edited — choose <strong>Validate</strong> to re-check.</p>
 <div id="findings"></div>

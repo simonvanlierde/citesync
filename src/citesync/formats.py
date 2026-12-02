@@ -243,12 +243,26 @@ def read_doc(
     fmt = fmt or format_of(rel)
     if not inside(root, rel):  # an untrusted clone could point it at any file the user can read
         raise UnreadableError(rel, "resolves outside the repo root")
-    return _read_doc(root / rel, rel, mapping, fmt=fmt, root=root, keep_empty_contributors=keep_empty_contributors)
+    return _read_doc(
+        root / rel,
+        rel,
+        mapping,
+        fmt=fmt,
+        root=root,
+        keep_empty_contributors=keep_empty_contributors,
+        data=load(root / rel, rel, mapping=mapping),
+    )
 
 
 def read_standalone_doc(path: Path, rel: str, mapping: Mapping, *, fmt: str) -> Doc:
     """Read a named file without checking or reading its neighbors, using ``rel`` in diagnostics."""
-    return _read_doc(path, rel, mapping, fmt=fmt)
+    return _read_doc(path, rel, mapping, fmt=fmt, data=load(path, rel, mapping=mapping))
+
+
+def read_standalone_text(text: str, filename: str, rel: str, mapping: Mapping, *, fmt: str) -> Doc:
+    """Read metadata ``text`` as ``filename`` without disk I/O, using ``rel`` in diagnostics."""
+    file = Path(filename)
+    return _read_doc(file, rel, mapping, fmt=fmt, data=parse_data(text, file, rel))
 
 
 def _read_doc(
@@ -257,10 +271,10 @@ def _read_doc(
     mapping: Mapping,
     *,
     fmt: str,
+    data: dict[str, Any],
     root: Path | None = None,
     keep_empty_contributors: bool = False,
 ) -> Doc:
-    data = load(file, rel, mapping=mapping)
     is_dataset = fmt == "codemeta" and codemeta_is_dataset(data)
     version = detect_version(fmt, data, rel)
     release = _is_release(fmt, data)

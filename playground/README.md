@@ -34,12 +34,12 @@ templates, so add your build settings and dependencies before use.
 `.zenodo.json` without the leading dot, rename it or use the ZIP.
 If copying is unavailable, download the file instead.
 
-## Check a CodeMeta record
+## Check a metadata file
 
-In **Validate CodeMeta**, paste, open or drop one CodeMeta JSON-LD record and choose **Validate** (or press Ctrl/⌘ + Enter) to see the
+In **Validate metadata**, paste, open or drop any supported citation or package metadata file (auto-detected or chosen in the format picker) and choose **Validate** (or press Ctrl/⌘ + Enter) to see the
 [`citesync lint`](../docs/check.md#lint-many-files) findings, grouped by severity. Each finding links to its rule.
-**Try an example** loads a record with one error and two warnings. Lint checks property names, value types
-and Role references. It doesn't check required fields or validate the full JSON-LD.
+**Try an example** loads a CodeMeta record with one error and two warnings. Lint checks property names, value types
+and Role references on CodeMeta, and parse/import findings on other supported formats. It doesn't check required fields or validate full JSON-LD.
 
 To check a published record, enter its address and choose **Fetch**. This sends the address to the citesync
 service, which downloads the record and lints it. If that fails, open the address, copy the JSON and paste it.

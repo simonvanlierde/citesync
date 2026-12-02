@@ -420,7 +420,7 @@ for (const change of ["edited", "cleared", "reopened"]) {
     });
     await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
     await page.goto("/");
-    await page.getByRole("tab", { name: "Validate CodeMeta" }).click();
+    await page.getByRole("tab", { name: "Validate" }).click();
     const record = page.locator("#record");
     const choose = (name, value) =>
       page.locator("#validate-file-picker").setInputFiles({
@@ -453,6 +453,16 @@ for (const change of ["edited", "cleared", "reopened"]) {
     }
   });
 }
+
+test("Validate auto-detects and lints non-CodeMeta formats such as CITATION.cff", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Validate" }).click();
+  await page
+    .locator("#record")
+    .fill("cff-version: 1.2.0\ntitle: lensgrind\nmessage: Cite this.\nauthors:\n  - family-names: Curie\n");
+  await page.getByRole("button", { name: "Validate", exact: true }).click();
+  await expect(page.locator("#findings-summary")).toHaveText("No findings in CITATION.cff.", { timeout: 90000 });
+});
 
 test("a pasted record never leaves the browser", async ({ page }) => {
   const requests = [];

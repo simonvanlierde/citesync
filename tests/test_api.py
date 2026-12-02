@@ -330,7 +330,7 @@ def test_openapi_inlines_the_report_schema(path: str) -> None:
     assert schemas["Output"]["properties"]["findings"]["items"] == {"$ref": "#/components/schemas/Output/$defs/finding"}
     lint = doc["paths"]["/lint"]
     assert set(lint["get"]["responses"]) == {"200", "304", "400", "429", "500", "502", "504"}
-    assert set(lint["post"]["responses"]) == {"200", "413", "415", "429", "500"}
+    assert set(lint["post"]["responses"]) == {"200", "400", "413", "415", "429", "500"}
     assert lint["post"]["requestBody"]["content"]["application/json"]["schema"] == {}
     assert "Retry-After" in lint["get"]["responses"]["429"]["headers"]
     rules = doc["paths"]["/rules"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
@@ -354,3 +354,25 @@ def test_unknown_routes_and_methods(method: str, path: str, status: int) -> None
 def test_user_agent_names_the_version_and_repo() -> None:
     assert lint_api.USER_AGENT.startswith("citesync-api/")
     assert lint_api.REPO in lint_api.USER_AGENT
+
+
+def test_lint_supports_non_codemeta_formats_via_post_and_get() -> None:
+    cff = b"cff-version: 1.2.0\ntitle: lensgrind\nmessage: Cite this.\nauthors:\n  - family-names: Curie\n"
+    post = _call("POST", f"{BASE}/lint?filename=CITATION.cff", headers={"content-type": "application/yaml"}, body=cff)
+    assert post.status == 200
+    assert json.loads(post.body)["findings"] == []
+
+    bad_toml = b"[project\nname = 'lensgrind'\n"
+    fetch_one, _ = _hops(Upstream(200, content_type="application/toml", body=bad_toml))
+    got = _call(
+        "GET",
+        f"{BASE}/lint?url={quote('https://example.org/repo/pyproject.toml', safe='')}",
+        fetch_one=fetch_one,
+    )
+    assert got.status == 200
+    findings = json.loads(got.body)["findings"]
+    assert len(findings) == 1
+    assert findings[0]["rule"] == "unreadable"
+
+    bad_name = _call("POST", f"{BASE}/lint?filename=unknown.txt", headers={"content-type": "text/plain"}, body=b"hi")
+    assert bad_name.status == 400

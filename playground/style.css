@@ -394,7 +394,8 @@ header :focus-visible {
   min-width: 0;
   width: 100%;
 }
-#source-format-search {
+#source-format-search,
+#validate-format-search {
   width: 200px;
 }
 .file-tools,
@@ -979,7 +980,8 @@ footer a {
     min-height: 100px;
     align-content: center;
   }
-  #source-format-search {
+  #source-format-search,
+  #validate-format-search {
     width: 100%;
   }
   .panehead .picker {

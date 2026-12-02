@@ -37,6 +37,7 @@ let lintRun = 0;
 let recordRead = 0;
 let lintLine; // the last run as a `citesync lint --format jsonl` line
 let lintFetch; // { controller, timer } of the running Fetch
+let validateFileHint;
 const transfers = new Map();
 const filenames = [
   "CITATION.cff",
@@ -383,7 +384,8 @@ function selectOutput(filename) {
   $("#filename-note").hidden = filename !== ".zenodo.json";
   $("#template-warning").hidden = !isTemplate();
   $("#zip").hidden = isTemplate();
-  $("#validate-generated").hidden = filename !== "codemeta.json" || !result.files?.["codemeta.json"];
+  $("#validate-generated").hidden =
+    !filenames.includes(filename) || !(isTemplate() ? result.templates?.[filename] : result.files?.[filename]);
   $("#template-notes").replaceChildren(
     ...result.template_notes
       .filter((note) => note.startsWith(`${filename}:`))
@@ -753,9 +755,11 @@ $("#example").addEventListener("click", () => {
 });
 $("#empty-example").addEventListener("click", () => $("#example").click());
 $("#validate-generated").addEventListener("click", () => {
-  const generated = result?.files?.["codemeta.json"];
-  if (!generated) return;
+  const generated = isTemplate() ? result?.templates?.[selected] : result?.files?.[selected];
+  if (!generated || !filenames.includes(selected)) return;
   $("#record").value = generated;
+  $("#validate-format").value = selected;
+  validateFileHint = undefined;
   $("#clear-record").hidden = false;
   setMode("validate");
   validatePasted();
@@ -1025,6 +1029,16 @@ async function validatePasted() {
     $("#record").focus();
     return;
   }
+  let filename = $("#validate-format").value;
+  if (filename === "auto") {
+    const candidates = validateFileHint ? [validateFileHint] : detectFormats(text);
+    if (candidates.length > 1) {
+      validateMessage(`Could be ${candidates.join(" or ")}. Choose a format above.`);
+      $("#validate-format").focus();
+      return;
+    }
+    filename = candidates[0] || "codemeta.json";
+  }
   if (blocked) {
     blocked = false;
     $("#retry").hidden = true;
@@ -1033,8 +1047,8 @@ async function validatePasted() {
   clearPermalink();
   const run = startLint(ready ? "Checking…" : "Loading the checker…");
   try {
-    const line = await transferRequest(text, "lint");
-    if (run.id === lintRun) showFindings(run, line, "the pasted record");
+    const line = await transferRequest({ filename, text }, "lint");
+    if (run.id === lintRun) showFindings(run, line, filename === "codemeta.json" ? "the pasted record" : filename);
   } catch (error) {
     if (run.id !== lintRun) return;
     failLint(
@@ -1077,7 +1091,9 @@ async function validateAddress() {
   let message = `The record could not be fetched. ${paste}`;
   try {
     // relative, so it reaches the citesync service under the page's own path
-    const response = await fetch(`api/v1/lint?url=${encodeURIComponent(address)}`, {
+    const chosen = $("#validate-format").value;
+    const suffix = chosen && chosen !== "auto" ? `&filename=${encodeURIComponent(chosen)}` : "";
+    const response = await fetch(`api/v1/lint?url=${encodeURIComponent(address)}${suffix}`, {
       headers: { Accept: "application/json, application/problem+json" },
       signal: controller.signal,
     });
@@ -1121,6 +1137,8 @@ async function openRecordFile(file) {
     if (!current()) return;
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
     $("#record").value = text;
+    $("#validate-format").value = "auto";
+    validateFileHint = filenames.includes(file.name) ? file.name : undefined;
     $("#clear-record").hidden = !text.length;
     validatePasted();
   } catch {
@@ -1152,6 +1170,7 @@ $("#record").addEventListener("keydown", (event) => {
 $("#record").addEventListener("input", () => {
   stopFetch();
   lintRun++;
+  validateFileHint = undefined;
   validateMessage("");
   $("#findings").setAttribute("aria-busy", "false");
   const hasText = $("#record").value.length > 0;
@@ -1165,9 +1184,13 @@ $("#record").addEventListener("input", () => {
     resetFindingsEmpty();
   }
 });
+$("#validate-format").addEventListener("change", () => {
+  validateFileHint = undefined;
+});
 $("#clear-record").addEventListener("click", () => {
   stopFetch();
   lintRun++;
+  validateFileHint = undefined;
   $("#record").value = "";
   $("#clear-record").hidden = true;
   validateMessage("");
@@ -1188,6 +1211,8 @@ $("#validate-panel").addEventListener("drop", (event) => {
 });
 $("#validate-example").addEventListener("click", () => {
   $("#record").value = lintExample;
+  $("#validate-format").value = "auto";
+  validateFileHint = undefined;
   $("#clear-record").hidden = false;
   validatePasted();
 });
@@ -1226,6 +1251,7 @@ if (permalink) {
 authorRow();
 picker($("#source-format"));
 picker($("#output-file"));
+picker($("#validate-format"));
 
 startWorker();
 worker.postMessage({ type: "warmup" });

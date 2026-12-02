@@ -46,16 +46,29 @@ def generate(payload: dict[str, Any]) -> dict[str, Any]:
         return _generate(Path(directory), payload)
 
 
-def lint(text: str) -> dict[str, Any]:
-    """The ``citesync lint --format jsonl`` line for one CodeMeta JSON ``text``, named codemeta.json.
+def lint(payload: str | dict[str, Any]) -> dict[str, Any]:
+    """The ``citesync lint --format jsonl`` line for one metadata text in any supported format.
+
+    Accepts a raw CodeMeta JSON string or ``{"text": str, "filename": str}``.
 
     Raises:
-        CheckError: when ``text`` is over 1 MB, the playground's input limit.
+        CheckError: when ``filename`` isn't supported or ``text`` is over 1 MB.
     """
-    if not isinstance(text, str) or len(text.encode("utf-8")) > 1_000_000:
-        msg = "Use a record smaller than 1 MB."
+    if isinstance(payload, str):
+        text, filename = payload, "codemeta.json"
+    elif isinstance(payload, dict):
+        text = payload.get("text", "")
+        filename = payload.get("filename", "codemeta.json")
+    else:
+        msg = "Choose a supported citation or package metadata file."
         raise CheckError(msg)
-    return {"file": "codemeta.json", "findings": [f.as_dict() for f in lint_text(text, "codemeta.json")]}
+    if filename not in FORMAT_OF:
+        msg = "Choose a supported citation or package metadata file."
+        raise CheckError(msg)
+    if not isinstance(text, str) or len(text.encode("utf-8")) > 1_000_000:
+        msg = "Use a file smaller than 1 MB."
+        raise CheckError(msg)
+    return {"file": filename, "findings": [f.as_dict() for f in lint_text(text, filename, filename=filename)]}
 
 
 def _generate(root: Path, payload: dict[str, Any]) -> dict[str, Any]:  # noqa: C901 - input, review and output paths

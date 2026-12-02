@@ -488,3 +488,22 @@ def test_lint_matches_the_cli_jsonl_line(text: str, tmp_path: Path, monkeypatch:
 def test_lint_refuses_a_record_over_1_mb():
     with pytest.raises(CheckError, match="1 MB"):
         lint(" " * 1_000_001)
+
+
+@pytest.mark.parametrize(
+    ("filename", "text"),
+    [
+        (
+            "CITATION.cff",
+            "cff-version: 1.2.0\ntitle: lensgrind\nmessage: Cite this.\nauthors:\n  - family-names: Curie\n",
+        ),
+        ("pyproject.toml", "[project\nname = 'broken'\n"),
+    ],
+)
+def test_lint_supports_other_metadata_formats(
+    filename: str, text: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run: "Run"
+):
+    (tmp_path / filename).write_text(text, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    _, out, _ = run("lint", filename, "--format", "jsonl")
+    assert lint({"filename": filename, "text": text}) == json.loads(out)
