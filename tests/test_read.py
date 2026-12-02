@@ -26,7 +26,7 @@ from citesync.formats import (
     parse_data,
     person,
     read_doc,
-    read_standalone_doc,
+    read_standalone_text,
     read_text,
 )
 from citesync.mapping import PEOPLE, Vocabulary, load_mapping
@@ -565,9 +565,9 @@ def test_read_text_has_no_size_limit_unless_asked(tmp_path: Path) -> None:
     assert len(read_text(tmp_path / "x.txt", "x.txt")) == 1_000_001
 
 
-def test_read_standalone_doc_keeps_no_empty_contributors(tmp_path: Path) -> None:
-    (tmp_path / ".zenodo.json").write_text('{"contributors": []}', encoding="utf-8")
-    doc = read_standalone_doc(tmp_path / ".zenodo.json", ".zenodo.json", load_mapping(), fmt="zenodo")
+def test_read_standalone_text_keeps_no_empty_contributors() -> None:
+    doc = read_standalone_text('{"contributors": []}', ".zenodo.json", "release metadata", load_mapping(), fmt="zenodo")
+    assert doc.path == "release metadata"
     assert doc.record == {}
 
 

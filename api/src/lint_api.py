@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from functools import cache
 from http import HTTPStatus
 from importlib.resources import files
+from pathlib import PurePosixPath
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
 from operation_schema import operation_paths, operation_schemas
@@ -37,12 +38,15 @@ REPO = "https://github.com/simonvanlierde/citesync"
 SITE = "simonvanlierde.com"  # the zone the Worker's route is on
 WORKER = "citesync-api"  # the Worker's name in wrangler.jsonc, the first label of its workers.dev host
 USER_AGENT = f"citesync-api/{_version()} (+{REPO})"
-ACCEPT = "application/ld+json, application/json;q=0.9, text/plain;q=0.5"
+ACCEPT = (
+    "application/ld+json, application/json;q=0.9, application/yaml;q=0.8,"
+    " application/toml;q=0.8, application/xml;q=0.8, text/plain;q=0.5"
+)
 POST_NAME = "codemeta.json"
 _JSON_TYPES = {"application/json", "application/ld+json"}
-_UPSTREAM_TYPES = {*_JSON_TYPES, "text/plain"}
 _METADATA_TYPES = {
-    *_UPSTREAM_TYPES,
+    *_JSON_TYPES,
+    "text/plain",
     "application/toml",
     "text/toml",
     "text/x-toml",
@@ -52,8 +56,8 @@ _METADATA_TYPES = {
     "text/x-yaml",
     "application/xml",
     "text/xml",
-    "application/octet-stream",
 }
+_BINARY_TYPE = "application/octet-stream"
 _REDIRECTS = {301, 302, 303, 307, 308}
 # WHATWG URL parsing, which fetch() uses, reads a host whose last label is a number as IPv4: 2130706433, 0x7f.1.
 _NUMERIC_LABEL = re.compile(r"(0x[0-9a-f]*|[0-9]+)", re.IGNORECASE)
@@ -189,8 +193,13 @@ def _media_type(content_type: str) -> str:
     return content_type.split(";", 1)[0].strip().lower()
 
 
-def _is_json(media: str) -> bool:
-    return media in _UPSTREAM_TYPES or media.endswith("+json")
+def remote_filename(url: str) -> str | None:
+    """The supported filename at the end of a record URL, ignoring its query."""
+    try:
+        name = unquote(PurePosixPath(urlsplit(url).path).name)
+    except ValueError:
+        return None  # The router reports the invalid URL.
+    return name if name in FORMAT_OF else None
 
 
 def request_bytes(url: str) -> int:
@@ -201,7 +210,11 @@ def request_bytes(url: str) -> int:
 def wants_body(status: int, content_type: str, *, named: bool = False) -> bool:
     """Whether an upstream answer is worth reading: a 2xx of a type :func:`fetch_record` lints."""
     media = _media_type(content_type)
-    return 200 <= status < 300 and (_is_json(media) or (named and media in _METADATA_TYPES))
+    return (
+        200 <= status < 300
+        and media not in {"text/html", "application/xhtml+xml"}
+        and (media in _METADATA_TYPES or media.endswith(("+json", "+xml")) or (named and media == _BINARY_TYPE))
+    )
 
 
 async def fetch_record(url: str, fetch_one: FetchOne, *, named: bool = False) -> bytes | Reply:  # noqa: C901, PLR0911 - one return per refusal
@@ -233,8 +246,8 @@ async def fetch_record(url: str, fetch_one: FetchOne, *, named: bool = False) ->
                 "the record URL returned an HTML page, not a JSON-LD record: use the URL of the record's JSON"
                 " (on HSSI, the record URL with ?view=jsonld)",
             )
-        if not _is_json(media) and not (named and media in _METADATA_TYPES):
-            return problem(502, f"the record URL returned {media or 'no content type'}, not JSON")
+        if not wants_body(got.status, media, named=named):
+            return problem(502, f"the record URL returned {media or 'no content type'}, not a supported metadata type")
         if got.body is None:
             return problem(502, TOO_BIG)
         return got.body
@@ -330,14 +343,6 @@ def openapi() -> str:
             "servers": [{"url": f"https://{SITE}{BASE}"}],
             "paths": {
                 "/lint": {
-                    "parameters": [
-                        {
-                            "name": "filename",
-                            "in": "query",
-                            "description": "Select the format by its filename. Omit to use CodeMeta JSON-LD.",
-                            "schema": {"enum": sorted(FORMAT_OF)},
-                        }
-                    ],
                     "get": {
                         "summary": "Fetch the record at an https URL and lint it",
                         "parameters": [
@@ -347,18 +352,34 @@ def openapi() -> str:
                                 "required": True,
                                 "description": "The record's HTTPS URL, URL-encoded.",
                                 "schema": {"type": "string", "format": "uri"},
-                            }
+                            },
+                            {
+                                "name": "filename",
+                                "in": "query",
+                                "description": "Override the format inferred from the URL's filename. If there is no"
+                                " supported filename in the path, the default is CodeMeta JSON-LD.",
+                                "schema": {"type": "string", "enum": sorted(FORMAT_OF)},
+                            },
                         ],
                         "responses": {"200": report, "304": not_modified, **errors(400, 429, 500, 502, 504)},
                     },
                     "post": {
                         "summary": f"Lint the record in the body (at most {MAX_SIZE})",
+                        "parameters": [
+                            {
+                                "name": "filename",
+                                "in": "query",
+                                "description": "Select the format by its filename. The default is codemeta.json.",
+                                "schema": {"type": "string", "enum": sorted(FORMAT_OF), "default": POST_NAME},
+                            }
+                        ],
                         "requestBody": {
                             "required": True,
-                            "description": "Use a named metadata format for media types other than JSON.",
+                            "description": "Raw UTF-8 metadata. Set filename for a format other than CodeMeta,"
+                            " or to use application/octet-stream.",
                             "content": {
                                 t: {"schema": {} if t in _JSON_TYPES else {"type": "string"}}
-                                for t in sorted(_METADATA_TYPES)
+                                for t in sorted(_METADATA_TYPES | {_BINARY_TYPE})
                             },
                         },
                         "responses": {"200": report, **errors(400, 413, 415, 429, 500)},
@@ -467,20 +488,18 @@ async def _route(  # noqa: C901, PLR0911, PLR0912 - one return per route and ref
         return problem(400, "give at most one supported metadata filename as ?filename=")
     filename = names[0] if names else POST_NAME
     if method == "POST":
+        if any(name != "filename" for name, _ in query):
+            return problem(400, "POST /lint accepts only an optional ?filename=<supported-file>")
         content_type = headers.get("content-type", "")
-        if _media_type(content_type) not in (_METADATA_TYPES if names else _JSON_TYPES):
-            detail = (
-                "send the named file as JSON, plain text, TOML, YAML, or XML"
-                if names
-                else "send the record as application/json or application/ld+json"
-            )
-            return problem(415, detail)
+        media = _media_type(content_type)
+        if media not in _METADATA_TYPES and not (names and media == _BINARY_TYPE):
+            return problem(415, "send the file as JSON, JSON-LD, YAML, TOML, XML or plain text")
         charset = _CHARSET.search(content_type)
         if charset and charset.group(1).lower() not in {"utf-8", "utf8"}:
             return problem(415, "send the record as UTF-8, with charset=utf-8 or no charset")
         length = headers.get("content-length", "")
         body = None if length.isdigit() and int(length) > MAX_BYTES else await read_body()
-        if body is None:
+        if body is None or len(body) > MAX_BYTES:
             return problem(413, TOO_BIG)
         return lint_reply(body, filename, filename=filename if names else None)
     if any(name not in {"url", "filename"} for name, _ in query):
@@ -493,10 +512,16 @@ async def _route(  # noqa: C901, PLR0911, PLR0912 - one return per route and ref
     target = targets[0]
     if reason := check_url(target):
         return problem(400, reason)
-    record = await fetch_record(target, fetch_one, named=bool(names))
+    inferred = None if names else remote_filename(target)
+    record = await fetch_record(target, fetch_one, named=bool(names or inferred))
     if isinstance(record, Reply):
         return record
-    return lint_reply(record, target, filename=filename if names else None, if_none_match=headers.get("if-none-match"))
+    return lint_reply(
+        record,
+        target,
+        filename=filename if names else (inferred if inferred != POST_NAME else None),
+        if_none_match=headers.get("if-none-match"),
+    )
 
 
 async def _operation(  # noqa: PLR0911 - one response per failure

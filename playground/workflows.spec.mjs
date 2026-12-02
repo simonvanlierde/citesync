@@ -40,6 +40,7 @@ test("local batch validation, repository patch, replay, and rules do not call th
     if (request.url().includes("/api/v1/")) calls.push(request.url());
   });
   await page.goto("/");
+  await page.getByRole("tab", { name: "Validate metadata" }).click();
   const validate = workflow(page, "validate");
   await validate.section.locator("summary").first().click();
   await validate.section
@@ -113,15 +114,15 @@ test("only explicit public inputs go to the corresponding API endpoints", async 
     return route.fulfill({ json: { citation: { format: "bibtex", text: "Lens calibration" }, capture } });
   });
   await page.goto("/");
-  const validate = workflow(page, "validate");
-  await validate.section.locator("summary").first().click();
-  await validate.section.getByLabel("Public HTTPS URL").fill("http://example.org/citation");
-  await validate.section.getByRole("button", { name: "Fetch and validate" }).click();
-  await expect(validate.section.getByRole("status")).toContainText("Use a public HTTPS URL");
-  await validate.section.getByLabel("Public HTTPS URL").fill("https://example.org/citation");
-  await validate.section.getByLabel("Filename override").fill("CITATION.cff");
-  await validate.section.getByRole("button", { name: "Fetch and validate" }).click();
-  await expect(validate.section.getByRole("status")).toContainText("0 errors, 0 warnings");
+  await page.getByRole("tab", { name: "Validate metadata" }).click();
+  await page.locator("#address").fill("http://example.org/citation");
+  await page.getByRole("button", { name: "Fetch", exact: true }).click();
+  await expect(page.locator("#validate-message")).toContainText("starting with https://");
+  await page.locator("#address").fill("https://example.org/citation");
+  await page.locator("#validate-format-search").click();
+  await page.locator('#validate-format-list [data-value="CITATION.cff"]').click();
+  await page.getByRole("button", { name: "Fetch", exact: true }).click();
+  await expect(page.locator("#findings-summary")).toContainText("No findings in https://example.org/citation");
   const cite = workflow(page, "cite");
   await cite.section.locator("summary").first().click();
   await cite.section.getByLabel("Public identifier").fill(identifier);

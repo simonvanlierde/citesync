@@ -200,8 +200,8 @@ def test_unusable_upstreams_are_problems(hops: list, status: int, detail: str) -
 
 
 def test_named_lint_reads_supported_non_json_content() -> None:
-    assert not wants_body(200, "application/xml")
-    assert wants_body(200, "application/xml", named=True)
+    assert not wants_body(200, "application/octet-stream")
+    assert wants_body(200, "application/octet-stream", named=True)
     assert not wants_body(200, "text/html", named=True)
     reply = _call(
         "POST",
@@ -230,6 +230,9 @@ def test_get_refuses_other_parameters_so_an_unencoded_url_is_not_cut_short(query
     [
         (200, "application/ld+json; charset=utf-8", True),
         (200, "application/vnd.api+json", True),
+        (200, "application/xml", True),
+        (200, "application/vnd.citation+xml", True),
+        (200, "application/xhtml+xml", False),
         (200, "text/html", False),
         (404, "application/json", False),
         (302, "application/json", False),
@@ -397,3 +400,51 @@ def test_unknown_routes_and_methods(method: str, path: str, status: int) -> None
 def test_user_agent_names_the_version_and_repo() -> None:
     assert lint_api.USER_AGENT.startswith("citesync-api/")
     assert lint_api.REPO in lint_api.USER_AGENT
+
+
+def test_lint_supports_yaml_via_post() -> None:
+    cff = b"cff-version: 1.2.0\ntitle: lensgrind\nmessage: Cite this.\nauthors:\n  - family-names: Curie\n"
+    post = _call("POST", f"{BASE}/lint?filename=CITATION.cff", headers={"content-type": "application/yaml"}, body=cff)
+    assert post.status == 200
+    assert json.loads(post.body)["findings"] == []
+
+    bad_name = _call("POST", f"{BASE}/lint?filename=unknown.txt", headers={"content-type": "text/plain"}, body=b"hi")
+    assert bad_name.status == 400
+
+
+@pytest.mark.parametrize(
+    ("url_path", "override", "content_type"),
+    [
+        ("/repo/pyproject.toml?rev=v1", "", "application/toml"),
+        ("/repo/pyproject.toml/?rev=v1", "", "application/toml"),
+        ("/repo/pyproject%2Etoml?rev=v1", "", "application/octet-stream"),
+        ("/repo/download?rev=v1", "&filename=pyproject.toml", "application/octet-stream"),
+        ("/repo/CITATION.cff?rev=v1", "&filename=pyproject.toml", "application/toml"),
+    ],
+)
+def test_fetch_selects_the_format_from_the_url_path_or_override(
+    url_path: str, override: str, content_type: str
+) -> None:
+    toml = b'[project]\nname = "lensgrind"\n'
+    fetch_one, _ = _hops(Upstream(200, content_type=content_type, body=toml))
+    target = quote(f"https://example.org{url_path}", safe="")
+    got = _call("GET", f"{BASE}/lint?url={target}{override}", fetch_one=fetch_one)
+    assert got.status == 200
+    assert json.loads(got.body)["findings"] == []
+
+
+@pytest.mark.parametrize("filename", ["", "&filename=codemeta.json"])
+def test_get_preserves_raw_codemeta_positions_until_named(filename: str) -> None:
+    body = b'{\r  "@context": "https://w3id.org/codemeta/3.0",\r  "name": @\r}'
+    target = quote("https://example.org/codemeta.json", safe="")
+    fetch_one, _ = _hops(Upstream(200, content_type="text/plain", body=body))
+    reply = _call("GET", f"{BASE}/lint?url={target}{filename}", fetch_one=fetch_one)
+    assert reply.status == 200
+    finding = json.loads(reply.body)["findings"][0]
+    assert finding["line"] == (3 if filename else 1)
+    assert finding["file"] == "https://example.org/codemeta.json"
+
+
+def test_post_refuses_unknown_query_parameter() -> None:
+    reply = _call("POST", f"{BASE}/lint?unexpected=1", headers={"content-type": "application/json"}, body=RECORD)
+    assert reply.status == 400

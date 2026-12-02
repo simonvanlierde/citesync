@@ -33,6 +33,12 @@ let formDocument = {};
 let formSnapshot;
 let savedNames;
 let modeTransition = 0;
+let validating = false;
+let lintRun = 0;
+let recordRead = 0;
+let lintLine; // the last run as a `citesync lint --format jsonl` line
+let lintFetch; // { controller, timer } of the running Fetch
+let validateFileHint;
 const transfers = new Map();
 const filenames = [
   "CITATION.cff",
@@ -157,7 +163,7 @@ function progress(waiting) {
   $("#output-panel").setAttribute("aria-busy", String(waiting));
 }
 function exportsEnabled(enabled) {
-  for (const id of ["zip", "copy", "download"]) $(`#${id}`).disabled = !enabled;
+  for (const id of ["zip", "copy", "download", "validate-generated"]) $(`#${id}`).disabled = !enabled;
 }
 function invalidate(resetNames = true) {
   progress(false);
@@ -206,7 +212,7 @@ function authorRow({ given = "", family = "", metadata = {}, organization = fals
   }
   const remove = document.createElement("button");
   remove.type = "button";
-  remove.className = "link";
+  remove.className = "link danger-link";
   remove.textContent = "Remove author";
   remove.addEventListener("click", () => {
     if ($("#authors").children.length === 1) {
@@ -257,9 +263,12 @@ function payload() {
   }
   return { details };
 }
+function syncRuntime() {
+  $("#runtime").hidden = ready || blocked || validating;
+}
 function startWorker() {
-  $("#runtime").hidden = false;
   $("#runtime").textContent = "Loading the converter… You can keep editing.";
+  syncRuntime();
   startupTimeout = setTimeout(failedLoad, 90000);
   worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
   worker.onmessage = ({ data }) => {
@@ -270,7 +279,7 @@ function startWorker() {
     if (data.type === "ready") {
       clearTimeout(startupTimeout);
       ready = true;
-      $("#runtime").hidden = true;
+      syncRuntime();
       $("#version-label").textContent = data.version;
       return;
     }
@@ -279,7 +288,7 @@ function startWorker() {
     if (transfer) {
       clearTimeout(transfer.timer);
       transfers.delete(data.id);
-      if (data.type === "input-error") transfer.reject(new Error(data.error));
+      if (data.type === "input-error") transfer.reject(Object.assign(new Error(data.error), { input: true }));
       else transfer.resolve(data.result);
       return;
     }
@@ -381,6 +390,8 @@ function selectOutput(filename) {
   $("#filename-note").hidden = filename !== ".zenodo.json";
   $("#template-warning").hidden = !isTemplate();
   $("#zip").hidden = isTemplate();
+  $("#validate-generated").hidden =
+    !filenames.includes(filename) || !(isTemplate() ? result.templates?.[filename] : result.files?.[filename]);
   $("#template-notes").replaceChildren(
     ...result.template_notes
       .filter((note) => note.startsWith(`${filename}:`))
@@ -518,6 +529,7 @@ async function openFile(file) {
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
     exampleText = undefined;
     $("#input").value = text;
+    $("#clear-input").hidden = !text.length;
     originalFile = { text, value: $("#input").value };
     $("#source-format").value = "auto";
     fileHint = filenames.includes(file.name) ? file.name : undefined;
@@ -553,7 +565,9 @@ function transferRequest(payload, operation = "generate") {
     const id = ++sequence;
     const timer = setTimeout(() => {
       transfers.delete(id);
-      reject(new Error("The converter timed out. Your input is still here. Try again."));
+      reject(
+        Object.assign(new Error("The converter timed out. Your input is still here. Try again."), { timeout: true }),
+      );
     }, 90000);
     transfers.set(id, { resolve, reject, timer });
     worker.postMessage({ id, operation, payload });
@@ -566,21 +580,46 @@ installWorkflows((operation, payload) => {
   }
   return transferRequest(payload, operation);
 }, download);
+function showTab(entry) {
+  validating = entry === "validate";
+  $("#generate-tab").setAttribute("aria-selected", String(!validating));
+  $("#generate-tab").tabIndex = validating ? -1 : 0;
+  $("#validate-tab").setAttribute("aria-selected", String(validating));
+  $("#validate-tab").tabIndex = validating ? 0 : -1;
+  $("#entry-heading").hidden = validating;
+  $("#validate-panel").hidden = !validating;
+  for (const other of ["file", "form"]) {
+    const active = !validating && other === entry;
+    $(`#${other}-panel`).hidden = !active;
+    $(`#${other}-tab`).setAttribute("aria-selected", String(other === mode));
+    $(`#${other}-tab`).tabIndex = other === mode ? 0 : -1;
+  }
+  $("#empty-file-hint").hidden = entry !== "file";
+  $("#empty-example").hidden = entry !== "file";
+  $("#empty-form-hint").hidden = entry !== "form";
+  $("#output-pane").hidden = validating;
+  $("#findings-pane").hidden = !validating;
+  syncRuntime();
+}
 function showMode(entry, resetNames = true) {
   mode = entry;
-  for (const other of ["file", "form"]) {
-    $(`#${other}-panel`).hidden = other !== entry;
-    $(`#${other}-tab`).setAttribute("aria-selected", String(other === entry));
-    $(`#${other}-tab`).tabIndex = other === entry ? 0 : -1;
-  }
+  showTab(entry);
   invalidate(resetNames);
 }
 async function setMode(entry) {
   const transition = ++modeTransition;
-  if (mode === entry) {
-    announce("");
+  if (entry === "validate") {
+    showTab(entry);
     return;
   }
+  if (mode === entry) {
+    // back from Validate, the converter's message still applies
+    if (validating) showTab(entry);
+    else announce("");
+    return;
+  }
+  // #message and #retry only show beside a converter panel
+  if (validating) showTab(mode);
   const sourceRevision = revision;
   const stillCurrent = () => transition === modeTransition && sourceRevision === revision;
   if (entry === "form") {
@@ -635,7 +674,8 @@ async function setMode(entry) {
     if (stillCurrent()) announce(error.message, { notice: true });
   }
 }
-for (const entry of ["file", "form"]) {
+$("#generate-tab").addEventListener("click", () => setMode(mode));
+for (const entry of ["file", "form", "validate"]) {
   $(`#${entry}-tab`).addEventListener("click", () => setMode(entry));
 }
 for (const list of document.querySelectorAll('[role="tablist"]')) {
@@ -652,14 +692,24 @@ for (const list of document.querySelectorAll('[role="tablist"]')) {
           : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
     for (const tab of tabs) tab.tabIndex = tab === tabs[next] ? 0 : -1;
     tabs[next].focus();
-    if (list.id !== "entry-tabs") tabs[next].click();
+    if (!["entry-tabs", "mode-tabs"].includes(list.id)) tabs[next].click();
   });
 }
 $("#input").addEventListener("input", () => {
   originalFile = undefined;
   exampleText = undefined;
   fileHint = undefined;
+  $("#clear-input").hidden = !$("#input").value.length;
   invalidate();
+});
+$("#clear-input").addEventListener("click", () => {
+  originalFile = undefined;
+  exampleText = undefined;
+  fileHint = undefined;
+  $("#input").value = "";
+  $("#clear-input").hidden = true;
+  invalidate();
+  $("#input").focus();
 });
 $("#source-format").addEventListener("change", () => {
   const filename = $("#source-format").value;
@@ -715,7 +765,19 @@ $("#example").addEventListener("click", () => {
   originalFile = undefined;
   exampleText = examples[filename];
   $("#input").value = exampleText;
+  $("#clear-input").hidden = false;
   invalidate();
+});
+$("#empty-example").addEventListener("click", () => $("#example").click());
+$("#validate-generated").addEventListener("click", () => {
+  const generated = isTemplate() ? result?.templates?.[selected] : result?.files?.[selected];
+  if (!generated || !filenames.includes(selected)) return;
+  $("#record").value = generated;
+  $("#validate-format").value = selected;
+  validateFileHint = undefined;
+  $("#clear-record").hidden = false;
+  setMode("validate");
+  validatePasted();
 });
 $("#open").addEventListener("click", () => $("#file-picker").click());
 $("#file-picker").addEventListener("change", (event) => openFile(event.target.files[0]));
@@ -762,9 +824,457 @@ for (const button of document.querySelectorAll(".code-copy")) {
     }
   });
 }
+const lintExample = JSON.stringify(
+  {
+    "@context": "https://w3id.org/codemeta/3.0",
+    "@type": "SoftwareSourceCode",
+    name: "Rain Gauge Reader",
+    description: "Read tipping-bucket rain gauge logs.",
+    version: "2.1.0",
+    codeRepository: "https://example.org/rain-gauge-reader",
+    license: "https://spdx.org/licenses/Apache-2.0",
+    author: [
+      {
+        "@type": "Person",
+        "@id": "https://orcid.org/0000-0002-1825-0097",
+        givenName: "Josiah",
+        familyName: "Carberry",
+        affiliation: { "@type": "Organization", name: "Example University" },
+      },
+    ],
+    publisher: "Example Observatory",
+    programingLanguage: "Python",
+    "ex:gaugeModel": "TB-4",
+  },
+  null,
+  2,
+);
+const severities = [
+  ["error", "Error", "Errors"],
+  ["warning", "Warning", "Warnings"],
+  ["info", "Note", "Notes"],
+];
+const otherSeverity = ["other", "Other", "Other"];
+const findingFields = ["rule", "severity", "message", "help", "url"];
+function validateMessage(text) {
+  $("#validate-message").textContent = text;
+}
+function count(number, [, one, many]) {
+  return `${number} ${(number === 1 ? one : many).toLowerCase()}`;
+}
+function withCode(text) {
+  // rule help marks code with backticks, as in the CLI's Markdown
+  return text.split("`").map((part, index) => {
+    if (index % 2 === 0) return part;
+    const code = document.createElement("code");
+    code.textContent = part;
+    return code;
+  });
+}
+function externalIcon() {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("class", "ext-icon");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("width", "13");
+  svg.setAttribute("height", "13");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.5");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", "M6.5 3.5H3.5v9h9v-3M9.5 2.5h4v4M13.5 2.5 7 9");
+  svg.append(path);
+  return svg;
+}
+function pythonJSON(value) {
+  // json.dumps defaults, so a download matches `citesync lint --format jsonl` byte for byte
+  if (Array.isArray(value)) return `[${value.map(pythonJSON).join(", ")}]`;
+  if (value && typeof value === "object")
+    return `{${Object.entries(value)
+      .map(([key, item]) => `${pythonJSON(key)}: ${pythonJSON(item)}`)
+      .join(", ")}}`;
+  return JSON.stringify(value).replace(
+    /[\u007f-\uffff]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+function findingsExportsEnabled(enabled) {
+  $("#copy-findings").disabled = !enabled;
+  $("#download-findings").disabled = !enabled;
+}
+function resetFindingsEmpty() {
+  $("#findings").replaceChildren();
+  $("#findings").dataset.stale = "false";
+  $("#findings-stale").hidden = true;
+  $("#findings-actions").hidden = true;
+  $("#findings-copy-status").textContent = "";
+  $("#findings-summary").hidden = true;
+  $("#findings-summary").textContent = "";
+  $("#findings-empty").hidden = false;
+  lintLine = undefined;
+}
+function clearFindings() {
+  $("#findings").replaceChildren();
+  $("#findings").dataset.stale = "false";
+  $("#findings-stale").hidden = true;
+  $("#findings-actions").hidden = true;
+  $("#findings-copy-status").textContent = "";
+  lintLine = undefined;
+}
+function stopFetch() {
+  if (!lintFetch) return;
+  clearTimeout(lintFetch.timer);
+  lintFetch.controller.abort();
+  lintFetch = undefined;
+  $("#fetch").disabled = false;
+  $("#cancel-fetch").hidden = true;
+  syncRuntime();
+}
+function clearPermalink() {
+  if (location.hash.startsWith("#validate=")) history.replaceState(null, "", location.pathname + location.search);
+}
+function startLint(status) {
+  stopFetch();
+  clearFindings();
+  validateMessage("");
+  $("#findings-empty").hidden = true;
+  $("#findings-summary").hidden = false;
+  $("#findings").setAttribute("aria-busy", "true");
+  $("#findings-summary").textContent = status;
+  return { id: ++lintRun, starter: document.activeElement };
+}
+function settle(run, target) {
+  $("#findings").setAttribute("aria-busy", "false");
+  // only take focus back from the control that started the run, never from someone typing elsewhere
+  if ([run.starter, document.body].includes(document.activeElement)) target.focus();
+}
+function failLint(run, message, target, { fetchError = false } = {}) {
+  $("#findings-empty").hidden = true;
+  $("#findings-summary").hidden = false;
+  $("#findings-summary").textContent = "Not checked.";
+  validateMessage(message);
+  if (fetchError) {
+    const card = document.createElement("div");
+    card.className = "fetch-error";
+    const heading = document.createElement("h3");
+    heading.textContent = "Could not fetch record";
+    const body = document.createElement("p");
+    body.textContent = message;
+    card.append(heading, body);
+    $("#findings").replaceChildren(card);
+  }
+  settle(run, target);
+}
+function showFindings(run, line, source, filename) {
+  lintLine = line;
+  const known = severities.map(([severity]) => severity);
+  const groups = [
+    ...severities.map((severity) => [severity, line.findings.filter((finding) => finding.severity === severity[0])]),
+    [otherSeverity, line.findings.filter((finding) => !known.includes(finding.severity))],
+  ].filter(([, found]) => found.length);
+  const counts = groups.map(([severity, found]) => count(found.length, severity)).join(", ");
+  const nodes = [];
+  if (!groups.length) {
+    const clean = document.createElement("p");
+    clean.className = "findings-scope";
+    clean.textContent =
+      filename === "codemeta.json"
+        ? "citesync lint checked property names, value types and Role references. It doesn’t check required fields or validate the full JSON-LD. It skips term checks for CodeMeta 2.0."
+        : filename
+          ? "citesync lint found no parse or import problems. It doesn’t validate the full schema."
+          : "citesync lint uses the checks for the file’s format. It doesn’t validate the full schema.";
+    nodes.push(clean);
+  }
+  for (const [[level, , heading], found] of groups) {
+    const title = document.createElement("h3");
+    title.className = "severity-heading";
+    title.dataset.severity = level;
+    const badge = document.createElement("span");
+    badge.className = "severity-badge";
+    badge.setAttribute("aria-hidden", "true");
+    title.append(badge, `${heading} (${found.length})`);
+    const list = document.createElement("ul");
+    list.className = "findings";
+    for (const finding of found) {
+      const item = document.createElement("li");
+      item.dataset.severity = level;
+      const head = document.createElement("p");
+      head.className = "finding-head";
+      if (finding.term) {
+        const term = document.createElement("code");
+        term.textContent = finding.term;
+        head.append(term, " — ");
+      }
+      const where = finding.line ? ` at line ${finding.line}, column ${finding.column}` : "";
+      head.append(`${finding.message}${where}`);
+      const help = document.createElement("p");
+      help.className = "finding-help";
+      help.append(...withCode(finding.help));
+      const meta = document.createElement("p");
+      meta.className = "finding-meta";
+      let rule = finding.rule;
+      if (URL.canParse(finding.url) && new URL(finding.url).protocol === "https:") {
+        rule = document.createElement("a");
+        rule.href = finding.url;
+        rule.target = "_blank";
+        rule.rel = "noopener";
+        rule.title = "Opens in a new tab";
+        rule.append(finding.rule, externalIcon());
+      }
+      meta.append("Rule: ", rule);
+      item.append(head, help, meta);
+      list.append(item);
+    }
+    nodes.push(title, list);
+  }
+  $("#findings-empty").hidden = true;
+  $("#findings-summary").hidden = false;
+  $("#findings-stale").hidden = true;
+  $("#findings").dataset.stale = "false";
+  $("#findings").replaceChildren(...nodes);
+  $("#findings-actions").hidden = false;
+  findingsExportsEnabled(true);
+  // the live summary reads the counts; the heading only takes focus from the control that started the run
+  $("#findings-summary").textContent = counts ? `${counts} in ${source}.` : `No findings in ${source}.`;
+  settle(run, $("#findings-title"));
+}
+async function validatePasted() {
+  const text = $("#record").value;
+  if (!text.trim()) {
+    validateMessage("Paste a CodeMeta record first, or choose Try an example.");
+    $("#record").focus();
+    return;
+  }
+  let filename = $("#validate-format").value;
+  if (filename === "auto") {
+    const candidates = validateFileHint ? [validateFileHint] : detectFormats(text);
+    if (candidates.length > 1) {
+      validateMessage(`Could be ${candidates.join(" or ")}. Choose a format above.`);
+      validateFormatPicker.focus();
+      return;
+    }
+    filename = candidates[0] || "codemeta.json";
+  }
+  if (blocked) {
+    blocked = false;
+    $("#retry").hidden = true;
+    startWorker();
+  }
+  clearPermalink();
+  const run = startLint(ready ? "Checking…" : "Loading the checker…");
+  try {
+    const line = await transferRequest({ filename, text }, "lint");
+    if (run.id === lintRun) {
+      showFindings(run, line, filename === "codemeta.json" ? "the pasted record" : filename, filename);
+    }
+  } catch (error) {
+    if (run.id !== lintRun) return;
+    failLint(
+      run,
+      error.input
+        ? error.message
+        : error.timeout
+          ? "The check took too long. Your record is still here. Choose Validate to try again."
+          : "The checker could not load. Your record is still here. Check your connection, then choose Validate again.",
+      $("#record"),
+    );
+  }
+}
+function lintResponse(body) {
+  return (
+    Array.isArray(body?.findings) &&
+    !body.errors?.length &&
+    body.findings.every((finding) => findingFields.every((field) => typeof finding?.[field] === "string"))
+  );
+}
+function retryAfter(header) {
+  // Retry-After is a number of seconds or an HTTP date
+  const seconds = /^\d+$/.test(header ?? "") ? Number(header) : Math.ceil((Date.parse(header) - Date.now()) / 1000);
+  return seconds > 0 ? `in ${seconds} ${seconds === 1 ? "second" : "seconds"}` : "later";
+}
+async function validateAddress() {
+  const address = $("#address").value.trim();
+  const url = URL.canParse(address) ? new URL(address) : undefined;
+  if (url?.protocol !== "https:" || url.username || url.password) {
+    validateMessage("Enter the full address of a record, starting with https://.");
+    $("#address").focus();
+    return;
+  }
+  const run = startLint("Checking…");
+  const controller = new AbortController();
+  lintFetch = { controller, timer: setTimeout(() => controller.abort(), 30000) };
+  $("#fetch").disabled = true;
+  $("#cancel-fetch").hidden = false;
+  syncRuntime();
+  const paste = "Open the address in your browser, copy the JSON and paste it here, then choose Validate.";
+  let message = `The record could not be fetched. ${paste}`;
+  try {
+    // relative, so it reaches the citesync service under the page's own path
+    const chosen = $("#validate-format").value;
+    const filename = chosen === "auto" ? undefined : chosen;
+    const suffix = filename ? `&filename=${encodeURIComponent(filename)}` : "";
+    const response = await fetch(`api/v1/lint?url=${encodeURIComponent(address)}${suffix}`, {
+      headers: { Accept: "application/json, application/problem+json" },
+      credentials: "omit",
+      signal: controller.signal,
+    });
+    if (response.status === 429) {
+      message = `Too many checks; try again ${retryAfter(response.headers.get("Retry-After"))}.`;
+    } else {
+      const body = await response.json().catch(() => undefined);
+      if (response.ok && lintResponse(body)) {
+        if (run.id !== lintRun) return;
+        stopFetch();
+        if ($("#address").value.trim() === address) {
+          history.replaceState(null, "", `#validate=url:${encodeURIComponent(address)}`);
+        }
+        showFindings(run, { file: address, findings: body.findings }, address, filename);
+        return;
+      }
+      const problem = body?.detail || body?.title || body?.errors?.[0]?.message;
+      if (problem) message = `${problem} ${message}`;
+      else if (response.ok) message = `The service sent findings this page can’t read. ${paste}`;
+    }
+  } catch {
+    if (run.id === lintRun && controller.signal.aborted) message = `The service took longer than 30 seconds. ${paste}`;
+    // otherwise no service here, as in development, or the network failed
+  }
+  if (run.id !== lintRun) return;
+  stopFetch();
+  failLint(run, message, $("#address"), { fetchError: true });
+}
+async function openRecordFile(file) {
+  if (!file) return;
+  const read = ++recordRead;
+  const run = lintRun;
+  const current = () => read === recordRead && run === lintRun;
+  $("#validate-file-picker").value = "";
+  if (file.size > 1000000) {
+    validateMessage("Choose a metadata file smaller than 1 MB.");
+    return;
+  }
+  try {
+    const content = await file.arrayBuffer();
+    if (!current()) return;
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
+    $("#record").value = text;
+    $("#validate-format").value = "auto";
+    validateFileHint = filenames.includes(file.name) ? file.name : undefined;
+    $("#clear-record").hidden = !text.length;
+    validatePasted();
+  } catch {
+    if (!current()) return;
+    validateMessage("The file could not be read as UTF-8 text. Check its encoding, then try again.");
+  }
+}
+$("#validate").addEventListener("click", validatePasted);
+$("#fetch").addEventListener("click", validateAddress);
+$("#cancel-fetch").addEventListener("click", () => {
+  invalidateLint(false);
+  validateMessage("Fetch cancelled.");
+  $("#address").focus();
+});
+$("#address").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.isComposing && !$("#fetch").disabled) validateAddress();
+});
+$("#address").addEventListener("input", () => {
+  if (location.hash !== `#validate=url:${encodeURIComponent($("#address").value.trim())}`) clearPermalink();
+});
+$("#record").addEventListener("keydown", (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !event.isComposing) {
+    event.preventDefault();
+    validatePasted();
+  }
+});
+function invalidateLint(keepFindings) {
+  stopFetch();
+  lintRun++;
+  validateMessage("");
+  $("#findings").setAttribute("aria-busy", "false");
+  if (lintLine && keepFindings) {
+    $("#findings").dataset.stale = "true";
+    $("#findings-stale").hidden = false;
+    findingsExportsEnabled(false);
+  } else {
+    resetFindingsEmpty();
+  }
+}
+$("#record").addEventListener("input", () => {
+  validateFileHint = undefined;
+  const hasText = $("#record").value.length > 0;
+  $("#clear-record").hidden = !hasText;
+  invalidateLint(hasText);
+});
+$("#validate-format").addEventListener("change", () => {
+  validateFileHint = undefined;
+  invalidateLint(true);
+});
+$("#clear-record").addEventListener("click", () => {
+  validateFileHint = undefined;
+  invalidateLint(false);
+  $("#record").value = "";
+  $("#clear-record").hidden = true;
+  $("#record").focus();
+});
+$("#validate-open").addEventListener("click", () => $("#validate-file-picker").click());
+$("#validate-file-picker").addEventListener("change", (event) => openRecordFile(event.target.files[0]));
+$("#validate-panel").addEventListener("dragover", (event) => {
+  event.preventDefault();
+  $("#record").classList.add("drop-active");
+});
+$("#validate-panel").addEventListener("dragleave", () => $("#record").classList.remove("drop-active"));
+$("#validate-panel").addEventListener("drop", (event) => {
+  event.preventDefault();
+  $("#record").classList.remove("drop-active");
+  openRecordFile(event.dataTransfer.files[0]);
+});
+$("#validate-example").addEventListener("click", () => {
+  $("#record").value = lintExample;
+  $("#validate-format").value = "auto";
+  validateFileHint = undefined;
+  $("#clear-record").hidden = false;
+  validatePasted();
+});
+$("#empty-validate-example").addEventListener("click", () => $("#validate-example").click());
+$("#copy-findings").addEventListener("click", async () => {
+  if (!lintLine) return;
+  const text = lintLine.findings.length
+    ? lintLine.findings
+        .map((finding) => {
+          const term = finding.term ? `${finding.term}: ` : "";
+          const where = finding.line ? ` (line ${finding.line}, column ${finding.column})` : "";
+          return `[${finding.severity}] ${term}${finding.message}${where} — ${finding.help} (${finding.rule})`;
+        })
+        .join("\n")
+    : `No findings in ${lintLine.file}.`;
+  try {
+    await navigator.clipboard.writeText(text);
+    $("#findings-copy-status").textContent = "Copied findings.";
+  } catch {
+    $("#findings-copy-status").textContent = "Copy was blocked. Download the JSONL file instead.";
+  }
+});
+$("#download-findings").addEventListener("click", () =>
+  download(`${pythonJSON(lintLine)}\n`, "citesync-lint.jsonl", "application/jsonl"),
+);
+const permalink = /^#validate=url:(.*)$/.exec(location.hash);
+if (permalink) {
+  try {
+    $("#address").value = decodeURIComponent(permalink[1]);
+  } catch {
+    // a malformed link still opens the tab, with an empty address
+  }
+  setMode("validate");
+}
+
 authorRow();
 picker($("#source-format"));
 picker($("#output-file"));
+const validateFormatPicker = picker($("#validate-format"));
+validateFormatPicker.setAttribute("aria-describedby", "validate-message");
 
 startWorker();
 worker.postMessage({ type: "warmup" });

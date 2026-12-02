@@ -14,15 +14,12 @@ const citationNames = {
   zenodo: ".zenodo.json",
 };
 
-async function callAPI(operation, { query, payload } = {}) {
-  const url = new URL(`./api/v1/${operation}`, document.baseURI);
-  if (query) url.search = new URLSearchParams(query);
+async function citeOnline(payload) {
+  const url = new URL("./api/v1/cite", document.baseURI);
   const response = await fetch(url, {
-    ...(payload && {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(payload),
-    }),
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
     credentials: "omit",
     signal: AbortSignal.timeout(30000),
   });
@@ -131,7 +128,7 @@ function resultView(kind, download) {
 export function installWorkflows(local, download) {
   const validate = resultView("validate", download);
   $("#validate-form").addEventListener("submit", (event) => {
-    const format = value("validate-format");
+    const format = value("validate-report-format");
     validate(
       event,
       async () => {
@@ -142,16 +139,6 @@ export function installWorkflows(local, download) {
       },
       format,
     );
-  });
-  $("#url-form").addEventListener("submit", (event) => {
-    validate(event, () => {
-      const url = new URL(value("validate-url"));
-      if (url.protocol !== "https:" || url.username || url.password) {
-        throw new Error("Use a public HTTPS URL with no username or password.");
-      }
-      const filename = value("url-filename");
-      return callAPI("lint", { query: { url: url.href, ...(filename && { filename }) } });
-    });
   });
 
   const repository = resultView("repository", download);
@@ -242,7 +229,7 @@ export function installWorkflows(local, download) {
         }
         return local("cite", { ...payload, replay });
       }
-      return callAPI("cite", { payload: { ...payload, capture: $("#cite-capture").checked } });
+      return citeOnline({ ...payload, capture: $("#cite-capture").checked });
     });
   });
 

@@ -16,6 +16,7 @@ from lint_api import (
     Upstream,
     UpstreamError,
     rate_key,
+    remote_filename,
     request_bytes,
     wants_body,
 )
@@ -118,7 +119,8 @@ class Default(WorkerEntrypoint):
             return bool(outcome.success)
 
         signal = AbortSignal.timeout(TIMEOUT_SECONDS * 1000)
-        named = any(key == "filename" for key, _ in parse_qsl(urlsplit(js_request.url).query))
+        query = parse_qsl(urlsplit(js_request.url).query)
+        named = any(key == "filename" or (key == "url" and remote_filename(value)) for key, value in query)
         reply = await lint_api.handle(
             js_request.method,
             js_request.url,

@@ -1,7 +1,7 @@
 # Work with citation metadata in the browser
 
 [Open the playground](https://simonvanlierde.com/citesync/) to generate, validate and sync citation metadata without installing Python.
-Local files stay in the browser and aren't saved between visits. You need a network connection to load the converter.
+Opened files, pasted text and form details stay in the browser and aren't saved between visits. You need a network connection to load the converter.
 
 ## Paste a file or enter project details
 
@@ -33,11 +33,24 @@ templates, so add your build settings and dependencies before use.
 `.zenodo.json` without the leading dot, rename it or use the ZIP.
 If copying is unavailable, download the file instead.
 
-## Validate one file or a batch
+## Check a metadata file
 
-Open **Validate metadata** and select files or paste a document. Give the pasted document its correct filename so CiteSync can select its format.
-Choose JSON, JSON Lines or SARIF and select **Validate local files**.
-To check a document already online, enter a public HTTPS URL and select **Fetch and validate**. This sends the URL to the CiteSync API.
+In **Validate metadata**, paste, open or drop any supported citation or package metadata file (auto-detected or chosen in the format picker) and choose **Validate** (or press Ctrl/⌘ + Enter) to see the
+[`citesync lint`](../docs/check.md#lint-many-files) findings, grouped by severity. Each finding links to its rule.
+**Try an example** loads a CodeMeta record with one error and two warnings. Lint checks property names, value types
+and Role references on CodeMeta, and parse/import findings on other supported formats. It doesn't check required fields or validate full JSON-LD.
+
+To check a published record, enter its address and choose **Fetch**. This sends the address to the citesync
+service, which downloads the record and lints it. If that fails, open the address, copy the JSON and paste it.
+Don't fetch an address that holds a token or password: the service receives it, and after a check it
+also appears in the page's link.
+A link ending in `#validate=url:` and the encoded address opens the tab with the address filled in; it
+doesn't fetch until you choose **Fetch**.
+
+**Copy findings** copies a plain-text summary, and **Download findings (.jsonl)** saves the run as one line of `citesync lint --format jsonl` output.
+
+For multiple files, open **Validate a batch**, choose JSON, JSON Lines or SARIF and select
+**Validate local files**. The batch also runs in your browser.
 
 ## Check or update a repository
 

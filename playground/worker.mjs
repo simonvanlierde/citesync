@@ -38,6 +38,7 @@ for name in json.loads(wheel_names_json):
     with zipfile.ZipFile('/tmp/' + name) as wheel:
         wheel.extractall(site)
 sys.path.insert(0, str(site))
+from citesync.playground import lint
 from citesync.surface import run
 `);
       self.postMessage({ type: "ready", version: manifest.version });
@@ -65,7 +66,9 @@ async function respond(data) {
     python.globals.set("operation", data.operation ?? "generate");
     const response = await python.runPythonAsync(`
 try:
-    response_json = json.dumps({'result': await run(operation, json.loads(request_json))}, ensure_ascii=False)
+    payload = json.loads(request_json)
+    result = lint(payload) if operation == 'lint' else await run(operation, payload)
+    response_json = json.dumps({'result': result}, ensure_ascii=False)
 except Exception as error:
     response_json = json.dumps({'error': str(error)}, ensure_ascii=False)
 response_json
@@ -74,7 +77,10 @@ response_json
     self.postMessage({ id: data.id, type: result.error ? "input-error" : "result", ...result });
   } catch {
     self.postMessage({
-      error: "Conversion could not finish. Try a smaller file or check the metadata.",
+      error:
+        data.operation === "lint"
+          ? "The check could not finish. Try a smaller file or check its contents."
+          : "Conversion could not finish. Try a smaller file or check the metadata.",
       id: data.id,
       type: "input-error",
     });

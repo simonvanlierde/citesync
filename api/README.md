@@ -10,8 +10,8 @@ Paths are relative to `/citesync/api/v1/`. The [OpenAPI description](https://sim
 | --- | --- |
 | `POST /generate` | A `filename` and `text`, or `details` with a title and authors. Returns files, templates, review, notes and findings. Set `archive` for a base64 ZIP. |
 | `POST /validate` | A `files` map of names to UTF-8 text. Returns a JSON lint report, or choose `format: "jsonl"` for a `jsonl` string or `format: "sarif"` for a SARIF object. |
-| `GET /lint?url=…` | Fetches and lints a public HTTPS record. URL-encode the URL. The report names it as `file`. Optional `filename` selects a supported format. |
-| `POST /lint` | Lints a raw CodeMeta body as UTF-8 `application/json` or `application/ld+json`. Optional `?filename=` selects another supported format and accepts plain text, TOML, YAML or XML. |
+| `GET /lint?url=…` | Fetches and lints a public HTTPS record. URL-encode the URL. Uses the filename in the URL or defaults to CodeMeta. An optional `filename` overrides that choice. Findings name the URL. |
+| `POST /lint` | Lints a UTF-8 metadata body, defaulting to CodeMeta. Pass `?filename=` to select another format and name it in findings. |
 | `POST /check`, `/config` | Supply repository files. Returns the findings report or effective configuration. |
 | `POST /write`, `/init` | Supply repository files. Returns the changed files, a unified diff and a report. Does not change a checkout. |
 | `POST /export` | Supply repository files and a `format`. Returns citation `text` and `notes`. |
@@ -20,12 +20,22 @@ Paths are relative to `/citesync/api/v1/`. The [OpenAPI description](https://sim
 | `POST /lookup` | Search terms and paths with a `query`. Returns matching fields and the mapping pin. |
 | `GET /`, `GET /openapi.json` | Read the OpenAPI 3.1 description. |
 
+Both `/lint` methods accept JSON, JSON-LD, YAML, TOML, XML and plain text.
+GET also accepts media types ending in `+json` or `+xml`, except XHTML.
+`application/octet-stream` is accepted when the filename is supplied or inferred from the URL.
+
 Except for raw `/lint`, send JSON POST bodies with `Content-Type: application/json`. Use a file map such as `{"files":{"CITATION.cff":"…","src/package.json":"…"}}` for repository operations. Supply `tags` for version checks. `source`, `dataset_codemeta` and `dataset_license` can override config values. Add `report_format: "sarif"` to check or write for an accompanying SARIF report. For a private repository, fetch the files with your normal authenticated client and supply only the required content. The API does not accept or use repository credentials.
 
 ```sh
-curl -sG https://simonvanlierde.com/citesync/api/v1/lint   --data-urlencode 'url=https://hssi.hsdcloud.org/api/view/software/geospacelab/?view=jsonld'
-curl -s -H 'content-type: application/json' --data-binary @codemeta.json   https://simonvanlierde.com/citesync/api/v1/lint
-curl -s -H 'content-type: application/json'   --data-binary '{"details":{"title":"Lensgrind","authors":[{"given":"Antonie","family":"van Leeuwenhoek"}]}}'   https://simonvanlierde.com/citesync/api/v1/generate
+curl -sG https://simonvanlierde.com/citesync/api/v1/lint \
+  --data-urlencode 'url=https://hssi.hsdcloud.org/api/view/software/geospacelab/?view=jsonld'
+curl -s -H 'content-type: application/json' --data-binary @codemeta.json \
+  https://simonvanlierde.com/citesync/api/v1/lint
+curl -s -H 'content-type: application/yaml' --data-binary @CITATION.cff \
+  'https://simonvanlierde.com/citesync/api/v1/lint?filename=CITATION.cff'
+curl -s -H 'content-type: application/json' \
+  --data-binary '{"details":{"title":"Lensgrind","authors":[{"given":"Antonie","family":"van Leeuwenhoek"}]}}' \
+  https://simonvanlierde.com/citesync/api/v1/generate
 ```
 
 A successful operation returns 200 even if its findings include errors. HTTP request or operation failures use `application/problem+json`.

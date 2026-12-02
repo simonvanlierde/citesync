@@ -40,7 +40,7 @@ to check metadata files on their own, without a source file.
 [Open the playground](https://simonvanlierde.com/citesync/) to paste a metadata file or
 enter project details. You can also validate files, preview repository changes and look
 up citations. Local files stay in the browser. Looking up a public URL or citation
-identifier calls the API. See [what runs where](docs/parity.md).
+identifier calls the API. The converter needs a network connection to load. See [what runs where](docs/parity.md).
 
 ## Pre-commit hook
 
