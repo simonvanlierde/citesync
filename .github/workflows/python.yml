@@ -41,12 +41,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # Saved off pull requests only: a cache a pull request saves is readable by that
-      # pull request alone, and it pushes main's entries out of the 10 GB per-repo limit.
+      # Only main saves uv caches. A pull request's cache can't be shared with other PRs.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
-          save-cache: ${{ github.event_name != 'pull_request' }}
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
           version: "0.13.9"
           python-version: ${{ matrix.python }}
 
@@ -69,14 +68,14 @@ jobs:
       - run: uv run ty check
       # The fixture holds where each real name is, not the name; the real-name test needs the
       # names, which the script fetches from PubMed Central and checks against their hashes.
-      - name: Cache the real names (restore only on a pull request)
-        if: github.event_name == 'pull_request'
+      - name: Restore the real names off main
+        if: github.ref != 'refs/heads/main'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tests/contracts/shared-names/.cache
           key: ${{ runner.os }}-real-names-${{ hashFiles('tests/contracts/shared-names/real-names-v2.json', 'tests/contracts/shared-names/fetch_real_names.py') }}
-      - name: Cache the real names
-        if: github.event_name != 'pull_request'
+      - name: Cache the real names on main
+        if: github.ref == 'refs/heads/main'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tests/contracts/shared-names/.cache

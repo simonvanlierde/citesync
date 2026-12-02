@@ -35,9 +35,7 @@ jobs:
           persist-credentials: false
 
       # The hook environments are cached by hand: prek-action's cache saves on any run
-      # that changes .pre-commit-config.yaml, pull requests included, and has no switch
-      # for that alone. A cache a pull request saves is readable by that pull request
-      # alone, so pull requests only restore. ~/.cache/prek is prek's cache directory.
+      # that changes .pre-commit-config.yaml. Keep restores on all refs and save only on main.
       - id: prek-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -65,7 +63,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      - if: github.event_name != 'pull_request' && steps.prek-cache.outputs.cache-hit != 'true'
+      - if: github.ref == 'refs/heads/main' && steps.prek-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/prek

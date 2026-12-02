@@ -39,6 +39,7 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
           version: "0.13.9"
           python-version: "3.14"
       - run: uv sync --locked
