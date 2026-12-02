@@ -1,0 +1,29 @@
+// The citesync lint API. README.md says how to run and deploy it.
+{
+	"$schema": "https://unpkg.com/wrangler@4.164.0/config-schema.json",
+	"name": "citesync-api",
+	"main": "src/entry.py",
+	// 2026-09-08 or later runs Python 3.14 (Pyodide 314). Wrangler 4.164.0 runs dates up to 2026-11-24.
+	"compatibility_date": "2026-11-17",
+	// global_fetch_strictly_public: a fetch to simonvanlierde.com goes through the public
+	// internet path, Workers and WAF included, not straight to the zone's origin.
+	"compatibility_flags": ["python_workers", "global_fetch_strictly_public"],
+	"workers_dev": false,
+	"routes": [{ "pattern": "simonvanlierde.com/citesync/api/*", "zone_name": "simonvanlierde.com" }],
+	// Cache the rules and OpenAPI description. Lint reports use Cache-Control: no-store.
+	"cache": { "enabled": true },
+	"ratelimits": [
+		{
+			"name": "LINT_LIMITER",
+			"namespace_id": "1001",
+			// per client IP and Cloudflare location; approximate by design
+			"simple": { "limit": 20, "period": 60 }
+		}
+	],
+	// Invocation logs and traces record request and fetch URLs, which this Worker must not log.
+	"observability": {
+		"enabled": true,
+		"logs": { "invocation_logs": false },
+		"traces": { "enabled": false }
+	}
+}

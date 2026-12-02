@@ -18,7 +18,7 @@ import re
 import stat
 import sys
 from dataclasses import replace
-from functools import partial
+from functools import cache, partial
 from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
@@ -87,6 +87,7 @@ def _flush(stream: TextIO) -> None:
 # importlib.metadata and the writer's tomlkit cost check about a quarter of its run.
 
 
+@cache  # the lint API builds a report per request, and each metadata lookup scans sys.path
 def _version() -> str:
     from importlib.metadata import version  # noqa: PLC0415
 
@@ -822,6 +823,18 @@ def _init(root: Path, config: Config, *, diff: bool, as_json: bool) -> int:
     return 0
 
 
+def json_report(findings: list[Finding], files: int, **changes: object) -> str:
+    """The ``--format json`` report of ``check``, ``lint`` or ``write`` over ``files`` files."""
+    counts = {s: sum(f.severity == s for f in findings) for s in ("error", "warning", "info")}
+    summary = {"files": files, "errors": counts["error"], "warnings": counts["warning"], "info": counts["info"]}
+    return _envelope(summary=summary, findings=[f.as_dict() for f in findings], **changes)
+
+
+def rules_report() -> str:
+    """The ``citesync rules --format json`` report."""
+    return _envelope(rules=[_rule_json(rule) for rule in RULES])
+
+
 def _report(
     findings: list[Finding],
     files: int,
@@ -836,9 +849,8 @@ def _report(
     """
     counts = {s: sum(f.severity == s for f in findings) for s in ("error", "warning", "info")}
     if args.format == "json":
-        summary = {"files": files, "errors": counts["error"], "warnings": counts["warning"], "info": counts["info"]}
         changes = {} if written_files is None else {"written_files": written_files, "fixed": fixed}
-        _print(_envelope(summary=summary, findings=[f.as_dict() for f in findings], **changes))
+        _print(json_report(findings, files, **changes))
         return
     if args.quiet:
         findings = [f for f in findings if f.severity == "error"]
@@ -1012,7 +1024,7 @@ def _rules(args: argparse.Namespace) -> int:
         _print(explain(args.rule), end="")
         return 0
     if args.format == "json":
-        _print(_envelope(rules=[_rule_json(rule) for rule in RULES]))
+        _print(rules_report())
         return 0
     width = max(map(len, RULES))
     for rule, r in RULES.items():
