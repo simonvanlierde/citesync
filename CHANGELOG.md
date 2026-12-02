@@ -11,6 +11,7 @@ To upgrade:
 
 ### Changed
 
+- The [roadmap](docs/roadmap.md) puts checks on built Python releases and a stable v1.0 interface first. Browser validation and interoperability checks are still being explored.
 - **Breaking:** Invalid values for `--source`, `--dataset-codemeta` and `--dataset-license` now exit 2. A valid source path whose file is missing and an invalid project config still exit 3 ([exit codes](docs/check.md#findings-and-exit-codes)).
 - Each command's help has its own example. Errors about incompatible options point to that command's help.
 - `lint --files-from` reads paths as they arrive. JSONL can emit each result before the producer closes its output ([lint](docs/check.md#lint-many-files)).
