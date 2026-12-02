@@ -44,7 +44,7 @@ _DNS_NAME = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")
 _CHARSET = re.compile(r';\s*charset\s*=\s*"?([^";\s]*)', re.IGNORECASE)
 _PREFLIGHT = {
     "access-control-allow-methods": "GET, POST, OPTIONS",
-    "access-control-allow-headers": "content-type",
+    "access-control-allow-headers": "content-type, if-none-match",
     "access-control-max-age": "86400",
 }
 # On every answer: any origin may call the API, without credentials, and read these headers.
@@ -53,7 +53,6 @@ _EVERY_REPLY = {
     "access-control-expose-headers": "etag, retry-after",
     "x-content-type-options": "nosniff",
 }
-_CACHED = "public, max-age=300"  # read by Workers Cache, keyed by path, query and Worker version
 _STATIC = "public, max-age=3600"
 
 
@@ -192,8 +191,12 @@ async def fetch_record(url: str, fetch_one: FetchOne) -> bytes | Reply:  # noqa:
         if got.status in _REDIRECTS:
             if not got.location:
                 return problem(502, f"the record URL answered HTTP {got.status} without a Location")
-            url = urljoin(url, got.location)
-            if reason := check_url(url):
+            try:
+                url = urljoin(url, got.location)
+                reason = check_url(url)
+            except ValueError:
+                reason = "the url is not a valid URL"
+            if reason:
                 return problem(502, f"the record URL redirects to a URL that may not be fetched: {reason}")
             continue
         if not 200 <= got.status < 300:
@@ -213,14 +216,14 @@ async def fetch_record(url: str, fetch_one: FetchOne) -> bytes | Reply:  # noqa:
     return problem(502, f"the record URL redirects more than {MAX_REDIRECTS} times")
 
 
-def lint_reply(body: bytes, name: str, *, cacheable: bool, if_none_match: str | None = None) -> Reply:
+def lint_reply(body: bytes, name: str, *, if_none_match: str | None = None) -> Reply:
     """The ``citesync lint --format json`` report for ``body``, named ``name`` in the findings."""
     try:
         findings = lint_text(body.decode("utf-8"), name)
     except UnicodeDecodeError as err:  # the message citesync's file reader gives
         findings = [Finding(name, None, "unreadable", f"not UTF-8 at byte {err.start}")]
     report = json_report(sorted(findings, key=Finding.sort_key), 1)  # the order `citesync lint` prints
-    return _json_reply(report, _CACHED if cacheable else "no-store", if_none_match)
+    return _json_reply(report, "no-store", if_none_match)
 
 
 def _json_reply(body: str, cache_control: str, if_none_match: str | None) -> Reply:
@@ -406,7 +409,7 @@ async def _route(  # noqa: C901, PLR0911, PLR0912 - one return per route and ref
         body = None if length.isdigit() and int(length) > MAX_BYTES else await read_body()
         if body is None:
             return problem(413, TOO_BIG)
-        return lint_reply(body, POST_NAME, cacheable=False)
+        return lint_reply(body, POST_NAME)
     query = parse_qsl(parts.query, keep_blank_values=True)
     if any(name != "url" for name, _ in query):
         return problem(400, "give only ?url=, and URL-encode the record URL so its own & and = stay in it")
@@ -418,4 +421,4 @@ async def _route(  # noqa: C901, PLR0911, PLR0912 - one return per route and ref
     record = await fetch_record(target, fetch_one)
     if isinstance(record, Reply):
         return record
-    return lint_reply(record, target, cacheable=True, if_none_match=headers.get("if-none-match"))
+    return lint_reply(record, target, if_none_match=headers.get("if-none-match"))

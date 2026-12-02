@@ -33,7 +33,13 @@ curl -s -H 'content-type: application/json' --data-binary @codemeta.json \
 
 Records are limited to 100 kB because the Workers Free plan gives a request 10 ms of CPU, and a lint costs about 0.06 ms a kB under CPython and more under Pyodide. Lint larger records with the CLI.
 
-A GET lint is cached at the edge for 5 minutes per URL and deploy (Workers Cache), with an `ETag`; `If-None-Match` answers 304. Any origin may call the API from a browser: every answer has `Access-Control-Allow-Origin: *` and exposes `ETag` and `Retry-After`, and `OPTIONS` answers the preflight for `GET` and `POST` with `Content-Type`. No credentials are allowed. The Worker doesn't log request URLs or bodies: Workers invocation logs and traces are off.
+Lint reports use `Cache-Control: no-store`. The rules and OpenAPI description can be cached for one hour.
+GET responses have an `ETag`. Send `If-None-Match` to get 304 when the response is unchanged.
+For a lint request, the Worker still fetches the source before comparing the tag.
+
+Any origin may call the API from a browser without credentials. The API exposes `ETag` and `Retry-After`,
+and allows `Content-Type` and `If-None-Match` in preflight requests.
+Workers invocation logs and traces are off.
 
 ## Run locally
 

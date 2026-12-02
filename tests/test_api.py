@@ -145,7 +145,7 @@ def test_get_lints_the_fetched_record_as_the_cli_reports_it() -> None:
     reply = _call("GET", f"{BASE}/lint?url={GOOD}", fetch_one=fetch_one)
     assert (reply.status, asked) == (200, [GOOD])
     assert reply.body == json_report(lint_text(RECORD.decode(), GOOD), 1)
-    assert reply.headers["cache-control"] == "public, max-age=300"
+    assert reply.headers["cache-control"] == "no-store"
     assert reply.headers["etag"].startswith('"')
 
 
@@ -181,6 +181,7 @@ def test_redirects_are_followed_and_each_is_checked() -> None:
     [
         ([Upstream(307, location="http://example.org/")], 502, "https://"),
         ([Upstream(308, location="https://169.254.169.254/")], 502, "IP address"),
+        ([Upstream(302, location="https://[example.org/")], 502, "not a valid URL"),
         ([Upstream(301)], 502, "without a Location"),
         ([Upstream(302, location="/again")] * 4, 502, "more than 3 times"),
         ([Upstream(404)], 502, "HTTP 404"),
@@ -285,10 +286,11 @@ def test_every_answer_allows_any_origin_and_no_sniffing(method: str, path: str) 
 
 @pytest.mark.parametrize("path", ["/lint", "/rules", "/", "/openapi.json"])
 def test_preflight(path: str) -> None:
-    reply = _call("OPTIONS", f"{BASE}{path}", allowed=False)
+    headers = {"access-control-request-method": "GET", "access-control-request-headers": "if-none-match"}
+    reply = _call("OPTIONS", f"{BASE}{path}", headers=headers, allowed=False)
     assert (reply.status, reply.body) == (204, "")
     assert reply.headers["access-control-allow-methods"] == "GET, POST, OPTIONS"
-    assert reply.headers["access-control-allow-headers"] == "content-type"
+    assert set(reply.headers["access-control-allow-headers"].split(", ")) == {"content-type", "if-none-match"}
     assert reply.headers["access-control-max-age"] == "86400"
 
 
@@ -314,6 +316,7 @@ def test_rate_limited_lint_says_when_to_retry() -> None:
 def test_rules_is_the_cli_rules_report() -> None:
     reply = _call("GET", f"{BASE}/rules")
     assert reply.status == 200
+    assert reply.headers["cache-control"] == "public, max-age=3600"
     assert {r["rule"] for r in json.loads(reply.body)["rules"]} >= {"unreadable", "name-mismatch"}
 
 

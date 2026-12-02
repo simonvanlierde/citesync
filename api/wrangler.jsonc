@@ -10,8 +10,7 @@
 	"compatibility_flags": ["python_workers", "global_fetch_strictly_public"],
 	"workers_dev": false,
 	"routes": [{ "pattern": "simonvanlierde.com/citesync/api/*", "zone_name": "simonvanlierde.com" }],
-	// Workers Cache answers a repeated GET from the edge without running the Worker. It keys on
-	// path, query and Worker version, so a deploy (a new citesync commit) starts a fresh cache.
+	// Cache the rules and OpenAPI description. Lint reports use Cache-Control: no-store.
 	"cache": { "enabled": true },
 	"ratelimits": [
 		{

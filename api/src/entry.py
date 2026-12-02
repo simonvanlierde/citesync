@@ -11,7 +11,7 @@ from pyodide.ffi import JsException, to_js  # ty: ignore[import-not-found]
 from workers import Response, WorkerEntrypoint  # ty: ignore[import-not-found]
 
 # Run one lint now, so the vocabulary and mapping citesync reads on first use are in the snapshot.
-lint_api.lint_reply(b'{"@context": "https://w3id.org/codemeta/3.0", "name": "x"}', "warm.json", cacheable=False)
+lint_api.lint_reply(b'{"@context": "https://w3id.org/codemeta/3.0", "name": "x"}', "warm.json")
 
 
 def _js(value: dict) -> object:
