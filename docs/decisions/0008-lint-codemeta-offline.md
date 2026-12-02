@@ -3,6 +3,8 @@
 - Status: accepted
 - Date: 2026-12-01
 
+This record describes the original CodeMeta design. The [extension](#extension-to-other-metadata-files) applies it to other formats.
+
 ## Context
 
 Corpora hold thousands of `codemeta.json` files, and their maintainers want to find misspelt or foreign terms without a source file, a config or a network ([codemeta#368](https://github.com/codemeta/codemeta/issues/368), [#162](https://github.com/simonvanlierde/citesync/issues/162)). `citesync check` compares files in one repository against each other. It doesn't fit a corpus.
@@ -31,3 +33,9 @@ The value checks are two lenient rules, since the schema.org data model treats r
 - A bad file gives a finding and the batch goes on. Only an `unreadable` finding carries a line and column, from the JSON parser.
 - `--format jsonl` prints one object per file as it goes, so memory stays flat on a large corpus.
 - If the benchmark misses its budget, parallelism is the first fix. Record it in a new decision.
+
+## Extension to other metadata files
+
+The same command now checks every metadata format citesync can read. Directory discovery uses registered filenames. Explicit paths with other names still read as CodeMeta, for corpora that use record IDs as filenames.
+
+The command uses the existing readers and reports only findings that can be determined from one file. It neither looks for a source nor checks exports that depend on one. The CodeMeta performance budget above still applies.

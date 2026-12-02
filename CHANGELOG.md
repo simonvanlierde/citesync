@@ -5,9 +5,14 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
+To upgrade:
+
+- **Breaking:** `citesync lint` scans for all supported metadata filenames. If a CodeMeta corpus uses a name reserved for another format, lint a copy with a different filename ([lint guide](docs/check.md#lint-many-files)).
+
 ### Changed
 
 - The [quickstart](docs/getting-started.md) now separates checking, previewing and applying changes. The playground’s copyable command only checks the repository.
+- `citesync lint` checks supported metadata files offline, without a source or config. Directory searches skip `node_modules`, which you can still name explicitly ([lint guide](docs/check.md#lint-many-files)).
 
 ## [0.9.0] - 2026-12-02
 

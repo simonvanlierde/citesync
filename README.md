@@ -27,6 +27,8 @@ uv tool install citesync
 
 From your repository, run `citesync check`. If you don't have a `CITATION.cff` yet,
 `citesync init` can create one from the metadata you already have.
+Use [`citesync lint`](https://simonvanlierde.com/citesync/docs/check/#lint-many-files)
+to check metadata files on their own, without a source file.
 
 - [Get started](https://simonvanlierde.com/citesync/docs/getting-started/) to check, preview and update your files.
 - [Find supported files](https://simonvanlierde.com/citesync/docs/formats/) to see what citesync can read and write.

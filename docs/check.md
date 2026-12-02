@@ -2,7 +2,7 @@
 
 `citesync check` compares citation files, package manifests and dataset metadata with a source file (CITATION.cff by default). If the source lacks a value, the other files that hold it must agree. See the [rules](rules.md) for what each check compares.
 
-Use [`citesync lint`](#lint-many-files) to check CodeMeta files without comparing them, or the [release metadata guide](release-metadata.md) to check a built wheel and source distribution.
+Use [`citesync lint`](#lint-many-files) to check metadata files without comparing them, or the [release metadata guide](release-metadata.md) to check a built wheel and source distribution.
 
 ## Options
 
@@ -61,17 +61,24 @@ By default, check allows omissions. Set [`required-fields`](config.md#require-va
 
 ## Lint many files
 
-`citesync lint` checks CodeMeta keys, types and role links offline. It needs no source or config, and it does not compare files. CodeMeta 2.0 files are read but their terms are not checked.
+`citesync lint` checks [supported metadata files](formats.md) offline, without a source or config. It checks what citesync can read, without validating the full schema of each format. CodeMeta also gets key, type and role checks. CodeMeta 2.0 files are read but their terms are not checked. Use `check` to verify generated exports against a source.
 
 ```sh
-citesync lint                            # every codemeta.json under .
-citesync lint corpus/ extra/1234.json    # directories are walked; explicit files can have any name
-find corpus -name '*.json' | citesync lint --files-from -
+citesync lint                            # supported metadata files under .
+citesync lint CITATION.cff pyproject.toml
+citesync lint corpus/ extra/1234.json     # search corpus/ and read 1234.json as CodeMeta
+find corpus -name 'record-*.json' | citesync lint --files-from -
 citesync lint corpus --format jsonl
 ```
 
-A directory walk skips hidden directories and does not follow symlinks. A symlink named `codemeta.json` produces an `unreadable` finding during a walk. To lint its target, name the symlink directly. `--files-from` takes one path per line, including paths with spaces, or reads stdin with `-`. An empty list with no other paths checks nothing.
+Directory searches use supported filenames, including `dataset.codemeta.json`. They skip generated exports, other filenames, hidden directories and `node_modules`. To lint dependencies, pass `node_modules` or a file inside it explicitly. Explicit files with unrecognized names read as CodeMeta. If a CodeMeta file uses a filename reserved for another format, lint a copy with a different name.
 
-An unreadable file does not stop the batch. Invalid JSON, unsupported contexts, missing files and directories that cannot be listed produce findings. Only parser errors can include a line and column. When no files are found, lint exits 0 and prints a warning unless you pass `-q`.
+Directory searches don't follow symlinks. A walked symlink with a supported filename is `unreadable`. To lint its target, name the symlink on its own or before the directory that contains it. A path named twice is linted once.
 
-Lint uses the [same exit codes](#findings-and-exit-codes) and [report formats](output.md) as check, plus [JSON Lines](output.md#json-lines) for large batches. A run that cannot finish, for example because its `--files-from` list cannot be read, exits 3. In JSON Lines mode, that error goes to stderr as text.
+`--files-from` takes one path per line, including paths with spaces, or reads stdin with `-`. An empty list with no other paths checks nothing.
+
+An [unreadable file](rules.md#unreadable) does not stop the batch. Parser errors can include a line and column, and importers can warn about [omitted metadata](rules.md#metadata-omitted). When no files are found, lint exits 0 and prints a warning unless you pass `-q`.
+
+Lint uses the [same exit codes](#findings-and-exit-codes) and [report formats](output.md) as check, plus [JSON Lines](output.md#json-lines) for large batches. JSON and JSON Lines keep warnings even with `-q`. A run that cannot finish, for example because its `--files-from` list cannot be read, exits 3. In JSON Lines mode, that error goes to stderr as text.
+
+Run `just bench-lint` to time a 10,000-file CodeMeta corpus and a single file against the [performance budget](decisions/0008-lint-codemeta-offline.md).
