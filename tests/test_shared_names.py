@@ -37,7 +37,7 @@ def test_canonical_corpus_pin(source: dict):
 
 
 def test_split_name_matches_the_shared_rules():
-    assert CORPUS["version"] == 4
+    assert CORPUS["version"] == 5
     assert _name_parts() == {kind: set(words) for kind, words in CORPUS["name_parts"].items()}
 
 
