@@ -370,23 +370,28 @@ def test_user_agent_names_the_version_and_repo() -> None:
     assert lint_api.REPO in lint_api.USER_AGENT
 
 
-def test_lint_supports_non_codemeta_formats_via_post_and_get() -> None:
+def test_lint_supports_yaml_via_post() -> None:
     cff = b"cff-version: 1.2.0\ntitle: lensgrind\nmessage: Cite this.\nauthors:\n  - family-names: Curie\n"
     post = _call("POST", f"{BASE}/lint?filename=CITATION.cff", headers={"content-type": "application/yaml"}, body=cff)
     assert post.status == 200
     assert json.loads(post.body)["findings"] == []
 
-    bad_toml = b"[project\nname = 'lensgrind'\n"
-    fetch_one, _ = _hops(Upstream(200, content_type="application/toml", body=bad_toml))
-    got = _call(
-        "GET",
-        f"{BASE}/lint?url={quote('https://example.org/repo/pyproject.toml', safe='')}",
-        fetch_one=fetch_one,
-    )
-    assert got.status == 200
-    findings = json.loads(got.body)["findings"]
-    assert len(findings) == 1
-    assert findings[0]["rule"] == "unreadable"
-
     bad_name = _call("POST", f"{BASE}/lint?filename=unknown.txt", headers={"content-type": "text/plain"}, body=b"hi")
     assert bad_name.status == 400
+
+
+@pytest.mark.parametrize(
+    ("url_path", "override"),
+    [
+        ("/repo/pyproject.toml?rev=v1", ""),
+        ("/repo/pyproject.toml/?rev=v1", ""),
+        ("/repo/download?rev=v1", "&filename=pyproject.toml"),
+    ],
+)
+def test_fetch_selects_the_format_from_the_url_path_or_override(url_path: str, override: str) -> None:
+    toml = b'[project]\nname = "lensgrind"\n'
+    fetch_one, _ = _hops(Upstream(200, content_type="application/toml", body=toml))
+    target = quote(f"https://example.org{url_path}", safe="")
+    got = _call("GET", f"{BASE}/lint?url={target}{override}", fetch_one=fetch_one)
+    assert got.status == 200
+    assert json.loads(got.body)["findings"] == []

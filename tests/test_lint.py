@@ -231,6 +231,27 @@ def test_lint_file(tmp_path: Path, name: str, expected: list[tuple[str | None, s
         assert [(f.term, f.rule) for f in lint_text(content, name)] == expected
 
 
+@pytest.mark.parametrize(
+    "filename",
+    [
+        pytest.param(
+            "package.json?draft", marks=pytest.mark.skipif(sys.platform == "win32", reason="invalid on Windows")
+        ),
+        "package.json#draft",
+    ],
+)
+def test_url_delimiters_in_local_filenames_are_literal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run: "Run", filename: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    Path(filename).write_text(_codemeta(licence="MIT"), encoding="utf-8")
+    code, stdout, _ = run("lint", filename, "--format", "jsonl")
+    assert code == 1
+    line = json.loads(stdout)
+    assert line["file"] == filename
+    assert [(finding["term"], finding["rule"]) for finding in line["findings"]] == [("licence", "unknown-term")]
+
+
 # A NASA HSSI record, trimmed and with example people: an inline schema.org @vocab and no CodeMeta context,
 # with codemeta bound to the context file's HTML page, which JSON-LD 1.1 doesn't use as a prefix
 HSSI_CONTEXT = {

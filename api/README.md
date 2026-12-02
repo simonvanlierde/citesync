@@ -1,34 +1,38 @@
 # citesync lint API
 
-A Cloudflare Worker that runs [`citesync lint`](../docs/check.md#lint-many-files) over HTTP, so a catalogue can check a CodeMeta JSON-LD record without installing anything. It serves `https://simonvanlierde.com/citesync/api/v1/`, next to the playground, and runs the citesync of the commit it was deployed from.
+A Cloudflare Worker that runs [`citesync lint`](../docs/check.md#lint-many-files) over HTTP, so a catalogue can check citation and package metadata without installing anything. It serves `https://simonvanlierde.com/citesync/api/v1/`, next to the playground, and runs the citesync of the commit it was deployed from.
 
 ## Endpoints
 
 | Request | Answer |
 | --- | --- |
-| `GET /citesync/api/v1/lint?url=<https URL>` | Fetches the record and lints it. URL-encode the record URL: no other query parameter is allowed. Findings name the URL as their `file`. |
-| `POST /citesync/api/v1/lint` | Lints the body: UTF-8 `application/json` or `application/ld+json`, at most 100 kB. Findings name `codemeta.json`. |
+| `GET /citesync/api/v1/lint?url=<https URL>` | Fetches and lints the record. URL-encode the address. If its path has no supported filename, pass `&filename=<supported-file>` to select the format. Findings name the URL. |
+| `POST /citesync/api/v1/lint` | Lints a UTF-8 body up to 100 kB. Pass `?filename=<supported-file>` to select the format. The filename defaults to `codemeta.json` and appears in findings. |
 | `GET /citesync/api/v1/rules` | The rules, as `citesync rules --format json` prints them. |
 | `GET /citesync/api/v1/` or `/openapi.json` | The OpenAPI 3.1 description. |
 
-A lint answers 200 with the report `citesync lint --format json` prints, even when it holds error findings. A record that isn't JSON gives an `unreadable` finding. When no lint ran, the answer is an RFC 9457 `application/problem+json`:
+Both methods accept JSON, JSON-LD, YAML, TOML, XML and plain text. GET also accepts media types ending in `+json` or `+xml`, except XHTML. See the [OpenAPI description](https://simonvanlierde.com/citesync/api/v1/openapi.json) for the request types.
+
+When GET has no filename override, it uses the filename in the URL if supported and falls back to CodeMeta otherwise.
+
+A lint answers 200 with the report `citesync lint --format json` prints, even when it holds error findings. A record that can't be parsed as the selected format gives an `unreadable` finding. When no lint ran, the answer is an RFC 9457 `application/problem+json`:
 
 | Status | When |
 | ---: | --- |
-| 400 | No `url`, more than one, another query parameter, or a URL that may not be fetched: not https, a port other than 443, a user name, an IP address, a local host name, a host that isn't a plain ASCII DNS name, non-ASCII characters or a backslash anywhere, or this API itself. |
+| 400 | Missing `url` on GET, an invalid or repeated parameter, or an unknown parameter. Fetch requires HTTPS on port 443 and a public ASCII DNS hostname. It rejects user names, IP addresses, non-ASCII characters, backslashes, and the API's own address. |
 | 405 | A method the path doesn't take. `Allow` lists the ones it does. |
 | 413 | The POST body is larger than 100 kB. |
-| 415 | The POST body is not `application/json` or `application/ld+json`, or names a charset other than UTF-8. |
+| 415 | The POST body has an unsupported media type or names a charset other than UTF-8. |
 | 429 | Over 20 lint requests a minute from one IPv4 address or IPv6 /64. `Retry-After` says when to try again. |
 | 500 | The lint failed. The answer holds no details, and nothing is logged. |
-| 502 | The record URL failed, answered a non-2xx status, redirected more than 3 times or to a URL that may not be fetched, returned HTML or another non-JSON type, or exceeded 100 kB. |
+| 502 | The record URL failed, answered a non-2xx status, redirected more than 3 times or to a URL that may not be fetched, returned HTML or another unsupported media type, or exceeded 100 kB. |
 | 504 | The record URL took longer than 10 seconds, redirects and body included. |
 
 ```sh
 curl -sG https://simonvanlierde.com/citesync/api/v1/lint \
   --data-urlencode 'url=https://hssi.hsdcloud.org/api/view/software/geospacelab/?view=jsonld'
-curl -s -H 'content-type: application/json' --data-binary @codemeta.json \
-  https://simonvanlierde.com/citesync/api/v1/lint
+curl -s -H 'content-type: application/yaml' --data-binary @CITATION.cff \
+  'https://simonvanlierde.com/citesync/api/v1/lint?filename=CITATION.cff'
 ```
 
 The API accepts records up to 100 kB. Send a record you already have with POST to skip the upstream fetch. Use the CLI for larger records or batches. Record structure as well as size affects CPU time.

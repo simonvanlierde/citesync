@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from functools import cache
 from http import HTTPStatus
 from importlib.resources import files
+from pathlib import PurePosixPath
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
 from citesync.check import Finding
@@ -233,7 +234,7 @@ async def fetch_record(url: str, fetch_one: FetchOne) -> bytes | Reply:  # noqa:
     return problem(502, f"the record URL redirects more than {MAX_REDIRECTS} times")
 
 
-def lint_reply(body: bytes, name: str, *, filename: str | None = None, if_none_match: str | None = None) -> Reply:
+def lint_reply(body: bytes, name: str, *, filename: str = POST_NAME, if_none_match: str | None = None) -> Reply:
     """The ``citesync lint --format json`` report for ``body``, named ``name`` in the findings."""
     try:
         findings = lint_text(body.decode("utf-8"), name, filename=filename)
@@ -281,12 +282,12 @@ def openapi() -> str:
         "headers": {"ETag": {"$ref": "#/components/headers/ETag"}},
     }
     descriptions = {
-        400: "The url or filename is missing, invalid, given twice, or an unknown query parameter was passed.",
+        400: "A query parameter is missing, invalid, repeated, or unknown.",
         413: f"The body is larger than {MAX_SIZE}.",
         415: "The body is not a supported UTF-8 metadata media type (JSON, JSON-LD, YAML, TOML, XML or plain text).",
         429: "Over 20 lint requests a minute from one client.",
         500: "The lint failed.",
-        502: f"The record URL failed, was not JSON, or was larger than {MAX_SIZE}.",
+        502: f"The record URL failed, returned an unsupported media type, or was larger than {MAX_SIZE}.",
         504: f"The record URL took longer than {TIMEOUT_SECONDS} seconds.",
     }
 
@@ -478,4 +479,9 @@ async def _route(  # noqa: C901, PLR0911, PLR0912 - one return per route and ref
     record = await fetch_record(target, fetch_one)
     if isinstance(record, Reply):
         return record
-    return lint_reply(record, target, filename=filename, if_none_match=headers.get("if-none-match"))
+    return lint_reply(
+        record,
+        target,
+        filename=filename or PurePosixPath(urlsplit(target).path).name,
+        if_none_match=headers.get("if-none-match"),
+    )

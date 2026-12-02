@@ -953,7 +953,7 @@ function failLint(run, message, target, { fetchError = false } = {}) {
   }
   settle(run, target);
 }
-function showFindings(run, line, source) {
+function showFindings(run, line, source, filename) {
   lintLine = line;
   const known = severities.map(([severity]) => severity);
   const groups = [
@@ -966,7 +966,11 @@ function showFindings(run, line, source) {
     const clean = document.createElement("p");
     clean.className = "findings-scope";
     clean.textContent =
-      "citesync lint checked the property names, value types and Role references against the record’s CodeMeta version. It doesn’t check required fields or validate the full JSON-LD, and CodeMeta 2.0 terms aren’t checked.";
+      filename === "codemeta.json"
+        ? "citesync lint checked property names, value types and Role references. It doesn’t check required fields or validate the full JSON-LD. It skips term checks for CodeMeta 2.0."
+        : filename
+          ? "citesync lint found no parse or import problems. It doesn’t validate the full schema."
+          : "citesync lint uses the checks for the file’s format. It doesn’t validate the full schema.";
     nodes.push(clean);
   }
   for (const [[level, , heading], found] of groups) {
@@ -1034,7 +1038,7 @@ async function validatePasted() {
     const candidates = validateFileHint ? [validateFileHint] : detectFormats(text);
     if (candidates.length > 1) {
       validateMessage(`Could be ${candidates.join(" or ")}. Choose a format above.`);
-      $("#validate-format").focus();
+      validateFormatPicker.focus();
       return;
     }
     filename = candidates[0] || "codemeta.json";
@@ -1048,7 +1052,9 @@ async function validatePasted() {
   const run = startLint(ready ? "Checking…" : "Loading the checker…");
   try {
     const line = await transferRequest({ filename, text }, "lint");
-    if (run.id === lintRun) showFindings(run, line, filename === "codemeta.json" ? "the pasted record" : filename);
+    if (run.id === lintRun) {
+      showFindings(run, line, filename === "codemeta.json" ? "the pasted record" : filename, filename);
+    }
   } catch (error) {
     if (run.id !== lintRun) return;
     failLint(
@@ -1092,7 +1098,8 @@ async function validateAddress() {
   try {
     // relative, so it reaches the citesync service under the page's own path
     const chosen = $("#validate-format").value;
-    const suffix = chosen && chosen !== "auto" ? `&filename=${encodeURIComponent(chosen)}` : "";
+    const filename = chosen === "auto" ? undefined : chosen;
+    const suffix = filename ? `&filename=${encodeURIComponent(filename)}` : "";
     const response = await fetch(`api/v1/lint?url=${encodeURIComponent(address)}${suffix}`, {
       headers: { Accept: "application/json, application/problem+json" },
       signal: controller.signal,
@@ -1107,7 +1114,7 @@ async function validateAddress() {
         if ($("#address").value.trim() === address) {
           history.replaceState(null, "", `#validate=url:${encodeURIComponent(address)}`);
         }
-        showFindings(run, { file: address, findings: body.findings }, address);
+        showFindings(run, { file: address, findings: body.findings }, address, filename);
         return;
       }
       const problem = body?.detail || body?.title || body?.errors?.[0]?.message;
@@ -1149,9 +1156,7 @@ async function openRecordFile(file) {
 $("#validate").addEventListener("click", validatePasted);
 $("#fetch").addEventListener("click", validateAddress);
 $("#cancel-fetch").addEventListener("click", () => {
-  lintRun++;
-  stopFetch();
-  resetFindingsEmpty();
+  invalidateLint(false);
   validateMessage("Fetch cancelled.");
   $("#address").focus();
 });
@@ -1167,34 +1172,34 @@ $("#record").addEventListener("keydown", (event) => {
     validatePasted();
   }
 });
-$("#record").addEventListener("input", () => {
+function invalidateLint(keepFindings) {
   stopFetch();
   lintRun++;
-  validateFileHint = undefined;
   validateMessage("");
   $("#findings").setAttribute("aria-busy", "false");
-  const hasText = $("#record").value.length > 0;
-  $("#clear-record").hidden = !hasText;
-  if (lintLine && hasText) {
-    // keep previous findings visible while fixing issues, marked stale until re-checked
+  if (lintLine && keepFindings) {
     $("#findings").dataset.stale = "true";
     $("#findings-stale").hidden = false;
     findingsExportsEnabled(false);
   } else {
     resetFindingsEmpty();
   }
+}
+$("#record").addEventListener("input", () => {
+  validateFileHint = undefined;
+  const hasText = $("#record").value.length > 0;
+  $("#clear-record").hidden = !hasText;
+  invalidateLint(hasText);
 });
 $("#validate-format").addEventListener("change", () => {
   validateFileHint = undefined;
+  invalidateLint(true);
 });
 $("#clear-record").addEventListener("click", () => {
-  stopFetch();
-  lintRun++;
   validateFileHint = undefined;
+  invalidateLint(false);
   $("#record").value = "";
   $("#clear-record").hidden = true;
-  validateMessage("");
-  resetFindingsEmpty();
   $("#record").focus();
 });
 $("#validate-open").addEventListener("click", () => $("#validate-file-picker").click());
@@ -1251,7 +1256,8 @@ if (permalink) {
 authorRow();
 picker($("#source-format"));
 picker($("#output-file"));
-picker($("#validate-format"));
+const validateFormatPicker = picker($("#validate-format"));
+validateFormatPicker.setAttribute("aria-describedby", "validate-message");
 
 startWorker();
 worker.postMessage({ type: "warmup" });

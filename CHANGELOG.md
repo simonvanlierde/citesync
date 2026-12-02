@@ -31,6 +31,8 @@ To upgrade:
 
 ### Fixed
 
+- Local filenames with a question mark or hash keep those characters when `citesync lint` picks the format.
+- Changing formats in the playground marks old findings stale and stops the pending check. Ambiguous pasted input moves focus to the format picker, and clean results describe what lint checked.
 - The JSON-LD export keeps a licence expression of SPDX ids joined by upper-case `OR`, such as `MIT OR Apache-2.0`, as a list of SPDX URLs. It used to leave `license` out. An expression with `AND`, `WITH` or a `LicenseRef-` id is still left out: a list reads back as `OR`, so an `AND` would change meaning.
 - `write` no longer crashes with "Unsupported insert value type: InlineTable" when `pyproject.toml` lists authors as `[[project.authors]]` tables. It renames and adds authors there as tables ([write](docs/write.md)).
 - A CodeMeta person whose `name` ends with their `givenName` ("Hua Luogeng" with given name "Luogeng") keeps their given name in CFF. If the known part does not match the full name, CFF keeps the full name rather than shortening it. CodeMeta and schema.org JSON-LD exports preserve partial names ([init](docs/init.md)).

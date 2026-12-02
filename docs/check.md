@@ -98,4 +98,4 @@ curl -sG https://simonvanlierde.com/citesync/api/v1/lint \
   --data-urlencode 'url=https://hssi.hsdcloud.org/api/view/software/geospacelab/?view=jsonld'
 ```
 
-URL-encode the record URL, as `--data-urlencode` does. `POST` the record as `application/json` to lint it without a URL. The API takes records up to 100 kB; lint larger ones with the CLI. Web pages on any site may call it. The [API README](https://github.com/simonvanlierde/citesync/blob/main/api/README.md) lists the endpoints, limits and errors, and `https://simonvanlierde.com/citesync/api/v1/openapi.json` describes them.
+URL-encode the record URL, as `--data-urlencode` does. Pass `filename` to select a format when the URL has no supported filename. Use `POST` to lint a file without a URL. For CodeMeta, send `application/json` and omit `filename`. The API takes records up to 100 kB; lint larger ones with the CLI. Web pages on any site may call it. The [API README](https://github.com/simonvanlierde/citesync/blob/main/api/README.md) lists the endpoints, limits and errors, and `https://simonvanlierde.com/citesync/api/v1/openapi.json` describes them.

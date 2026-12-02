@@ -231,6 +231,60 @@ test("editing the address during Fetch keeps the old permalink cleared", async (
   await expect(page).not.toHaveURL(/#validate=/);
 });
 
+test("ambiguous input moves keyboard focus to the visible format picker", async ({ page }) => {
+  await openValidate(page);
+  await page.locator("#record").fill('[project]\nname = "one"\n[package]\nname = "two"');
+  await page.keyboard.press("Control+Enter");
+  await expect(page.locator("#validate-message")).toContainText("Could be pyproject.toml or Cargo.toml");
+  await expect(page.getByRole("combobox", { name: "Format to check" })).toBeFocused();
+});
+
+test("changing formats makes completed findings stale and cancels a pending check", async ({ page }) => {
+  const { opened, release } = gate();
+  let requests = 0;
+  const requested = gate();
+  await page.route("**/api/v1/lint?*", async (route) => {
+    if (++requests === 2) {
+      requested.release();
+      await opened;
+      await route.abort();
+      return;
+    }
+    await route.fulfill({ json: envelope([foreign]) });
+  });
+  await openValidate(page);
+  const picker = page.getByRole("combobox", { name: "Format to check" });
+  const choose = async (name) => {
+    await picker.fill(name);
+    await picker.press("Enter");
+  };
+  await page.locator("#fetch").click();
+  await expect(page.locator("#download-findings")).toBeEnabled();
+  await choose("CITATION.cff");
+  await expect(page.locator("#findings-stale")).toBeVisible();
+  await expect(page.locator("#download-findings")).toBeDisabled();
+
+  await page.locator("#fetch").click();
+  await requested.opened;
+  await expect(page.locator("#findings")).toHaveAttribute("aria-busy", "true");
+  await choose("codemeta.json");
+  await expect(page.locator("#fetch")).toBeEnabled();
+  await expect(page.locator("#findings")).toHaveAttribute("aria-busy", "false");
+  await expect(page.locator("#findings-empty")).toBeVisible();
+  release();
+});
+
+test("clearing a record resets the busy findings region", async ({ page }) => {
+  await page.route("**/api/v1/lint?*", () => {});
+  await openValidate(page);
+  await page.locator("#record").fill(clean);
+  await page.locator("#fetch").click();
+  await expect(page.locator("#findings")).toHaveAttribute("aria-busy", "true");
+  await page.locator("#clear-record").click();
+  await expect(page.locator("#findings-empty")).toBeVisible();
+  await expect(page.locator("#findings")).toHaveAttribute("aria-busy", "false");
+});
+
 test("a failed run clears previous findings and an edited record marks them stale", async ({ page }) => {
   let reply = { json: envelope([foreign]) };
   await page.route("**/api/v1/lint?*", (route) => route.fulfill(reply));
@@ -462,6 +516,7 @@ test("Validate auto-detects and lints non-CodeMeta formats such as CITATION.cff"
     .fill("cff-version: 1.2.0\ntitle: lensgrind\nmessage: Cite this.\nauthors:\n  - family-names: Curie\n");
   await page.getByRole("button", { name: "Validate", exact: true }).click();
   await expect(page.locator("#findings-summary")).toHaveText("No findings in CITATION.cff.", { timeout: 90000 });
+  await expect(page.locator(".findings-scope")).toContainText("parse or import problems");
 });
 
 test("a pasted record never leaves the browser", async ({ page }) => {
