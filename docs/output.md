@@ -1,8 +1,7 @@
 # Output formats
 
-The [citation lookup guide](cite.md) describes the JSON report for `citesync cite`.
-
-`citesync check`, `citesync lint` and `citesync write` print text by default, as [check.md](check.md#findings-and-exit-codes) shows. The exit codes are the same for every format. `citesync config`, `init`, `explain` and `rules` take `--json` too.
+`check`, `lint` and `write` print text by default. Choose a format with
+`--format`. Format changes do not change [exit codes](check.md#findings-and-exit-codes).
 
 ## JSON
 
@@ -30,17 +29,11 @@ The [citation lookup guide](cite.md) describes the JSON report for `citesync cit
 }
 ```
 
-`errors` is empty when the run finished. When citesync couldn't run (exit 3) or was interrupted (exit 130), the report has only `schema_version`, `tool` and `errors`, and stderr stays empty. Each error is an object with `message`, the line text output prints after `citesync:`, and `help`, what to do about it, or `null` when there is no known next step:
-
-```json
-{
-  "schema_version": 1,
-  "tool": { "name": "citesync", "version": "0.9.0" },
-  "errors": [{ "message": "CITATION.cff: the source file is missing from /home/ada/radium; name another with --source, or the repo with --root", "help": null }]
-}
-```
-
-A usage error (exit 2) under `--json` or `--format json` prints the same report on stdout. The `message` explains the error, and `help` points to `citesync --help` or the command's `--help`. For an unknown rule given to `explain`, `help` is `` `citesync rules` lists them ``, with a suggestion when one is close. Stderr stays empty. Without them it prints the usage on stderr. For a usage error, the last report format supported by the command before a standalone `--` decides whether the error is JSON.
+A finished run can contain error findings and still have an empty `errors`
+array. If citesync cannot finish (exit 2, 3 or 130), the report contains only
+`schema_version`, `tool` and `errors`. Each error has a `message` and a
+`help` string or `null`. For a usage error, the last supported format option
+before a standalone `--` determines whether citesync prints JSON.
 
 ### config, init, explain and rules
 
@@ -54,28 +47,43 @@ These, and `cite`, add command-specific keys beside `schema_version`, `tool` and
 
 `export` prints the citation itself, so it has no `--json`.
 
-Findings are sorted by file, rule and field. `line` and `column` count from 1. For a finding on a field they point at the field's key, or at the table or object above it when the key isn't there under the name the mapping gives. For `unreadable` they point where the parser stopped, when it says. They are null where there is nothing to point at, such as a finding on no file, `file-missing`, `manifest-skipped` and `export-stale`. Locations are best effort for read-only imports. A list's key stands for the whole list, so an author finding points at `authors`, not at one author. A column counts characters, not bytes. `file` is null for a field no file holds. `term` names a CodeMeta term or the JSON-LD keyword `@context` or `@type`. It is null for `unreadable`, `file-missing`, `manifest-skipped` and `export-stale`. For `unknown-term` and `foreign-term` it is the file's own key path, such as `author.nick`, which is not a CodeMeta term. In the message, a value longer than 80 characters is cut short with `...`. JSON always lists every finding: `-q` and `-v` change only the text, GitHub and SARIF output.
+Each finding uses the file's path and a one-based `line` and `column`.
+Columns count characters, not bytes. `file` is null for a repo-wide finding.
+`line` and `column` are null when there is no location. A finding about an
+author list points to the list's key. If the key is missing, citesync uses
+the enclosing table or object when possible.
 
-[tests/output.schema.json](../tests/output.schema.json) is the JSON Schema. A minor release may add rule ids and optional fields, so ignore what you don't know. Removing or retyping a field in a versioned report bumps `schema_version` and requires a **Breaking** changelog entry. Before 1.0, breaking changes require a minor release; from 1.0, they require a major release. The rules list before 0.7.0 had no versioned envelope; its new envelope uses version 1.
+`term` is a CodeMeta term, `@context` or `@type`. For an unknown or foreign
+term, it is the key path, such as `author.nick`. It can be null for whole-file
+findings. `-q` and `-v` do not filter JSON findings.
+
+Use the [JSON Schema](../tests/output.schema.json) to validate a report.
+Accept unknown rule IDs and optional fields. Removing or retyping a field
+increments `schema_version`.
 
 ## GitHub
 
-`--format github` writes one workflow annotation per finding, at the finding's line and column when it has them, titled `citesync <rule>`, with a `help:` line under the message. A last notice counts them all, because GitHub shows only the first ten of each level.
+`--format github` prints workflow annotations titled `citesync <rule>`, with
+locations when available. It ends with a notice giving the totals, unless you
+pass `-q`.
 
 ## JSON Lines
 
-`citesync lint --format jsonl` prints one object per file as it goes: `{"file": "...", "findings": [...]}`. The findings are the same objects as in the JSON format. It keeps memory flat on a large corpus.
+`citesync lint --format jsonl` prints one object per file as it goes. Each
+object has `file` and `findings`. There is no summary object.
 
 ## SARIF
 
-`--format sarif` writes one SARIF 2.1.0 log. Each finding is a result with its `ruleId`, `level` (`error`, `warning`, or `note` for info), message and file, and a `region` with `startLine` and `startColumn` when the finding has a line. Each rule carries its `help` text, which code scanning shows beside the alert. Like the text format, it leaves out info findings unless you pass `-v`, and warnings too with `-q`. It always leaves out a finding on no file, because SARIF has nowhere to point it.
+`--format sarif` writes a SARIF 2.1.0 log for code scanning. It omits findings
+without a file. Use `-v` to include info findings as SARIF notes, or `-q` for
+errors only.
 
-Upload it to GitHub code scanning with `github/codeql-action/upload-sarif`:
-
-```yaml
-- run: uvx citesync check --format sarif > citesync.sarif
-  continue-on-error: true
-- uses: github/codeql-action/upload-sarif@v3
-  with:
-    sarif_file: citesync.sarif
+```sh
+citesync check --format sarif > citesync.sarif
 ```
+
+Exit 1 means check found errors but produced a report. Exit 2 or 3 means the
+command failed before it could produce the report. Upload a completed log
+using the `sarif_file` input of `github/codeql-action/upload-sarif`.
+The job needs `security-events: write`. See the
+[Scorecard workflow](../.github/workflows/scorecard.yml) for an upload example.

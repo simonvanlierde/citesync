@@ -2,7 +2,7 @@
 # Settings: https://zensical.org/docs/setup/basics/
 [project]
 site_name = "citesync"
-site_description = "Check that CITATION.cff, codemeta.json, .zenodo.json and the package manifests (pyproject.toml, Cargo.toml, package.json) agree, and rewrite them to match one source file, using the CodeMeta crosswalks"
+site_description = "Generate software citation files from package metadata and check that they agree."
 site_url = "https://simonvanlierde.com/citesync/docs/"
 repo_url = "https://github.com/simonvanlierde/citesync"
 docs_dir = "_docs-source"
@@ -15,14 +15,22 @@ nav = [
   { "Playground" = "https://simonvanlierde.com/citesync/" },
   { "Start here" = [
     "getting-started.md",
-    "release-metadata.md",
     { "Browser playground" = "playground.md" },
   ] },
-  { "Use citesync" = ["init.md", "check.md", "write.md", "datasets.md", "export.md", "cite.md", "pandoc.md"] },
+  { "Use citesync" = [
+    { "Create a CITATION.cff" = "init.md" },
+    { "Check metadata" = "check.md" },
+    { "Preview and apply edits" = "write.md" },
+    "release-metadata.md",
+    "datasets.md",
+    "export.md",
+    "cite.md",
+    "pandoc.md",
+  ] },
   { "Reference" = ["config.md", "formats.md", "rules.md", "output.md", "contributions.md"] },
   { "Project" = [
-    "tested-repositories.md",
-    "assurance.md",
+    "contributing.md",
+    { "Security and download verification" = "assurance.md" },
     "architecture.md",
     { "Design decisions" = [
       "decisions/index.md",
@@ -35,7 +43,7 @@ nav = [
       "decisions/0007-check-release-metadata.md",
       "decisions/0008-lint-codemeta-offline.md",
     ] },
-    "contributing.md",
+    "tested-repositories.md",
     "changelog.md",
     "roadmap.md",
     "accessibility.md",

@@ -1,11 +1,13 @@
 # Changelog
 
-All notable changes to this project are documented here.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
-project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+This changelog follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
+
+### Changed
+
+- The [quickstart](docs/getting-started.md) now separates checking, previewing and applying changes. The playground’s copyable command only checks the repository.
 
 ## [0.9.0] - 2026-12-02
 
