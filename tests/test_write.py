@@ -1865,11 +1865,31 @@ def test_pyproject_authors_as_array_of_tables(cut: str, tmp_path: Path, run: "Ru
     assert run("check", "-q", "--root", str(root)) == (0, "", "")
 
 
-def test_cff_end_marker_is_kept(tmp_path: Path, run: "Run") -> None:
+@pytest.mark.parametrize("ending", ["...\n", "... # end\n# footer\n", "...\n# footer"])
+def test_cff_end_marker_is_kept(ending: str, tmp_path: Path, run: "Run") -> None:
     root = _synthetic(tmp_path / "repo", 'source = "codemeta.json"\n')
     shutil.copy(PLANTED / "CITATION.cff", root / "CITATION.cff")
     cff = root / "CITATION.cff"
-    cff.write_text(cff.read_text(encoding="utf-8") + "...\n", encoding="utf-8")
+    cff.write_text(cff.read_text(encoding="utf-8") + ending, encoding="utf-8")
 
     assert run("write", "-q", "--root", str(root))[0] == 0
-    assert cff.read_text(encoding="utf-8") == _expected("CITATION.cff").decode() + "...\n"
+    assert cff.read_text(encoding="utf-8") == _expected("CITATION.cff").decode() + ending
+
+
+def test_writing_a_partial_name_keeps_the_codemeta_display_name_and_affiliation(tmp_path: Path, run: "Run") -> None:
+    config = 'source = "codemeta.json"\nfiles = []\nmanifests = []\ndataset-codemeta = "dataset.codemeta.json"\n'
+    (tmp_path / "citesync.toml").write_text(config, encoding="utf-8")
+    work = {"@context": "https://w3id.org/codemeta/3.0", "name": "Demo"}
+    orcid = "https://orcid.org/0000-0002-1825-0097"
+    author = {"@type": "Person", "name": "Hua Luogeng", "givenName": "Luogeng", "@id": orcid}
+    (tmp_path / "codemeta.json").write_text(
+        json.dumps(work | {"@type": "SoftwareSourceCode", "author": [author]}), encoding="utf-8"
+    )
+    target = tmp_path / "dataset.codemeta.json"
+    affiliation = {"@type": "Organization", "name": "Example Lab"}
+    old = {"@type": "Person", "givenName": "Hua", "familyName": "Luogeng", "@id": orcid, "affiliation": affiliation}
+    target.write_text(json.dumps(work | {"@type": "Dataset", "author": [old]}), encoding="utf-8")
+
+    assert run("write", "--root", str(tmp_path))[0] == 0
+    assert json.loads(target.read_text(encoding="utf-8"))["author"] == [author | {"affiliation": affiliation}]
+    assert run("check", "-q", "--root", str(tmp_path)) == (0, "", "")

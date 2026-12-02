@@ -25,12 +25,12 @@ To upgrade:
 ### Fixed
 
 - `write` no longer crashes with "Unsupported insert value type: InlineTable" when `pyproject.toml` lists authors as `[[project.authors]]` tables. It renames and adds authors there as tables ([write](docs/write.md)).
-- A CodeMeta person whose `name` ends with their `givenName` ("Hua Luogeng" with given name "Luogeng") is written family name first: given name `Luogeng`, family name `Hua`. Before, `init`, `write` and CFF export swapped the two, and `check` accepted the swap. `init` lists the split for review, and an author mismatch shows the given name when it is not at the start ([check](docs/check.md)).
+- A CodeMeta person whose `name` ends with their `givenName` ("Hua Luogeng" with given name "Luogeng") keeps their given name in CFF. If the known part does not match the full name, CFF keeps the full name rather than shortening it. CodeMeta and schema.org JSON-LD exports preserve partial names ([init](docs/init.md)).
 - Citation exports (APA, BibTeX, CSL-JSON, RIS, EndNote, DataCite) split an author kept as one string, such as a Cargo or npm author, as `init` splits it for CITATION.cff. APA now prints `Lovelace, A.`, not `Ada Lovelace` ([export](docs/export.md)).
-- Licence expressions joined only by `OR` compare in any order and with a lowercase `or`, so `MIT OR Apache-2.0` and a CFF list `[Apache-2.0, MIT]` agree.
-- `ssh://git@host:2222/owner/repo` reads as `https://host/owner/repo`, without the port.
-- `write` keeps a CITATION.cff's closing `...` line.
-- `write` updates a JSON value that changes type but not number, such as `1` to `true` or `1.0`.
+- Licence expressions joined only by `OR` compare in any order regardless of the case or spacing of `OR`. For example, `MIT OR Apache-2.0` and a CFF list `[Apache-2.0, MIT]` agree.
+- `ssh://git@host:2222/owner/repo` reads as `https://host/owner/repo`, without the port. This also works for bracketed IPv6 hosts.
+- `write` keeps a CITATION.cff's closing `...` marker and any comments that follow it.
+- `write` updates a JSON value that changes type but not number, such as `1` to `true` or `1.0`. If a list also grows, unchanged entries keep their original spelling.
 - A CodeMeta person with a `name` and only `givenName` or `familyName` keeps the whole `name`. Check no longer reports `author-mismatch` against the full name, and write and init fill in the other part from the name, so `{"name": "Ada Lovelace", "givenName": "Ada"}` becomes given name `Ada` and family name `Lovelace`, not family name `Ada` ([check](docs/check.md)).
 - A closed output pipe exits quietly with 141, including for help, version and usage errors. Other output write failures exit 3 without a traceback. Output to a stream the shell closed (`>&-`, `2>&-`) is dropped without changing the exit code. Ctrl-C during output does not retry the failed write ([exit codes](docs/check.md#findings-and-exit-codes)).
 - `write --diff` produces an applicable patch for files without a final newline, files with Unicode line separators and in-repo symlink targets. Preview and write both exit 3 on conflicting edits and indirect edits to the source. Write reports and `written_files` name a symlink's target, as the patch does ([write](docs/write.md)).

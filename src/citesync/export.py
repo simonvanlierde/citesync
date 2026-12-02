@@ -106,6 +106,8 @@ def _split(p: Person) -> Person:
 def render(fmt: str, rec: dict[str, Any], *, kind: str = "software", split: bool = True) -> tuple[str, list[str]]:
     """The export's text in ``fmt``, and notes on what it left out. Never invents a release date.
 
+    Bibliography formats split unsplit authors unless ``split=False``. JSON-LD keeps their original parts.
+
     Raises:
         CheckError: when the record has no title or its citation kind cannot be rendered.
     """
@@ -124,7 +126,7 @@ def render(fmt: str, rec: dict[str, Any], *, kind: str = "software", split: bool
     if kind not in _CITATION_KINDS or (renderer is None and kind != "software"):
         msg = f"{fmt} does not support citation kind {kind!r}"
         raise CheckError(msg)
-    if split and rec.get("author"):
+    if split and fmt != "jsonld" and rec.get("author"):
         rec = rec | {"author": tuple(_split(p) for p in rec["author"])}
     return (renderer(rec, day, kind) if renderer else _WRITERS[fmt](rec, day)), notes
 

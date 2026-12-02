@@ -143,3 +143,14 @@ def test_splice_replaces_non_appends_as_a_whole(original: str, updated: object, 
 def test_splice_writes_a_type_change_alone(old: dict, new: dict, expected: str) -> None:
     """A change to a value Python calls equal (``1 == 1.0 == True``) is still a change in JSON."""
     assert splice(json.dumps(old), old, new) == expected
+
+
+def test_splice_changes_type_and_appends_without_reformatting_unchanged_items() -> None:
+    text = r'{"a":[1, 1.50, "\u00e9"]}'
+    assert splice(text, json.loads(text), {"a": [True, 1.5, "é", "x"]}) == r'{"a":[true, 1.50, "\u00e9", "x"]}'
+
+
+@pytest.mark.parametrize("old", [{"a": 1, "b": 2}, {"b": 2, "a": 1}])
+def test_splice_keeps_object_order_when_only_order_changes(old: dict) -> None:
+    text = json.dumps(old, separators=(",", ":"))
+    assert splice(text, old, dict(reversed(old.items()))) == text

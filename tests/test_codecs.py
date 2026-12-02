@@ -93,10 +93,22 @@ def test_repo_decode_strips_npm_spelling() -> None:
 
 
 @pytest.mark.parametrize(
-    "raw", ["ssh://git@host:2222/o/r", "ssh://git@host:22/o/r.git", "ssh://git@host/o/r", "git@host:o/r.git"]
+    ("raw", "host"),
+    [
+        ("ssh://git@host:2222/o/r", "host"),
+        ("ssh://git@host:22/o/r.git", "host"),
+        ("ssh://git@host/o/r", "host"),
+        ("git@host:o/r.git", "host"),
+        ("ssh://git@[2001:db8::1]:2222/o/r.git", "[2001:db8::1]"),
+        ("git@[2001:db8::1]:o/r.git", "[2001:db8::1]"),
+    ],
 )
-def test_repo_decode_drops_an_ssh_port(raw: str) -> None:
-    assert codecs.repo_decode(raw) == "https://host/o/r"
+def test_repo_decode_drops_an_ssh_port(raw: str, host: str) -> None:
+    assert codecs.repo_decode(raw) == f"https://{host}/o/r"
+
+
+def test_scp_path_that_begins_with_a_number_is_not_a_port() -> None:
+    assert codecs.repo_decode("git@host:2222/o/r.git") == "https://host/2222/o/r"
 
 
 def test_repo_decode_expands_npm_shorthands() -> None:
@@ -336,6 +348,9 @@ def test_version_key_equality(a: str, b: str, *, equal: bool) -> None:
     ("a", "b", "equal"),
     [
         ("(MIT OR Apache-2.0)", "mit or apache-2.0", True),
+        ("MIT  Or\tApache-2.0", "apache-2.0 OR mit", True),
+        ("(MIT ) OR Apache-2.0 ", "mit or apache-2.0", True),
+        ("(MIT)", "MIT", True),
         ("Apache-2.0 OR MIT", "MIT OR Apache-2.0", True),  # either choice, in any order
         ("(MIT AND Apache-2.0) OR GPL-3.0", "GPL-3.0 OR (MIT AND Apache-2.0)", False),  # grouped: left as written
         ("(MIT AND Apache-2.0) OR GPL-3.0", "MIT AND Apache-2.0 OR GPL-3.0", False),
@@ -385,7 +400,13 @@ def test_publisher_decode_takes_a_name_or_an_organization(raw: object, expected:
     "url", ["http://example.org/Licence(foo)", "https://example.org/Licence(foo)", "HTTPS://example.org/Licence(foo)"]
 )
 def test_custom_url_in_licence_expression_keeps_its_path(url: str) -> None:
-    assert codecs.license_key(url + " OR MIT") == url + " or mit"
+    assert codecs.license_key(url + ")") == url + ")"
+    assert (
+        codecs.license_key(f"({url} OR MIT)")
+        == codecs.license_key(f"{url} OR (MIT)")
+        == codecs.license_key(url + " OR MIT")
+        == url + " or mit"
+    )
     assert codecs.license_key(url + " OR MIT") != codecs.license_key(url.replace("(", "").replace(")", "") + " OR MIT")
 
 

@@ -41,7 +41,7 @@ def _node(text: str, i: int, key_at: int | None = None) -> tuple[int, int, dict[
 
 def _same(a: Any, b: Any) -> bool:  # noqa: ANN401
     """Equal as JSON text: Python's ``1 == 1.0 == True`` would hide a type change."""
-    return json.dumps(a) == json.dumps(b)
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
 
 
 def splice(text: str, old: Any, new: Any) -> str:  # noqa: ANN401
@@ -69,11 +69,12 @@ def _edits(text: str, node: tuple[int, int, Any, Any], old: Any, new: Any, edits
     if isinstance(old, dict) and isinstance(new, dict) and list(old) == list(new):
         for key in old:
             _edits(text, kids[key], old[key], new[key], edits, indent)
-    elif isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
-        for i, (a, b) in enumerate(zip(old, new, strict=True)):
-            _edits(text, kids[i], a, b, edits, indent)
-    elif isinstance(old, list) and isinstance(new, list) and old and _same(new[: len(old)], old):
-        # appended to: add after the last element in its layout, leaving the others' text alone
+    elif isinstance(old, list) and isinstance(new, list) and old and len(new) >= len(old):
+        for i, value in enumerate(old):
+            _edits(text, kids[i], value, new[i], edits, indent)
+        if len(new) == len(old):
+            return
+        # Append after the last element, keeping the layout of the existing entries.
         last_start, last_end, *_ = kids[len(old) - 1]
         line = text[text.rfind("\n", 0, last_start) + 1 :]
         margin = line[: len(line) - len(line.lstrip(" \t"))]

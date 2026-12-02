@@ -473,3 +473,43 @@ def test_a_family_first_name_keeps_its_given_name(tmp_path: Path, run: "Run") ->
     code, out, _ = run("check", "--root", str(tmp_path), "--source", "codemeta.json")
     assert code == 1
     assert "codemeta.json has 'Hua Luogeng (given name Luogeng)'" in out
+
+
+@pytest.mark.parametrize("part", [{"givenName": "A."}, {"familyName": "L."}])
+def test_init_keeps_the_whole_name_when_the_known_part_cannot_be_aligned(
+    part: dict[str, str], tmp_path: Path, run: "Run"
+) -> None:
+    author = {"@type": "Person", "name": "Ada Lovelace", **part}
+    codemeta = {"@context": "https://w3id.org/codemeta/3.0", "name": "Demo", "author": [author]}
+    (tmp_path / "codemeta.json").write_text(json.dumps(codemeta), encoding="utf-8")
+
+    assert run("init", "--root", str(tmp_path))[0] == 0
+    assert "family-names: Ada Lovelace" in (tmp_path / "CITATION.cff").read_text(encoding="utf-8")
+    assert run("check", "-q", "--root", str(tmp_path), "--source", "codemeta.json") == (0, "", "")
+
+    code, text, err = run("export", "--format", "zenodo", "--source", "codemeta.json", "--root", str(tmp_path))
+    assert (code, err) == (0, "")
+    assert json.loads(text)["creators"] == [{"name": "Ada Lovelace"}]
+
+
+@pytest.mark.parametrize(
+    "author",
+    [HUA, {"@type": "Person", "name": "Ada Lovelace", "givenName": "A."}, {"@type": "Person", "givenName": "Ada"}],
+)
+def test_codemeta_export_does_not_replace_a_partial_name(author: dict, tmp_path: Path, run: "Run") -> None:
+    codemeta = {"@context": "https://w3id.org/codemeta/3.0", "name": "Demo", "author": [author]}
+    (tmp_path / "codemeta.json").write_text(json.dumps(codemeta), encoding="utf-8")
+    code, text, err = run("export", "--format", "codemeta", "--source", "codemeta.json", "--root", str(tmp_path))
+    assert (code, err) == (0, "")
+    assert json.loads(text)["author"] == [author]
+
+
+def test_init_reads_an_alternative_licence_with_mixed_case_and_spacing(tmp_path: Path, run: "Run") -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "demo"\nauthors = [{name = "Ada Lovelace"}]\nlicense = "MIT  Or  Apache-2.0"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "citesync.toml").write_text('ignore = ["zenodo-license-list"]\n', encoding="utf-8")
+    code, text, err = run("export", "--format", "cff", "--root", str(tmp_path))
+    assert (code, err) == (0, "")
+    assert "license:\n  - MIT\n  - Apache-2.0" in text

@@ -32,6 +32,12 @@ name particles when splitting names without commas. A string such as
 name parts in the source or correct the new CITATION.cff. Citation exports such as
 APA and BibTeX split such names the same way.
 
+If a CodeMeta full name ends with its explicit given name, the words before
+it become the family name in CFF. For example, "Hua Luogeng" with given name
+"Luogeng" becomes family name "Hua". If the source gives one name part that
+does not match the full name, CFF keeps the full name in `family-names`
+instead of shortening it to that part.
+
 Init reports values that CITATION.cff cannot store. For example, it omits
 licences joined with `AND`. It also omits a list of alternative licences if
 there is no .zenodo.json, unless you ignore the

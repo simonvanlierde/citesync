@@ -1009,3 +1009,10 @@ def test_bibtex_url_braces_are_escaped() -> None:
     rec = {k: v for k, v in FULL.items() if k != "codeRepository"} | {"url": "https://example.org/a{b}"}
     text = render("bibtex", rec, kind="article")[0]
     assert "url = {https://example.org/a%7Bb%7D}," in text
+
+
+def test_jsonld_retains_the_parts_the_source_actually_gives() -> None:
+    partial = Person("Hua Luogeng", given="Luogeng")
+    text, _ = render("jsonld", {"name": "Demo", "author": (partial,), "contributor": (partial,)})
+    data = json.loads(text)
+    assert data["author"] == data["contributor"] == [{"@type": "Person", "name": "Hua Luogeng", "givenName": "Luogeng"}]

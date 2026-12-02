@@ -27,7 +27,10 @@ _DOI = re.compile(r"^10\.\d+/\S+$")
 _SWHID = re.compile(r"^swh:1:(?:cnt|dir|rev|rel|snp):[0-9a-fA-F]{40}(?:;[^;\s]+)*$")
 _NPM_HOSTS = {"github": "github.com", "gitlab": "gitlab.com", "bitbucket": "bitbucket.org"}
 _NPM_SHORTHAND = re.compile(r"^(?P<host>github|gitlab|bitbucket):(?P<path>[\w.-]+/[\w.-]+)$")
-_SSH = re.compile(r"^(?:ssh://git@(?P<host>[^:/]+)(?::\d+/|[:/])|git@(?P<scp_host>[^:/]+)[:/])(?P<path>.+)$")
+_SSH_HOST = r"(?:\[[^/\[\]]+\]|[^:/\[\]]+)"
+_SSH = re.compile(
+    rf"^(?:ssh://git@(?P<host>{_SSH_HOST})(?::[0-9]+/|[:/])|git@(?P<scp_host>{_SSH_HOST})[:/])(?P<path>.+)$"
+)
 # What follows the repository on a forge's web pages: a branch, tag, file or GitLab's /-/ pages.
 _OWNER_REPO_TAIL = r"^(/[^/]+/[^/]+)/{}(?:/.*)?$"
 _REF_TAIL = {
@@ -54,6 +57,8 @@ def spaced(text: str) -> str:
 
 
 # Licence: an SPDX id, an SPDX URL, or Zenodo's lowercase id.
+_LICENSE_OR = re.compile(r"\s+or\s+", re.IGNORECASE)
+_LICENSE_URLS = ("http://", "https://", "ftp://", "sftp://")
 
 
 def license_decode(raw: object) -> str | None:
@@ -79,21 +84,32 @@ def license_encode(spdx: str, form: str) -> str:
     return {"spdx": spdx, "spdx-url": f"https://spdx.org/licenses/{spdx}", "zenodo": spdx.lower()}[form]
 
 
-def license_key(spdx: str) -> str:
-    """Licences compare case-insensitively, since Zenodo lowercases them.
+def license_choices(spdx: str) -> list[str]:
+    """The alternatives in an OR-only expression, without grouping parentheses."""
+    parts = _LICENSE_OR.split(spdx)
+    if len(parts) == 1 and spdx.lower().startswith(_LICENSE_URLS):
+        return parts
+    choices = []
+    for part in parts:
+        item = part.lstrip(" (\t\r\n").rstrip()
+        # A URL can have balanced parentheses in its path.
+        for _ in range(item.count(")") - item.count("(")):
+            if not item.endswith(")"):
+                break
+            item = item[:-1].rstrip()
+        choices.append(item)
+    return choices
 
-    Parentheses group nothing when ``OR`` is the only operator, so they are dropped then, and the
-    choices compare in any order. Non-SPDX URLs compare as written, since their paths can be case-sensitive.
+
+def license_key(spdx: str) -> str:
+    """Compare case-insensitively and ignore choice order in OR-only expressions.
+
+    Non-SPDX URLs compare as written, since their paths can be case-sensitive.
     """
     grouped = {"and", "with"} & set(spdx.casefold().split())
-    parts = []
-    for item in re.split(" or ", spdx, flags=re.IGNORECASE):  # Zenodo lowercases the operator too
-        if item.lower().startswith(("http://", "https://", "ftp://", "sftp://")):
-            parts.append(item)
-        else:
-            key = item.casefold()
-            parts.append(key if grouped else key.replace("(", "").replace(")", ""))
-    return " or ".join(parts if grouped else sorted(parts))
+    items = _LICENSE_OR.split(spdx) if grouped else license_choices(spdx)
+    keys = [item if item.lower().startswith(_LICENSE_URLS) else item.casefold() for item in items]
+    return " or ".join(keys if grouped else sorted(keys))
 
 
 # ORCID: a URL or a bare iD.
