@@ -1028,7 +1028,9 @@ def _relist(old: list[Any], new: list[Any]) -> None:
         # tomlkit attaches the gap and comments before the next header to the last author table.
         body = last.value.body
         end = len(body)
-        while end and body[end - 1][0] is None:
+        for key, _ in reversed(body):
+            if key is not None:
+                break
             end -= 1
         tail = body[end:]
         del body[end:]
