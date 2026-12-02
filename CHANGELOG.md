@@ -27,6 +27,7 @@ To upgrade:
 
 ### Fixed
 
+- The JSON-LD export keeps a licence expression made of SPDX ids joined by `OR` or `AND`, such as `MIT OR Apache-2.0`, as a list of SPDX URLs. It used to leave `license` out. An expression with `WITH` or a `LicenseRef-` id is still left out.
 - `write` no longer crashes with "Unsupported insert value type: InlineTable" when `pyproject.toml` lists authors as `[[project.authors]]` tables. It renames and adds authors there as tables ([write](docs/write.md)).
 - A CodeMeta person whose `name` ends with their `givenName` ("Hua Luogeng" with given name "Luogeng") keeps their given name in CFF. If the known part does not match the full name, CFF keeps the full name rather than shortening it. CodeMeta and schema.org JSON-LD exports preserve partial names ([init](docs/init.md)).
 - Citation exports (APA, BibTeX, CSL-JSON, RIS, EndNote, DataCite) split an author kept as one string, such as a Cargo or npm author, as `init` splits it for CITATION.cff. APA now prints `Lovelace, A.`, not `Ada Lovelace`. A group such as "The Rust Project Developers" stays whole ([export](docs/export.md)).

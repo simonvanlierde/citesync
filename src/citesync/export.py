@@ -59,8 +59,21 @@ _LATIN = str.maketrans(
     {"ł": "l", "ø": "o", "đ": "d", "ħ": "h", "\u0131": "i", "ß": "ss", "æ": "ae", "œ": "oe", "þ": "th"}
 )
 _SPDX_ID = re.compile(r"(?!LicenseRef-|proprietary$)[A-Za-z0-9.+-]+", re.IGNORECASE)
+_SPDX_JOIN = re.compile(r"\s+(?:OR|AND)\s+", re.IGNORECASE)
 _URL = re.compile(r"https?://\S+")
 _SPDX_PAGES = "https://spdx.org/licenses/"
+
+
+def _spdx_ids(expression: str) -> list[str]:
+    """The ids of an expression that only joins SPDX ids with OR and AND (parentheses optional), else ``[]``.
+
+    A ``WITH`` exception or a ``LicenseRef-`` id has no licence page that says the same, so the whole
+    expression is refused rather than listed without it.
+    """
+    ids = [i.strip() for i in _SPDX_JOIN.split(expression.replace("(", " ").replace(")", " "))]
+    if not all(_SPDX_ID.fullmatch(i) for i in ids):  # "see LICENSE" or "GPL-2.0 WITH x" leave spaces in an id
+        return []
+    return list(dict.fromkeys(ids))
 
 
 def export_format_of(path: str) -> str | None:
@@ -342,8 +355,9 @@ def _jsonld(rec: dict[str, Any], _day: tuple[int, ...] | None) -> str:
     if doi := rec.get("identifier"):
         data["identifier"] = f"https://doi.org/{doi}"
     if licence := rec.get("license"):
-        if _SPDX_ID.fullmatch(licence):
-            data["license"] = f"https://spdx.org/licenses/{licence}"
+        if ids := _spdx_ids(licence):
+            urls = [f"{_SPDX_PAGES}{i}" for i in ids]
+            data["license"] = urls if len(urls) > 1 else urls[0]  # schema.org `license` takes several values
         elif _URL.fullmatch(licence):
             data["license"] = licence  # schema.org takes a URL here; an expression or LicenseRef has none
     if keywords := rec.get("keywords"):
