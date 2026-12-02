@@ -1,4 +1,4 @@
-"""just/mutation_diff.py: which mutmut patterns a diff selects."""
+"""just/mutation_patterns.py: which mutmut patterns a diff or a shard selects."""
 
 import os
 import shutil
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "just" / "mutation_diff.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "just" / "mutation_patterns.py"
 
 MODULE = """\
 def plain(a):
@@ -59,7 +59,7 @@ def _patterns(repo: Path, edit: str, new: str) -> list[str]:
     assert edit in text
     mod.write_text(text.replace(edit, new), encoding="utf-8")
     run = subprocess.run(  # noqa: S603  # fixed arguments
-        [sys.executable, str(SCRIPT), "HEAD"],
+        [sys.executable, str(SCRIPT), "--since", "HEAD"],
         cwd=repo,
         check=True,
         capture_output=True,
@@ -85,3 +85,43 @@ def test_a_function_without_mutants_selects_nothing(repo: Path) -> None:
 
 def test_deleting_a_decorator_selects_the_function_below(repo: Path) -> None:
     assert _patterns(repo, "@property\n", "") == ["pkg.mod.x_decorated__mutmut_*"]
+
+
+def _run(repo: Path, *args: str) -> list[str]:
+    run = subprocess.run(  # noqa: S603  # fixed arguments
+        [sys.executable, str(SCRIPT), *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        encoding="utf-8",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+    )
+    return run.stdout.split()
+
+
+def test_the_shards_cover_every_function_once(repo: Path) -> None:
+    """Without --since every function with mutants is selected, and N shards split them without overlap."""
+    every = _run(repo)
+    assert sorted(every) == [
+        "pkg.mod.x_below__mutmut_*",
+        "pkg.mod.x_plain__mutmut_*",
+        "pkg.mod.xǁDuckǁquack__mutmut_*",
+    ]
+    shards = [_run(repo, "--shard", f"{k}/2") for k in (1, 2)]
+    assert sorted(shards[0] + shards[1]) == sorted(every)
+    assert all(shards)  # balanced: neither group is empty
+
+
+@pytest.mark.parametrize("shard", ["0/2", "3/2", "1", "a/b"])
+def test_a_bad_shard_is_a_usage_error(repo: Path, shard: str) -> None:
+    run = subprocess.run(  # noqa: S603  # fixed arguments
+        [sys.executable, str(SCRIPT), "--shard", shard], cwd=repo, capture_output=True, encoding="utf-8", check=False
+    )
+    assert (run.returncode, "--shard must be K/N" in run.stderr) == (2, True)
+
+
+def test_orphans_are_listed_mutants_no_function_matches(repo: Path) -> None:
+    (repo / "baseline.txt").write_text(
+        "# comment\n\npkg.mod.x_plain__mutmut_1  kept\npkg.mod.x_gone__mutmut_3  renamed away\n", encoding="utf-8"
+    )
+    assert _run(repo, "--orphans", "baseline.txt") == ["pkg.mod.x_gone__mutmut_3"]

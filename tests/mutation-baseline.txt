@@ -94,7 +94,6 @@ citesync.write.x_new_codemeta__mutmut_45  _encode reads only the stand-in Doc's 
 citesync.write.x_new_codemeta__mutmut_46  _encode reads only the stand-in Doc's format
 citesync.write.x_new_codemeta__mutmut_47  _encode reads only the stand-in Doc's format
 citesync.write.x_new_codemeta__mutmut_56  _encode reads only the stand-in Doc's format
-citesync.write.x_new_codemeta__mutmut_98  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
 citesync.write.x_new_codemeta__mutmut_42  a new file's Doc is only encoded into, and encoding never reads its path
 citesync.write.x_new_codemeta__mutmut_104  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
 citesync.write.x__yaml__mutmut_8  any width past the longest line keeps every line whole
@@ -189,7 +188,6 @@ citesync.codecs.x_doi_encode__mutmut_8  letters are always safe in quote(), so a
 citesync.write.x__new_cff__mutmut_148  any width past the longest line keeps every line whole
 citesync.write.x__new_cff__mutmut_149  any width past the longest line keeps every line whole
 citesync.write.x__new_cff__mutmut_156  a new CITATION.cff has no mapping nested in a mapping, so the mapping indent is never used
-citesync.write.x__new_codemeta__mutmut_104  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
 citesync.write.x__new_zenodo__mutmut_138  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
 citesync.write.x_write__mutmut_289  a new file's Doc is only encoded into, and encoding never reads its path
 citesync.write.x_write__mutmut_302  a new file's Doc is only encoded into, and encoding never reads its path
