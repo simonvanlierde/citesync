@@ -21,7 +21,7 @@ Without [configuration](config.md), check reads the citation files, [automatical
 
 From a subdirectory, citesync looks up to the nearest directory with a citation file or configuration. If it finds neither, it uses the git root or, outside git, the starting directory. Run `citesync config` to see the selected root. Paths in findings are relative to that root.
 
-An unreadable file produces an [`unreadable`](rules.md#unreadable) error. Check still compares the readable files. It also checks CodeMeta keys and value types offline. See [`unknown-term`](rules.md#unknown-term), [`foreign-term`](rules.md#foreign-term), [`wrong-type`](rules.md#wrong-type) [`text-not-object`](rules.md#text-not-object) and [`role-dangling`](rules.md#role-dangling).
+An unreadable file produces an [`unreadable`](rules.md#unreadable) error. Check still compares the readable files. It also checks CodeMeta keys and value types offline. See [`unknown-term`](rules.md#unknown-term), [`foreign-term`](rules.md#foreign-term), [`wrong-type`](rules.md#wrong-type), [`text-not-object`](rules.md#text-not-object), [`role-dangling`](rules.md#role-dangling) and [`context-prefix-mismatch`](rules.md#context-prefix-mismatch).
 
 ## How values compare
 
@@ -61,7 +61,7 @@ By default, check allows omissions. Set [`required-fields`](config.md#require-va
 
 ## Lint many files
 
-`citesync lint` checks [supported metadata files](formats.md) offline, without a source or config. It checks what citesync can read, without validating the full schema of each format. CodeMeta also gets key, type and role checks. CodeMeta 2.0 files are read but their terms are not checked. Use `check` to verify generated exports against a source.
+`citesync lint` checks [supported metadata files](formats.md) offline, without a source or config. It checks what citesync can read, without validating the full schema of each format. CodeMeta also gets key, type and role checks. CodeMeta 2.0 files are read but their terms are not checked. A JSON-LD file with no CodeMeta context but an inline `@vocab` of schema.org, as some catalogues publish, reads as CodeMeta 4.0 with a [`context-not-codemeta`](rules.md#context-not-codemeta) warning. Inline contexts that bind `codemeta` or `schema` to the wrong IRI or disable the prefix get [`context-prefix-mismatch`](rules.md#context-prefix-mismatch). Use `check` to verify generated exports against a source.
 
 ```sh
 citesync lint                            # supported metadata files under .

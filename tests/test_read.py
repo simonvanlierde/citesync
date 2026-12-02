@@ -614,7 +614,7 @@ def test_off_range(value: object, kinds: tuple[str, ...], expected: tuple[str, s
 
 def test_walk_looks_inside_an_object_whose_types_are_all_the_vocabulary() -> None:
     node = {"@type": "Person", "bogus": 1}
-    found = list(_walk(node, "author.", "3.0", STUB, frozenset(), foreign=False))
+    found = list(_walk(node, "author.", "3.0", STUB, frozenset(), foreign=False, schema=False))
     assert [path for path, _ in found] == ["author.bogus"]
 
 

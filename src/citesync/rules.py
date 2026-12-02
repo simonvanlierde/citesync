@@ -156,6 +156,26 @@ RULES = {
         "Change the `@context` to the configured version, or set `codemeta-version` in the config.",
         "With `codemeta-version` unset, the rule is silent: CodeMeta 2.0, 3.0, 3.1 and 4.0 all pass.",
     ),
+    "context-not-codemeta": Rule(
+        "warning",
+        "codemeta.json names no CodeMeta context, so lint reads it as CodeMeta 4.0 by its schema.org `@vocab`.",
+        "Add `https://w3id.org/codemeta/4.0` to `@context` after the last null reset and before inline objects.",
+        "Only `lint` reads such a file, and only when the active `@context` sets `@vocab` to"
+        " `https://schema.org/` or `http://schema.org/`. Without one the file is `unreadable`. `check` and `write`"
+        " still need a CodeMeta context, since write would replace the inline context with it.",
+    ),
+    "context-prefix-mismatch": Rule(
+        "warning",
+        "An inline `@context` binds `codemeta` or `schema` to the wrong IRI or does not enable it as a prefix.",
+        "Bind `codemeta` to the term namespace of the file's CodeMeta version and `schema` to `https://schema.org/`."
+        " In an object definition, set `@prefix` to `true`.",
+        "`codemeta` must be a CodeMeta term namespace: `https://w3id.org/codemeta/terms/` (4.0) or"
+        " `https://codemeta.github.io/terms/` (2.0 to 3.1). `schema` must be `https://schema.org/` or"
+        " `http://schema.org/`. An IRI that doesn't end in `/` or `#`, such as a link to the CodeMeta context"
+        " file, isn't even used as a prefix by JSON-LD 1.1, so `codemeta:` keys expand to nonsense IRIs."
+        " An object definition needs `@prefix: true`, even when `@id` names the right namespace."
+        " citesync still reads `codemeta:` keys as CodeMeta terms. One finding per prefix.",
+    ),
     "role-dangling": Rule(
         "warning",
         "A CodeMeta Role in codemeta.json points at a person who isn't listed.",
@@ -180,7 +200,8 @@ RULES = {
         "Check the key is meant to come from that context, or use the CodeMeta term.",
         "An unknown key may come from an inline term, another prefix or a full IRI. A remote context besides"
         " CodeMeta, a custom `@vocab` or an object's own context can also define keys. citesync does not fetch"
-        " contexts to check them.",
+        " contexts to check them. Under a schema.org `@vocab`, the message says the key resolves there, and the"
+        " values of CodeMeta terms are still type-checked.",
     ),
     "wrong-type": Rule(
         "error",

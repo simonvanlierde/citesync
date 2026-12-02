@@ -30,6 +30,7 @@ The value checks are two lenient rules, since the schema.org data model treats r
 ## Consequences
 
 - `lint` runs the per-file CodeMeta rules `check` runs: `unknown-term`, `foreign-term`, `wrong-type`, `text-not-object`, `role-dangling` and `unreadable`. It has no cross-file comparison, no config and no `ignore` list.
+- `lint` also reads a file with no CodeMeta context when its inline `@context` sets `@vocab` to schema.org, as CodeMeta 4.0 with a `context-not-codemeta` warning. Aggregators such as NASA HSSI publish records this way. `check` still refuses them, since `write` would replace the inline context.
 - A bad file gives a finding and the batch goes on. Only an `unreadable` finding carries a line and column, from the JSON parser.
 - `--format jsonl` accepts paths and prints one object per file as it goes, without keeping any previous findings. Exact deduplication retains path names, and a directory walk sorts each directory's entries.
 - If the benchmark misses its budget, parallelism is the first fix. Record it in a new decision.
