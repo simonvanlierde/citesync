@@ -121,6 +121,18 @@ class Person:
     organization: bool = field(default=False, compare=False)
 
 
+def given_family(p: Person) -> tuple[str | None, str]:
+    """``p``'s given and family names; without a family name, ``name`` split by :func:`codecs.split_name`.
+
+    The family name is empty only for a person with neither. The caller decides whether a person may be
+    split: an organization's name has no parts.
+    """
+    if p.family is not None:
+        return p.given, p.family
+    given, family = codecs.split_name(p.name)
+    return given or None, family
+
+
 def same_name(p: Person, q: Person) -> bool:
     """Equal names; a one-string name also matches the other's ``"Family Given"`` or ``"FamilyGiven"``.
 

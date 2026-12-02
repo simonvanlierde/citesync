@@ -59,6 +59,7 @@ from citesync.formats import (
     codemeta_type_key,
     codemeta_version,
     format_of,
+    given_family,
     locate,
     person,
     same_name,
@@ -237,10 +238,10 @@ def init(
         _replace(root, {"CITATION.cff": text})
     splits = []
     for p in source.record["author"]:  # merged makes sure there is one
-        given, family = codecs.split_name(p.name)
+        given, family = given_family(p)
         # one word is listed too: it may be an unspaced CJK name ("华罗庚") the string can't split
         if p.family is None and not p.organization and family:
-            splits.append((str(p.name), given, family))
+            splits.append((str(p.name), given or "", family))
     return text, skipped, splits, left_out
 
 
@@ -1049,10 +1050,7 @@ def _match(decoded: list[Person | None], used: set[int], p: Person) -> int | Non
 def _fields(fmt: str, p: Person, path: str, mapping: Mapping, term: str) -> dict[str, str]:
     """A person's name and ORCID under the keys ``fmt`` keeps them in."""
     gkey, fkey, okey = (relative(at, path) if (at := mapping[fmt, t]) else None for t in person_terms(term))
-    given, family = p.given, p.family
-    if family is None:
-        rest, family = codecs.split_name(p.name)
-        given = rest or None
+    given, family = given_family(p)
     if gkey == fkey:
         fields = {gkey: codecs.zenodo_name_encode(given, family) if fmt == "zenodo" else p.name}
     else:

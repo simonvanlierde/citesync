@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-import unicodedata
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -15,7 +14,6 @@ from urllib.parse import quote, unquote, urlsplit
 
 from citesync import codecs
 from citesync.cite_evidence import json_object, openalex_work, work_id
-from citesync.codecs import split_name
 from citesync.errors import CheckError
 from citesync.formats import (
     Person,
@@ -24,6 +22,7 @@ from citesync.formats import (
     codemeta_is_dataset,
     codemeta_type_key,
     detect_version,
+    given_family,
     parse_data,
     person,
 )
@@ -198,16 +197,12 @@ def _given_family(p: Person, structured: dict[str, Person] | None = None) -> Per
     words = (p.name or "").split()
     if p.family or p.organization or (words and (words[-1].casefold() in _GROUP_WORDS or words[-1] == "AI")):
         return p
-    if found := (structured or {}).get(_name_key(p.name)):
+    if found := (structured or {}).get(codecs.name_key(p.name or "")):
         return replace(p, given=found.given, family=found.family)
     if len(words) != 2:
         return p
-    given, family = split_name(p.name)
-    return replace(p, given=given or None, family=family)
-
-
-def _name_key(name: str | None) -> str:
-    return unicodedata.normalize("NFC", " ".join((name or "").split())).casefold()
+    given, family = given_family(p)
+    return replace(p, given=given, family=family)
 
 
 def _datacite_names(arxiv: str, http: Responses, mapping: Mapping) -> dict[str, Person]:
@@ -224,7 +219,7 @@ def _datacite_names(arxiv: str, http: Responses, mapping: Mapping) -> dict[str, 
         people = _record("datacite", data, mapping).get("author", ())
     except CheckError:
         return {}
-    return {_name_key(f"{p.given} {p.family}"): p for p in people if p.given and p.family}
+    return {codecs.name_key(f"{p.given} {p.family}"): p for p in people if p.given and p.family}
 
 
 def _publication_date(raw: object) -> str | None:
