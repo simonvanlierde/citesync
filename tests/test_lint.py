@@ -15,7 +15,7 @@ import pytest
 
 from citesync import formats
 from citesync.formats import codemeta_rules, read_doc
-from citesync.lint import lint_file
+from citesync.lint import lint_file, lint_text
 from citesync.mapping import load_mapping
 from citesync.rules import RULES
 from tests.conftest import OUTPUT_SCHEMA
@@ -226,6 +226,9 @@ def test_lint_file(tmp_path: Path, name: str, expected: list[tuple[str | None, s
     path = tmp_path / f"{name}.json"  # explicitly named files with no known format are read as CodeMeta
     _write(path, FILES[name][0])
     assert [(f.term, f.rule) for f in lint_file(str(path))] == expected
+    content = FILES[name][0]
+    if isinstance(content, str):  # the text path that the playground and the web API take
+        assert [(f.term, f.rule) for f in lint_text(content, name)] == expected
 
 
 # A NASA HSSI record, trimmed and with example people: an inline schema.org @vocab and no CodeMeta context,
