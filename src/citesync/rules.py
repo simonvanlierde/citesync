@@ -159,19 +159,21 @@ RULES = {
     "context-not-codemeta": Rule(
         "warning",
         "codemeta.json names no CodeMeta context, so lint reads it as CodeMeta 4.0 by its schema.org `@vocab`.",
-        "Add `https://w3id.org/codemeta/4.0` to `@context`, before any inline context object.",
-        "Only `lint` reads such a file, and only when an inline `@context` object sets `@vocab` to"
+        "Add `https://w3id.org/codemeta/4.0` to `@context` after the last null reset and before inline objects.",
+        "Only `lint` reads such a file, and only when the active `@context` sets `@vocab` to"
         " `https://schema.org/` or `http://schema.org/`. Without one the file is `unreadable`. `check` and `write`"
         " still need a CodeMeta context, since write would replace the inline context with it.",
     ),
     "context-prefix-mismatch": Rule(
         "warning",
-        "An inline `@context` binds the `codemeta` or `schema` prefix to the wrong IRI.",
-        "Bind `codemeta` to the term namespace of the file's CodeMeta version and `schema` to `https://schema.org/`.",
+        "An inline `@context` binds `codemeta` or `schema` to the wrong IRI or does not enable it as a prefix.",
+        "Bind `codemeta` to the term namespace of the file's CodeMeta version and `schema` to `https://schema.org/`."
+        " In an object definition, set `@prefix` to `true`.",
         "`codemeta` must be a CodeMeta term namespace: `https://w3id.org/codemeta/terms/` (4.0) or"
         " `https://codemeta.github.io/terms/` (2.0 to 3.1). `schema` must be `https://schema.org/` or"
         " `http://schema.org/`. An IRI that doesn't end in `/` or `#`, such as a link to the CodeMeta context"
         " file, isn't even used as a prefix by JSON-LD 1.1, so `codemeta:` keys expand to nonsense IRIs."
+        " An object definition needs `@prefix: true`, even when `@id` names the right namespace."
         " citesync still reads `codemeta:` keys as CodeMeta terms. One finding per prefix.",
     ),
     "role-dangling": Rule(

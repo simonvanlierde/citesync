@@ -111,5 +111,5 @@ planned edit.
 
 Write preserves CRLF and a CITATION.cff byte order mark. Mixed line endings
 become the more common kind, or LF on a tie. In CITATION.cff, a replaced list
-item loses its end-of-line comment. Write may also reindent sequences or drop
-a closing `...` line.
+item loses its end-of-line comment. Write may also reindent sequences. It keeps
+the closing `...` marker and any comments that follow it.

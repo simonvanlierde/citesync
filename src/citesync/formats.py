@@ -125,13 +125,22 @@ class Person:
 
 
 def given_family(p: Person) -> tuple[str | None, str]:
-    """``p``'s given and family names; without a family name, ``name`` split by :func:`codecs.split_name`.
+    """``p``'s given and family names, for a file that keeps them apart.
 
-    The family name is empty only for a person with neither. The caller decides whether a person may be
-    split: an organization's name has no parts.
+    With neither, ``name`` is split by :func:`codecs.split_name`.
+
+    A person with only a given name keeps it. When ``name`` ends with it, family name first ("Hua Luogeng"
+    with given name "Luogeng"), the words before are the family name; otherwise the family name is empty.
+    The record itself leaves that family name out, as the shared name rules say; a file that needs one gets
+    this guess, which `init` lists for review. The caller decides whether a person may be split: an
+    organization's name has no parts.
     """
     if p.family is not None:
         return p.given, p.family
+    if p.given is not None:
+        words, part = (unicodedata.normalize("NFC", s).split() for s in (p.name or "", p.given))
+        lead = len(words) - len(part)
+        return p.given, " ".join(words[:lead]) if lead > 0 and words[lead:] == part else ""
     given, family = codecs.split_name(p.name)
     return given or None, family
 
@@ -142,6 +151,8 @@ def same_name(p: Person, q: Person) -> bool:
     Two split names in the opposite order still differ: there the parts say which is the family name.
     Parts decide for a CodeMeta name written family first ("Hua Luogeng") beside its parts.
     """
+    if p.given and q.given and codecs.name_key(p.given) != codecs.name_key(q.given):
+        return False  # the same whole name split in two places ("Hua Luogeng") is two readings, not one
     a, b = codecs.name_key(p.name or ""), codecs.name_key(q.name or "")
     if a == b:
         return True
@@ -405,9 +416,17 @@ def codemeta_rules(data: dict[str, Any], version: str, rel: str) -> tuple[tuple[
     return (*context_rules(data), *terms, *roles)
 
 
+def _context_items(context: object) -> list[object]:
+    """The context entries still in effect after the last JSON-LD null reset."""
+    items = context if isinstance(context, list) else [context]
+    for i in range(len(items) - 1, -1, -1):
+        if items[i] is None:
+            return items[i + 1 :]
+    return items
+
+
 def _inline_contexts(data: dict[str, Any]) -> list[dict[str, Any]]:
-    context = data.get("@context")
-    return [item for item in (context if isinstance(context, list) else [context]) if isinstance(item, dict)]
+    return [item for item in _context_items(data.get("@context")) if isinstance(item, dict)]
 
 
 def _vocab(data: dict[str, Any]) -> object:
@@ -424,7 +443,7 @@ def context_rules(data: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
     """(key path, rule id, message) for the ``@context`` rules.
 
     ``context-not-codemeta`` when only a schema.org ``@vocab`` made ``data`` CodeMeta, then a
-    ``context-prefix-mismatch`` for each of the ``codemeta`` and ``schema`` prefixes an inline context binds elsewhere.
+    ``context-prefix-mismatch`` for each ``codemeta`` or ``schema`` binding with the wrong IRI or a disabled flag.
     """
     found = []
     if codemeta_version(data.get("@context")) is None and schema_vocab(data):
@@ -434,9 +453,9 @@ def context_rules(data: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
     for item in _inline_contexts(data):
         for prefix in ("codemeta", "schema"):
             if prefix in item:  # a later context overrides an earlier one
-                iri = item[prefix]
-                bound[prefix] = iri.get("@id") if isinstance(iri, dict) else iri
-    for prefix, iri in bound.items():
+                bound[prefix] = item[prefix]
+    for prefix, definition in bound.items():
+        iri = definition.get("@id") if isinstance(definition, dict) else definition
         if iri is None:  # null undefines the prefix, and a definition without @id binds no IRI
             continue
         if prefix == "codemeta" and not (isinstance(iri, str) and iri in _CODEMETA_TERMS):
@@ -444,6 +463,10 @@ def context_rules(data: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
             found.append(("@context", "context-prefix-mismatch", message))
         elif prefix == "schema" and not (isinstance(iri, str) and iri in _SCHEMA_ORG):
             found.append(("@context", "context-prefix-mismatch", f"schema is {json.dumps(iri)}, not schema.org"))
+        elif isinstance(definition, dict) and definition.get("@prefix") is not True:
+            found.append(
+                ("@context", "context-prefix-mismatch", f"{prefix} needs @prefix: true in its object definition")
+            )
     return tuple(found)
 
 
@@ -466,8 +489,7 @@ def stray_terms(data: dict[str, Any], version: str) -> tuple[tuple[str, str, str
     vocab = vocabulary(version)
     if vocab is None:
         return ()
-    context = data.get("@context")
-    items = context if isinstance(context, list) else [context]
+    items = _context_items(data.get("@context"))
     inline = frozenset(key for item in items if isinstance(item, dict) for key in item)
     schema = schema_vocab(data)
     remote = (_vocab(data) is not None and not schema) or any(
@@ -769,8 +791,8 @@ def parse_data(text: str, path: Path, rel: str) -> dict[str, Any]:  # noqa: C901
 
 
 def codemeta_version(context: object) -> str | None:
-    """The CodeMeta version named in an ``@context`` string or list, or None."""
-    for item in context if isinstance(context, list) else [context]:
+    """The CodeMeta version named in the active ``@context``, or None."""
+    for item in _context_items(context):
         if item == _CODEMETA_2_DOI:
             return "2.0"
         if isinstance(item, str) and (match := _CODEMETA_CONTEXT.match(item)):

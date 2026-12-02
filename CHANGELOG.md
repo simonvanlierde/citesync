@@ -11,6 +11,7 @@ To upgrade:
 
 ### Changed
 
+- The [roadmap](docs/roadmap.md) puts checks on built Python releases and a stable v1.0 interface first. Browser validation and interoperability checks are still being explored.
 - **Breaking:** Invalid values for `--source`, `--dataset-codemeta` and `--dataset-license` now exit 2. A valid source path whose file is missing and an invalid project config still exit 3 ([exit codes](docs/check.md#findings-and-exit-codes)).
 - Each command's help has its own example. Errors about incompatible options point to that command's help.
 - `lint --files-from` reads paths as they arrive. JSONL can emit each result before the producer closes its output ([lint](docs/check.md#lint-many-files)).
@@ -21,11 +22,18 @@ To upgrade:
 ### Added
 
 - An HTTP API runs `citesync lint` on a CodeMeta record by URL or in the request body and answers with the JSON report, for catalogues that can't install citesync. It takes records up to 100 kB, does not cache lint reports, and supports conditional GET from browsers on any site ([lint over HTTP](docs/check.md#lint-over-http)).
-- `citesync lint` reads CodeMeta-like JSON-LD with an inline schema.org `@vocab` and no CodeMeta context, such as NASA HSSI records, as CodeMeta 4.0 instead of `unreadable`. It warns with [`context-not-codemeta`](docs/rules.md#context-not-codemeta), and with [`context-prefix-mismatch`](docs/rules.md#context-prefix-mismatch) where an inline context binds `codemeta` or `schema` to the wrong IRI. A `foreign-term` message says when a key resolves under schema.org, and a JSON-LD `{"@value": ...}` is checked as its value.
+- `citesync lint` reads CodeMeta-like JSON-LD with an inline schema.org `@vocab` and no CodeMeta context, such as NASA HSSI records, as CodeMeta 4.0 instead of `unreadable`. It warns with [`context-not-codemeta`](docs/rules.md#context-not-codemeta), and with [`context-prefix-mismatch`](docs/rules.md#context-prefix-mismatch) where an inline context binds `codemeta` or `schema` to the wrong IRI or disables the prefix. A null context entry clears the earlier vocabulary and prefix definitions. A `foreign-term` message says when a key resolves under schema.org, and a JSON-LD `{"@value": ...}` is checked as its value.
 - `write --json` includes the paths it changed and the number of findings it fixed, even with `--quiet`. The installed package includes the versioned JSON schema ([output formats](docs/output.md#json)).
 
 ### Fixed
 
+- `write` no longer crashes with "Unsupported insert value type: InlineTable" when `pyproject.toml` lists authors as `[[project.authors]]` tables. It renames and adds authors there as tables ([write](docs/write.md)).
+- A CodeMeta person whose `name` ends with their `givenName` ("Hua Luogeng" with given name "Luogeng") keeps their given name in CFF. If the known part does not match the full name, CFF keeps the full name rather than shortening it. CodeMeta and schema.org JSON-LD exports preserve partial names ([init](docs/init.md)).
+- Citation exports (APA, BibTeX, CSL-JSON, RIS, EndNote, DataCite) split an author kept as one string, such as a Cargo or npm author, as `init` splits it for CITATION.cff. APA now prints `Lovelace, A.`, not `Ada Lovelace`. A group such as "The Rust Project Developers" stays whole ([export](docs/export.md)).
+- Licence expressions joined only by `OR` compare in any order regardless of the case or spacing of `OR`. For example, `MIT OR Apache-2.0` and a CFF list `[Apache-2.0, MIT]` agree.
+- `ssh://git@host:2222/owner/repo` reads as `https://host/owner/repo`, without the port. This also works for bracketed IPv6 hosts.
+- `write` keeps a CITATION.cff's closing `...` marker and any comments that follow it.
+- `write` updates a JSON value that changes type but not number, such as `1` to `true` or `1.0`. If a list also grows, unchanged entries keep their original spelling.
 - `IV` reads as a generational suffix, so "Carberry, Josiah, IV" and "Josiah Carberry IV" keep `Carberry` as the family name. The shared name rules from CRediT Matrix list it now.
 - A CodeMeta person with a `name` and only `givenName` or `familyName` keeps the whole `name`. Check no longer reports `author-mismatch` against the full name, and write and init fill in the other part from the name, so `{"name": "Ada Lovelace", "givenName": "Ada"}` becomes given name `Ada` and family name `Lovelace`, not family name `Ada` ([check](docs/check.md)).
 - A closed output pipe exits quietly with 141, including for help, version and usage errors. Other output write failures exit 3 without a traceback. Output to a stream the shell closed (`>&-`, `2>&-`) is dropped without changing the exit code. Ctrl-C during output does not retry the failed write ([exit codes](docs/check.md#findings-and-exit-codes)).

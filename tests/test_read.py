@@ -18,6 +18,7 @@ from citesync.formats import (
     _read_term,
     _walk,
     format_of,
+    given_family,
     load,
     locate,
     parse_data,
@@ -624,3 +625,18 @@ def test_locate_splits_alternatives_on_their_separator_only() -> None:
 def test_off_range_checks_a_class_that_is_the_whole_vocabulary() -> None:
     found = _off_range({"@type": "Person"}, ("Organization",), ONLY_PERSON, "3.0")
     assert found == ("wrong-type", "Person, CodeMeta 3.0 expects Organization")
+
+
+@pytest.mark.parametrize(
+    ("person", "parts"),
+    [
+        (Person("Hua Luogeng", given="Luogeng"), ("Luogeng", "Hua")),
+        (Person("Ouyang Xiu Yong", given="Yong"), ("Yong", "Ouyang Xiu")),  # every word before the given name
+        (Person("Luogeng Hua", given="Luogeng", family="Hua"), ("Luogeng", "Hua")),
+        (Person("Luogeng", given="Luogeng"), ("Luogeng", "")),  # nothing before it
+        (Person("Hua Luogeng Jr", given="Luogeng"), ("Luogeng", "")),  # not at the end
+        (Person("Ada Lovelace"), ("Ada", "Lovelace")),
+    ],
+)
+def test_given_family_takes_the_words_before_a_trailing_given_name(person: Person, parts: tuple) -> None:
+    assert given_family(person) == parts

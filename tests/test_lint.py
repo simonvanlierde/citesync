@@ -318,6 +318,19 @@ VOCAB_FILES = {
     "no @vocab": ({k: v for k, v in HSSI_CONTEXT.items() if k != "@vocab"}, {}, [(None, "unreadable")]),
     "another @vocab": ({**HSSI_CONTEXT, "@vocab": "https://example.org/"}, {}, [(None, "unreadable")]),
     "a later @vocab wins": ([HSSI_CONTEXT, {"@vocab": "https://example.org/"}], {}, [(None, "unreadable")]),
+    "empty context": ([], {}, [(None, "unreadable")]),
+    "reset clears schema vocab": ([HSSI_CONTEXT, None], {}, [(None, "unreadable")]),
+    "reset clears CodeMeta version": (["https://w3id.org/codemeta/4.0", None], {}, [(None, "unreadable")]),
+    "reset clears old prefixes and inline terms": (
+        [{**HSSI_CONTEXT, "jobTitle": "https://example.org/job"}, None, {"@vocab": "https://schema.org/"}],
+        {},
+        [_NOT_CODEMETA, *_HSSI_FOREIGN],
+    ),
+    "reset clears remote context": (
+        ["https://example.org/context", None, HSSI_CONTEXT],
+        {},
+        [_NOT_CODEMETA, _PREFIX, *_HSSI_FOREIGN],
+    ),
     "null prefix": ({**HSSI_CONTEXT, "codemeta": None}, {}, [_NOT_CODEMETA, *_HSSI_FOREIGN]),
     "prefix without @id": ({**HSSI_CONTEXT, "codemeta": {"@type": "@id"}}, {}, [_NOT_CODEMETA, *_HSSI_FOREIGN]),
     "prefix as a list": ({**HSSI_CONTEXT, "codemeta": ["x"]}, {}, [_NOT_CODEMETA, _PREFIX, *_HSSI_FOREIGN]),
@@ -350,18 +363,28 @@ def test_lint_reads_a_schema_org_vocab_as_codemeta_4_0(
                 'schema is "https://example.org/schema/", not schema.org',
             ],
         ),
+        (
+            {
+                "codemeta": {"@id": "https://w3id.org/codemeta/terms/", "@prefix": False},
+                "schema": {"@id": "https://schema.org/"},
+            },
+            [
+                "codemeta needs @prefix: true in its object definition",
+                "schema needs @prefix: true in its object definition",
+            ],
+        ),
         # null undefines codemeta, which must not stop the schema check after it
         (
             {"codemeta": None, "schema": "https://example.org/schema/"},
             ['schema is "https://example.org/schema/", not schema.org'],
         ),
     ],
-    ids=["@id objects", "null then schema"],
+    ids=["@id objects", "disabled prefixes", "null then schema"],
 )
 def test_a_prefix_bound_elsewhere_says_which_iri(bindings: dict[str, object], messages: list[str]) -> None:
     text = json.dumps({**HSSI, "@context": {**HSSI_CONTEXT, **bindings}})
-    found = [f.message for f in lint_text(text, "codemeta.json") if f.rule == "context-prefix-mismatch"]
-    assert found == messages
+    found = [(f.term, f.message) for f in lint_text(text, "codemeta.json") if f.rule == "context-prefix-mismatch"]
+    assert found == [("@context", message) for message in messages]
 
 
 @pytest.mark.parametrize(
@@ -1056,3 +1079,11 @@ def test_an_unreadable_files_from_list_cannot_run(tmp_path: Path, run: "Run") ->
     code, _, err = run("lint", "--files-from", str(tmp_path / "nope"))
     assert code == 3
     assert "cannot read the list of paths" in err
+
+
+def test_a_folder_named_like_a_metadata_file_is_walked_not_read(tmp_path: Path) -> None:
+    from citesync.lint import _under  # noqa: PLC0415
+
+    (tmp_path / "codemeta.json").mkdir()
+    (tmp_path / "codemeta.json" / "CITATION.cff").write_text("cff-version: 1.2.0\n", encoding="utf-8")
+    assert [path for path, _ in _under(str(tmp_path))] == [(tmp_path / "codemeta.json" / "CITATION.cff").as_posix()]

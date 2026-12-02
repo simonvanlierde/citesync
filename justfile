@@ -31,7 +31,7 @@ contribution-example:
 
 # Fails on a survivor not in tests/mutation-baseline.txt, and on a listed one that no longer
 # survives, so the list stays true. Give mutmut patterns (`just mutation 'citesync.write.x__rewrite__mutmut_*'`)
-# to mutate only those; that run skips the check for listed ones.
+# to mutate only those; the check for listed ones then covers only the mutants they match.
 
 # Mutation-test the modules in pyproject's [tool.mutmut].
 mutation *names:
@@ -52,23 +52,44 @@ mutation *names:
     new=$(comm -23 <(echo "$survivors" | sed '/^$/d') <(echo "$listed"))
     echo "$(echo "$survivors" | grep -c . || true) survivors; not in tests/mutation-baseline.txt:"
     echo "${new:-none}"
-    gone=
-    if [ -z "{{ names }}" ]; then
-        gone=$(comm -13 <(echo "$survivors") <(echo "$listed" | sed '/^$/d'))
-        echo "listed but no longer surviving (drop them):"
-        echo "${gone:-none}"
+    gone=$(comm -13 <(echo "$survivors") <(echo "$listed" | sed '/^$/d'))
+    if [ -n "{{ names }}" ]; then
+        gone=$(echo "$gone" | while read -r mutant; do
+            for pattern in {{ names }}; do
+                if [[ -n $mutant && $mutant == $pattern ]]; then echo "$mutant"; break; fi
+            done
+        done)
     fi
+    echo "listed but no longer surviving (drop them):"
+    echo "${gone:-none}"
     [ -z "$new$gone" ]
 
 # Fast enough to run on each change. Fails on a survivor not in the baseline. Run
 # `just mutation` before a release, since it also finds the listed ones to drop.
 
+# A shard K/N runs the K-th of N groups of the changed functions, balanced by mutant count, as CI does.
 # The same check for the functions this branch changed since it split off a git ref (origin/main unless given).
-mutation-diff base='origin/main':
+mutation-diff base='origin/main' shard='1/1':
     #!/usr/bin/env bash
     set -euo pipefail
-    patterns=$(uv run python {{ justfile_directory() }}/just/mutation_diff.py "$(git merge-base {{ base }} HEAD)")
-    if [ -z "$patterns" ]; then echo "no changed function in a mutated module"; exit 0; fi
+    patterns=$(uv run python {{ justfile_directory() }}/just/mutation_patterns.py --since "$(git merge-base {{ base }} HEAD)" --shard {{ shard }})
+    if [ -z "$patterns" ]; then echo "no changed function in a mutated module for shard {{ shard }}"; exit 0; fi
+    set -f
+    {{ just_executable() }} --justfile {{ justfile() }} mutation $patterns
+
+# The full run in N balanced groups, as the weekly CI jobs run it: shard K/N runs the K-th.
+mutation-shard shard:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    script={{ justfile_directory() }}/just/mutation_patterns.py
+    # A listed mutant of a function that is gone or renamed matches no shard: the first shard checks those.
+    if [[ {{ shard }} == 1/* ]]; then
+        orphans=$(uv run python "$script" --orphans tests/mutation-baseline.txt)
+        if [ -n "$orphans" ]; then printf 'listed but matching no function (drop them):\n%s\n' "$orphans"; exit 1; fi
+    fi
+    patterns=$(uv run python "$script" --shard {{ shard }})
+    # No patterns would make `mutation` run everything.
+    if [ -z "$patterns" ]; then echo "no function in shard {{ shard }}"; exit 0; fi
     set -f
     {{ just_executable() }} --justfile {{ justfile() }} mutation $patterns
 
@@ -128,7 +149,7 @@ fmt:
 # The checks workflow skips the hooks in its SKIP list, which the stack workflows run
 # instead. Here they all run, so this can fail where the checks workflow passes.
 
-# Run every git hook over the whole repo, not just staged files.
+# Run every git hook over the whole repo, not just staged files. The fixers rewrite files in place.
 hooks:
     prek run -a
 

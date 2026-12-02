@@ -63,14 +63,11 @@ citesync.jsonsplice.x__skip__mutmut_2  _skip only runs inside a container or bef
 citesync.jsonsplice.x__skip__mutmut_4  X never stands between two tokens of valid JSON
 citesync.jsonsplice.x__node__mutmut_8  no JSON value starts with X
 citesync.jsonsplice.x__node__mutmut_25  after a comma or an opener, valid JSON has a value or key there, never X
-citesync.jsonsplice.x__edits__mutmut_30  the branch only runs for lists of equal length, where strict never fires
-citesync.jsonsplice.x__edits__mutmut_33  the branch only runs for lists of equal length, where strict never fires
-citesync.jsonsplice.x__edits__mutmut_34  the branch only runs for lists of equal length, where strict never fires
-citesync.jsonsplice.x__edits__mutmut_57  rfind's start None is 0
-citesync.jsonsplice.x__edits__mutmut_82  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
-citesync.jsonsplice.x__edits__mutmut_105  rfind's start None is 0
+citesync.jsonsplice.x__edits__mutmut_47  rfind's start None is 0
+citesync.jsonsplice.x__edits__mutmut_72  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
+citesync.jsonsplice.x__edits__mutmut_95  rfind's start None is 0
+citesync.jsonsplice.x__edits__mutmut_113  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
 citesync.jsonsplice.x__edits__mutmut_123  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
-citesync.jsonsplice.x__edits__mutmut_133  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
 citesync.jsonsplice.x__append_members__mutmut_8  skipping an extra byte only moves past the quote when the first key begins on the same line, where margin is empty
 citesync.jsonsplice.x__append_members__mutmut_17  inline JSON members contain no newlines and use a constant separator, so the margin is unused
 citesync.jsonsplice.x__append_members__mutmut_20  rfind from 0 still finds the newline in the object before its first key
@@ -94,7 +91,6 @@ citesync.write.x_new_codemeta__mutmut_45  _encode reads only the stand-in Doc's 
 citesync.write.x_new_codemeta__mutmut_46  _encode reads only the stand-in Doc's format
 citesync.write.x_new_codemeta__mutmut_47  _encode reads only the stand-in Doc's format
 citesync.write.x_new_codemeta__mutmut_56  _encode reads only the stand-in Doc's format
-citesync.write.x_new_codemeta__mutmut_98  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
 citesync.write.x_new_codemeta__mutmut_42  a new file's Doc is only encoded into, and encoding never reads its path
 citesync.write.x_new_codemeta__mutmut_104  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
 citesync.write.x__yaml__mutmut_8  any width past the longest line keeps every line whole
@@ -103,10 +99,8 @@ citesync.write.x__encode__mutmut_81  the codeRepository branch reads neither sou
 citesync.write.x__encode__mutmut_85  the codeRepository branch reads neither source nor keyword_key
 citesync.write.x__identifier__mutmut_24  a PropertyValue's value or url is a string, and spelling a string never calls decode
 citesync.write.x__keywords__mutmut_24  ruamel.yaml 0.19 keeps a replaced scalar's quotes by itself
-citesync.write.x__relist__mutmut_10  zip's strict=None is falsy, the same as False
-citesync.write.x__relist__mutmut_13  zip's strict defaults to False
-citesync.write.x__rename__mutmut_57  ruamel.yaml 0.19 keeps a replaced scalar's quotes by itself
-citesync.write.x__rename__mutmut_60  ruamel.yaml 0.19 keeps a replaced scalar's quotes by itself
+citesync.write.x__relist__mutmut_14  zip's strict=None is falsy, the same as False
+citesync.write.x__relist__mutmut_17  zip's strict defaults to False
 citesync.write.x__set__mutmut_26  a comment stands after its value, so its new column is never below 1
 citesync.write.x__new_cff__mutmut_7  _encode reads only the stand-in Doc's format
 citesync.write.x__new_cff__mutmut_8  _encode reads only the stand-in Doc's format
@@ -134,8 +128,6 @@ citesync.write.x__cff_license_field__mutmut_3  the CFF licence path has one sepa
 citesync.write.x__apply__mutmut_42  write passes only terms read_doc found, and locate finds each again in the raw data, so slot is never None
 citesync.write.x__apply__mutmut_116  ruamel.yaml 0.19 keeps a replaced scalar's quotes by itself
 citesync.write.x__new_person__mutmut_48  a person with no name is rejected before reaching Cargo or npm
-citesync.write.x__new_person__mutmut_50  tomlkit writes a plain dict in an array as the same inline table
-citesync.write.x__new_person__mutmut_51  tomlkit writes a plain dict in an array as the same inline table
 citesync.write.x__new_zenodo__mutmut_11  a blank string selects the output shape; its contents are not read
 citesync.write.x__new_zenodo__mutmut_24  a blank string selects the output shape; its contents are not read
 citesync.write.x__new_zenodo__mutmut_29  a blank string selects the output shape; its contents are not read
@@ -189,7 +181,9 @@ citesync.codecs.x_doi_encode__mutmut_8  letters are always safe in quote(), so a
 citesync.write.x__new_cff__mutmut_148  any width past the longest line keeps every line whole
 citesync.write.x__new_cff__mutmut_149  any width past the longest line keeps every line whole
 citesync.write.x__new_cff__mutmut_156  a new CITATION.cff has no mapping nested in a mapping, so the mapping indent is never used
-citesync.write.x__new_codemeta__mutmut_104  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
 citesync.write.x__new_zenodo__mutmut_138  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
 citesync.write.x_write__mutmut_289  a new file's Doc is only encoded into, and encoding never reads its path
 citesync.write.x_write__mutmut_302  a new file's Doc is only encoded into, and encoding never reads its path
+citesync.check.x__show_people__mutmut_13  a person with a given name always has a name, so the stand-in is never read
+citesync.formats.x_given_family__mutmut_11  a person with no name has no words, so the given name never ends it and the family name stays empty
+citesync.formats.x_given_family__mutmut_19  with no words before the given name, joining none gives the same empty family name
