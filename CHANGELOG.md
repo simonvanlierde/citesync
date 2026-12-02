@@ -24,6 +24,7 @@ To upgrade:
 
 ### Fixed
 
+- `IV` reads as a generational suffix, so "Carberry, Josiah, IV" and "Josiah Carberry IV" keep `Carberry` as the family name. The shared name rules from CRediT Matrix list it now.
 - A CodeMeta person with a `name` and only `givenName` or `familyName` keeps the whole `name`. Check no longer reports `author-mismatch` against the full name, and write and init fill in the other part from the name, so `{"name": "Ada Lovelace", "givenName": "Ada"}` becomes given name `Ada` and family name `Lovelace`, not family name `Ada` ([check](docs/check.md)).
 - A closed output pipe exits quietly with 141, including for help, version and usage errors. Other output write failures exit 3 without a traceback. Output to a stream the shell closed (`>&-`, `2>&-`) is dropped without changing the exit code. Ctrl-C during output does not retry the failed write ([exit codes](docs/check.md#findings-and-exit-codes)).
 - `write --diff` produces an applicable patch for files without a final newline, files with Unicode line separators and in-repo symlink targets. Preview and write both exit 3 on conflicting edits and indirect edits to the source. Write reports and `written_files` name a symlink's target, as the patch does ([write](docs/write.md)).
