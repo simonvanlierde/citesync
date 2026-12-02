@@ -224,3 +224,11 @@ def test_codemeta_orcid_decoding_is_idempotent(raw: str) -> None:
 @pytest.mark.parametrize("identifier", ["https://example.org/people/microscopist", "#microscopist", "_:microscopist"])
 def test_role_links_without_orcids_are_not_reported_as_dangling_orcids(identifier: str) -> None:
     assert dangling_roles({"author": [{"type": "Role", "schema:author": {"id": identifier}}]}) == ()
+
+
+@pytest.mark.parametrize("type_key", ["type", "@type"])
+def test_a_role_is_never_the_person_it_points_at(type_key: str) -> None:
+    """Only a Person can satisfy a Role's link, even when the Role carries the same ORCID as its own id."""
+    orcid = "https://orcid.org/0000-0002-1825-0097"
+    role = {type_key: "Role", "@id": orcid, "schema:author": orcid}
+    assert dangling_roles({"author": [role]}) == (("author", "0000-0002-1825-0097"),)

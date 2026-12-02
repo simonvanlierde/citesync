@@ -121,6 +121,7 @@ def test_maven_projected_developers_keep_their_order(names: list[str]):
         "LICENSE.txt",
         "file:///example/COPYING",
         "${project.url}/LICENSE",
+        "https://example.org/${licence.path}",
         "https:///License",
         "https://example.org:abc/License",
         "https://example.org:99999/License",
@@ -162,3 +163,17 @@ def test_maven_is_compared_when_the_config_lists_it(tmp_path: Path, run: "Run"):
     assert (code, err) == (1, ""), output
     findings = json.loads(output)["findings"]
     assert [f["term"] for f in findings if f["file"] == "pom.xml"] == ["version"]
+
+
+def test_a_developer_name_needing_interpolation_is_no_one(tmp_path: Path):
+    (tmp_path / "pom.xml").write_text(POM.replace("Mira Example", "${developer.name}"), encoding="utf-8")
+    authors = read_doc(tmp_path, "pom.xml", load_mapping()).record["author"]
+    assert [p.name for p in authors] == ["Ada Example"]
+
+
+def test_an_unreadable_pom_is_named(tmp_path: Path):
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "pom.xml").write_text("<project>", encoding="utf-8")
+    with pytest.raises(UnreadableError) as raised:
+        read_doc(tmp_path, "sub/pom.xml", load_mapping())
+    assert raised.value.path == "sub/pom.xml"
