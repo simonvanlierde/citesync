@@ -824,7 +824,7 @@ def test_sarif_lint_locations_name_the_original_file(
     (tmp_path / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
     (tmp_path / "corpus").mkdir()
     odd_name = os.fsdecode(b"name-\xff.json")
-    (tmp_path / odd_name).write_text("{", encoding="utf-8")
+    _write_or_skip(tmp_path / odd_name, "{")
     (tmp_path / "valid.json").write_text(_codemeta(), encoding="utf-8")
     (tmp_path / "corpus" / "codemeta.json").symlink_to(tmp_path / "valid.json")
     monkeypatch.chdir(tmp_path)

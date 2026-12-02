@@ -350,7 +350,7 @@ def test_load_names_a_missing_distribution_file(tmp_path: Path) -> None:
 @pytest.mark.parametrize(("name", "size", "too_big"), [("PKG-INFO", 1_000_000, False), ("PKG-INFO", 1_000_001, True)])
 def test_distribution_metadata_over_1_mb_is_refused(tmp_path: Path, name: str, size: int, *, too_big: bool) -> None:
     head = "Metadata-Version: 2.1\nName: x\nVersion: 1.0\n\n"
-    (tmp_path / name).write_text(head + "d" * (size - len(head)), encoding="utf-8")
+    (tmp_path / name).write_bytes((head + "d" * (size - len(head))).encode())
     if too_big:
         with pytest.raises(UnreadableError) as raised:
             load(tmp_path / name, name)

@@ -158,7 +158,7 @@ def test_the_walk_falls_back_to_the_git_top(tmp_path: Path, monkeypatch: pytest.
     (tmp_path / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
     (tmp_path / "src").mkdir()
     monkeypatch.chdir(tmp_path / "src")
-    assert run("config")[1].startswith(f"# root: {tmp_path}\n")
+    assert run("config")[1].startswith(f"# root: {tmp_path.as_posix()}\n")
 
 
 @pytest.mark.skipif(sys.version_info < (3, 14), reason="argparse suggests from Python 3.14")
@@ -355,7 +355,7 @@ def test_config_json_matches_the_schema(tmp_path: Path, run: "Run") -> None:
     )
     code, out, err = run("config", "--json", "--root", str(root))
     report = _validated(out)
-    assert (code, err, report["root"], report["origin"]) == (0, "", str(root), "citesync.toml")
+    assert (code, err, report["root"], report["origin"]) == (0, "", root.as_posix(), "citesync.toml")
     assert report["config"]["write-manifests"] == ["version"]
     assert report["config"]["required-fields"] == {"CITATION.cff": ["identifier"]}
     assert report["config"]["codemeta-version"] is None

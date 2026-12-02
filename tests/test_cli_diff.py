@@ -36,7 +36,7 @@ def _verify_preview(root: Path, run: "Run") -> None:
     git = shutil.which("git")
     assert git is not None
     result = subprocess.run(  # noqa: S603 - fixed git subcommand
-        [git, "apply"], cwd=patched, input=out.encode(), capture_output=True, check=False
+        [git, "-c", "core.autocrlf=false", "apply"], cwd=patched, input=out.encode(), capture_output=True, check=False
     )
     assert result.returncode == 0, result.stderr
     assert run("write", "--root", str(root))[0] == 0
