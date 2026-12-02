@@ -356,7 +356,7 @@ def test_a_context_value_of_the_wrong_shape_is_read(context: dict[str, object]) 
 
 
 def test_a_typo_under_a_schema_org_vocab_keeps_its_hint() -> None:
-    [finding] = [f for f in lint_text(json.dumps({**HSSI, "author": []}), "codemeta.json") if f.term == "author"]
+    [finding] = [f for f in lint_text(json.dumps({**HSSI, "authors": []}), "codemeta.json") if f.term == "authors"]
     assert (finding.rule, finding.message) == (
         "foreign-term",
         "not a CodeMeta 4.0 term; resolves under @vocab (schema.org); did you mean 'author'?",
