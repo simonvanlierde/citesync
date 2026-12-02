@@ -219,8 +219,9 @@ def test_unreadable_credit_entry_is_an_error(
         data[key].append({})
         _put(path, data)
     assert _check(repo) == 1
+    entry = 3 if term == "author" else 2
     assert any(
-        f["file"] == file and f["term"] == term and "no readable name or ORCID" in f["message"]
+        f["file"] == file and f["term"] == term and f"entry {entry} has no readable name or ORCID" in f["message"]
         for f in _findings(capsys)
     )
 

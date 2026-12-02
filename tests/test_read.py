@@ -95,6 +95,11 @@ def test_key_of_the_wrong_shape_is_unreadable(tmp_path: Path) -> None:
         read_doc(tmp_path, "Cargo.toml", load_mapping())
 
 
+def test_unreadable_citation_people_exclude_manifests(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nauthors = [{}]\n", encoding="utf-8")
+    assert read_doc(tmp_path, "pyproject.toml", load_mapping()).unreadable_people == ()
+
+
 def test_npm_person_string_and_codemeta_single_author(tmp_path: Path) -> None:
     (tmp_path / "package.json").write_text(
         '{"author": "Ada Lovelace <ada@example.org> (https://example.org)", "repository": "git+https://h/x.git"}',
