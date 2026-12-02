@@ -712,7 +712,8 @@ test("opening a file list scrolls the list, not the page", async ({ page }) => {
   expect(
     await page.evaluate(() => document.querySelector("#output-file-list").getBoundingClientRect().bottom > innerHeight),
   ).toBe(true);
-  expect(await page.evaluate(() => scrollY)).toBe(before);
+  // Allow Firefox's one-pixel variation without accepting a page jump.
+  expect(Math.abs((await page.evaluate(() => scrollY)) - before)).toBeLessThanOrEqual(1);
 });
 
 test("a one-word Latin name is listed but doesn't open the name review", async ({ page }) => {
