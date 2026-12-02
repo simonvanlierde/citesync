@@ -187,3 +187,5 @@ citesync.write.x__new_zenodo__mutmut_138  json.dumps reads ensure_ascii as a tru
 citesync.write.x_write__mutmut_289  a new file's Doc is only encoded into, and encoding never reads its path
 citesync.write.x_write__mutmut_302  a new file's Doc is only encoded into, and encoding never reads its path
 citesync.check.x__show_people__mutmut_13  a person with a given name always has a name, so the stand-in is never read
+citesync.formats.x_given_family__mutmut_11  a person with no name has no words, so the given name never ends it and the family name stays empty
+citesync.formats.x_given_family__mutmut_19  with no words before the given name, joining none gives the same empty family name
