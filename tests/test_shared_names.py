@@ -11,7 +11,7 @@ import pytest
 from citesync import codecs
 from citesync.cli import main
 from citesync.codecs import _name_parts, split_name
-from citesync.formats import Person, read_doc, same_name
+from citesync.formats import Person, person, read_doc, same_name
 from citesync.mapping import load_mapping
 
 ROOT = Path(__file__).parents[1]
@@ -37,7 +37,7 @@ def test_canonical_corpus_pin(source: dict):
 
 
 def test_split_name_matches_the_shared_rules():
-    assert CORPUS["version"] == 4
+    assert CORPUS["version"] == 5
     assert _name_parts() == {kind: set(words) for kind, words in CORPUS["name_parts"].items()}
 
 
@@ -150,6 +150,52 @@ def test_structured_names_and_cff_fold(tmp_path: Path, case: dict):
     for display in case["equivalent_names"]:
         assert same_name(expected_person, Person(display))
         assert same_name(Person(display), expected_person)
+
+
+@pytest.mark.parametrize("case", CORPUS["codemeta_partial"], ids=lambda case: case["id"])
+def test_codemeta_name_completes_its_one_part(case: dict):
+    mapping = load_mapping()
+    found = person("codemeta", case["input"], str(mapping["codemeta", "author"]), mapping, "author")
+    assert found is not None
+    nfc = [found.name, found.given, found.family]
+    assert [part and unicodedata.normalize("NFC", part) for part in nfc] == [
+        case["expected"][key] for key in ("name", "givenName", "familyName")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "given", "family", "parts"),
+    [
+        ("Ada Lovelace", "Ada", "Byron", ("Ada", "Byron")),
+        ("Ada Lovelace", None, None, (None, None)),
+        ("Josiah Stinkney Carberry", None, "Carberry", ("Josiah Stinkney", "Carberry")),
+        ("Ada Augusta Lovelace", None, "Augusta", (None, "Augusta")),
+        ("Wu Chien Shiung", None, "Wu", ("Chien Shiung", "Wu")),
+        ("Ada Lovelace", None, "Ada Lovelace", (None, "Ada Lovelace")),
+        ("Ada Lovelace", "Ada Lovelace", None, ("Ada Lovelace", None)),
+    ],
+)
+def test_complete_name_parts_finds_whole_words(name: str, given: str | None, family: str | None, parts: tuple):
+    """Both parts or neither stay as given; a part found neither first nor last leaves the other missing."""
+    assert codecs.complete_name_parts(name, given, family) == parts
+
+
+@pytest.mark.parametrize(
+    "case", [c for c in CORPUS["codemeta_partial"] if all(c["expected"].values())], ids=lambda case: case["id"]
+)
+def test_codemeta_name_with_one_part_checks_and_writes_both(tmp_path: Path, case: dict):
+    expected = case["expected"]
+    codemeta = {"@context": "https://w3id.org/codemeta/3.0", "name": "Example Lab", "author": [case["input"]]}
+    (tmp_path / "codemeta.json").write_text(json.dumps(codemeta), encoding="utf-8")
+    cff = "cff-version: 1.2.0\nmessage: Test metadata\ntitle: Example Lab\nauthors: {}\n"
+    parts = {"given-names": expected["givenName"], "family-names": expected["familyName"]}
+    (tmp_path / "CITATION.cff").write_text(cff.format(json.dumps([parts])), encoding="utf-8")
+    assert main(["check", "--root", str(tmp_path)]) == 0
+    (tmp_path / "CITATION.cff").write_text(cff.format('[{"family-names": "Franklin"}]'), encoding="utf-8")
+    assert main(["write", "--root", str(tmp_path), "--source", "codemeta.json"]) == 0
+    written = read_doc(tmp_path, "CITATION.cff", load_mapping()).record["author"][0]
+    written_parts = [unicodedata.normalize("NFC", str(part)) for part in (written.given, written.family)]
+    assert written_parts == [expected["givenName"], expected["familyName"]]
 
 
 @pytest.mark.parametrize("case", CORPUS["orcid_cases"])

@@ -437,13 +437,13 @@ PEOPLE_CASES = {
     "codemeta name and given name": (
         "codemeta",
         {"name": "Ada Lovelace", "givenName": "Ada"},
-        Person("Ada", "Ada", None),
+        Person("Ada Lovelace", "Ada", "Lovelace"),
         False,
     ),
     "codemeta name and family name": (
         "codemeta",
         {"name": "Ada Lovelace", "familyName": "Lovelace"},
-        Person("Lovelace", None, "Lovelace"),
+        Person("Ada Lovelace", "Ada", "Lovelace"),
         False,
     ),
     "codemeta organization": (

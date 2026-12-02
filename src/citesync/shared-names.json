@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "cases": [
     {
       "id": "particle",
@@ -415,6 +415,138 @@
         "family": "Ramón y Cajal"
       },
       "ambiguous": true
+    }
+  ],
+  "codemeta_partial": [
+    {
+      "id": "given-prefix",
+      "input": {
+        "type": "Person",
+        "name": "Ada Lovelace",
+        "givenName": "Ada"
+      },
+      "expected": {
+        "name": "Ada Lovelace",
+        "givenName": "Ada",
+        "familyName": "Lovelace"
+      }
+    },
+    {
+      "id": "family-suffix",
+      "input": {
+        "type": "Person",
+        "name": "Ada Lovelace",
+        "familyName": "Lovelace"
+      },
+      "expected": {
+        "name": "Ada Lovelace",
+        "givenName": "Ada",
+        "familyName": "Lovelace"
+      }
+    },
+    {
+      "id": "given-prefix-particle",
+      "input": {
+        "type": "Person",
+        "name": "Antonie van Leeuwenhoek",
+        "givenName": "Antonie"
+      },
+      "expected": {
+        "name": "Antonie van Leeuwenhoek",
+        "givenName": "Antonie",
+        "familyName": "van Leeuwenhoek"
+      }
+    },
+    {
+      "id": "given-prefix-two-words",
+      "input": {
+        "type": "Person",
+        "name": "Josiah Stinkney Carberry",
+        "givenName": "Josiah Stinkney"
+      },
+      "expected": {
+        "name": "Josiah Stinkney Carberry",
+        "givenName": "Josiah Stinkney",
+        "familyName": "Carberry"
+      }
+    },
+    {
+      "id": "family-prefix",
+      "input": {
+        "type": "Person",
+        "name": "Hua Luogeng",
+        "familyName": "Hua"
+      },
+      "expected": {
+        "name": "Hua Luogeng",
+        "givenName": "Luogeng",
+        "familyName": "Hua"
+      }
+    },
+    {
+      "id": "given-suffix-kept-whole",
+      "input": {
+        "type": "Person",
+        "name": "Hua Luogeng",
+        "givenName": "Luogeng"
+      },
+      "expected": {
+        "name": "Hua Luogeng",
+        "givenName": "Luogeng",
+        "familyName": null
+      }
+    },
+    {
+      "id": "given-no-match",
+      "input": {
+        "type": "Person",
+        "name": "A. Lovelace",
+        "givenName": "Ada"
+      },
+      "expected": {
+        "name": "A. Lovelace",
+        "givenName": "Ada",
+        "familyName": null
+      }
+    },
+    {
+      "id": "given-case-differs",
+      "input": {
+        "type": "Person",
+        "name": "Ada Lovelace",
+        "givenName": "ada"
+      },
+      "expected": {
+        "name": "Ada Lovelace",
+        "givenName": "ada",
+        "familyName": null
+      }
+    },
+    {
+      "id": "given-nfd",
+      "input": {
+        "type": "Person",
+        "name": "Émilie du Châtelet",
+        "givenName": "Émilie"
+      },
+      "expected": {
+        "name": "Émilie du Châtelet",
+        "givenName": "Émilie",
+        "familyName": "du Châtelet"
+      }
+    },
+    {
+      "id": "cjk-substring",
+      "input": {
+        "type": "Person",
+        "name": "吳健雄",
+        "familyName": "吳"
+      },
+      "expected": {
+        "name": "吳健雄",
+        "givenName": null,
+        "familyName": "吳"
+      }
     }
   ]
 }

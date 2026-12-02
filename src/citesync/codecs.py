@@ -313,6 +313,27 @@ def split_name(name: str | None) -> tuple[str, str]:
     return " ".join(words[:start]), " ".join(words[start:])
 
 
+def complete_name_parts(name: str, given: str | None, family: str | None) -> tuple[str | None, str | None]:
+    """A person's missing given or family name, read from the whole words of ``name``.
+
+    Words compare in NFC with case kept. When ``name`` starts with ``given``, the other words are the
+    family name. When it ends with ``family``, the words before are the given name; failing that, when
+    it starts with ``family`` (family first), the words after are. Otherwise the part stays missing.
+    Both parts, or neither, come back unchanged.
+    """
+    words = unicodedata.normalize("NFC", name).split()
+    if given is not None and family is None:
+        part = unicodedata.normalize("NFC", given).split()
+        return given, (" ".join(words[len(part) :]) or None) if words[: len(part)] == part else None
+    if family is not None and given is None:
+        part = unicodedata.normalize("NFC", family).split()
+        n = len(part)
+        if words[-n:] == part:
+            return " ".join(words[:-n]) or None, family
+        return (" ".join(words[n:]) or None) if words[:n] == part else None, family
+    return given, family
+
+
 def zenodo_name_decode(raw: object) -> tuple[str | None, str] | None:
     """(given, family) from ``"Family, Given"`` or ``"Family, Given, Jr."``.
 

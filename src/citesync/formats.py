@@ -135,14 +135,17 @@ def given_family(p: Person) -> tuple[str | None, str]:
 
 
 def same_name(p: Person, q: Person) -> bool:
-    """Equal names; a one-string name also matches the other's ``"Family Given"`` or ``"FamilyGiven"``.
+    """Equal names or equal parts; a one-string name also matches the other's ``"Family Given"`` or ``"FamilyGiven"``.
 
     Two split names in the opposite order still differ: there the parts say which is the family name.
+    Parts decide for a CodeMeta name written family first ("Hua Luogeng") beside its parts.
     """
     a, b = codecs.name_key(p.name or ""), codecs.name_key(q.name or "")
     if a == b:
         return True
     p_split, q_split = bool(p.given and p.family), bool(q.given and q.family)
+    if p_split and q_split:
+        return codecs.name_key(f"{p.given} {p.family}") == codecs.name_key(f"{q.given} {q.family}")
     if p_split == q_split:
         return False
     split, one = (p, b) if p_split else (q, a)
@@ -1030,7 +1033,10 @@ def person(  # noqa: C901 - one branch per format's person shape
             name = text(raw) if fmt in {"composer", "maven"} else codecs.contact_name_decode(raw)
     else:
         given, family = text(sub(given_term)), text(sub(family_term))
-        name = codecs.display_name(given, family)
+        # CodeMeta's name beside one part is the whole name; the other part may be read from it
+        full = text(sub(f"{term}.name")) if fmt in _JSONLD and (given is None) != (family is None) else None
+        given, family = codecs.complete_name_parts(full or "", given, family)
+        name = full or codecs.display_name(given, family)
     name = name or text(sub(f"{term}.name"))
     org = org or sub(f"{term}.resourceType") == "Organizational"
     if (
