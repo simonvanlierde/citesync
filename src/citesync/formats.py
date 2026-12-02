@@ -64,6 +64,8 @@ IMPORTS = {
     "composer.json": "composer",
     "pom.xml": "maven",
 }
+MAX_IMPORT_BYTES = 1_000_000
+
 DATASET_FILES = {"ro-crate-metadata.json": "ro-crate", "croissant.json": "croissant"}
 """Compared like a manifest and never written; see :data:`citesync.mapping.DATASETS`."""
 FORMAT_OF = CITATION_FILES | MANIFESTS | IMPORTS | DATASET_FILES
@@ -248,12 +250,26 @@ def read_doc(
     fmt = fmt or format_of(rel)
     if not inside(root, rel):  # an untrusted clone could point it at any file the user can read
         raise UnreadableError(rel, "resolves outside the repo root")
-    return _read_doc(root / rel, rel, mapping, fmt=fmt, root=root, keep_empty_contributors=keep_empty_contributors)
+    return _read_doc(
+        root / rel,
+        rel,
+        mapping,
+        fmt=fmt,
+        root=root,
+        keep_empty_contributors=keep_empty_contributors,
+        data=load(root / rel, rel, mapping=mapping),
+    )
 
 
 def read_standalone_doc(path: Path, rel: str, mapping: Mapping, *, fmt: str) -> Doc:
     """Read a named file without checking or reading its neighbors, using ``rel`` in diagnostics."""
-    return _read_doc(path, rel, mapping, fmt=fmt)
+    return _read_doc(path, rel, mapping, fmt=fmt, data=load(path, rel, mapping=mapping))
+
+
+def read_standalone_text(text: str, filename: str, rel: str, mapping: Mapping, *, fmt: str) -> Doc:
+    """Read metadata ``text`` as ``filename`` without disk I/O, using ``rel`` in diagnostics."""
+    file = Path(filename)
+    return _read_doc(file, rel, mapping, fmt=fmt, data=_load_text(text, file, rel, mapping))
 
 
 def _read_doc(
@@ -262,10 +278,10 @@ def _read_doc(
     mapping: Mapping,
     *,
     fmt: str,
+    data: dict[str, Any],
     root: Path | None = None,
     keep_empty_contributors: bool = False,
 ) -> Doc:
-    data = load(file, rel, mapping=mapping)
     is_dataset = fmt == "codemeta" and codemeta_is_dataset(data)
     version = detect_version(fmt, data, rel)
     release = _is_release(fmt, data)
@@ -699,6 +715,10 @@ def load(path: Path, rel: str, *, mapping: Mapping | None = None) -> dict[str, A
         UnreadableError: when it can't be read or parsed, or its top level isn't a mapping.
     """
     text = read_text(path, rel, size_limited=path.name in IMPORTS)
+    return _load_text(text, path, rel, mapping)
+
+
+def _load_text(text: str, path: Path, rel: str, mapping: Mapping | None) -> dict[str, Any]:
     _refuse_bom(text, path, rel)
     if path.name == "pom.xml":
         from citesync.maven import parse  # noqa: PLC0415 - import-only adapter
@@ -726,7 +746,7 @@ def read_text(path: Path, rel: str, *, size_limited: bool = False) -> str:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode):
                 raise UnreadableError(rel, "not a regular file")
-            if size_limited and info.st_size > 1_000_000:
+            if size_limited and info.st_size > MAX_IMPORT_BYTES:
                 raise UnreadableError(rel, "use a metadata file smaller than 1 MB")
             return file.read()
     except OSError as err:

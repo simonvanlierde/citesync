@@ -7,6 +7,8 @@ import os
 import shutil
 import stat
 import tempfile
+from base64 import b64decode, b64encode
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -15,8 +17,10 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from citesync.errors import CheckError
 
-_MAX_BYTES = 4_000_000
+MAX_RESPONSE_BYTES = 4_000_000
 _MAX_RESPONSES = 10
+_MAX_CAPTURE_BYTES = 54_000_000  # Ten 4 MB responses in base64, plus the JSON manifest.
+type FetchOne = Callable[[str], Awaitable[tuple[int, bytes]]]
 _HOSTS = {
     "api.crossref.org": "crossref",
     "api.datacite.org": "datacite",
@@ -40,23 +44,35 @@ def fetch(url: str) -> tuple[int, bytes]:
     )
     try:
         with build_opener(_NoRedirect()).open(request, timeout=15) as response:
-            data = response.read(_MAX_BYTES + 1)
+            status = response.status
+            data = response.read(MAX_RESPONSE_BYTES + 1)
     except HTTPError as err:
         with err:
-            if err.code == 404:
-                return 404, b""
-        if err.code in {301, 308}:
-            msg = f"{provider} reports the resource moved (HTTP {err.code}); cite its current URL"
-        else:
-            msg = f"{provider} unavailable (HTTP {err.code})"
-        raise CheckError(msg) from err
+            status, data = err.code, b""
     except (URLError, OSError) as err:
         msg = f"{provider} unavailable"
         raise CheckError(msg) from err
-    if len(data) > _MAX_BYTES:
+    return status, _checked_body(provider, status, data)
+
+
+async def fetch_cli(url: str) -> tuple[int, bytes]:
+    """Use blocking I/O in the CLI, which resolves one citation before it exits."""
+    return fetch(url)
+
+
+def _checked_body(provider: str, status: int, data: bytes) -> bytes:
+    if status == 404:
+        return b""
+    if status in {301, 308}:
+        msg = f"{provider} reports the resource moved (HTTP {status}); cite its current URL"
+        raise CheckError(msg)
+    if status != 200:
+        msg = f"{provider} unavailable (HTTP {status})"
+        raise CheckError(msg)
+    if len(data) > MAX_RESPONSE_BYTES:
         msg = "citation metadata response exceeds 4 MB"
         raise CheckError(msg)
-    return 200, data
+    return data
 
 
 def _provider(url: str) -> str:
@@ -80,7 +96,7 @@ class Response:
     file: str
 
 
-def _read(path: Path) -> bytes:
+def _read(path: Path, limit: int, too_big: str) -> bytes:
     expected = path.lstat()
     msg = f"{path.name}: expected a regular file in the citation capture"
     if not stat.S_ISREG(expected.st_mode):
@@ -91,11 +107,12 @@ def _read(path: Path) -> bytes:
         opened = os.fstat(stream.fileno())
         if not stat.S_ISREG(opened.st_mode) or not os.path.samestat(expected, opened):
             raise CheckError(msg)
-        data = stream.read(_MAX_BYTES + 1)
-    if len(data) > _MAX_BYTES:
-        msg = f"{path.name}: citation response exceeds 4 MB"
+        if opened.st_size <= limit:
+            data = stream.read(limit + 1)
+            if len(data) <= limit:
+                return data
+        msg = f"{path.name}: {too_big}"
         raise CheckError(msg)
-    return data
 
 
 @dataclass
@@ -103,14 +120,57 @@ class Responses:
     """Live metadata response capture, or a replay that never calls the network."""
 
     mapping: str
-    replay: Path | None = None
+    fetch_one: FetchOne | None = None
     _records: dict[str, tuple[Response, bytes]] = field(default_factory=dict, init=False)
 
-    def __post_init__(self) -> None:
-        if self.replay is None:
-            return
+    def load_directory(self, directory: Path) -> None:
+        """Read a capture written by the CLI without opening any other files."""
+
+        def read(name: str) -> bytes:
+            return _read(directory / name, MAX_RESPONSE_BYTES, "citation response exceeds 4 MB")
+
         try:
-            manifest = json.loads(_read(self.replay / "responses.json"))
+            manifest = json.loads(read("responses.json"))
+        except (OSError, ValueError, RecursionError) as err:
+            msg = "cannot read citation capture"
+            raise CheckError(msg) from err
+        self._load(manifest, read)
+
+    def load_file(self, path: Path) -> None:
+        """Read a portable capture or the JSON report that contains it."""
+        try:
+            capture = json.loads(_read(path, _MAX_CAPTURE_BYTES, "citation capture exceeds 54 MB"))
+        except (OSError, ValueError, RecursionError) as err:
+            msg = "cannot read citation capture"
+            raise CheckError(msg) from err
+        if isinstance(capture, dict) and "capture" in capture:
+            capture = capture["capture"]
+        self.load_json(capture)
+
+    def load_json(self, capture: object) -> None:
+        """Read a capture from its manifest and base64-encoded response files."""
+        if not isinstance(capture, dict) or not isinstance(files := capture.get("files"), dict):
+            msg = "cannot read citation capture"
+            raise CheckError(msg)
+
+        def read(name: str) -> bytes:
+            encoded = files[name]
+            if not isinstance(encoded, str) or len(encoded) > 4 * ((MAX_RESPONSE_BYTES + 2) // 3):
+                msg = f"{name}: expected a base64 citation response up to 4 MB"
+                raise CheckError(msg)
+            body = b64decode(encoded, validate=True)
+            if len(body) > MAX_RESPONSE_BYTES:
+                msg = f"{name}: citation response exceeds 4 MB"
+                raise CheckError(msg)
+            return body
+
+        self._load(capture.get("manifest"), read)
+
+    def _load(self, manifest: object, read: Callable[[str], bytes]) -> None:
+        if not isinstance(manifest, dict):
+            msg = "cannot read citation capture"
+            raise CheckError(msg)
+        try:
             if manifest["schema_version"] != 1 or manifest["mapping_sha256"] != self.mapping:
                 msg = "citation capture uses a different schema or mapping"
                 raise CheckError(msg)
@@ -123,7 +183,7 @@ class Responses:
                 if not self._valid(record, index):
                     msg = f"citation capture has an invalid response at position {index}"
                     raise CheckError(msg)
-                body = _read(self.replay / record.file)
+                body = read(record.file)
                 if hashlib.sha256(body).hexdigest() != record.sha256:
                     msg = f"citation capture checksum differs for {record.file}"
                     raise CheckError(msg)
@@ -148,14 +208,18 @@ class Responses:
             and timestamp.utcoffset() == dt.timedelta()
         )
 
-    def get(self, url: str) -> bytes | None:
+    async def get(self, url: str) -> bytes | None:
         """Return response bytes, or None on HTTP 404."""
         provider = _provider(url)
         if url not in self._records:
-            if self.replay is not None:
+            if self.fetch_one is None:
                 msg = f"citation capture lacks a response for {provider}"
                 raise CheckError(msg)
-            status, body = fetch(url)
+            if len(self._records) >= _MAX_RESPONSES:
+                msg = "citation lookup needs more than 10 responses"
+                raise CheckError(msg)
+            status, body = await self.fetch_one(url)
+            body = _checked_body(provider, status, body)
             record = Response(
                 provider,
                 url,
@@ -168,9 +232,9 @@ class Responses:
         record, body = self._records[url]
         return body if record.status == 200 else None
 
-    def required(self, url: str) -> bytes:
+    async def required(self, url: str) -> bytes:
         """Return response bytes, raising if the provider has no such resource."""
-        body = self.get(url)
+        body = await self.get(url)
         if body is None:
             msg = f"no record at {_HOSTS[urlsplit(url).netloc]}"
             raise CheckError(msg)
@@ -182,6 +246,13 @@ class Responses:
             "schema_version": 1,
             "mapping_sha256": self.mapping,
             "responses": [asdict(record) for record, _ in self._records.values()],
+        }
+
+    def capture(self) -> dict[str, object]:
+        """Bundle the manifest and response files so clients can replay without a directory."""
+        return {
+            "manifest": self.manifest(),
+            "files": {record.file: b64encode(body).decode("ascii") for record, body in self._records.values()},
         }
 
     def save(self, destination: Path) -> None:

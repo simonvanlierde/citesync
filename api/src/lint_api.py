@@ -16,14 +16,20 @@ from http import HTTPStatus
 from importlib.resources import files
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
+from operation_schema import operation_paths, operation_schemas
+
 from citesync.check import Finding
 from citesync.cli import _version, json_report, rules_report
+from citesync.errors import CheckError
+from citesync.formats import FORMAT_OF
 from citesync.lint import lint_text
+from citesync.surface import OPERATIONS, run
 
 BASE = "/citesync/api/v1"
 # Limit input buffering. Record structure, not just byte size, drives lint CPU time.
 MAX_BYTES = 100_000
 MAX_SIZE = "100 kB"
+REQUEST_BYTES = dict.fromkeys(OPERATIONS, MAX_BYTES) | {"generate": 2_000_000, "cite": 6_000_000}
 TOO_BIG = f"the record is larger than {MAX_SIZE}: run `citesync lint` on it locally"
 MAX_REDIRECTS = 3
 TIMEOUT_SECONDS = 10
@@ -35,6 +41,19 @@ ACCEPT = "application/ld+json, application/json;q=0.9, text/plain;q=0.5"
 POST_NAME = "codemeta.json"
 _JSON_TYPES = {"application/json", "application/ld+json"}
 _UPSTREAM_TYPES = {*_JSON_TYPES, "text/plain"}
+_METADATA_TYPES = {
+    *_UPSTREAM_TYPES,
+    "application/toml",
+    "text/toml",
+    "text/x-toml",
+    "application/yaml",
+    "text/yaml",
+    "application/x-yaml",
+    "text/x-yaml",
+    "application/xml",
+    "text/xml",
+    "application/octet-stream",
+}
 _REDIRECTS = {301, 302, 303, 307, 308}
 # WHATWG URL parsing, which fetch() uses, reads a host whose last label is a number as IPv4: 2130706433, 0x7f.1.
 _NUMERIC_LABEL = re.compile(r"(0x[0-9a-f]*|[0-9]+)", re.IGNORECASE)
@@ -174,12 +193,18 @@ def _is_json(media: str) -> bool:
     return media in _UPSTREAM_TYPES or media.endswith("+json")
 
 
-def wants_body(status: int, content_type: str) -> bool:
+def request_bytes(url: str) -> int:
+    """The request body limit for this route, before buffering any of it."""
+    return REQUEST_BYTES.get(urlsplit(url).path.removesuffix("/").removeprefix(f"{BASE}/"), MAX_BYTES)
+
+
+def wants_body(status: int, content_type: str, *, named: bool = False) -> bool:
     """Whether an upstream answer is worth reading: a 2xx of a type :func:`fetch_record` lints."""
-    return 200 <= status < 300 and _is_json(_media_type(content_type))
+    media = _media_type(content_type)
+    return 200 <= status < 300 and (_is_json(media) or (named and media in _METADATA_TYPES))
 
 
-async def fetch_record(url: str, fetch_one: FetchOne) -> bytes | Reply:  # noqa: C901, PLR0911 - one return per refusal
+async def fetch_record(url: str, fetch_one: FetchOne, *, named: bool = False) -> bytes | Reply:  # noqa: C901, PLR0911 - one return per refusal
     """The record at ``url``, following up to :data:`MAX_REDIRECTS` redirects; a problem when it can't be used."""
     for _ in range(MAX_REDIRECTS + 1):
         try:
@@ -208,7 +233,7 @@ async def fetch_record(url: str, fetch_one: FetchOne) -> bytes | Reply:  # noqa:
                 "the record URL returned an HTML page, not a JSON-LD record: use the URL of the record's JSON"
                 " (on HSSI, the record URL with ?view=jsonld)",
             )
-        if not _is_json(media):
+        if not _is_json(media) and not (named and media in _METADATA_TYPES):
             return problem(502, f"the record URL returned {media or 'no content type'}, not JSON")
         if got.body is None:
             return problem(502, TOO_BIG)
@@ -216,10 +241,12 @@ async def fetch_record(url: str, fetch_one: FetchOne) -> bytes | Reply:  # noqa:
     return problem(502, f"the record URL redirects more than {MAX_REDIRECTS} times")
 
 
-def lint_reply(body: bytes, name: str, *, if_none_match: str | None = None) -> Reply:
+def lint_reply(body: bytes, name: str, *, filename: str | None = None, if_none_match: str | None = None) -> Reply:
     """The ``citesync lint --format json`` report for ``body``, named ``name`` in the findings."""
     try:
-        findings = lint_text(body.decode("utf-8"), name)
+        findings = lint_text(
+            body.decode("utf-8"), name, filename=filename or POST_NAME, file_input=filename is not None
+        )
     except UnicodeDecodeError as err:  # the message citesync's file reader gives
         findings = [Finding(name, None, "unreadable", f"not UTF-8 at byte {err.start}")]
     report = json_report(sorted(findings, key=Finding.sort_key), 1)  # the order `citesync lint` prints
@@ -264,12 +291,12 @@ def openapi() -> str:
         "headers": {"ETag": {"$ref": "#/components/headers/ETag"}},
     }
     descriptions = {
-        400: "The url is missing, given twice, not alone in the query, or may not be fetched.",
-        413: f"The body is larger than {MAX_SIZE}.",
-        415: "The body is not UTF-8 `application/json` or `application/ld+json`.",
-        429: "Over 20 lint requests a minute from one client.",
-        500: "The lint failed.",
-        502: f"The record URL failed, was not JSON, or was larger than {MAX_SIZE}.",
+        400: "The request or supplied metadata could not be used.",
+        413: "The body is larger than the operation allows.",
+        415: "The body has an unsupported media type or charset.",
+        429: "Over 20 operation requests a minute from one client.",
+        500: "The operation failed.",
+        502: f"The record URL failed, had an unsupported media type, or was larger than {MAX_SIZE}.",
         504: f"The record URL took longer than {TIMEOUT_SECONDS} seconds.",
     }
 
@@ -289,13 +316,13 @@ def openapi() -> str:
         {
             "openapi": "3.1.0",
             "info": {
-                "title": "citesync lint API",
+                "title": "citesync API",
                 "version": _version(),
                 "description": (
-                    "Lint a CodeMeta JSON-LD record with `citesync lint --format json`. A record with error"
-                    " findings still answers 200: the findings are the result. Clients may make 20 lint requests"
-                    " a minute. Any origin may call the API (CORS, without credentials). A method a path does not"
-                    " list answers 405 with an `Allow` header."
+                    "Generate, validate, synchronize, and cite metadata. An operation with error findings still"
+                    " answers 200: the findings are the result. Clients may make 20 operation requests a minute."
+                    " Any origin may call the API without credentials. Methods not listed for a path answer"
+                    " 405 with an `Allow` header."
                 ),
                 "license": {"name": "Apache-2.0", "identifier": "Apache-2.0"},
             },
@@ -303,6 +330,14 @@ def openapi() -> str:
             "servers": [{"url": f"https://{SITE}{BASE}"}],
             "paths": {
                 "/lint": {
+                    "parameters": [
+                        {
+                            "name": "filename",
+                            "in": "query",
+                            "description": "Select the format by its filename. Omit to use CodeMeta JSON-LD.",
+                            "schema": {"enum": sorted(FORMAT_OF)},
+                        }
+                    ],
                     "get": {
                         "summary": "Fetch the record at an https URL and lint it",
                         "parameters": [
@@ -310,7 +345,7 @@ def openapi() -> str:
                                 "name": "url",
                                 "in": "query",
                                 "required": True,
-                                "description": "The record's https URL, URL-encoded; no other parameter may be given.",
+                                "description": "The record's HTTPS URL, URL-encoded.",
                                 "schema": {"type": "string", "format": "uri"},
                             }
                         ],
@@ -318,16 +353,25 @@ def openapi() -> str:
                     },
                     "post": {
                         "summary": f"Lint the record in the body (at most {MAX_SIZE})",
-                        "requestBody": {"required": True, "content": {t: {"schema": {}} for t in sorted(_JSON_TYPES)}},
-                        "responses": {"200": report, **errors(413, 415, 429, 500)},
+                        "requestBody": {
+                            "required": True,
+                            "description": "Use a named metadata format for media types other than JSON.",
+                            "content": {
+                                t: {"schema": {} if t in _JSON_TYPES else {"type": "string"}}
+                                for t in sorted(_METADATA_TYPES)
+                            },
+                        },
+                        "responses": {"200": report, **errors(400, 413, 415, 429, 500)},
                     },
                 },
-                "/rules": static("The lint rules, as `citesync rules --format json` prints them", "Rules"),
+                **operation_paths(OPERATIONS, errors, REQUEST_BYTES),
+                "/rules": static("The rules, as `citesync rules --format json` prints them", "Rules"),
                 "/": openapi_doc,
                 "/openapi.json": openapi_doc,
             },
             "components": {
                 "schemas": {
+                    **operation_schemas(),
                     "Output": output,
                     "Report": {"allOf": [output_ref, {"required": ["summary", "findings"]}]},
                     "Rules": {"allOf": [output_ref, {"required": ["rules"]}]},
@@ -373,12 +417,17 @@ async def handle(
     read_body: ReadBody,
     fetch_one: FetchOne,
     allow: Allow,
+    cite_fetch: Callable[[str], Awaitable[tuple[int, bytes]]] | None = None,
 ) -> Reply:
     """Answer one request. ``headers`` has lower-case names."""
     try:
-        reply = await _route(method, url, headers, read_body=read_body, fetch_one=fetch_one, allow=allow)
+        reply = await _route(
+            method, url, headers, read_body=read_body, fetch_one=fetch_one, allow=allow, cite_fetch=cite_fetch
+        )
     except Exception:  # noqa: BLE001 - a traceback could hold the record or URL, so none is logged or sent
-        reply = problem(500, "the lint failed")
+        reply = problem(
+            500, "the lint failed" if url.partition("?")[0].rstrip("/").endswith("/lint") else "the operation failed"
+        )
     return replace(reply, headers={**reply.headers, **_EVERY_REPLY})
 
 
@@ -390,11 +439,13 @@ async def _route(  # noqa: C901, PLR0911, PLR0912 - one return per route and ref
     read_body: ReadBody,
     fetch_one: FetchOne,
     allow: Allow,
+    cite_fetch: Callable[[str], Awaitable[tuple[int, bytes]]] | None = None,
 ) -> Reply:
     parts = urlsplit(url)
     path = parts.path.removesuffix("/")
     reading = method in {"GET", "HEAD"}
-    if path not in {*_READ_ONLY, f"{BASE}/lint"}:
+    operation = path.removeprefix(f"{BASE}/")
+    if path not in {*_READ_ONLY, f"{BASE}/lint"} and operation not in OPERATIONS:
         return problem(404, f"no such endpoint; see {BASE}/openapi.json")
     if method == "OPTIONS":
         return Reply(204, "", _PREFLIGHT)
@@ -402,14 +453,28 @@ async def _route(  # noqa: C901, PLR0911, PLR0912 - one return per route and ref
         if not reading:
             return problem(405, f"use GET for {path}", {"allow": "GET, HEAD, OPTIONS"})
         return _json_reply(_static_report(rules=path.endswith("/rules")), _STATIC, headers.get("if-none-match"))
+    if operation in OPERATIONS:
+        if method != "POST":
+            return problem(405, f"use POST for {path}", {"allow": "POST, OPTIONS"})
+        return await _operation(operation, headers, read_body, allow, cite_fetch)
     if not reading and method != "POST":
         return problem(405, "use GET with ?url= or POST the record", {"allow": "GET, HEAD, POST, OPTIONS"})
     if not await allow():
         return problem(429, "too many lint requests; try again in a minute", {"retry-after": "60"})
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    names = [name for key, name in query if key == "filename"]
+    if len(names) > 1 or (names and names[0] not in FORMAT_OF):
+        return problem(400, "give at most one supported metadata filename as ?filename=")
+    filename = names[0] if names else POST_NAME
     if method == "POST":
         content_type = headers.get("content-type", "")
-        if _media_type(content_type) not in _JSON_TYPES:
-            return problem(415, "send the record as application/json or application/ld+json")
+        if _media_type(content_type) not in (_METADATA_TYPES if names else _JSON_TYPES):
+            detail = (
+                "send the named file as JSON, plain text, TOML, YAML, or XML"
+                if names
+                else "send the record as application/json or application/ld+json"
+            )
+            return problem(415, detail)
         charset = _CHARSET.search(content_type)
         if charset and charset.group(1).lower() not in {"utf-8", "utf8"}:
             return problem(415, "send the record as UTF-8, with charset=utf-8 or no charset")
@@ -417,16 +482,53 @@ async def _route(  # noqa: C901, PLR0911, PLR0912 - one return per route and ref
         body = None if length.isdigit() and int(length) > MAX_BYTES else await read_body()
         if body is None:
             return problem(413, TOO_BIG)
-        return lint_reply(body, POST_NAME)
-    query = parse_qsl(parts.query, keep_blank_values=True)
-    if any(name != "url" for name, _ in query):
-        return problem(400, "give only ?url=, and URL-encode the record URL so its own & and = stay in it")
-    if len(query) != 1:
+        return lint_reply(body, filename, filename=filename if names else None)
+    if any(name not in {"url", "filename"} for name, _ in query):
+        return problem(
+            400, "give only ?url= and optional filename, and URL-encode the record URL so its own & and = stay in it"
+        )
+    targets = [target for name, target in query if name == "url"]
+    if len(targets) != 1:
         return problem(400, "give one record URL as ?url=https://...")
-    target = query[0][1]
+    target = targets[0]
     if reason := check_url(target):
         return problem(400, reason)
-    record = await fetch_record(target, fetch_one)
+    record = await fetch_record(target, fetch_one, named=bool(names))
     if isinstance(record, Reply):
         return record
-    return lint_reply(record, target, if_none_match=headers.get("if-none-match"))
+    return lint_reply(record, target, filename=filename if names else None, if_none_match=headers.get("if-none-match"))
+
+
+async def _operation(  # noqa: PLR0911 - one response per failure
+    operation: str,
+    headers: Mapping[str, str],
+    read_body: ReadBody,
+    allow: Allow,
+    cite_fetch: Callable[[str], Awaitable[tuple[int, bytes]]] | None,
+) -> Reply:
+    if not await allow():
+        return problem(429, "too many requests; try again in a minute", {"retry-after": "60"})
+    content_type = headers.get("content-type", "")
+    charset = _CHARSET.search(content_type)
+    if _media_type(content_type) != "application/json" or (
+        charset and charset.group(1).lower() not in {"utf-8", "utf8"}
+    ):
+        return problem(415, "send a UTF-8 application/json body")
+    maximum = REQUEST_BYTES[operation]
+    length = headers.get("content-length", "")
+    body = None if length.isdigit() and int(length) > maximum else await read_body()
+    if body is None or len(body) > maximum:
+        return problem(413, f"the request is larger than {maximum:,} bytes")
+    try:
+        payload = json.loads(body.decode("utf-8"))
+    except (UnicodeError, ValueError, RecursionError):
+        return problem(400, "send a JSON object")
+    if not isinstance(payload, dict):
+        return problem(400, "send a JSON object")
+    try:
+        result = await run(operation, payload, fetch_one=cite_fetch)
+    except CheckError as error:
+        return problem(400, str(error))
+    except (UnicodeError, RecursionError):
+        return problem(400, "the request contains invalid Unicode or nested data")
+    return _json_reply(json.dumps(result), "no-store", None)

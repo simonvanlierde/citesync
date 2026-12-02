@@ -1,0 +1,133 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+
+const file = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
+const cff = "cff-version: 1.2.0\nmessage: Cite this.\ntitle: Lens Toolkit\nversion: 1.0.0\n";
+const codemeta = '{"@context":"https://w3id.org/codemeta/3.0","name":"Old Toolkit","version":"0.9.0"}\n';
+const identifier = "10.12345/Example";
+const hash = (data) => createHash("sha256").update(data).digest("hex");
+const response = Buffer.from(
+  JSON.stringify({ message: { DOI: identifier, title: ["Lens calibration"], type: "journal-article" } }),
+);
+const capture = {
+  manifest: {
+    schema_version: 1,
+    mapping_sha256: hash(readFileSync(new URL("../src/citesync/mapping-local.json", import.meta.url))),
+    responses: [
+      {
+        provider: "crossref",
+        url: "https://api.crossref.org/works/10.12345%2FExample",
+        status: 200,
+        retrieved_at: "2026-01-01T00:00:00+00:00",
+        sha256: hash(response),
+        file: "response-1.bin",
+      },
+    ],
+  },
+  files: { "response-1.bin": response.toString("base64") },
+};
+
+function workflow(page, name) {
+  const section = page.locator(`#${name}-workflow`);
+  return { section, preview: section.getByLabel("Output preview"), output: section.getByLabel("Output file") };
+}
+
+test("local batch validation, repository patch, replay, and rules do not call the API", async ({ page }) => {
+  const calls = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/v1/")) calls.push(request.url());
+  });
+  await page.goto("/");
+  const validate = workflow(page, "validate");
+  await validate.section.locator("summary").first().click();
+  await validate.section
+    .getByLabel("Metadata files")
+    .setInputFiles([file("CITATION.cff", cff), file("codemeta.json", codemeta)]);
+  await validate.section.getByLabel("Report format").selectOption("jsonl");
+  await validate.section.getByRole("button", { name: "Validate local files" }).click();
+  await expect(validate.preview).toContainText('"file": "CITATION.cff"', { timeout: 90000 });
+  await expect(validate.preview).toContainText('"file": "codemeta.json"');
+
+  const repository = workflow(page, "repository");
+  await repository.section.locator("summary").first().click();
+  await repository.section.getByLabel("Operation").selectOption("config");
+  await repository.section.getByRole("button", { name: "Run repository operation" }).click();
+  await repository.output.selectOption("repository-report.json");
+  await expect(repository.preview).toContainText('"origin": "defaults"');
+  await repository.section
+    .getByLabel("Add repository files")
+    .setInputFiles([
+      file("CITATION.cff", cff),
+      file("citesync.toml", 'files = ["nested/codemeta.json"]\n'),
+      file("unused.txt", "unused"),
+    ]);
+  await repository.section.getByLabel("Add repository files").setInputFiles(file("codemeta.json", codemeta));
+  await repository.section.getByRole("button", { name: "Remove unused.txt" }).click();
+  await expect(repository.section.getByLabel("Path for unused.txt")).toHaveCount(0);
+  await repository.section.getByLabel("Path for codemeta.json").fill("nested/codemeta.json");
+  await repository.section.getByLabel("Operation").selectOption("write");
+  await repository.section.getByRole("button", { name: "Run repository operation" }).click();
+  await repository.output.selectOption("citesync.patch");
+  await expect(repository.preview).toContainText("+++ b/nested/codemeta.json");
+  await expect(repository.preview).toContainText("Lens Toolkit");
+  const download = page.waitForEvent("download");
+  await repository.section.getByRole("button", { name: "Download output" }).click();
+  expect((await download).suggestedFilename()).toBe("citesync.patch");
+
+  const cite = workflow(page, "cite");
+  await cite.section.locator("summary").first().click();
+  await cite.section.getByLabel("Public identifier").fill(identifier);
+  await cite.section
+    .getByLabel("Replay a capture")
+    .setInputFiles(file("citation-report.json", JSON.stringify({ citation: { format: "bibtex" }, capture })));
+  await expect(cite.section.getByLabel("Include source responses")).toBeDisabled();
+  await cite.section.getByRole("button", { name: "Get citation" }).click();
+  await expect(cite.preview).toContainText("Lens calibration");
+
+  const rules = workflow(page, "rules");
+  await rules.section.locator("summary").first().click();
+  await rules.section.getByLabel("Rule ID").fill("name-mismatch");
+  await rules.section.getByRole("button", { name: "Explain rule" }).click();
+  await expect(rules.preview).toContainText('"rule": "name-mismatch"');
+  expect(calls).toEqual([]);
+  await page.setViewportSize({ width: 320, height: 900 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
+});
+
+test("only explicit public inputs go to the corresponding API endpoints", async ({ page }) => {
+  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.route("**/api/v1/lint?*", (route) => {
+    const request = route.request();
+    expect(request.method()).toBe("GET");
+    expect(Object.fromEntries(new URL(request.url()).searchParams)).toEqual({
+      url: "https://example.org/citation",
+      filename: "CITATION.cff",
+    });
+    return route.fulfill({ json: { summary: { errors: 0, warnings: 0 }, findings: [] } });
+  });
+  await page.route("**/api/v1/cite", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ identifier, format: "bibtex", preferred: false, capture: true });
+    return route.fulfill({ json: { citation: { format: "bibtex", text: "Lens calibration" }, capture } });
+  });
+  await page.goto("/");
+  const validate = workflow(page, "validate");
+  await validate.section.locator("summary").first().click();
+  await validate.section.getByLabel("Public HTTPS URL").fill("http://example.org/citation");
+  await validate.section.getByRole("button", { name: "Fetch and validate" }).click();
+  await expect(validate.section.getByRole("status")).toContainText("Use a public HTTPS URL");
+  await validate.section.getByLabel("Public HTTPS URL").fill("https://example.org/citation");
+  await validate.section.getByLabel("Filename override").fill("CITATION.cff");
+  await validate.section.getByRole("button", { name: "Fetch and validate" }).click();
+  await expect(validate.section.getByRole("status")).toContainText("0 errors, 0 warnings");
+  const cite = workflow(page, "cite");
+  await cite.section.locator("summary").first().click();
+  await cite.section.getByLabel("Public identifier").fill(identifier);
+  await cite.section.getByLabel("Include source responses").check();
+  await cite.section.getByRole("button", { name: "Get citation" }).click();
+  await expect(cite.preview).toHaveText("Lens calibration");
+  await cite.output.selectOption("citation-capture.json");
+  await expect(cite.preview).toContainText("response-1.bin");
+});

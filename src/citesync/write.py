@@ -209,6 +209,10 @@ def _check_destinations(root: Path, source: str, texts: dict[str, str], selected
         if other != rel and texts[other] != text:
             msg = f"{rel!r} and {other!r} resolve to the same file with different edits"
             raise CheckError(msg)
+    for path, rel in destinations.items():
+        if parent := next((destinations[p] for p in path.parents if p in destinations), None):
+            msg = f"{parent!r} and {rel!r} require the same path to be a file and a directory"
+            raise CheckError(msg)
 
 
 def init(

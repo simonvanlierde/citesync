@@ -934,3 +934,48 @@ footer a {
   bottom: 0;
   margin: 0;
 }
+
+.workflow-form {
+  display: grid;
+  gap: 8px;
+  max-width: 46rem;
+  margin-block: 16px;
+}
+.workflow-form input:not([type="checkbox"]),
+.workflow-form select {
+  width: 100%;
+  min-width: 0;
+}
+.workflow-form textarea {
+  height: auto;
+}
+.workflow-form button {
+  justify-self: start;
+}
+.workflow-form .workflow-check {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.workflow-form .workflow-check input {
+  min-height: auto;
+}
+.workflow-form label {
+  margin: 0;
+}
+.repository-path {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-block-end: 8px;
+}
+.repository-path label {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+.workflow-result pre {
+  background: var(--wash);
+}
+.workflow-result [role="status"] {
+  overflow-wrap: anywhere;
+}

@@ -199,6 +199,20 @@ def test_unusable_upstreams_are_problems(hops: list, status: int, detail: str) -
     assert detail in _problem(reply)["detail"]
 
 
+def test_named_lint_reads_supported_non_json_content() -> None:
+    assert not wants_body(200, "application/xml")
+    assert wants_body(200, "application/xml", named=True)
+    assert not wants_body(200, "text/html", named=True)
+    reply = _call(
+        "POST",
+        f"{BASE}/lint?filename=pom.xml",
+        headers={"content-type": "application/xml"},
+        body=b"<project><name>Lensgrind</name></project>",
+    )
+    assert reply.status == 200
+    assert not json.loads(reply.body)["findings"]
+
+
 @pytest.mark.parametrize("query", ["", "?url=", f"?url={GOOD}&url={GOOD}", "?url=http://example.org/"])
 def test_get_needs_one_https_url(query: str) -> None:
     assert _call("GET", f"{BASE}/lint{query}").status == 400
@@ -338,13 +352,28 @@ def test_rules_is_the_cli_rules_report() -> None:
 def test_openapi_inlines_the_report_schema(path: str) -> None:
     doc = json.loads(_call("GET", f"{BASE}{path}").body)
     assert doc["openapi"].startswith("3.1")
-    assert set(doc["paths"]) == {"/lint", "/rules", "/", "/openapi.json"}
+    assert set(doc["paths"]) == {
+        "/lint",
+        "/rules",
+        "/",
+        "/openapi.json",
+        "/generate",
+        "/validate",
+        "/check",
+        "/write",
+        "/init",
+        "/config",
+        "/export",
+        "/cite",
+        "/lookup",
+        "/explain",
+    }
     schemas = doc["components"]["schemas"]
     assert "findings" in schemas["Output"]["properties"]
     assert schemas["Output"]["properties"]["findings"]["items"] == {"$ref": "#/components/schemas/Output/$defs/finding"}
     lint = doc["paths"]["/lint"]
     assert set(lint["get"]["responses"]) == {"200", "304", "400", "429", "500", "502", "504"}
-    assert set(lint["post"]["responses"]) == {"200", "413", "415", "429", "500"}
+    assert set(lint["post"]["responses"]) == {"200", "400", "413", "415", "429", "500"}
     assert lint["post"]["requestBody"]["content"]["application/json"]["schema"] == {}
     assert "Retry-After" in lint["get"]["responses"]["429"]["headers"]
     rules = doc["paths"]["/rules"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]

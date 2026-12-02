@@ -646,6 +646,7 @@ test("the file lists are grouped, sorted and searchable, and checked names stay 
     "Python",
     "R",
     "Rust",
+    "Other metadata",
   ]);
   await search.fill("python");
   await expect(page.locator('#source-format-list [role="option"]:visible')).toHaveText([

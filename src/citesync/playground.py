@@ -41,8 +41,36 @@ def generate(payload: dict[str, Any]) -> dict[str, Any]:
     ``edit=True`` returns form values retaining CodeMeta metadata. ``draft=True``
     serializes partial details without generating exports. Errors propagate as ``CheckError``.
     """
+    _validate_request(payload)
     with tempfile.TemporaryDirectory(prefix="citesync-preview-") as directory:
         return _generate(Path(directory), payload)
+
+
+def _people_input(value: object, *, form: bool = False) -> bool:
+    return isinstance(value, list) and all(
+        isinstance(person, dict)
+        and all(isinstance(person.get(field, ""), str) for field in ("given", "family"))
+        and (
+            not form
+            or (isinstance(person.get("metadata", {}), dict) and isinstance(person.get("organization", False), bool))
+        )
+        for person in value
+    )
+
+
+def _validate_request(payload: dict[str, Any]) -> None:
+    details = payload.get("details", {})
+    if (
+        not isinstance(payload.get("filename", ""), str)
+        or any(not isinstance(payload.get(option, False), bool) for option in ("archive", "draft", "edit"))
+        or not _people_input(payload.get("names", []))
+        or not isinstance(details, dict)
+        or not isinstance(details.get("document", {}), dict)
+        or any(not isinstance(details.get(field, ""), str) for field, _ in _FORM_FIELDS)
+        or not _people_input(details.get("authors", []), form=True)
+    ):
+        msg = "give a filename and text or project details, with optional author corrections"
+        raise CheckError(msg)
 
 
 def _generate(root: Path, payload: dict[str, Any]) -> dict[str, Any]:  # noqa: C901 - input, review and output paths
@@ -115,7 +143,7 @@ def _archive(files: dict[str, str]) -> str:
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
         for name, content in files.items():
-            bundle.writestr(name, content)
+            bundle.writestr(zipfile.ZipInfo(name), content, compress_type=zipfile.ZIP_DEFLATED)
     return base64.b64encode(archive.getvalue()).decode("ascii")
 
 

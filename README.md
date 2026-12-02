@@ -12,7 +12,8 @@ Generate a `CITATION.cff` from package metadata, then check that it agrees with
 `codemeta.json`, `.zenodo.json` and your package manifests. Use the CLI or pre-commit
 hook to catch differences before a release. The
 [browser playground](https://simonvanlierde.com/citesync/) generates citation files
-without a local Python installation.
+without a local Python installation. The same operations are also available through
+the [HTTP API](api/README.md).
 
 citesync is experimental. The CLI and configuration can change without notice.
 The Python modules are internal.
@@ -37,8 +38,9 @@ to check metadata files on their own, without a source file.
 ## Browser playground
 
 [Open the playground](https://simonvanlierde.com/citesync/) to paste a metadata file or
-enter project details. Your input stays in the browser. The converter needs a network
-connection to load. See the [playground guide](playground/README.md).
+enter project details. You can also validate files, preview repository changes and look
+up citations. Local files stay in the browser. Looking up a public URL or citation
+identifier calls the API. See [what runs where](docs/parity.md).
 
 ## Pre-commit hook
 

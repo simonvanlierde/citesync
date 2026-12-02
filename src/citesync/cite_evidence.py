@@ -2,7 +2,7 @@
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from citesync.errors import CheckError
@@ -18,9 +18,9 @@ def work_id(value: str) -> str | None:
     return bare if _WORK_ID.fullmatch(bare) else None
 
 
-def openalex_work(work: str, request: Callable[[str], bytes]) -> dict[str, object]:
+async def openalex_work(work: str, request: Callable[[str], Awaitable[bytes]]) -> dict[str, object]:
     """Read an explicitly selected OpenAlex work and verify its identity."""
-    record = _response(request, f"{_API}/{work}")
+    record = await _response(request, f"{_API}/{work}")
     identity = _nullable_text(record, "id", "work")
     if identity is None or work_id(identity) != work:
         msg = f"OpenAlex returned another work or no ID for {work}"
@@ -28,12 +28,12 @@ def openalex_work(work: str, request: Callable[[str], bytes]) -> dict[str, objec
     return record
 
 
-def openalex_evidence(work: str, request: Callable[[str], bytes]) -> dict[str, object]:
+async def openalex_evidence(work: str, request: Callable[[str], Awaitable[bytes]]) -> dict[str, object]:
     """Read a work and its reference list, keeping claims scoped to their provider and work."""
     if (canonical := work_id(work)) is None:
         msg = "expected an OpenAlex work ID such as W1234 or https://openalex.org/W1234"
         raise CheckError(msg)
-    record = openalex_work(canonical, request)
+    record = await openalex_work(canonical, request)
     doi = _nullable_text(record, "doi", "work")
     location = record.get("primary_location")
     landing_page = (
@@ -42,7 +42,8 @@ def openalex_evidence(work: str, request: Callable[[str], bytes]) -> dict[str, o
         else None
     )
     authorships = [_authorship(item) for item in _array(record.get("authorships"), "authorships")]
-    references = _array(_response(request, f"{_API}/{canonical}/references").get("references"), "references")
+    replies = await _response(request, f"{_API}/{canonical}/references")
+    references = _array(replies.get("references"), "references")
     return {
         "provider": "openalex",
         "work_id": canonical,
@@ -81,8 +82,8 @@ def _reference(item: object) -> dict[str, str | None]:
     return {key: _nullable_text(reference, key, "references") for key in ("raw_reference_string", "raw_doi", "work_id")}
 
 
-def _response(request: Callable[[str], bytes], url: str) -> dict[str, object]:
-    content = request(url)
+async def _response(request: Callable[[str], Awaitable[bytes]], url: str) -> dict[str, object]:
+    content = await request(url)
     try:
         parsed = json.loads(content)
     except (ValueError, RecursionError) as error:

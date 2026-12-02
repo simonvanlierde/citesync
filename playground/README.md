@@ -1,7 +1,7 @@
-# Generate citation files in the browser
+# Work with citation metadata in the browser
 
-[Open the playground](https://simonvanlierde.com/citesync/) to generate citation files without installing Python.
-Your input stays in the browser and isn't saved between visits. You need a network connection to load the converter.
+[Open the playground](https://simonvanlierde.com/citesync/) to generate, validate and sync citation metadata without installing Python.
+Local files stay in the browser and aren't saved between visits. You need a network connection to load the converter.
 
 ## Paste a file or enter project details
 
@@ -10,7 +10,7 @@ If the playground detects the wrong format, select the input filename yourself.
 Choose **Try an example** to see a generated citation, or **Enter details** to start without a file.
 
 The playground reads [citation files](../docs/formats.md) and package metadata from Python,
-Rust, JavaScript, R, Julia, PHP and Java. It doesn't execute package code, fetch repository links
+Rust, JavaScript, R, Julia, PHP, Java, Typst and Quarto. It doesn't execute package code, follow repository links
 or use settings embedded in your input file.
 
 ## Review author names
@@ -33,21 +33,38 @@ templates, so add your build settings and dependencies before use.
 `.zenodo.json` without the leading dot, rename it or use the ZIP.
 If copying is unavailable, download the file instead.
 
-## Look up a field
+## Validate one file or a batch
+
+Open **Validate metadata** and select files or paste a document. Give the pasted document its correct filename so CiteSync can select its format.
+Choose JSON, JSON Lines or SARIF and select **Validate local files**.
+To check a document already online, enter a public HTTPS URL and select **Fetch and validate**. This sends the URL to the CiteSync API.
+
+## Check or update a repository
+
+Open **Check or update a repository** and add files, including your CiteSync config if you use one.
+You can add files from multiple folders. Edit each path relative to the repository root.
+Check consistency, preview updates, create a `CITATION.cff`, export a citation, or inspect the effective config.
+Add tag names for release-version checks. Download replacement files or a patch after previewing updates.
+Nothing writes back to the checkout. Use the [CLI or pre-commit hook](../docs/getting-started.md) to check the whole checkout or apply changes in place.
+
+## Cite an identifier
+
+Open **Cite a public identifier** to look up a DOI, arXiv ID, OpenAlex work ID or public GitHub URL. The CiteSync API contacts the providers.
+Select **Include source responses** to download a capture. To repeat a lookup without contacting a provider, choose the saved capture or a report from `citesync cite --json --capture` and enter the same identifier.
+
+## Browse rules and fields
+
+Open **Browse rules** to list all rules, or enter an ID to see what the rule checks and how to fix the finding.
 
 Open **Field lookup** to search for a CodeMeta term or field path across six formats.
 The lookup uses the pinned field mapping and works even when the converter hasn't loaded.
 See [supported files](../docs/formats.md) for what citesync can write.
 
-## Use citesync in a repository
-
-The playground reads one file at a time. Use the [CLI or pre-commit hook](../docs/getting-started.md)
-to check files against each other or update them as the repository changes.
-
 ## Run locally
 
 From a development checkout, run `just playground` and open <http://127.0.0.1:8468>.
 The build downloads locked Python wheels. It serves the browser tool and documentation from `site/`.
+The local static server has no API, so run URL validation and online citation on the deployed playground.
 To build only the documentation, run `just docs`. Edit the original Markdown, not the staged copy in `_docs-source/`.
 
 ## Check

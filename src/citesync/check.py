@@ -214,12 +214,12 @@ _NOT_RELEASED = {
 }
 
 
-def check(root: Path, config: Config) -> tuple[list[Finding], int, list[str]]:
-    """Every finding for the repo at ``root``, sorted, the number of files checked, and the unused ignore entries."""
+def check(root: Path, config: Config, *, tags: list[str] | None = None) -> tuple[list[Finding], int, list[str]]:
+    """Sorted findings, file count and unused ignores. Read local Git tags if ``tags`` is not supplied."""
     mapping = load_mapping()
     docs, read = read_docs(root, config, mapping)
     required, additional = required_findings(root, docs, config, mapping)
-    extra = [*read, *required, *version_behind_tag(docs[0], git_tags(root))]
+    extra = [*read, *required, *version_behind_tag(docs[0], git_tags(root) if tags is None else tags)]
     ds_path = dataset_codemeta_path(root, config)
     if config.exports:
         from citesync.export import stale  # noqa: PLC0415

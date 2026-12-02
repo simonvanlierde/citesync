@@ -1,5 +1,7 @@
 const runtimeURL = "https://cdn.jsdelivr.net/pyodide/v314.0.7/full/";
 let engine;
+// Run one request at a time because the calls share Python globals.
+let requests = Promise.resolve();
 function load() {
   if (!engine) {
     engine = (async () => {
@@ -36,7 +38,7 @@ for name in json.loads(wheel_names_json):
     with zipfile.ZipFile('/tmp/' + name) as wheel:
         wheel.extractall(site)
 sys.path.insert(0, str(site))
-from citesync.playground import generate
+from citesync.surface import run
 `);
       self.postMessage({ type: "ready", version: manifest.version });
       return python;
@@ -44,7 +46,7 @@ from citesync.playground import generate
   }
   return engine;
 }
-self.onmessage = async ({ data }) => {
+async function respond(data) {
   let python;
   try {
     python = await load();
@@ -60,9 +62,10 @@ self.onmessage = async ({ data }) => {
   if (data.type === "warmup") return;
   try {
     python.globals.set("request_json", JSON.stringify(data.payload));
-    const response = python.runPython(`
+    python.globals.set("operation", data.operation ?? "generate");
+    const response = await python.runPythonAsync(`
 try:
-    response_json = json.dumps({'result': generate(json.loads(request_json))}, ensure_ascii=False)
+    response_json = json.dumps({'result': await run(operation, json.loads(request_json))}, ensure_ascii=False)
 except Exception as error:
     response_json = json.dumps({'error': str(error)}, ensure_ascii=False)
 response_json
@@ -76,4 +79,7 @@ response_json
       type: "input-error",
     });
   }
+}
+self.onmessage = ({ data }) => {
+  requests = requests.then(() => respond(data));
 };

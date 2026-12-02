@@ -1,6 +1,7 @@
 import { detectFormats } from "./detect.mjs";
 import { fieldLookup } from "./lookup.mjs";
 import { byName, picker } from "./picker.mjs";
+import { installWorkflows } from "./workflows.mjs";
 
 fieldLookup();
 
@@ -47,6 +48,11 @@ const filenames = [
   "DESCRIPTION",
   "Project.toml",
   "JuliaProject.toml",
+  "typst.toml",
+  "_extension.yml",
+  "_extension.yaml",
+  "ro-crate-metadata.json",
+  "croissant.json",
 ];
 const outputLabels = {
   "CITATION.cff": "CITATION.cff — GitHub citation",
@@ -310,7 +316,7 @@ function failedLoad() {
   progress(false);
   for (const transfer of transfers.values()) {
     clearTimeout(transfer.timer);
-    transfer.reject(new Error("The converter could not load. Your drafts are still here. Retry to switch views."));
+    transfer.reject(new Error("The converter could not load. Your input is still here. Try again."));
   }
   transfers.clear();
   clearTimeout(timeout);
@@ -539,7 +545,7 @@ function fillForm(details) {
   for (const author of details.authors) authorRow(author);
   if (!details.authors.length) authorRow();
 }
-function transferRequest(payload) {
+function transferRequest(payload, operation = "generate") {
   if (blocked)
     return Promise.reject(new Error("The converter is unavailable. Your draft is kept; retry to switch views."));
   if (!worker) startWorker();
@@ -547,12 +553,19 @@ function transferRequest(payload) {
     const id = ++sequence;
     const timer = setTimeout(() => {
       transfers.delete(id);
-      reject(new Error("Switching views timed out. Your draft is kept. Try again."));
+      reject(new Error("The converter timed out. Your input is still here. Try again."));
     }, 90000);
     transfers.set(id, { resolve, reject, timer });
-    worker.postMessage({ id, payload });
+    worker.postMessage({ id, operation, payload });
   });
 }
+installWorkflows((operation, payload) => {
+  if (blocked) {
+    blocked = false;
+    $("#retry").hidden = true;
+  }
+  return transferRequest(payload, operation);
+}, download);
 function showMode(entry, resetNames = true) {
   mode = entry;
   for (const other of ["file", "form"]) {
