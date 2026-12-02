@@ -1,6 +1,20 @@
 # Architecture
 
+Last reviewed: 2026-12-02
+
 ## How data moves
+
+```mermaid
+flowchart LR
+    files["Metadata files and manifests"] --> formats["formats<br>(mapping, codecs)"]
+    formats -- "records keyed by CodeMeta terms" --> check & write & export & lint
+    config["config: source and settings"] --> check & write & export
+    check -- findings --> cli["cli: text, JSON, SARIF"]
+    lint -- findings --> cli
+    write -- "jsonsplice, YAML and TOML edits" --> files
+    cite["cite: Crossref, OpenAlex, DataCite"] -- record --> export
+    export --> citations["BibTeX, CSL-JSON, APA, RIS and more"]
+```
 
 `check`, `write`, `export` and `lint` share format readers. The readers parse files as
 data and return records keyed by CodeMeta terms. The pinned codemeta-drift mapping

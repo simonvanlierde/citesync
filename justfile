@@ -128,7 +128,7 @@ fmt:
 # The checks workflow skips the hooks in its SKIP list, which the stack workflows run
 # instead. Here they all run, so this can fail where the checks workflow passes.
 
-# Run every git hook over the whole repo, not just staged files.
+# Run every git hook over the whole repo, not just staged files. The fixers rewrite files in place.
 hooks:
     prek run -a
 
