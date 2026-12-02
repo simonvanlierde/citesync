@@ -98,6 +98,7 @@ def test_repo_decode_strips_npm_spelling() -> None:
         ("ssh://git@host:2222/o/r", "host"),
         ("ssh://git@host:22/o/r.git", "host"),
         ("ssh://git@host/o/r", "host"),
+        ("ssh://git@host:/o/r", "host"),
         ("git@host:o/r.git", "host"),
         ("ssh://git@[2001:db8::1]:2222/o/r.git", "[2001:db8::1]"),
         ("git@[2001:db8::1]:o/r.git", "[2001:db8::1]"),
@@ -105,6 +106,11 @@ def test_repo_decode_strips_npm_spelling() -> None:
 )
 def test_repo_decode_drops_an_ssh_port(raw: str, host: str) -> None:
     assert codecs.repo_decode(raw) == f"https://{host}/o/r"
+
+
+def test_ssh_url_with_port_but_no_path_does_not_invent_a_repo() -> None:
+    raw = "ssh://git@host:2222"
+    assert codecs.repo_decode(raw) == raw
 
 
 def test_scp_path_that_begins_with_a_number_is_not_a_port() -> None:

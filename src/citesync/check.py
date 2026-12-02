@@ -139,7 +139,7 @@ def software_docs(docs: list[Doc], dataset_path: str | None) -> list[Doc]:
 
 
 def missing(root: Path, config: Config) -> list[str]:
-    """The citation files the ``files`` setting lists that don't exist."""
+    """Configured citation and dataset CodeMeta files that do not exist."""
     files = [p for p in config.files or () if not (root / p).is_file()]
     if (
         config.dataset_codemeta
@@ -166,7 +166,13 @@ def read_docs(
     and a manifest left out a ``manifest-skipped`` one.
     For CFF generation, an implicit manifest source can yield to a released one.
     """
-    docs, unreadable = [], [Finding(p, None, "file-missing", "listed under files") for p in missing(root, config)]
+    docs = []
+    unreadable = [
+        Finding(
+            p, None, "file-missing", "set by dataset-codemeta" if p == config.dataset_codemeta else "listed under files"
+        )
+        for p in missing(root, config)
+    ]
     ds = dataset_codemeta_path(root, config)
     for path in discover(root, config):
         fmt_override = "codemeta" if path == ds else None
@@ -425,7 +431,11 @@ def compare(term: str, ref: Doc, doc: Doc, *, orcid_only: bool = False, kw_key: 
         equal = a == b or _KEY[term](a) == _KEY[term](b)  # equal text needs no parsing (packaging costs 2.5 ms)
     elif term in PEOPLE:
         equal = _same_people(ref, doc, term, names=not orcid_only)
-        a, b = _show_people(a), _show_people(b)
+        if not equal:
+            shown_a, shown_b = _show_people(a), _show_people(b)
+            if shown_a == shown_b:
+                shown_a, shown_b = _show_people(a, parts=True), _show_people(b, parts=True)
+            a, b = shown_a, shown_b
     elif term == "keywords":
         kw_key = cargo_keyword_key(kw_key, ref, doc)
         return _keywords_differ(ref, doc, kw_key) if both_citation else _keywords_subset(ref, doc, kw_key)
@@ -531,14 +541,22 @@ def _same_people(ref: Doc, doc: Doc, term: str, *, names: bool) -> bool:
     return True
 
 
-def _show_people(people: tuple[Person, ...]) -> str:
-    """Each name, with its given name when that is not where the name starts ("Hua Luogeng", given "Luogeng")."""
-    return "; ".join(
-        f"{p.name or '?'}"
-        + (f" (given name {p.given})" if p.given and not (p.name or "").startswith(p.given) else "")
-        + (f" ({p.orcid})" if p.orcid else "")
-        for p in people
-    )
+def _show_people(people: tuple[Person, ...], *, parts: bool = False) -> str:
+    """Each display name, with any parts needed to explain a mismatch."""
+    shown = []
+    for p in people:
+        name = p.name or "?"
+        detail = []
+        if p.given and (parts or not (codecs.name_key(name) + " ").startswith(codecs.name_key(p.given) + " ")):
+            detail.append(f"given name {p.given}")
+        if parts and p.family:
+            detail.append(f"family name {p.family}")
+        if detail:
+            name += " (" + ", ".join(detail) + ")"
+        if p.orcid:
+            name += f" ({p.orcid})"
+        shown.append(name)
+    return "; ".join(shown)
 
 
 def _show(value: object) -> str:

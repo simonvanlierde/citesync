@@ -42,6 +42,11 @@ def test_write_and_check_dataset_codemeta_with_separate_licence(tmp_path: Path) 
         ("dataset.codemeta.json", "file-missing"),
     }
 
+    assert {f.file: f.message for f in before if f.rule == "file-missing"} == {
+        "codemeta.json": "listed under files",
+        "dataset.codemeta.json": "set by dataset-codemeta",
+    }
+
     write(tmp_path, cfg)
     after, _, _ = check(tmp_path, cfg)
     assert [f for f in after if f.severity == "error"] == []

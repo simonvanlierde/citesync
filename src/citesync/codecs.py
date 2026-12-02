@@ -28,9 +28,7 @@ _SWHID = re.compile(r"^swh:1:(?:cnt|dir|rev|rel|snp):[0-9a-fA-F]{40}(?:;[^;\s]+)
 _NPM_HOSTS = {"github": "github.com", "gitlab": "gitlab.com", "bitbucket": "bitbucket.org"}
 _NPM_SHORTHAND = re.compile(r"^(?P<host>github|gitlab|bitbucket):(?P<path>[\w.-]+/[\w.-]+)$")
 _SSH_HOST = r"(?:\[[^/\[\]]+\]|[^:/\[\]]+)"
-_SSH = re.compile(
-    rf"^(?:ssh://git@(?P<host>{_SSH_HOST})(?::[0-9]+/|[:/])|git@(?P<scp_host>{_SSH_HOST})[:/])(?P<path>.+)$"
-)
+_SSH = re.compile(rf"^(?:ssh://git@(?P<host>{_SSH_HOST})(?::[0-9]*)?/|git@(?P<scp_host>{_SSH_HOST})[:/])(?P<path>.+)$")
 # What follows the repository on a forge's web pages: a branch, tag, file or GitLab's /-/ pages.
 _OWNER_REPO_TAIL = r"^(/[^/]+/[^/]+)/{}(?:/.*)?$"
 _REF_TAIL = {
