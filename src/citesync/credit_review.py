@@ -1,17 +1,14 @@
 """Check citation files against an approved release credit record without changing them."""
 
 import json
-import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
+from citesync import codecs
 from citesync.check import Finding
-from citesync.codecs import orcid_decode, version_key
-from citesync.errors import CheckError
-from citesync.formats import CITATION_FILES, Doc, Person, same_name
-
-_ORCID = re.compile(r"[0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{3}[0-9X]")
+from citesync.errors import CheckError, UnreadableError
+from citesync.formats import CITATION_FILES, Doc, Person, codemeta_orcid, read_text, same_name
 
 
 @dataclass(frozen=True)
@@ -41,12 +38,27 @@ def _people(value: object, field: str) -> tuple[Person, ...]:
             msg = f"{where} must contain a name and optional ORCID"
             raise ValueError(msg)
         name = _text(item.get("name"), f"{where}.name")
-        orcid = orcid_decode(item.get("orcid"))
-        if "orcid" in item and (orcid is None or not _ORCID.fullmatch(orcid)):
+        orcid = codemeta_orcid(item.get("orcid"))
+        if "orcid" in item and orcid is None:
             msg = f"{where}.orcid must be a bare ORCID or its URL"
             raise ValueError(msg)
         people.append(Person(name, orcid=orcid))
     return tuple(people)
+
+
+def _with_comma_parts(person: Person) -> Person:
+    if (
+        person.name
+        and not person.organization
+        and not (person.given and person.family)
+        and (parts := codecs.comma_name(person.name))
+    ):
+        return replace(person, given=parts[0], family=parts[1], name=codecs.display_name(*parts))
+    return person
+
+
+def _credit_name_matches(actual: Person, approved: Person) -> bool:
+    return same_name(actual, approved) or same_name(_with_comma_parts(actual), _with_comma_parts(approved))
 
 
 def _matches(person: Person, people: tuple[Person, ...]) -> list[int]:
@@ -55,20 +67,21 @@ def _matches(person: Person, people: tuple[Person, ...]) -> list[int]:
         if by_id:
             return by_id
     return [
-        i for i, expected in enumerate(people) if not (person.orcid and expected.orcid) and same_name(person, expected)
+        i
+        for i, expected in enumerate(people)
+        if not (person.orcid and expected.orcid) and _credit_name_matches(person, expected)
     ]
 
 
 def _parse(raw: object) -> Review:
     if (
         not isinstance(raw, dict)
-        or set(raw) != {"schema_version", "release", "version", "authors", "acknowledged"}
+        or set(raw) != {"schema_version", "version", "authors", "acknowledged"}
         or type(raw["schema_version"]) is not int
         or raw["schema_version"] != 1
     ):
-        msg = "expected schema_version 1 with release, version, authors and acknowledged"
+        msg = "expected schema_version 1 with version, authors and acknowledged"
         raise ValueError(msg)
-    _text(raw["release"], "release")
     version = _text(raw["version"], "version")
     authors = _people(raw["authors"], "authors")
     acknowledged = _people(raw["acknowledged"], "acknowledged")
@@ -82,11 +95,22 @@ def _parse(raw: object) -> Review:
     return Review(version, authors, acknowledged)
 
 
+def _unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            msg = f"duplicate key {key!r}"
+            raise ValueError(msg)
+        result[key] = value
+    return result
+
+
 def _read(path: Path) -> Review:
     try:
-        return _parse(json.loads(path.read_text(encoding="utf-8")))
-    except (OSError, TypeError, ValueError) as err:
-        msg = f"{path}: cannot read credit review: {err}"
+        return _parse(json.loads(read_text(path, str(path)), object_pairs_hook=_unique_keys))
+    except (UnreadableError, TypeError, ValueError, RecursionError) as err:
+        reason = err.message if isinstance(err, UnreadableError) else str(err)
+        msg = f"{path}: cannot read credit review: {reason}"
         raise CheckError(msg) from err
 
 
@@ -107,7 +131,8 @@ def _unmatched(matches: list[int], count: int, term: str) -> str | None:
 
 
 def _compare_people(doc: Doc, term: str, expected: tuple[Person, ...], other: tuple[Person, ...]) -> Iterable[Finding]:
-    errors, warnings, seen = [], [], []
+    errors = [f"entry {i} has no readable name or ORCID" for field, i in doc.unreadable_people if field == term]
+    warnings, seen = [], []
     people = expected + other
     for person in doc.record.get(term, ()):
         label = _label(person)
@@ -117,7 +142,7 @@ def _compare_people(doc: Doc, term: str, expected: tuple[Person, ...], other: tu
             continue
         index = matches[0]
         approved = expected[index]
-        if not same_name(person, approved):
+        if not _credit_name_matches(person, approved):
             errors.append(f"{label} and {_label(approved)} share an ORCID but have different names")
         if approved.orcid and not person.orcid:
             warnings.append(f"{label} is missing the approved ORCID")
@@ -150,7 +175,9 @@ def compare_credit_review(path: Path, docs: list[Doc], dataset_path: str | None)
         if not doc.readable:
             continue  # check already reports the parser error
         version = doc.record.get("version")
-        if version != review.version and (version is None or version_key(version) != version_key(review.version)):
+        if version != review.version and (
+            version is None or codecs.version_key(version) != codecs.version_key(review.version)
+        ):
             actual = repr(version) if version is not None else "missing"
             yield Finding(doc.path, "version", "credit-review-mismatch", f"{actual}, approved {review.version!r}")
         yield from _compare_people(doc, "author", review.authors, review.acknowledged)

@@ -21,7 +21,9 @@ Use [`citesync lint`](#lint-many-files) to check metadata files without comparin
 
 ## Check approved release credit
 
-Use a credit record that the project has already reviewed. The check does not decide authorship or write any changes from this record.
+Pass the approved credit snapshot for the release you are checking. The release workflow chooses
+that snapshot. citesync compares it with the files but does not verify who approved it, decide
+authorship or write any changes.
 
 ```sh
 citesync check --credit-review review.json --json
@@ -32,16 +34,17 @@ The path is relative to the working directory, even with `--root`. The JSON uses
 ```json
 {
   "schema_version": 1,
-  "release": "tidepool v1.2.3",
   "version": "1.2.3",
   "authors": [{"name": "Ada Example"}],
   "acknowledged": [{"name": "Kim Example"}]
 }
 ```
 
-Use a nonempty release label and version, and list authors in their approved order. Use an empty array if no contributors are acknowledged. A person can also have an `orcid` (bare or URL). Use each identity once across the two lists. An ORCID match still requires the name to agree.
+Use a nonempty version and list authors in their approved order. Use an empty array if no
+contributors are acknowledged. A person can also have an `orcid` (bare or URL). Use each identity
+once across the two lists. An ORCID match still requires the name to agree.
 
-The review checks the software `CITATION.cff`, `codemeta.json` and `.zenodo.json` selected by the normal check. It requires at least one of those files and does not check live Zenodo records. Version, author order and unexpected or misclassified people are errors. An absent approved ORCID or contributor is a warning if the format can hold it. CFF has no contributor list, so it reports that limitation as info, visible with `--verbose` or `--json`. The review compares people, not role labels or contributor types.
+The review checks the software `CITATION.cff`, `codemeta.json` and `.zenodo.json` selected by the normal check. It requires at least one of those files and does not check live Zenodo records. Version, author order, and unexpected, misclassified or unreadable credit entries are errors. An absent approved ORCID or contributor is a warning if the format can hold it. CFF has no contributor list, so it reports that limitation as info, visible with `--verbose` or `--json`. The review compares people, not role labels or contributor types.
 
 ## Which files it reads
 

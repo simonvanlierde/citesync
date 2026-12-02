@@ -180,7 +180,7 @@ class Doc:
         record: Term to normalised value; a term with no value is left out.
         slots: Terms and person sub-terms the format has a place for (a non-null mapping path).
         version: The detected format version (CFF and codemeta only).
-        is_dataset: Whether CodeMeta declares the JSON-LD Dataset type.
+        is_dataset: Whether the citation file declares a dataset.
         release: False for a manifest that isn't released: a pyproject.toml with no
             ``[build-system]``, a private package.json.
         readable: False for a file citesync couldn't read, whose record is empty.
@@ -190,6 +190,7 @@ class Doc:
         zenodo_gaps: For a CITATION.cff with no .zenodo.json beside it, (key, rule id) for each
             key Zenodo refuses or drops when it archives a release.
         roles: For codemeta.json, how many Role entries ``author`` and ``contributor`` hold; no other format has them.
+        unreadable_people: Citation credit entries with no readable name or ORCID, by term and list position.
     """
 
     path: str
@@ -205,6 +206,7 @@ class Doc:
     unusable: tuple[str, ...] = ()
     is_dataset: bool = False
     roles: int = 0
+    unreadable_people: tuple[tuple[str, int], ...] = ()
 
     @property
     def is_citation(self) -> bool:
@@ -266,10 +268,11 @@ def _read_doc(
     keep_empty_contributors: bool = False,
 ) -> Doc:
     data = load(file, rel, mapping=mapping)
-    is_dataset = fmt == "codemeta" and codemeta_is_dataset(data)
+    is_dataset = _citation_is_dataset(fmt, data)
     version = detect_version(fmt, data, rel)
     release = _is_release(fmt, data)
     record, file_rules, roles, unusable = {}, (), 0, []
+    unreadable_people = []
     gaps = (
         zenodo_gaps(data)
         if root is not None and fmt == CITATION_FILES["CITATION.cff"] and not file.with_name(".zenodo.json").is_file()
@@ -285,7 +288,7 @@ def _read_doc(
             path = mapping[fmt, term]
             if path is None:
                 continue
-            value = _read_term(fmt, term, data, path, mapping)
+            value = _read_term(fmt, term, data, path, mapping, unreadable_people=unreadable_people)
             if value is not None:
                 record[term] = value
             elif term in EXPORT_TERMS and locate(fmt, term, data, path):
@@ -311,7 +314,16 @@ def _read_doc(
         ),
         unusable=tuple(unusable),
         is_dataset=is_dataset,
+        unreadable_people=tuple(unreadable_people),
     )
+
+
+def _citation_is_dataset(fmt: str, data: dict[str, Any]) -> bool:
+    if fmt == "codemeta":
+        return codemeta_is_dataset(data)
+    if fmt == "cff-1.2.0":
+        return data.get("type") == "dataset"
+    return fmt == "zenodo" and data.get("upload_type") == "dataset"
 
 
 def codemeta_type_key(data: dict[str, Any]) -> str:
@@ -998,7 +1010,15 @@ def _find_workspace(root: Path, rel: str) -> dict[str, Any] | None:
     return None
 
 
-def _read_term(fmt: str, term: str, data: dict[str, Any], path: str, mapping: Mapping) -> Any:  # noqa: ANN401
+def _read_term(  # noqa: C901
+    fmt: str,
+    term: str,
+    data: dict[str, Any],
+    path: str,
+    mapping: Mapping,
+    *,
+    unreadable_people: list[tuple[str, int]] | None = None,
+) -> Any:  # noqa: ANN401
     if term in PEOPLE:
         # the first alternative with anyone in it, so each person's sub-terms come from that one too
         alternative, found = next(
@@ -1007,8 +1027,15 @@ def _read_term(fmt: str, term: str, data: dict[str, Any], path: str, mapping: Ma
         if fmt in ONE_AUTHOR and any(isinstance(el, list) for el in found):  # else it reads as no one, unchecked
             msg = f"{term} holds a list, but this file takes one {term}"
             raise TypeError(msg)
-        people = (person(fmt, el, path, mapping, term, alternative) for el in found)
-        return tuple(p for p in people if p) or None
+        people = []
+        for i, element in enumerate(found, 1):
+            if _is_codemeta_role(fmt, element):
+                continue
+            if parsed := person(fmt, element, path, mapping, term, alternative):
+                people.append(parsed)
+            elif unreadable_people is not None and fmt in CITATION_FILES.values():
+                unreadable_people.append((term, i))
+        return tuple(people) or None
     if (
         " + " in path and term in _DECODE
     ):  # parts read together: the first value its decoder takes, a DOI by its spelling
@@ -1039,6 +1066,10 @@ def _read_term(fmt: str, term: str, data: dict[str, Any], path: str, mapping: Ma
     if fmt == "composer" and term == "license" and isinstance(value, str):
         value = re.sub(r"\s+(and|or)\s+", lambda match: f" {match[1].upper()} ", value, flags=re.IGNORECASE)
     return value
+
+
+def _is_codemeta_role(fmt: str, element: object) -> bool:
+    return fmt == "codemeta" and isinstance(element, dict) and _ld(element, "type") == "Role"
 
 
 def _maven_literal(value: object) -> object:

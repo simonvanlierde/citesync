@@ -17,14 +17,14 @@ citesync.check.x_version_behind_tag__mutmut_5  with no version, Version(None) is
 citesync.formats.x__adapt_cargo__mutmut_23  a Cargo workspace is only passed on when it holds a workspace key, so the default is never used
 citesync.formats.x__adapt_cargo__mutmut_25  a Cargo workspace is only passed on when it holds a workspace key, so the default is never used
 citesync.formats.x__maven_licence_url__mutmut_14  re.IGNORECASE makes the upper-case scheme names match the same text
-citesync.formats.x__read_doc__mutmut_89  fmt only changes locate for cargo and the zenodo SWHID row, and the export-only term is publisher
-citesync.formats.x__read_doc__mutmut_90  term only changes locate for codeRepository and the zenodo SWHID row, and the export-only term is publisher
-citesync.formats.x__read_doc__mutmut_152  every imported format that reaches here sets _import_notes, so the default is never used
-citesync.formats.x__read_doc__mutmut_154  every imported format that reaches here sets _import_notes, so the default is never used
-citesync.formats.x__read_doc__mutmut_162  maven.parse never sets _import_notes, so excluding maven changes nothing
-citesync.formats.x__read_doc__mutmut_163  maven.parse never sets _import_notes, so excluding maven changes nothing
+citesync.formats.x__read_doc__mutmut_91  fmt only changes locate for cargo and the zenodo SWHID row, and the export-only term is publisher
+citesync.formats.x__read_doc__mutmut_92  term only changes locate for codeRepository and the zenodo SWHID row, and the export-only term is publisher
+citesync.formats.x__read_doc__mutmut_156  every imported format that reaches here sets _import_notes, so the default is never used
+citesync.formats.x__read_doc__mutmut_158  every imported format that reaches here sets _import_notes, so the default is never used
+citesync.formats.x__read_doc__mutmut_166  maven.parse never sets _import_notes, so excluding maven changes nothing
+citesync.formats.x__read_doc__mutmut_167  maven.parse never sets _import_notes, so excluding maven changes nothing
 citesync.formats.x__read_term__mutmut_14  the alternative index only reaches person, which has no one to read when nothing was found
-citesync.formats.x__read_term__mutmut_148  re.IGNORECASE makes the upper-case operator names match the same text
+citesync.formats.x__read_term__mutmut_163  re.IGNORECASE makes the upper-case operator names match the same text
 citesync.formats.x__zenodo_doi__mutmut_7  a value-less identifier reads as "" or "None", and neither holds the DOI prefix
 citesync.formats.x__zenodo_doi__mutmut_9  a value-less identifier reads as "" or "None", and neither holds the DOI prefix
 citesync.formats.x__zenodo_doi__mutmut_12  a value-less identifier reads as "" or "XXXX", and neither holds the DOI prefix
@@ -163,7 +163,7 @@ citesync.write.x__replace__mutmut_2  the loop sets rel before anything in it can
 citesync.write.x__replace__mutmut_3  the loop sets rel before anything in it can raise, so its start value is never read
 citesync.write.x_citation_file__mutmut_42  a new file's Doc is only encoded into, and encoding never reads its path
 citesync.write.x_citation_file__mutmut_68  a new file's Doc is only encoded into, and encoding never reads its path
-citesync.check.x_check__mutmut_54  without a dataset path, compare_term never reads dataset_doc
+citesync.check.x_check__mutmut_62  without a dataset path, compare_term never reads dataset_doc
 citesync.write.x_write__mutmut_18  without a dataset path, neither comparison nor rewriting reads ds_source
 citesync.write.x_write__mutmut_212  without a resource type repair, no (file, @type) error exists for done to mark fixed
 citesync.write.x__fill_one__mutmut_16  locate uses the format only for Cargo and the Zenodo SWHID fallback, which a CFF licence does not use

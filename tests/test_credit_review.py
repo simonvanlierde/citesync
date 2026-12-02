@@ -12,7 +12,6 @@ SAM = {"name": "Sam Example"}
 KIM = {"name": "Kim Example"}
 REVIEW = {
     "schema_version": 1,
-    "release": "tidepool v1.2.3",
     "version": "v1.2.3",
     "authors": [ADA, SAM],
     "acknowledged": [KIM],
@@ -154,6 +153,7 @@ def test_dataset_codemeta_is_not_checked_for_software_credit(
     ("updates", "message"),
     [
         ({"schema_version": True}, "schema_version 1"),
+        ({"release": "a different release"}, "expected schema_version 1 with version"),
         ({"acknowledged": [ADA]}, "listed more than once"),
         ({"authors": []}, "at least one approved author"),
         ({"authors": [ADA | {"orcid": "not-an-id"}]}, "bare ORCID"),
@@ -173,3 +173,90 @@ def test_requires_software_citation_file(tmp_path: Path, capsys: pytest.CaptureF
     _put(tmp_path / "review.json", REVIEW)
     assert _check(tmp_path) == 3
     assert "at least one selected software citation file" in json.loads(capsys.readouterr().out)["errors"][0]["message"]
+
+
+@pytest.mark.parametrize(
+    ("file", "key", "kind"),
+    [
+        ("CITATION.cff", "type", "dataset"),
+        ("codemeta.json", "@type", "schema:Dataset"),
+        (".zenodo.json", "upload_type", "dataset"),
+    ],
+)
+def test_dataset_citation_does_not_count_as_software(
+    repo: Path, capsys: pytest.CaptureFixture[str], file: str, key: str, kind: str
+) -> None:
+    for other in {"CITATION.cff", "codemeta.json", ".zenodo.json"} - {file}:
+        (repo / other).unlink()
+    path = repo / file
+    (repo / "citesync.toml").write_text(f'source = "{file}"\n', encoding="utf-8")
+    if file == "CITATION.cff":
+        path.write_text(f"{key}: {kind}\n" + CFF, encoding="utf-8")
+    else:
+        _put(path, json.loads(path.read_text(encoding="utf-8")) | {key: kind})
+    assert _check(repo) == 3
+    assert "at least one selected software citation file" in json.loads(capsys.readouterr().out)["errors"][0]["message"]
+
+
+@pytest.mark.parametrize(
+    ("file", "key", "term"),
+    [
+        ("CITATION.cff", "authors", "author"),
+        ("codemeta.json", "author", "author"),
+        (".zenodo.json", "creators", "author"),
+        ("codemeta.json", "contributor", "contributor"),
+        (".zenodo.json", "contributors", "contributor"),
+    ],
+)
+def test_unreadable_credit_entry_is_an_error(
+    repo: Path, capsys: pytest.CaptureFixture[str], file: str, key: str, term: str
+) -> None:
+    path = repo / file
+    if file == "CITATION.cff":
+        path.write_text(CFF + "  - {}\n", encoding="utf-8")
+    else:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data[key].append({})
+        _put(path, data)
+    assert _check(repo) == 1
+    assert any(
+        f["file"] == file and f["term"] == term and "no readable name or ORCID" in f["message"]
+        for f in _findings(capsys)
+    )
+
+
+def test_codemeta_role_is_not_an_unreadable_contributor(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = repo / "codemeta.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["contributor"].extend([{"@type": "Role"}, {"@type": "Role", "name": "Software"}])
+    _put(path, data)
+    assert _check(repo) == 0
+    assert all(f["file"] != "codemeta.json" for f in _findings(capsys))
+
+
+@pytest.mark.parametrize(
+    ("review_name", "file_name"), [("Example, Kim", "Kim Example"), ("Kim Example", "Example, Kim")]
+)
+def test_comma_names_agree_across_formats(
+    repo: Path, capsys: pytest.CaptureFixture[str], review_name: str, file_name: str
+) -> None:
+    _put(repo / "review.json", REVIEW | {"acknowledged": [{"name": review_name}]})
+    path = repo / "codemeta.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["contributor"][0]["name"] = file_name
+    _put(path, data)
+    assert _check(repo) == 0
+    assert all(f["file"] != "codemeta.json" for f in _findings(capsys))
+
+
+@pytest.mark.parametrize(
+    ("key", "extra"), [("authors", '"authors": [{"name": "Different Author"}], '), ("name", '"name": "Wrong", ')]
+)
+def test_duplicate_approval_keys_are_rejected(
+    repo: Path, capsys: pytest.CaptureFixture[str], key: str, extra: str
+) -> None:
+    path = repo / "review.json"
+    original = path.read_text(encoding="utf-8")
+    path.write_text(original.replace(f'"{key}":', f'{extra}"{key}":', 1), encoding="utf-8")
+    assert _check(repo) == 3
+    assert f"duplicate key {key!r}" in json.loads(capsys.readouterr().out)["errors"][0]["message"]

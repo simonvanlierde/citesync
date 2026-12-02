@@ -289,7 +289,7 @@ def _is_particle(word: str) -> bool:
     return word.casefold().replace("\u2019", "'").replace("\u02bc", "'") in _name_parts()["particles"]
 
 
-def _comma_name(text: str) -> tuple[str, str] | None:
+def comma_name(text: str) -> tuple[str, str] | None:
     """(given, family) from ``"Family, Given"`` or ``"Family, Given, Jr."``, else None."""
     parts = [clean(part) for part in text.split(",")]
     if len(parts) == 3 and all(parts) and _is_suffix(parts[2]):
@@ -324,7 +324,7 @@ def split_name(name: str | None) -> tuple[str, str]:
     The rule skips given-name endings and initials. `init` lists each guess for review.
     """
     text = name or ""
-    if split := _comma_name(text):
+    if split := comma_name(text):
         return split
     # Commas the family-first form doesn't explain ("Carberry, Jr.") separate words.
     words = text.replace(",", " ").split()
@@ -373,7 +373,7 @@ def zenodo_name_decode(raw: object) -> tuple[str | None, str] | None:
     if not isinstance(raw, str) or not raw.strip():
         return None
     family, _, given = raw.partition(",")
-    return _comma_name(raw) or (clean(given) or None, clean(family))
+    return comma_name(raw) or (clean(given) or None, clean(family))
 
 
 def zenodo_name_encode(given: str | None, family: str) -> str:
