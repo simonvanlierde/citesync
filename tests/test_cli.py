@@ -1,6 +1,7 @@
 """What the command line prints: the text report, its hints, and each message on stderr."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -10,6 +11,7 @@ from typing import TYPE_CHECKING
 import jsonschema
 import pytest
 
+from citesync import cli
 from citesync.cli import main
 from tests.conftest import OUTPUT_SCHEMA
 
@@ -455,3 +457,29 @@ def test_python_dash_m_citesync_prints_the_version() -> None:
 
     run = subprocess.run([sys.executable, "-m", "citesync", "--version"], capture_output=True, text=True, check=False)
     assert (run.returncode, run.stdout.strip()) == (0, f"citesync {_version()}")
+
+
+@pytest.mark.parametrize(
+    ("error", "stdout_is_pipe", "closed"),
+    [
+        (OSError(22, "Invalid argument"), True, True),  # Windows' report of a reader that stopped early
+        (OSError(22, "Invalid argument", "a?b"), True, False),  # a bad path is a crash, not a closed reader
+        (OSError(22, "Invalid argument"), False, False),
+        (BrokenPipeError(32, "Broken pipe"), False, True),
+    ],
+)
+def test_only_a_stdout_write_counts_as_a_closed_pipe_on_windows(
+    monkeypatch: pytest.MonkeyPatch, error: OSError, *, stdout_is_pipe: bool, closed: bool
+) -> None:
+    read, write = os.pipe()
+    try:
+        out = os.fdopen(write if stdout_is_pipe else os.open(os.devnull, os.O_WRONLY), "w")
+        monkeypatch.setattr(sys, "platform", "win32")
+        monkeypatch.setattr(sys, "stdout", out)
+        assert cli._closed_pipe(error) is closed  # noqa: SLF001
+    finally:
+        monkeypatch.undo()
+        out.close()
+        os.close(read)
+        if not stdout_is_pipe:
+            os.close(write)

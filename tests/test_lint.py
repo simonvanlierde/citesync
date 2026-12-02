@@ -461,6 +461,8 @@ def _write_or_skip(path: Path, text: str) -> None:
     try:
         path.write_text(text, encoding="utf-8")
     except OSError as error:
+        if sys.platform != "darwin":
+            raise
         pytest.skip(f"the file system refuses the name: {error}")
 
 

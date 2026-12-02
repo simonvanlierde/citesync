@@ -377,10 +377,13 @@ def entry() -> NoReturn:
 
 
 def _closed_pipe(err: Exception) -> bool:
-    """Whether ``err`` is a write to a reader that stopped early: Windows reports that as EINVAL, not EPIPE."""
+    """Whether ``err`` is a write to a reader that stopped early: Windows reports that as EINVAL, not EPIPE.
+
+    A bad path (``a?b``) is EINVAL on Windows too, but carries a file name; a write to stdout doesn't.
+    """
     if isinstance(err, BrokenPipeError):
         return True
-    if sys.platform != "win32" or not isinstance(err, OSError) or err.errno != errno.EINVAL:
+    if sys.platform != "win32" or not isinstance(err, OSError) or err.errno != errno.EINVAL or err.filename:
         return False
     try:
         return stat.S_ISFIFO(os.fstat(sys.stdout.fileno()).st_mode)
