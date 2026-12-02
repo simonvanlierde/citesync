@@ -224,16 +224,19 @@ def test_invalid_dataset_codemeta_config(tmp_path: Path, toml: str) -> None:
 
 @pytest.mark.parametrize("rel", ["bad\x00.json", "bad\n.json", "bad\u202e.json"])
 @pytest.mark.parametrize("override", [False, True], ids=["config", "cli"])
-def test_nonprintable_dataset_path_is_a_config_error(
+def test_nonprintable_dataset_path_is_rejected(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], rel: str, *, override: bool
 ) -> None:
     (tmp_path / "CITATION.cff").write_text(CFF, encoding="utf-8")
     args = ["check", "--root", str(tmp_path), "--json"]
     if override:
         args.extend(["--dataset-codemeta", rel])
+        with pytest.raises(SystemExit) as exc:
+            cli.main(args)
+        assert exc.value.code == 2
     else:
         (tmp_path / "citesync.toml").write_text(f"dataset-codemeta = {json.dumps(rel)}\n", encoding="utf-8")
-    assert cli.main(args) == 3
+        assert cli.main(args) == 3
     report = json.loads(capsys.readouterr().out)
     assert "dataset-codemeta must be a printable relative .json path" in report["errors"][0]["message"]
     assert "unexpected error" not in report["errors"][0]["message"]

@@ -13,19 +13,24 @@ import argparse
 import io
 import json
 import os
-import re
 import sys
 from dataclasses import replace
+from functools import partial
 from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from citesync.check import Finding, check
-from citesync.config import Config, as_dict, find_root, git_top, load_config, render
+from citesync.config import Config, as_dict, find_root, git_top, load_config, parse_override, render
 from citesync.errors import CheckError, did_you_mean
 from citesync.rules import DOCS_URL, RULES, explain, url
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from typing import TextIO
+
+    from _typeshed import SupportsWrite
+
     from citesync.cite_sources import Identifier
 
 JSON_SCHEMA_VERSION = 1
@@ -43,7 +48,36 @@ _CITATION_FILES = ("cff", "codemeta", "zenodo")  # made by write's builders, so 
 _ANSI = {"error": "1;31", "warning": "1;33", "info": "1;34"}
 _GITHUB_LEVEL = {"error": "error", "warning": "warning", "info": "notice"}
 _SARIF_LEVEL = {"error": "error", "warning": "warning", "info": "note"}
-_CONTROL = re.compile("[\x00-\x1f\x7f-\x9f]")  # C0 and C1: a file's ESC could retitle the terminal or hide lines
+
+
+class _OutputError(Exception):
+    """Keep an output failure distinct from an I/O failure reading or writing a repo."""
+
+    def __init__(self, error: OSError, *, stderr: bool) -> None:
+        super().__init__(str(error))
+        self.error = error
+        self.stderr = stderr
+
+
+class _OutputInterrupted(KeyboardInterrupt):
+    """The report might already be partly written, so don't append an error report."""
+
+
+def _print(text: str, *, end: str = "\n", file: SupportsWrite[str] | None = None) -> None:
+    stream = sys.stdout if file is None else file
+    try:
+        print(text, end=end, file=stream)
+    except OSError as err:
+        raise _OutputError(err, stderr=stream is sys.stderr) from err
+    except KeyboardInterrupt as err:
+        raise _OutputInterrupted from err
+
+
+def _flush(stream: TextIO) -> None:
+    try:
+        stream.flush()
+    except OSError as err:
+        raise _OutputError(err, stderr=stream is sys.stderr) from err
 
 
 # Imports that only `write`, `--version` or the JSON report need wait until they're used:
@@ -69,7 +103,7 @@ class _VersionAction(argparse.Action):
         values: object,  # noqa: ARG002
         option_string: str | None = None,  # noqa: ARG002
     ) -> None:
-        print(f"{parser.prog} {_version()}")
+        _print(f"{parser.prog} {_version()}")
         parser.exit()
 
 
@@ -128,11 +162,19 @@ def _json_requested(argv: list[str]) -> bool:
 
 
 class _Parser(argparse.ArgumentParser):
+    def print_help(self, file: SupportsWrite[str] | None = None) -> None:
+        _print(self.format_help(), file=file, end="")
+
+    def print_usage(self, file: SupportsWrite[str] | None = None) -> None:
+        _print(self.format_usage(), file=file, end="")
+
     def error(self, message: str) -> NoReturn:
         """A usage error: the usage on stderr, or under ``--json`` an error report on stdout; exit 2."""
         if _JSON_ARGV:
             self.exit(_failed(message, 2, as_json=True, help_=f"see `{self.prog} --help`"))
-        super().error(message)
+        self.print_usage(sys.stderr)
+        _print(f"{self.prog}: error: {_printable(message)}", file=sys.stderr)
+        self.exit(2)
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:  # noqa: ANN401
         kwargs.setdefault("formatter_class", _Formatter)
@@ -148,6 +190,13 @@ def _directory(value: str) -> Path:
         msg = f"not a directory: {value}"
         raise argparse.ArgumentTypeError(msg)
     return path
+
+
+def _override(key: str, value: str) -> str:
+    try:
+        return parse_override(key, value)
+    except CheckError as err:
+        raise argparse.ArgumentTypeError(str(err).removeprefix(f"--{key}: ")) from err
 
 
 def _cite_identifier(value: str) -> Identifier:
@@ -204,19 +253,37 @@ examples:
 docs: {DOCS_URL.rstrip("/").rsplit("/", 1)[0] + "/check/#lint-many-files"}"""
 
 
-def _parser() -> argparse.ArgumentParser:
+def _parser() -> _Parser:
     parser = _Parser(prog="citesync", description=_DESCRIPTION, epilog=_EPILOG)
     parser.add_argument("-V", "--version", action=_VersionAction)
     sub = parser.add_subparsers(dest="command", metavar="command")
+
+    def command(name: str, example: str = "", **kwargs: Any) -> _Parser:  # noqa: ANN401
+        if example:
+            kwargs["epilog"] = f"example:\n  citesync {name} {example}"
+        leaf = sub.add_parser(name, **kwargs)
+        leaf.set_defaults(command_parser=leaf)
+        return leaf
+
     root = _Parser(add_help=False)
     root.add_argument(
         "--root",
         type=_directory,
         help="repo root (default: the nearest directory up with a citation file or config, else the git repo's top)",
     )
-    root.add_argument("--source", help="the file the others must agree with; overrides config")
-    root.add_argument("--dataset-codemeta", help="path to the dataset CodeMeta file; overrides config")
-    root.add_argument("--dataset-license", help="dataset licence (SPDX id, expression, or URL); overrides config")
+    root.add_argument(
+        "--source", type=partial(_override, "source"), help="the file the others must agree with; overrides config"
+    )
+    root.add_argument(
+        "--dataset-codemeta",
+        type=partial(_override, "dataset-codemeta"),
+        help="path to the dataset CodeMeta file; overrides config",
+    )
+    root.add_argument(
+        "--dataset-license",
+        type=partial(_override, "dataset-license"),
+        help="dataset licence (SPDX id, expression, or URL); overrides config",
+    )
     json_ = _Parser(add_help=False)
     json_.add_argument("--json", action="store_const", const="json", dest="format", help="print JSON")
     json_.set_defaults(format="text")
@@ -225,7 +292,7 @@ def _parser() -> argparse.ArgumentParser:
         "--color",
         choices=("auto", "always", "never"),
         default="auto",
-        help="colour the text output (default: auto, on a terminal unless NO_COLOR or FORCE_COLOR say otherwise)",
+        help="colour the text output (default: auto, using the terminal and colour environment variables)",
     )
     output = _Parser(add_help=False, parents=[colour])
     shown = output.add_mutually_exclusive_group()
@@ -246,8 +313,8 @@ def _parser() -> argparse.ArgumentParser:
         help="output format (default: text); jsonl prints one line per file as it goes",
     )
     check = "report disagreements with the source and missing configured required-fields"
-    sub.add_parser("check", parents=[report], help=check, description=f"{check.capitalize()}.", epilog=_EPILOG)
-    lint_ = sub.add_parser(
+    command("check", parents=[report], help=check, description=f"{check.capitalize()}.", epilog=_EPILOG)
+    lint_ = command(
         "lint",
         parents=[lint_format, colour],
         help="check many codemeta.json files on their own, with no source or config",
@@ -264,18 +331,19 @@ def _parser() -> argparse.ArgumentParser:
         "--files-from", metavar="FILE", help="read more paths from FILE, one per line; - reads standard input"
     )
     write = "rewrite the files to agree with the source"
-    write_ = sub.add_parser(
+    write_ = command(
         "write",
+        "--diff",
         parents=[report],
         help=write,
         description=f"{write.capitalize()}, changing only what check reports,\nand a manifest only for the fields"
         " in write-manifests.",
-        epilog=_EPILOG,
     )
     write_.add_argument("--diff", action="store_true", help="print the changes as a unified diff and write nothing")
     init = "write a CITATION.cff from codemeta.json, .zenodo.json and the manifests"
-    init_ = sub.add_parser(
+    init_ = command(
         "init",
+        "--diff",
         parents=[root, json_],
         help=init,
         description=f"W{init[1:]}, when the repo has none.\nEach field comes from the first file that"
@@ -283,8 +351,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     init_.add_argument("--diff", action="store_true", help="print the new file as a unified diff and write nothing")
     export = "print a citation or citation file made from the source, writing nothing"
-    export_ = sub.add_parser(
+    export_ = command(
         "export",
+        "--format bibtex",
         parents=[root],
         help=export,
         description=f"{export[0].upper()}{export[1:]}.\n"
@@ -293,7 +362,20 @@ def _parser() -> argparse.ArgumentParser:
     export_.add_argument(
         "--format", choices=_EXPORT_FORMATS + _CITATION_FILES, required=True, help="the citation format"
     )
-    cite = sub.add_parser("cite", parents=[json_], help="resolve a DOI, arXiv ID or GitHub URL and print a citation")
+    cite = command(
+        "cite", "arXiv:1706.03762", parents=[json_], help="resolve a DOI, arXiv ID or GitHub URL and print a citation"
+    )
+    _add_cite_options(cite)
+    command("config", "--json", parents=[root, json_], help="print the config in use and where it came from")
+    rules = command("rules", "--json", parents=[json_], help="list the rules")
+    rules.add_argument("--format", choices=_RULES_FORMATS, default="text", help="output format (default: text)")
+    command("explain", "version-mismatch", parents=[json_], help="print a rule's documentation").add_argument(
+        "rule", help="a rule id"
+    )
+    return parser
+
+
+def _add_cite_options(cite: _Parser) -> None:
     cite.add_argument(
         "identifier", type=_cite_identifier, help="a DOI, arXiv ID, public GitHub URL or OpenAlex work ID"
     )
@@ -313,38 +395,29 @@ def _parser() -> argparse.ArgumentParser:
         "--save-responses", type=Path, metavar="DIR", help="save provider responses to a new directory"
     )
     capture.add_argument("--replay", type=_directory, metavar="DIR", help="read recorded responses without the network")
-    sub.add_parser("config", parents=[root, json_], help="print the config in use and where it came from")
-    rules = sub.add_parser("rules", parents=[json_], help="list the rules")
-    rules.add_argument("--format", choices=_RULES_FORMATS, default="text", help="output format (default: text)")
-    sub.add_parser("explain", parents=[json_], help="print a rule's documentation").add_argument(
-        "rule", help="a rule id"
-    )
-    return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     """Run the command line and return its exit code."""
     global _JSON_ARGV  # noqa: PLW0603
-    _utf8_streams()
     _JSON_ARGV = _json_requested(sys.argv[1:] if argv is None else argv)
-    args = _parse(argv)
-    as_json = getattr(args, "format", None) == "json"
+    as_json = _JSON_ARGV
+    args = None
     try:
+        _utf8_streams()
+        args = _parse(argv)
+        as_json = getattr(args, "format", None) == "json"
         return {"cite": _cite, "lint": _lint}.get(args.command, _run)(args)
     except CheckError as err:
-        message = str(err)
-        if args.command == "cite" and not as_json:
-            message = _printable(message)
-        return _failed(message, EXIT_COULD_NOT_RUN, as_json=as_json)
+        return _failed(str(err), EXIT_COULD_NOT_RUN, as_json=as_json)
+    except (_OutputError, _OutputInterrupted):
+        raise
     except KeyboardInterrupt:
         return _failed("interrupted", EXIT_INTERRUPTED, as_json=as_json)
-    except BrokenPipeError:
-        raise  # entry() handles a closed reader, which isn't a crash
     except Exception as err:  # noqa: BLE001 - a crash is "couldn't check", never exit 1 ("they disagree")
-        where = f"{args.root}: " if getattr(args, "root", None) else ""
+        root = getattr(args, "root", None)
+        where = f"{root}: " if root else ""
         message = f"{where}unexpected error: {type(err).__name__}: {err}"
-        if args.command == "cite" and not as_json:
-            message = _printable(message)
         return _failed(message, EXIT_COULD_NOT_RUN, as_json=as_json)
 
 
@@ -354,28 +427,58 @@ def entry() -> NoReturn:
     A shell loop stops on Ctrl-C only when the command was killed by the signal; exit 130 alone doesn't stop it.
     """
     try:
-        code = main()
-        sys.stdout.flush()  # here, not at exit, where a closed pipe can only be reported as exit 120
-    except BrokenPipeError:
-        # The reader stopped early ("| head -1"): stop quietly with the status a shell gives a SIGPIPE death.
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
-        code = EXIT_CLOSED_PIPE
+        try:
+            code = main()
+        except SystemExit as exc:
+            code = exc.code  # argparse exits for help, version and usage errors
+        # A flush at interpreter shutdown would overwrite the command's status with 120.
+        _flush(sys.stdout)
+        _flush(sys.stderr)
+    except _OutputError as failure:
+        code = _output_failed(failure)
+    except KeyboardInterrupt:
+        _discard(sys.stdout)
+        try:
+            _failed("interrupted", EXIT_INTERRUPTED, as_json=False)
+            _flush(sys.stderr)
+        except _OutputError:
+            _discard(sys.stderr)
+        code = EXIT_INTERRUPTED
     if code == EXIT_INTERRUPTED and sys.platform != "win32":
         import signal  # noqa: PLC0415
 
-        sys.stdout.flush()
-        sys.stderr.flush()
         signal.signal(signal.SIGINT, signal.SIG_DFL)
         os.kill(os.getpid(), signal.SIGINT)
     sys.exit(code)
 
 
+def _output_failed(failure: _OutputError) -> int:
+    """Prevent retries on a failed output stream during interpreter shutdown."""
+    code = EXIT_CLOSED_PIPE if isinstance(failure.error, BrokenPipeError) else EXIT_COULD_NOT_RUN
+    broken, other = (sys.stderr, sys.stdout) if failure.stderr else (sys.stdout, sys.stderr)
+    _discard(broken)
+    try:
+        if code == EXIT_COULD_NOT_RUN and not failure.stderr:
+            reason = _printable(failure.error.strerror or str(failure.error))
+            _print(f"citesync: cannot write stdout: {reason}", file=sys.stderr)
+        _flush(other)
+    except _OutputError:
+        _discard(other)
+    return code
+
+
+def _discard(stream: TextIO) -> None:
+    with Path(os.devnull).open("wb") as sink:
+        os.dup2(sink.fileno(), stream.fileno())
+
+
 def _failed(message: str, code: int, *, as_json: bool, help_: str | None = None) -> int:
     """Report a run that couldn't finish: ``citesync: <message>`` on stderr, or with JSON a report of the error."""
     if as_json:
-        print(_envelope(errors=[{"message": message, "help": help_}]))
+        _print(_envelope(errors=[{"message": message, "help": help_}]))
     else:
-        print(f"citesync: {message}{f'; {help_}' if help_ else ''}", file=sys.stderr)
+        detail = f"{message}; {help_}" if help_ else message
+        _print(f"citesync: {_printable(detail)}", file=sys.stderr)
     return code
 
 
@@ -415,52 +518,65 @@ def _run(args: argparse.Namespace) -> int:
         fixed = _fixable(args.root, config, findings)  # only a failing check pays for write's imports
     if not args.quiet:
         for rule in unused:
-            print(f"citesync: warning: ignore entry {rule!r} matched no finding", file=sys.stderr)
+            _print(f"citesync: warning: ignore entry {rule!r} matched no finding", file=sys.stderr)
     if args.command == "write":
         findings = _written(findings, written, skipped, config, args)
-    _report(findings, files, args, None if fixed is None else len(fixed))
+    _report(
+        findings,
+        files,
+        args,
+        None if fixed is None else len(fixed),
+        written_files=list(written) if args.command == "write" else None,
+    )
     return 1 if failed else 0
 
 
-def _lint_names(args: argparse.Namespace) -> list[str]:
+def _lint_names(args: argparse.Namespace) -> Iterator[str]:
     """The paths on the command line and in ``--files-from``, or ``.`` when there are neither."""
-    names = [*args.paths]
-    if args.files_from:
-        try:
-            data = sys.stdin.buffer.read() if args.files_from == "-" else Path(args.files_from).read_bytes()
-            # Bytes, so a name that isn't UTF-8 reaches lint as the file system spells it. "\n" alone: splitlines
-            # also splits at U+2028 and the like, which a file name may hold. Only an empty line is skipped.
-            names += [os.fsdecode(line.removesuffix(b"\r")) for line in data.split(b"\n") if line.strip(b"\r")]
-        except (OSError, UnicodeDecodeError) as err:  # Windows decodes file names strictly
-            msg = f"{args.files_from}: cannot read the list of paths ({err})"
-            raise CheckError(msg) from err
-    elif not names:
-        names = ["."]
-    return names
+    from contextlib import nullcontext  # noqa: PLC0415
+
+    files_from = args.files_from
+    if not files_from:
+        yield from args.paths or ["."]
+        return
+    try:
+        with nullcontext(sys.stdin.buffer) if files_from == "-" else Path(files_from).open("rb") as lines:
+            yield from args.paths
+            for raw_line in lines:  # binary iteration splits only on LF and preserves file system bytes
+                line = raw_line.removesuffix(b"\n")
+                if line.strip(b"\r"):
+                    yield os.fsdecode(line.removesuffix(b"\r"))
+    except (OSError, UnicodeDecodeError) as err:  # Windows decodes file names strictly
+        msg = f"{files_from}: cannot read the list of paths ({err})"
+        raise CheckError(msg) from err
 
 
 def _lint(args: argparse.Namespace) -> int:
     """Lint each file in ``args.paths`` and ``--files-from``; exit 1 on any error finding."""
-    from citesync.lint import lint  # noqa: PLC0415
+    from citesync.lint import lint, shown  # noqa: PLC0415
 
-    names = _lint_names(args)
+    cwd = Path.cwd() if args.format in {"github", "sarif"} else None
+    top = (git_top(cwd) or cwd) if cwd is not None else None
     failed, files, findings = False, 0, []
-    for path, found in lint(names):
+    for path, found in lint(_lint_names(args), explicit=args.paths, raw_paths=top is not None):
         failed = failed or any(f.severity == "error" for f in found)
         files += 1
-        if args.format == "jsonl":  # one line per file, so memory stays flat over any number of files
-            print(json.dumps({"file": path, "findings": [f.as_dict() for f in found]}), flush=True)
+        if args.format == "jsonl":
+            _print(json.dumps({"file": path, "findings": [f.as_dict() for f in found]}))
+            _flush(sys.stdout)
+        elif top is not None and found:
+            scanning_path = _in_repo(path, top, absolute_external=args.format == "sarif")
+            if args.format == "github":
+                scanning_path = shown(scanning_path)
+            findings.extend(replace(f, file=scanning_path) for f in found)
         else:
             findings += found
     if not files and not args.quiet:
-        print("citesync: warning: no codemeta.json file found to lint", file=sys.stderr)
+        _print("citesync: warning: no codemeta.json file found to lint", file=sys.stderr)
     if args.format != "jsonl":
-        args.root = git_top(Path.cwd()) or Path.cwd()
-        if args.format in {"github", "sarif"}:  # code scanning places a file by its path in the repo
-            findings = [replace(f, file=_in_repo(f.file, args.root)) for f in findings]
         _report(sorted(findings, key=Finding.sort_key), files, args, None)
         if args.format == "sarif" and not args.quiet and (note := _sarif_note(len(findings))):
-            print(note, file=sys.stderr)
+            _print(note, file=sys.stderr)
     return 1 if failed else 0
 
 
@@ -473,22 +589,24 @@ def _sarif_note(results: int) -> str | None:
     return None
 
 
-def _in_repo(file: str | None, top: Path) -> str | None:
-    """``file`` relative to ``top``, or as given when it is outside the repo or can't be resolved."""
-    if not file:
-        return file
+def _in_repo(file: str, top: Path, *, absolute_external: bool) -> str:
+    """Locate a scan artifact without replacing a symlink with its target."""
     try:
-        path = Path(file).resolve()
+        path = Path(file).absolute()
+        if ".." in path.parts:  # URI resolution would otherwise collapse these before following any symlinks
+            path = path.resolve() if path.name == ".." else path.parent.resolve() / path.name
     except (OSError, ValueError):  # ValueError: a NUL byte in a --files-from line
         return file
-    return path.relative_to(top).as_posix() if path.is_relative_to(top) else file
+    if path.is_relative_to(top):
+        return path.relative_to(top).as_posix()
+    return path.as_posix() if absolute_external else file
 
 
 def _config(args: argparse.Namespace, config: Config) -> int:
     if args.format == "json":
-        print(_envelope(root=str(args.root), origin=config.origin, config=as_dict(config)))
+        _print(_envelope(root=args.root.as_posix(), origin=config.origin, config=as_dict(config)))
     else:
-        print(f"# root: {args.root}\n{render(config)}")
+        _print(f"# root: {_printable(args.root.as_posix())}\n{render(config)}")
     return 0
 
 
@@ -507,7 +625,7 @@ def _written(
         for path in written:  # a field left out of a created file has no finding to carry its reason
             left = [f"{t}: {why}" for (p, t), why in sorted(skipped.items()) if p == path and (p, t) not in shown]
             wrote = f"wrote {path}" + (f", leaving out {'; '.join(left)}" if left else "")
-            print(wrote, file=sys.stdout if args.format == "text" else sys.stderr)
+            _print(_printable(wrote), file=None if args.format == "text" else sys.stderr)
         explained = shown | {(p, t) for p, t in skipped if p in written}
         _report_unfilled(config, skipped, explained)
     return [
@@ -522,7 +640,7 @@ def _report_unfilled(
     pending = {(path, term) for path, terms in config.fill_missing for term in terms}
     for (path, term), reason in sorted(skipped.items()):
         if (path, term) in pending and (path, term) not in explained:
-            print(f"{path!r}: leaving out {term}: {reason!r}", file=sys.stderr)
+            _print(f"{path!r}: leaving out {term}: {reason!r}", file=sys.stderr)
 
 
 def _parse(argv: list[str] | None) -> argparse.Namespace:
@@ -532,23 +650,28 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     if args.command is None:
         parser.print_help(sys.stderr)
         parser.exit(2)
+    command = args.command_parser
     if getattr(args, "diff", False) and getattr(args, "format", "text") != "text":
-        parser.error(f"--diff prints a unified diff; it takes no {'--json' if args.command == 'init' else '--format'}")
+        other = "--json" if args.command == "init" else "--json or a non-text --format"
+        command.error(f"--diff prints a unified diff and cannot be combined with {other}")
     if args.command == "cite":
         if args.preferred and args.identifier.provider != "github":
-            parser.error("--preferred requires a GitHub repository URL")
+            command.error("--preferred requires a GitHub repository URL")
         if args.openalex and args.format != "json":
-            parser.error("--openalex requires --json to include its evidence")
+            command.error("--openalex requires --json to include its evidence")
         if args.save_responses is not None and (args.save_responses.exists() or args.save_responses.is_symlink()):
-            parser.error("--save-responses requires a new directory")
+            command.error("--save-responses requires a new directory")
     return args
 
 
 def _utf8_streams() -> None:
-    """Print UTF-8 whatever the streams were opened with: a Windows pipe is cp1252, which can't print most names."""
+    """Keep console output UTF-8 and prevent Windows from translating report and patch line ends."""
     for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper) and stream.encoding.lower().replace("-", "") != "utf8":
-            stream.reconfigure(encoding="utf-8")
+        if isinstance(stream, io.TextIOWrapper):
+            try:
+                stream.reconfigure(encoding="utf-8", errors=stream.errors, newline="\n")
+            except OSError as err:
+                raise _OutputError(err, stderr=stream is sys.stderr) from err
 
 
 def _write(
@@ -574,13 +697,13 @@ def _write_diff(root: Path, config: Config, *, quiet: bool) -> int:
     from citesync.write import write  # noqa: PLC0415
 
     texts, skipped, unreadable, fixed = write(root, config, dry_run=True)
-    sys.stdout.write(_diff(root, texts))
+    _print(_diff(root, texts), end="")
     if texts and not quiet:
-        print(f"would fix {_count(len(fixed), 'finding')} in {_count(len(texts), 'file')}", file=sys.stderr)
+        _print(f"would fix {_count(len(fixed), 'finding')} in {_count(len(texts), 'file')}", file=sys.stderr)
     if not quiet:
         _report_unfilled(config, skipped, set())
     for f in unreadable:  # the diff can't show a file write never touches, so say so
-        print(f"{f.where}: error[unreadable] {f.message}", file=sys.stderr)
+        _print(f"{_printable(str(f.where))}: error[unreadable] {_printable(f.message)}", file=sys.stderr)
     return 1 if texts or unreadable else 0
 
 
@@ -608,9 +731,9 @@ def _export(root: Path, config: Config, fmt: str) -> int:
             notes = [f"leaving out {term}: {why}" for term, why in skipped.items()]
         else:
             text, notes = render(fmt, record(docs))
-    sys.stdout.write(text)
+    _print(text, end="")
     for note in notes:
-        print(note, file=sys.stderr)
+        _print(_printable(note), file=sys.stderr)
     return 0
 
 
@@ -626,11 +749,11 @@ def _cite(args: argparse.Namespace) -> int:
         save_responses=args.save_responses,
     )
     if args.format == "json":
-        print(_envelope(**result))
+        _print(_envelope(**result))
     else:
-        sys.stdout.write(text)
+        _print(text, end="")
         for note in notes:
-            print(_printable(note), file=sys.stderr)
+            _print(_printable(note), file=sys.stderr)
     return 0
 
 
@@ -640,7 +763,7 @@ def _init(root: Path, config: Config, *, diff: bool, as_json: bool) -> int:
 
     text, skipped, splits, left_out = init(root, config, dry_run=diff)
     if as_json:
-        print(
+        _print(
             _envelope(
                 written="CITATION.cff",
                 skipped=[{"term": term, "reason": why} for term, why in skipped.items()],
@@ -654,17 +777,24 @@ def _init(root: Path, config: Config, *, diff: bool, as_json: bool) -> int:
         f"check the name split: {name!r} became given {given!r}, family {family!r}" for name, given, family in splits
     ] + left_out
     if diff:  # the notes go to stderr, so stdout stays a diff a tool can read
-        sys.stdout.write(_diff(root, {"CITATION.cff": text}))
+        _print(_diff(root, {"CITATION.cff": text}), end="")
         for line in ([f"leaving out {left}"] if left else []) + notes:
-            print(line, file=sys.stderr)
+            _print(_printable(line), file=sys.stderr)
         return 0
-    print("wrote CITATION.cff" + (f", leaving out {left}" if left else ""))
+    _print(_printable("wrote CITATION.cff" + (f", leaving out {left}" if left else "")))
     for line in notes:
-        print(line)
+        _print(_printable(line))
     return 0
 
 
-def _report(findings: list[Finding], files: int, args: argparse.Namespace, fixed: int | None) -> None:
+def _report(
+    findings: list[Finding],
+    files: int,
+    args: argparse.Namespace,
+    fixed: int | None,
+    *,
+    written_files: list[str] | None = None,
+) -> None:
     """Print ``findings`` in ``args.format``.
 
     ``fixed`` counts what write fixed, or what it could fix after a failed check; None when not counted.
@@ -672,35 +802,43 @@ def _report(findings: list[Finding], files: int, args: argparse.Namespace, fixed
     counts = {s: sum(f.severity == s for f in findings) for s in ("error", "warning", "info")}
     if args.format == "json":
         summary = {"files": files, "errors": counts["error"], "warnings": counts["warning"], "info": counts["info"]}
-        print(_envelope(summary=summary, findings=[f.as_dict() for f in findings]))
+        changes = {} if written_files is None else {"written_files": written_files, "fixed": fixed}
+        _print(_envelope(summary=summary, findings=[f.as_dict() for f in findings], **changes))
         return
     if args.quiet:
         findings = [f for f in findings if f.severity == "error"]
     elif not args.verbose:
         findings = [f for f in findings if f.severity != "info"]
-    # Code scanning and annotations place a file by its path in the repo, not under citesync's root.
-    top, root = git_top(args.root), args.root.resolve()
-    prefix = f"{root.relative_to(top).as_posix()}/" if top and top != root else ""
     if args.format == "sarif":
-        print(json.dumps(_sarif(findings, prefix), indent=2))
+        _print(json.dumps(_sarif(findings, _scanning_prefix(args)), indent=2))
         return
     total = _total(counts, files, args.command, fixed)
     if args.format == "github":
+        prefix = _scanning_prefix(args)
         for f in findings:
             where = f"file={_escape(_printable(prefix + f.file, keep='\r\n'), property_=True)}," if f.file else ""
             where += f"line={f.line},col={f.column}," if f.line else ""
             message = _escape(f"{_printable(f.text)}\nhelp: {RULES[f.rule].help}")
-            print(f"::{_GITHUB_LEVEL[f.severity]} {where}title=citesync {f.rule}::{message}")
+            _print(f"::{_GITHUB_LEVEL[f.severity]} {where}title=citesync {f.rule}::{message}")
         if not args.quiet:  # GitHub shows only the first 10 annotations of a level, so give the totals
-            print(f"::notice::citesync: {total}")
+            _print(f"::notice::citesync: {total}")
         return
     colour = _colour(args.color)
     for f in findings:
         where = _printable(f"{f.where}: ") if f.file else ""
         severity = f"\033[{_ANSI[f.severity]}m{f.severity}\033[0m" if colour else f.severity
-        print(f"{where}{severity}[{f.rule}] {_printable(f.text)}\n  help: {RULES[f.rule].help}")
+        _print(f"{where}{severity}[{f.rule}] {_printable(f.text)}\n  help: {RULES[f.rule].help}")
     if not args.quiet:
-        print(total)
+        _print(total)
+
+
+def _scanning_prefix(args: argparse.Namespace) -> str:
+    """Code scanning uses paths relative to the git root, not to the check root."""
+    if args.command == "lint":
+        return ""  # lint resolves each artifact against the git root as it is found
+    root = args.root.resolve()
+    top = git_top(root)
+    return f"{root.relative_to(top).as_posix()}/" if top and top != root else ""
 
 
 def _total(counts: dict[str, int], files: int, command: str, fixed: int | None) -> str:
@@ -716,15 +854,20 @@ def _sarif(findings: list[Finding], prefix: str) -> dict[str, Any]:
 
     ``prefix`` is the root's path in its git repo, ending in ``/``, or empty at the repo's top.
     """
-    findings = [f for f in findings if f.file]  # code scanning may refuse a result with no location
+    from urllib.parse import quote_from_bytes  # noqa: PLC0415
+
     results = []
     for f in findings:
+        if not f.file:  # code scanning may refuse a result with no location
+            continue
         result: dict[str, Any] = {
             "ruleId": f.rule,
             "level": _SARIF_LEVEL[f.severity],
             "message": {"text": f.text},
         }
-        location: dict[str, Any] = {"artifactLocation": {"uri": f"{prefix}{f.file}"}}
+        path = Path(f.file)
+        uri = path.as_uri() if path.is_absolute() else quote_from_bytes(os.fsencode(prefix + path.as_posix()), safe="/")
+        location: dict[str, Any] = {"artifactLocation": {"uri": uri}}
         if f.line:
             location["region"] = {"startLine": f.line, "startColumn": f.column or 1}
         result["locations"] = [{"physicalLocation": location}]
@@ -741,7 +884,7 @@ def _sarif(findings: list[Finding], prefix: str) -> dict[str, Any]:
                 "help": {"text": RULES[rule].help},
                 "defaultConfiguration": {"level": _SARIF_LEVEL[RULES[rule].severity]},
             }
-            for rule in sorted({f.rule for f in findings})
+            for rule in sorted({r["ruleId"] for r in results})
         ],
     }
     return {
@@ -759,16 +902,39 @@ def _diff(root: Path, texts: dict[str, str]) -> str:
     """
     import difflib  # noqa: PLC0415
 
-    return "".join(
-        line
-        for rel, new in texts.items()
-        for line in difflib.unified_diff(
-            (root / rel).read_bytes().decode("utf-8").splitlines(keepends=True) if (root / rel).exists() else [],
-            new.splitlines(keepends=True),
-            f"a/{rel}" if (root / rel).exists() else "/dev/null",
-            f"b/{rel}",
+    root = root.resolve()
+    targets: dict[Path, str] = {}
+    for rel, new in texts.items():
+        file = (root / rel).resolve()
+        if not file.is_relative_to(root):
+            msg = f"{rel}: resolves outside the repo root, so write won't write it"
+            raise CheckError(msg)
+        targets.setdefault(file, new)
+    chunks = []
+    for file, new in targets.items():
+        path = file.relative_to(root).as_posix()
+        exists = file.exists()
+        # A patch line ends at LF, not at an embedded Unicode separator or a bare CR.
+        old_lines = io.StringIO(file.read_bytes().decode("utf-8"), newline="\n").readlines() if exists else []
+        new_lines = io.StringIO(new, newline="\n").readlines()
+        before = _patch_name(f"a/{path}") if exists else "/dev/null"
+        after = _patch_name(f"b/{path}")
+        chunks.extend(
+            line if line.endswith("\n") else f"{line}\n\\ No newline at end of file\n"
+            for line in difflib.unified_diff(old_lines, new_lines, before, after)
         )
+    return "".join(chunks)
+
+
+def _patch_name(path: str) -> str:
+    """Keep tabs and other non-printing bytes out of Git patch headers."""
+    if path.isprintable() and '"' not in path and "\\" not in path:
+        return path
+    escaped = {ord('"'): r"\"", ord("\\"): r"\\"}
+    encoded = "".join(
+        escaped.get(byte, chr(byte) if 32 <= byte < 127 else f"\\{byte:03o}") for byte in os.fsencode(path)
     )
+    return f'"{encoded}"'
 
 
 def _count(n: int, noun: str) -> str:
@@ -776,16 +942,17 @@ def _count(n: int, noun: str) -> str:
 
 
 def _colour(when: str) -> bool:
-    """Colour by ``--color``; with ``auto``, on a terminal.
-
-    Under ``auto``, ``NO_COLOR`` turns it off; ``FORCE_COLOR`` turns it on, or off as 0 or false.
-    """
+    """Colour by ``--color``, environment overrides, then whether stdout is a terminal."""
     if when != "auto":
         return when == "always"
     if os.environ.get("NO_COLOR"):
         return False
     if force := os.environ.get("FORCE_COLOR"):
         return force.lower() not in {"0", "false"}
+    if os.environ.get("CLICOLOR_FORCE", "") not in {"", "0"}:
+        return True
+    if os.environ.get("CLICOLOR") == "0" or os.environ.get("TERM") == "dumb":
+        return False
     return sys.stdout.isatty()
 
 
@@ -802,22 +969,26 @@ def _rules(args: argparse.Namespace) -> int:
             return _failed(f"unknown rule {args.rule!r}", 2, as_json=args.format == "json", help_=help_)
         if args.format == "json":
             r = RULES[args.rule]
-            print(_envelope(rule=_rule_json(args.rule) | {"details": r.details, "help": r.help}))
+            _print(_envelope(rule=_rule_json(args.rule) | {"details": r.details, "help": r.help}))
             return 0
-        print(explain(args.rule), end="")
+        _print(explain(args.rule), end="")
         return 0
     if args.format == "json":
-        print(_envelope(rules=[_rule_json(rule) for rule in RULES]))
+        _print(_envelope(rules=[_rule_json(rule) for rule in RULES]))
         return 0
     width = max(map(len, RULES))
     for rule, r in RULES.items():
-        print(f"{rule:<{width}}  {r.severity:<7}  {r.summary}")
+        _print(f"{rule:<{width}}  {r.severity:<7}  {r.summary}")
     return 0
 
 
 def _printable(text: str, keep: str = "") -> str:
-    r"""``text`` with each control character but those in ``keep`` written as ``\xNN``."""
-    return _CONTROL.sub(lambda m: m[0] if m[0] in keep else f"\\x{ord(m[0]):02x}", text)
+    """Escape non-printing characters in a diagnostic, except those the format escapes itself."""
+    return "".join(char if char.isprintable() or char in keep else _escape_char(char) for char in text)
+
+
+def _escape_char(char: str) -> str:
+    return f"\\x{ord(char):02x}" if ord(char) <= 0xFF else repr(char)[1:-1]
 
 
 def _escape(text: str, *, property_: bool = False) -> str:

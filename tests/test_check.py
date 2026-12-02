@@ -277,7 +277,11 @@ def test_every_sarif_result_has_a_location(tmp_path: Path, run: "Run") -> None:
     [
         ({"codemeta.json": _codemeta()}, [], "CITATION.cff: the source file is missing"),
         ({"CITATION.cff": CFF, "citesync.toml": 'manifests = ["sub/package.json"]'}, [], "sub/package.json: listed"),
-        ({"CITATION.cff": CFF}, ["--source", "README.md"], "--source: source must name one of"),
+        (
+            {"CITATION.cff": CFF, "citesync.toml": 'source = "README.md"'},
+            [],
+            "citesync.toml: source must name one of",
+        ),
     ],
 )
 def test_exit_3(files: dict[str, str], args: list[str], message: str, tmp_path: Path, run: "Run") -> None:
@@ -992,8 +996,8 @@ options:
   --format {text,json,github,sarif}
                         output format (default: text)
   --color {auto,always,never}
-                        colour the text output (default: auto, on a terminal unless NO_COLOR or
-                        FORCE_COLOR say otherwise)
+                        colour the text output (default: auto, using the terminal and colour
+                        environment variables)
   -v, --verbose         also print info: fields not compared, manifests left out
   -q, --quiet           print only errors, and no summary
 

@@ -42,18 +42,18 @@ codemeta.json:3:3: error[version-mismatch] version: '2.0.0', CITATION.cff has '1
 1 fixable with `citesync write`
 ```
 
-With the default `--color auto`, a non-empty `NO_COLOR` turns colour off and takes precedence over `FORCE_COLOR`. A non-empty `FORCE_COLOR` turns it on, except for `0` or `false`. An explicit `--color always` or `never` takes precedence over both.
+Text findings use colour on a terminal unless an override applies. See [terminal output](accessibility.md#use-the-command-line) for which override takes precedence.
 
 | Exit | When |
 | ---: | --- |
 | 0 | No error findings. Warnings and info do not fail a run. |
 | 1 | At least one error finding, including an unreadable file. |
-| 2 | Invalid command or options. |
-| 3 | Could not run, for example because of a bad config, missing source or internal error. |
+| 2 | Usage error, including an invalid command, option name or option value. |
+| 3 | Could not run, for example because of a bad config, missing source file, failed write or internal error. |
 | 130 | Interrupted with Ctrl-C. Files already moved into place by `write` stay written. |
-| 141 | The reader closed the output early, for example with `head`. |
+| 141 | The reader closed the output early, for example with `head`. There is no broken-pipe diagnostic. |
 
-For exit 2 or 3, text mode explains the error on stderr. In JSON mode, read the [error report](output.md#json) from stdout.
+For exit 2 or 3, text mode explains the error on stderr. In JSON mode, read the [error report](output.md#json) from stdout. If stdout fails, citesync reports the failure on stderr and the output may be incomplete.
 
 ## Require selected fields
 
@@ -70,7 +70,11 @@ find corpus -name '*.json' | citesync lint --files-from -
 citesync lint corpus --format jsonl
 ```
 
-A directory walk skips hidden directories and does not follow symlinks. A symlink named `codemeta.json` produces an `unreadable` finding during a walk. To lint its target, name the symlink directly. `--files-from` takes one path per line, including paths with spaces, or reads stdin with `-`. An empty list with no other paths checks nothing.
+A directory walk skips hidden directories and does not follow symlinks. A symlink named `codemeta.json` produces an `unreadable` finding unless you name it on the command line. In that case, lint reads its target at that operand, even if a directory walk reaches it first.
+
+Keep the paths together on the command line. Pass options before or after the path list.
+
+`--files-from FILE` reads one path per line. Use `-` to read stdin. Spaces are part of the name, lines may end in LF or CRLF, and empty lines are skipped. Lint reports each path once. If a listing names a symlink after a directory walk has reported it, lint won't process it again. An empty list with no other paths checks nothing.
 
 An unreadable file does not stop the batch. Invalid JSON, unsupported contexts, missing files and directories that cannot be listed produce findings. Only parser errors can include a line and column. When no files are found, lint exits 0 and prints a warning unless you pass `-q`.
 

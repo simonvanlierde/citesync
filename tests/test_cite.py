@@ -696,6 +696,29 @@ def test_save_responses_reports_a_missing_parent(
     assert message == f"{capture}: can't save responses: No such file or directory"
 
 
+def test_interrupted_response_capture_cleans_staging(
+    responses: dict[str, tuple[int, bytes]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
+    original = Path.write_bytes
+
+    def interrupt_after_write(path: Path, data: bytes) -> NoReturn:
+        original(path, data)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Path, "write_bytes", interrupt_after_write)
+    capture = tmp_path / "capture"
+    assert main(["cite", "10.12345/Paper", "--json", "--save-responses", str(capture)]) == 130
+    captured = capsys.readouterr()
+    report = json.loads(captured.out)
+    jsonschema.validate(report, OUTPUT_SCHEMA)
+    assert (report["errors"], captured.err) == ([{"message": "interrupted", "help": None}], "")
+    assert list(tmp_path.iterdir()) == []
+
+
 @pytest.mark.parametrize(
     ("name", "given", "family"),
     [

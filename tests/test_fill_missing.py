@@ -477,19 +477,21 @@ def test_fill_swhid_beside_a_scalar_codemeta_doi(tmp_path: Path, run: "Run") -> 
     assert run("write", "--diff", *args) == (0, "", "")
 
 
-@pytest.mark.parametrize("second_fill", [True, False])
-def test_fill_refuses_two_targets_that_resolve_to_one_file(tmp_path: Path, run: "Run", *, second_fill: bool) -> None:
+@pytest.mark.parametrize("edits", ["two-fills", "fill-and-rewrite", "same-rewrites"])
+def test_fill_refuses_two_targets_that_resolve_to_one_file(tmp_path: Path, run: "Run", edits: str) -> None:
     source = tmp_path / "CITATION.cff"
     source.write_text(CFF + "repository-code: https://example.org/lens/optic\n", encoding="utf-8")
     target = tmp_path / "codemeta.json"
     original = b'{"@context": "https://w3id.org/codemeta/3.0", "name": "Lens Observatory"}\n'
-    if not second_fill:
+    if edits == "fill-and-rewrite":
         original = original.replace(b"}", b', "codeRepository": "https://example.org/lens/old"}')
+    elif edits == "same-rewrites":
+        original = original.replace(b"}", b', "version": "1.0.0"}')
     target.write_bytes(original)
     nested = tmp_path / "docs" / "codemeta.json"
     nested.parent.mkdir()
     nested.symlink_to(Path("..") / target.name)
-    second_selection = '"docs/codemeta.json" = ["codeRepository"]\n' if second_fill else ""
+    second_selection = '"docs/codemeta.json" = ["codeRepository"]\n' if edits == "two-fills" else ""
     (tmp_path / "citesync.toml").write_text(
         'files = ["codemeta.json", "docs/codemeta.json"]\n[fill-missing]\n'
         f'"codemeta.json" = ["version"]\n{second_selection}',
@@ -560,6 +562,38 @@ def test_fill_leaves_ordinary_repairs_to_aliases_alone(tmp_path: Path, run: "Run
     assert json.loads(zenodo.read_text(encoding="utf-8"))["version"] == "1.2.3"
     assert nested.is_symlink()
     assert run("write", "--diff", *args) == (0, "", "")
+
+
+@pytest.mark.parametrize("fill_other_file", [False, True])
+def test_write_refuses_to_edit_the_source_through_an_ordinary_alias(
+    tmp_path: Path, run: "Run", *, fill_other_file: bool
+) -> None:
+    source = tmp_path / "codemeta.json"
+    original = {
+        "@context": "https://w3id.org/codemeta/3.0",
+        "name": "Lens Observatory",
+        "title": "Outdated title",
+        "version": "1.2.3",
+    }
+    source.write_text(json.dumps(original), encoding="utf-8")
+    alias = tmp_path / ".zenodo.json"
+    alias.symlink_to(source.name)
+    selected = tmp_path / "docs" / "codemeta.json"
+    selected.parent.mkdir()
+    selected.write_text(json.dumps({"@context": original["@context"]}), encoding="utf-8")
+    before = {path: path.read_bytes() for path in (source, selected)}
+    config = 'source = "codemeta.json"\nfiles = [".zenodo.json", "docs/codemeta.json"]\n'
+    if fill_other_file:
+        config += '[fill-missing]\n"docs/codemeta.json" = ["version"]\n'
+    (tmp_path / "citesync.toml").write_text(config, encoding="utf-8")
+
+    for flags in (("--diff",), ()):
+        code, out, err = run("write", *flags, "--root", str(tmp_path))
+        assert (code, out) == (3, ""), err
+        assert ".zenodo.json" in err
+        assert "codemeta.json" in err
+        assert alias.is_symlink()
+        assert {path: path.read_bytes() for path in before} == before
 
 
 def test_fill_leaves_an_unreadable_but_populated_scalar_slot(tmp_path: Path, run: "Run") -> None:

@@ -215,6 +215,8 @@ def test_write_reports_as_check_does(tmp_path: Path, run: "Run") -> None:
     code, out, err = run("write", "--root", str(root), "--format", "json")
     assert err == "wrote codemeta.json\nwrote pyproject.toml\n"
     written = json.loads(out)
+    assert written.pop("written_files") == ["codemeta.json", "pyproject.toml"]
+    assert written.pop("fixed") > 0
     for finding in written["findings"]:
         finding["message"] = re.sub(r" \(edit it by hand.*\)$", "", finding["message"])
     check_code, check_out, _ = run("check", "--root", str(root), "--format", "json")

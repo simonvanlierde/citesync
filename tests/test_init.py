@@ -219,6 +219,74 @@ def test_init_takes_each_field_from_the_first_file_that_has_it(tmp_path: Path, r
     assert "authors:\n  - given-names: Marie\n    family-names: Curie\nrepository-code:" in text
 
 
+@pytest.mark.parametrize("zenodo_path", [".zenodo.json", "release/.zenodo.json"])
+@pytest.mark.parametrize("command", [("init", "--diff"), ("export", "--format", "cff")])
+@pytest.mark.parametrize("explicit_source", [False, True])
+def test_cff_generation_uses_selected_files(
+    tmp_path: Path, run: "Run", zenodo_path: str, command: tuple[str, ...], *, explicit_source: bool
+) -> None:
+    codemeta = {
+        "@context": "https://w3id.org/codemeta/3.0",
+        "name": "CodeMeta title",
+        "datePublished": "2024-01-01",
+        "author": [{"@type": "Person", "givenName": "Josiah", "familyName": "Carberry"}],
+    }
+    zenodo = {"title": "Zenodo title", "creators": [{"name": "Carberry, Josiah"}]}
+    selected = tmp_path / zenodo_path
+    selected.parent.mkdir(exist_ok=True)
+    selected.write_text(json.dumps(zenodo), encoding="utf-8")
+    (tmp_path / "codemeta.json").write_text(json.dumps(codemeta), encoding="utf-8")
+    (tmp_path / "citesync.toml").write_text(f'files = ["{zenodo_path}"]\n', encoding="utf-8")
+    flags = ("--source", "codemeta.json") if explicit_source else ()
+    code, out, err = run(*command, "--root", str(tmp_path), *flags)
+    assert code == 0, err
+    assert ("title: CodeMeta title" if explicit_source else "title: Zenodo title") in out
+    assert ("date-released: 2024-01-01" in out) == explicit_source
+    assert not (tmp_path / "CITATION.cff").exists()
+
+
+def test_selected_citation_files_merge_by_format_then_path(tmp_path: Path, run: "Run") -> None:
+    for folder, version in (("a", "1.0.0"), ("z", "2.0.0")):
+        path = tmp_path / folder / "codemeta.json"
+        path.parent.mkdir()
+        path.write_text(
+            json.dumps(
+                {
+                    "@context": "https://w3id.org/codemeta/3.0",
+                    "name": f"CodeMeta {folder}",
+                    "version": version,
+                    "author": [{"@type": "Person", "name": "Josiah Carberry"}],
+                }
+            ),
+            encoding="utf-8",
+        )
+    (tmp_path / ".zenodo.json").write_text(
+        '{"title": "Zenodo title", "creators": [{"name": "Carberry, Josiah"}]}', encoding="utf-8"
+    )
+    (tmp_path / "citesync.toml").write_text(
+        'files = ["z/codemeta.json", ".zenodo.json", "a/codemeta.json"]\n', encoding="utf-8"
+    )
+    root = ("--root", str(tmp_path))
+    code, out, err = run("init", "--diff", *root)
+    assert code == 0, err
+    assert "+title: CodeMeta a\n" in out
+
+    code, out, err = run("export", "--format", "codemeta", "--source", ".zenodo.json", *root)
+    assert code == 0, err
+    assert json.loads(out)["version"] == "1.0.0"  # the selected source has no version
+
+
+def test_init_merges_listed_manifests_of_the_same_format_by_path(tmp_path: Path, run: "Run") -> None:
+    for folder in ("a", "z"):
+        path = tmp_path / folder / "package.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps({"name": f"package-{folder}", "author": "Josiah Carberry"}), encoding="utf-8")
+    (tmp_path / "citesync.toml").write_text('manifests = ["z/package.json", "a/package.json"]\n', encoding="utf-8")
+    code, out, err = run("init", "--diff", "--root", str(tmp_path))
+    assert code == 0, err
+    assert "+title: package-a\n" in out
+
+
 def test_init_refuses_a_dangling_citation_file_link(tmp_path: Path, run: "Run") -> None:
     (tmp_path / "pyproject.toml").write_text(PYPROJECT, encoding="utf-8")
     (tmp_path / "CITATION.cff").symlink_to(tmp_path / "elsewhere.cff")
@@ -265,6 +333,47 @@ PACKAGE = {
     "license": "MIT",
     "keywords": ["chemistry"],
 }
+
+
+@pytest.mark.parametrize("command", [("init", "--diff"), ("export", "--format", "cff")])
+@pytest.mark.parametrize("selection", ["automatic", "private-only", "explicit-source", "listed-manifests"])
+def test_cff_generation_skips_an_implicit_unreleased_manifest(
+    tmp_path: Path, run: "Run", command: tuple[str, ...], selection: str
+) -> None:
+    private = '[project]\nname = "private-example"\nauthors = [{name = "Private Author"}]\n'
+    (tmp_path / "pyproject.toml").write_text(private, encoding="utf-8")
+    if selection != "private-only":
+        (tmp_path / "Cargo.toml").write_text(CARGO, encoding="utf-8")
+    if selection == "listed-manifests":
+        (tmp_path / "citesync.toml").write_text('manifests = ["Cargo.toml", "pyproject.toml"]\n', encoding="utf-8")
+    flags = ("--source", "pyproject.toml") if selection == "explicit-source" else ()
+
+    code, out, err = run(*command, "--root", str(tmp_path), *flags)
+    assert code == 0, err
+    expected_title = "radium" if selection == "automatic" else "private-example"
+    assert f"title: {expected_title}\n" in out
+    assert ("pyproject.toml: skipped" in err) == (selection == "automatic")
+
+
+@pytest.mark.parametrize("command", [("init", "--diff"), ("export", "--format", "cff")])
+def test_cff_generation_requires_an_explicit_source_to_use_a_dataset_copy(
+    tmp_path: Path, run: "Run", command: tuple[str, ...]
+) -> None:
+    dataset = {
+        "@type": "sc:Dataset",
+        "name": "Dataset example",
+        "creator": [{"@type": "Person", "name": "Josiah Carberry"}],
+    }
+    (tmp_path / "croissant.json").write_text(json.dumps(dataset), encoding="utf-8")
+    (tmp_path / "citesync.toml").write_text('manifests = ["croissant.json"]\n', encoding="utf-8")
+    args = (*command, "--root", str(tmp_path))
+
+    code, out, err = run(*args)
+    assert (code, out) == (3, "")
+    assert "no codemeta.json, .zenodo.json or package manifest" in err
+    code, out, err = run(*args, "--source", "croissant.json")
+    assert code == 0, err
+    assert "title: Dataset example\n" in out
 
 
 @pytest.mark.parametrize(

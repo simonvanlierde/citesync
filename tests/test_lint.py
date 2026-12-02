@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import select
 import subprocess
 import sys
 from collections.abc import Callable
@@ -294,6 +295,32 @@ def test_files_from(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch)
     assert found == [("missing.json", "unreadable"), ("typo/codemeta.json", "unknown-term")]
 
 
+@pytest.mark.skipif(os.name != "posix", reason="select() needs to support subprocess pipes")
+def test_jsonl_reads_paths_before_stdin_closes(tmp_path: Path) -> None:
+    (tmp_path / "first.json").write_text(_codemeta(), encoding="utf-8")
+    command = [sys.executable, "-m", "citesync", "lint", "--format", "jsonl", "--files-from", "-"]
+    with subprocess.Popen(  # noqa: S603 - fixed command
+        command, cwd=tmp_path, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    ) as proc:
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+        try:
+            proc.stdin.write(b"first.json\n")
+            proc.stdin.flush()
+            ready, _, _ = select.select([proc.stdout], [], [], 5)
+            assert ready, "lint did not emit a record while stdin stayed open"
+            assert json.loads(os.read(proc.stdout.fileno(), 4096)) == {"file": "first.json", "findings": []}
+            proc.stdin.write(b"missing.json\n")
+            remaining, err = proc.communicate(timeout=5)
+            second = json.loads(remaining)
+            assert second["file"] == "missing.json"
+            assert [f["rule"] for f in second["findings"]] == ["unreadable"]
+            assert (proc.returncode, err) == (1, b"")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
 def test_an_empty_files_from_list_lints_nothing(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(_corpus(tmp_path))
     monkeypatch.setattr("sys.stdin", _stdin(b""))
@@ -383,6 +410,52 @@ def test_a_symlink_reached_twice_is_reported_once(tmp_path: Path, run: "Run") ->
     assert len(json.loads(out)["findings"]) == 1
 
 
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
+@pytest.mark.parametrize(
+    ("args", "listing", "status"),
+    [
+        (["corpus", "corpus/codemeta.json"], b"", 0),
+        (["corpus/codemeta.json", "corpus"], b"", 0),
+        (["--files-from", "-"], b"corpus\ncorpus/codemeta.json\n", 1),
+        (["--files-from", "-"], b"corpus/codemeta.json\ncorpus\n", 0),
+    ],
+    ids=["argv-dir-first", "argv-link-first", "stdin-dir-first", "stdin-link-first"],
+)
+def test_symlink_precedence(
+    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch, args: list[str], listing: bytes, status: int
+) -> None:
+    (tmp_path / "corpus").mkdir()
+    (tmp_path / "valid.json").write_text(_codemeta(), encoding="utf-8")
+    (tmp_path / "corpus" / "codemeta.json").symlink_to(tmp_path / "valid.json")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.stdin", _stdin(listing))
+    code, out, err = run("lint", "--format", "jsonl", *args)
+    assert (code, err) == (status, "")
+    row = json.loads(out)
+    assert row["file"] == "corpus/codemeta.json"
+    assert [f["rule"] for f in row["findings"]] == (["unreadable"] if status else [])
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
+@pytest.mark.parametrize("absolute", ["corpus", "corpus/codemeta.json"])
+@pytest.mark.parametrize("directory_first", [False, True])
+def test_positional_symlink_precedence_mixes_absolute_and_relative_paths(
+    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch, absolute: str, *, directory_first: bool
+) -> None:
+    (tmp_path / "corpus").mkdir()
+    (tmp_path / "valid.json").write_text(_codemeta(), encoding="utf-8")
+    (tmp_path / "corpus" / "codemeta.json").symlink_to(tmp_path / "valid.json")
+    monkeypatch.chdir(tmp_path)
+
+    paths = ["corpus", "corpus/codemeta.json"]
+    paths[paths.index(absolute)] = (tmp_path / absolute).as_posix()
+    if not directory_first:
+        paths.reverse()
+    code, out, err = run("lint", "--format", "jsonl", *paths)
+    assert (code, err) == (0, "")
+    assert json.loads(out) == {"file": paths[1 if directory_first else 0], "findings": []}
+
+
 def test_an_empty_directory_says_so(tmp_path: Path, run: "Run") -> None:
     code, _, err = run("lint", str(tmp_path))
     assert code == 0
@@ -428,6 +501,28 @@ def test_code_scanning_paths_are_relative_to_the_repo(
     assert "sub/not-json/codemeta.json" in out
     assert str(tmp_path) not in out
     assert ".." not in out
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks and POSIX file names as bytes")
+def test_sarif_lint_locations_name_the_original_file(
+    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (tmp_path / "corpus").mkdir()
+    odd_name = os.fsdecode(b"name-\xff.json")
+    (tmp_path / odd_name).write_text("{", encoding="utf-8")
+    (tmp_path / "valid.json").write_text(_codemeta(), encoding="utf-8")
+    (tmp_path / "corpus" / "codemeta.json").symlink_to(tmp_path / "valid.json")
+    monkeypatch.chdir(tmp_path)
+
+    code, out, err = run("lint", "--format", "sarif", "corpus", odd_name)
+    assert (code, err) == (1, "")
+    results = json.loads(out)["runs"][0]["results"]
+    assert {r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] for r in results} == {
+        "corpus/codemeta.json",
+        "name-%FF.json",
+    }
 
 
 @pytest.mark.parametrize(

@@ -150,13 +150,21 @@ def missing(root: Path, config: Config) -> list[str]:
     return files
 
 
-def read_docs(root: Path, config: Config, mapping: Mapping) -> tuple[list[Doc], list[Finding]]:
+def metadata_order(fmt: str, path: str) -> tuple[int, str]:
+    """Compare or merge in format order, then by path within a format."""
+    return (*FORMATS, *IMPORTED, *DATASETS).index(fmt), path
+
+
+def read_docs(
+    root: Path, config: Config, mapping: Mapping, *, prefer_released_manifest: bool = False
+) -> tuple[list[Doc], list[Finding]]:
     """Read the files to compare, leaving out root manifests that aren't released.
 
     The source comes first, then the others in a fixed order (citation files, then
     manifests, by format), so which file a finding names never depends on config order.
     A file that can't be read gives an ``unreadable`` finding and an empty doc in its place,
     and a manifest left out a ``manifest-skipped`` one.
+    For CFF generation, an implicit manifest source can yield to a released one.
     """
     docs, unreadable = [], [Finding(p, None, "file-missing", "listed under files") for p in missing(root, config)]
     ds = dataset_codemeta_path(root, config)
@@ -177,14 +185,16 @@ def read_docs(root: Path, config: Config, mapping: Mapping) -> tuple[list[Doc], 
             fmt = fmt_override or format_of(path)
             docs.append(Doc(path, fmt, {}, slots(fmt, mapping), None, release=True, readable=False))
     if config.manifests is None:  # a manifest named in config, or the source, is checked whatever it is
-        kept = [d for d in docs if d.release or d.is_citation or d.path == config.source]
+        if prefer_released_manifest and not docs[0].release:
+            alternate = next((i for i, d in enumerate(docs[1:], 1) if d.release and d.path in MANIFESTS), None)
+            if alternate is not None:
+                docs.insert(0, docs.pop(alternate))
+        kept = [d for d in docs if d.release or d.is_citation or d is docs[0]]
         unreadable += [
             Finding(d.path, None, "manifest-skipped", _NOT_RELEASED[d.format]) for d in docs if d not in kept
         ]
         docs = kept
-    return docs[:1] + sorted(
-        docs[1:], key=lambda d: ((*FORMATS, *IMPORTED, *DATASETS).index(d.format), d.path)
-    ), unreadable
+    return docs[:1] + sorted(docs[1:], key=lambda d: metadata_order(d.format, d.path)), unreadable
 
 
 _NOT_RELEASED = {

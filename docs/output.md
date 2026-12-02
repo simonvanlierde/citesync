@@ -35,6 +35,14 @@ array. If citesync cannot finish (exit 2, 3 or 130), the report contains only
 `help` string or `null`. For a usage error, the last supported format option
 before a standalone `--` determines whether citesync prints JSON.
 
+If stdout fails or Ctrl-C interrupts the transfer, a report already started may be incomplete.
+citesync does not append another JSON object. It reports the failure on stderr if available,
+except that a closed pipe exits quietly.
+
+`citesync write --json` adds `written_files`, a list of repo-relative paths, and `fixed`, the number
+of findings it fixed. These fields are present with `--quiet` and when some findings remain.
+If nothing changed, the values are `[]` and `0`.
+
 ### config, init, explain and rules
 
 These, and `cite`, add command-specific keys beside `schema_version`, `tool` and `errors`:
@@ -57,7 +65,7 @@ the enclosing table or object when possible.
 term, it is the key path, such as `author.nick`. It can be null for whole-file
 findings. `-q` and `-v` do not filter JSON findings.
 
-Use the [JSON Schema](../tests/output.schema.json) to validate a report.
+The installed package includes the [JSON Schema](../src/citesync/output.schema.json).
 Accept unknown rule IDs and optional fields. Removing or retyping a field
 increments `schema_version`.
 
@@ -71,12 +79,16 @@ pass `-q`.
 
 `citesync lint --format jsonl` prints one object per file as it goes. Each
 object has `file` and `findings`. There is no summary object.
+With `--files-from -`, lint prints results while stdin is still open.
+It doesn't retain previous findings, but it remembers each path to avoid
+duplicates and sorts the entries in each directory it walks.
 
 ## SARIF
 
 `--format sarif` writes a SARIF 2.1.0 log for code scanning. It omits findings
 without a file. Use `-v` to include info findings as SARIF notes, or `-q` for
-errors only.
+errors only. Artifact locations use URI escaping. Inside the git repository they are
+relative to its root. For files outside it, `lint` uses absolute `file:` URIs.
 
 ```sh
 citesync check --format sarif > citesync.sarif

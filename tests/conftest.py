@@ -2,13 +2,14 @@
 
 import json
 from collections.abc import Callable
+from importlib.resources import files
 from pathlib import Path
 
 import pytest
 
 from citesync.cli import main
 
-OUTPUT_SCHEMA = json.loads((Path(__file__).parent / "output.schema.json").read_text(encoding="utf-8"))
+OUTPUT_SCHEMA = json.loads(files("citesync").joinpath("output.schema.json").read_text(encoding="utf-8"))
 Edit = Callable[[dict], None]
 Run = Callable[..., tuple[int, str, str]]
 _UPDATES: dict[Path, list[Edit]] = {}
@@ -17,8 +18,8 @@ _UPDATES: dict[Path, list[Edit]] = {}
 @pytest.fixture(autouse=True)
 def _no_colour_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Text output is compared as plain text, whatever the shell running the tests sets."""
-    monkeypatch.delenv("FORCE_COLOR", raising=False)
-    monkeypatch.delenv("NO_COLOR", raising=False)
+    for name in ("FORCE_COLOR", "NO_COLOR", "CLICOLOR_FORCE", "CLICOLOR"):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture

@@ -15,6 +15,10 @@
       { "required": ["input", "work", "selected", "citation", "notes", "provenance"] }
     ]
   },
+  "dependentRequired": {
+    "written_files": ["fixed"],
+    "fixed": ["written_files"]
+  },
   "properties": {
     "schema_version": { "const": 1 },
     "errors": {
@@ -25,7 +29,10 @@
         "required": ["message", "help"],
         "properties": {
           "message": { "type": "string" },
-          "help": { "type": ["string", "null"], "description": "What to do about it; null when there is no known next step." }
+          "help": {
+            "type": ["string", "null"],
+            "description": "What to do about it; null when there is no known next step."
+          }
         }
       }
     },
@@ -56,6 +63,17 @@
       "required": ["source", "write-manifests", "exports", "required-fields", "fill-missing", "ignore"]
     },
     "written": { "const": "CITATION.cff", "description": "`init`: the file it wrote." },
+    "written_files": {
+      "description": "`write`: paths of the files written, relative to the repo root. Empty on a no-op.",
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "fixed": {
+      "description": "`write`: the number of findings fixed, zero on a no-op.",
+      "type": "integer",
+      "minimum": 0
+    },
     "skipped": {
       "description": "`init`: each term left out, with the reason.",
       "type": "array",
@@ -74,7 +92,11 @@
         "properties": { "name": { "type": "string" }, "given": { "type": "string" }, "family": { "type": "string" } }
       }
     },
-    "notes": { "description": "`init` and `cite`: other things to check.", "type": "array", "items": { "type": "string" } },
+    "notes": {
+      "description": "`init` and `cite`: other things to check.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
     "input": {
       "description": "`cite`: the identifier as parsed.",
       "type": "object",
@@ -119,7 +141,10 @@
         }
       }
     },
-    "openalex": { "description": "`cite --openalex`: the OpenAlex work's authorships and references.", "type": "object" },
+    "openalex": {
+      "description": "`cite --openalex`: the OpenAlex work's authorships and references.",
+      "type": "object"
+    },
     "rule": {
       "description": "`explain`: one rule.",
       "type": "object",
