@@ -466,7 +466,7 @@ def test_name_review_changes_only_the_author_with_a_proposed_split() -> None:
     assert result["review"] == [{"original": name, "given": "Luogeng", "family": "Hua"}]
     cff = result["files"]["CITATION.cff"]
     assert "- given-names: Hua Luogeng" in cff
-    assert "- given-names: L.\n    family-names: Hua" in cff
+    assert "- given-names: L.\n    family-names: Hua" in cff.replace("\r\n", "\n")
 
 
 @pytest.mark.parametrize(

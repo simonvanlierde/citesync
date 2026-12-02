@@ -30,6 +30,7 @@ jobs:
     steps:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
           version: "0.13.9"
       # howfairis exits 1 below five checks, so the score is read from its output. Its
       # dependencies resolve to releases at least a week old, as in the project itself.
