@@ -16,14 +16,21 @@ test("names the converter download host", async ({ page }) => {
   await expect(page.getByRole("contentinfo", { name: "About citesync" })).toContainText("cdn.jsdelivr.net");
 });
 
-test("empty preview applies to both entry tabs", async ({ page }) => {
+test("empty preview offers an example only when using a file", async ({ page }) => {
   await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
   await page.goto("/");
   const hint = page.locator("#empty-result");
-  await expect(hint).toHaveText("Your citation files will appear here when you add project metadata.");
+  const example = hint.getByRole("button", { name: "Load an example" });
+  await expect(hint).toContainText("Your citation files will appear here when you add project metadata.");
+  await example.click();
+  await expect(page.locator("#input")).toHaveValue(/^\[project\]/);
+  await page.locator("#clear-input").click();
   await page.getByRole("tab", { name: "Enter details" }).click();
   await expect(hint).toBeVisible();
-  await expect(hint).toHaveText("Your citation files will appear here when you add project metadata.");
+  await expect(example).toBeHidden();
+  await expect(hint).toContainText("Enter a software title and each author’s family name to see your files.");
+  await page.getByRole("tab", { name: "Use a file" }).click();
+  await expect(example).toBeVisible();
 });
 
 test("format selection shows its chevron without image policy violations", async ({ page }) => {
