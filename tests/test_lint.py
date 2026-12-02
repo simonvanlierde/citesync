@@ -133,6 +133,68 @@ def test_text_not_object_names_the_expected_classes() -> None:
     assert message == "text, CodeMeta 3.0 expects Organization or Person"
 
 
+REMOTE = [CONTEXT, "https://example.org/context.jsonld"]
+PROPERTY_VALUE = {"propertyID": "doi", "value": "10.5555/12345678"}
+
+# body under CONTEXT, or with its own @context: the (key, rule, message) findings
+FINDINGS = {
+    "a number where Number is allowed": ({"copyrightYear": 2024}, []),
+    "a boolean after an allowed number": (
+        {"copyrightYear": [2024, True]},
+        [("copyrightYear", "wrong-type", "a boolean, CodeMeta 3.0 expects Number")],
+    ),
+    "a number": ({"codeRepository": 5}, [("codeRepository", "wrong-type", "a number, CodeMeta 3.0 expects URL")]),
+    "a boolean": ({"codeRepository": True}, [("codeRepository", "wrong-type", "a boolean, CodeMeta 3.0 expects URL")]),
+    "a wrong type after a null": (
+        {"author": [None, {"@type": "SoftwareSourceCode"}]},
+        [("author", "wrong-type", "SoftwareSourceCode, CodeMeta 3.0 expects Organization or Person")],
+    ),
+    "a wrong type after an untyped object": (
+        {"author": [{"name": "Ada"}, {"@type": "SoftwareSourceCode"}]},
+        [("author", "wrong-type", "SoftwareSourceCode, CodeMeta 3.0 expects Organization or Person")],
+    ),
+    "two wrong types": (
+        {"author": {"@type": ["SoftwareSourceCode", "Dataset"]}},
+        [("author", "wrong-type", "Dataset and SoftwareSourceCode, CodeMeta 3.0 expects Organization or Person")],
+    ),
+    "one class expected": ({"editor": "Ada"}, [("editor", "text-not-object", "text, CodeMeta 3.0 expects Person")]),
+    "the first of two errors on one path": (
+        {"author": [{"@type": "Person", "affiliation": 5}, {"@type": "Person", "affiliation": True}]},
+        [("author.affiliation", "wrong-type", "a number, CodeMeta 3.0 expects Organization")],
+    ),
+    "an object under @id is not looked inside": ({"author": {"@type": "Person", "@id": {"x": 1}}}, []),
+    "a type set by the type alias is not looked inside": (
+        {"identifier": {"type": "PropertyValue", **PROPERTY_VALUE}},
+        [],
+    ),
+    "a type list is not looked inside": ({"identifier": {"@type": ["PropertyValue"], **PROPERTY_VALUE}}, []),
+    "remote context, under a term": (
+        {"@context": REMOTE, "author": {"foo": 1}},
+        [("author.foo", "foreign-term", "not a CodeMeta 3.0 term; from another context")],
+    ),
+    "remote context, in a list under a term": (
+        {"@context": REMOTE, "author": [{"foo": 1}]},
+        [("author.foo", "foreign-term", "not a CodeMeta 3.0 term; from another context")],
+    ),
+    "remote context, under @graph": (
+        {"@context": REMOTE, "@graph": [{"foo": 1}]},
+        [("foo", "foreign-term", "not a CodeMeta 3.0 term; from another context")],
+    ),
+}
+
+
+@pytest.mark.parametrize(("body", "expected"), FINDINGS.values(), ids=FINDINGS.keys())
+def test_findings(body: dict[str, object], expected: list[tuple[str, str, str]]) -> None:
+    assert list(codemeta_rules({"@context": CONTEXT, **body}, "3.0", "codemeta.json")) == expected
+
+
+def test_three_expected_kinds_are_listed() -> None:
+    found = codemeta_rules(
+        {"@context": "https://w3id.org/codemeta/4.0", "developmentStatus": {"@type": "Person"}}, "4.0", "codemeta.json"
+    )
+    assert [m for _, _, m in found] == ["Person, CodeMeta 4.0 expects DefinedTerm, Text or URL"]
+
+
 def test_a_4_0_only_type_is_not_looked_past_in_a_3_x_file() -> None:
     """DefinedTerm is a 4.0 context type. In a 3.x file its keys are schema.org's, not CodeMeta terms to check."""
     status = {"@type": "DefinedTerm", "termCode": "active", "name": "Active"}
@@ -184,8 +246,9 @@ def test_nesting_too_deep_for_the_term_walk_is_unreadable(tmp_path: Path, caller
     if caller == "lint":
         assert [(f.rule, f.message) for f in lint_file(str(path))] == [("unreadable", "metadata is nested too deeply")]
     else:
-        with pytest.raises(formats.UnreadableError, match="nested too deeply"):
+        with pytest.raises(formats.UnreadableError) as raised:
             read_doc(tmp_path, "codemeta.json", load_mapping())
+        assert str(raised.value) == "codemeta.json: metadata is nested too deeply"
 
 
 @pytest.mark.parametrize(
