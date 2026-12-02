@@ -10,13 +10,14 @@ import json
 import re
 import unicodedata
 import xml.etree.ElementTree as ET
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from citesync.check import Finding
 from citesync.config import Config
 from citesync.errors import CheckError
-from citesync.formats import ROLES_LEFT_OUT, Doc, Person
+from citesync.formats import ROLES_LEFT_OUT, Doc, Person, given_family
 from citesync.mapping import load_mapping, parse_path, person_terms, relative
 
 # suffix: format; the longest suffix is tried first, so citation.csl.json is never plain JSON
@@ -90,7 +91,19 @@ def record(docs: list[Doc]) -> dict[str, Any]:
     return merged | {"_where": where, "_roles": sum(doc.roles for doc in docs)}
 
 
-def render(fmt: str, rec: dict[str, Any], *, kind: str = "software") -> tuple[str, list[str]]:
+def _split(p: Person) -> Person:
+    """``p`` split as `init` splits a person for CITATION.cff, when the file kept the name as one string.
+
+    Citation styles print the family name first (APA's "Lovelace, A."), so a Cargo or npm author needs it.
+    `cite` passes ``split=False`` to :func:`render`: it splits names itself and keeps whole the ones it can't.
+    """
+    if p.organization or p.family or not p.name:
+        return p
+    given, family = given_family(p)
+    return replace(p, given=given, family=family or None)
+
+
+def render(fmt: str, rec: dict[str, Any], *, kind: str = "software", split: bool = True) -> tuple[str, list[str]]:
     """The export's text in ``fmt``, and notes on what it left out. Never invents a release date.
 
     Raises:
@@ -111,6 +124,8 @@ def render(fmt: str, rec: dict[str, Any], *, kind: str = "software") -> tuple[st
     if kind not in _CITATION_KINDS or (renderer is None and kind != "software"):
         msg = f"{fmt} does not support citation kind {kind!r}"
         raise CheckError(msg)
+    if split and rec.get("author"):
+        rec = rec | {"author": tuple(_split(p) for p in rec["author"])}
     return (renderer(rec, day, kind) if renderer else _WRITERS[fmt](rec, day)), notes
 
 

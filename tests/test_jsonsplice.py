@@ -129,3 +129,17 @@ def test_splice_appends_unicode_members_in_the_original_layout(text: str, expect
 )
 def test_splice_replaces_non_appends_as_a_whole(original: str, updated: object, expected: str) -> None:
     assert splice(original, json.loads(original), updated) == expected
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        ({"a": 1}, {"a": True}, '{"a": true}'),
+        ({"a": 1}, {"a": 1.0}, '{"a": 1.0}'),
+        ({"a": [1]}, {"a": [True]}, '{"a": [true]}'),
+        ({"a": [1]}, {"a": [1.0, 2]}, '{"a": [1.0, 2]}'),
+    ],
+)
+def test_splice_writes_a_type_change_alone(old: dict, new: dict, expected: str) -> None:
+    """A change to a value Python calls equal (``1 == 1.0 == True``) is still a change in JSON."""
+    assert splice(json.dumps(old), old, new) == expected

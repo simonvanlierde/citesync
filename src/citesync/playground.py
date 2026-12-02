@@ -179,7 +179,8 @@ def _form_details(record: dict[str, Any], document: dict[str, Any]) -> dict[str,
     authors = []
     for p, node in zip(record.get("author", ()), metadata, strict=True):
         given, family = (p.given, p.family) if p.organization else given_family(p)
-        family = family or p.name or ""
+        if not family:  # one string the rules can't split: the whole name is the family name
+            given, family = None, p.name or ""
         authors.append({"given": given or "", "family": family, "organization": p.organization, "metadata": node})
     fields["authors"] = authors
     fields["document"] = document

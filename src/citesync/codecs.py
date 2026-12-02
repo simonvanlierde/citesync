@@ -27,7 +27,7 @@ _DOI = re.compile(r"^10\.\d+/\S+$")
 _SWHID = re.compile(r"^swh:1:(?:cnt|dir|rev|rel|snp):[0-9a-fA-F]{40}(?:;[^;\s]+)*$")
 _NPM_HOSTS = {"github": "github.com", "gitlab": "gitlab.com", "bitbucket": "bitbucket.org"}
 _NPM_SHORTHAND = re.compile(r"^(?P<host>github|gitlab|bitbucket):(?P<path>[\w.-]+/[\w.-]+)$")
-_SSH = re.compile(r"^(?:ssh://)?git@(?P<host>[^:/]+)[:/](?P<path>.+)$")
+_SSH = re.compile(r"^(?:ssh://git@(?P<host>[^:/]+)(?::\d+/|[:/])|git@(?P<scp_host>[^:/]+)[:/])(?P<path>.+)$")
 # What follows the repository on a forge's web pages: a branch, tag, file or GitLab's /-/ pages.
 _OWNER_REPO_TAIL = r"^(/[^/]+/[^/]+)/{}(?:/.*)?$"
 _REF_TAIL = {
@@ -82,18 +82,18 @@ def license_encode(spdx: str, form: str) -> str:
 def license_key(spdx: str) -> str:
     """Licences compare case-insensitively, since Zenodo lowercases them.
 
-    Parentheses group nothing when ``OR`` is the only operator, so they are dropped then.
-    Non-SPDX URLs compare as written, since their paths can be case-sensitive.
+    Parentheses group nothing when ``OR`` is the only operator, so they are dropped then, and the
+    choices compare in any order. Non-SPDX URLs compare as written, since their paths can be case-sensitive.
     """
     grouped = {"and", "with"} & set(spdx.casefold().split())
     parts = []
-    for item in spdx.split(" OR "):
+    for item in re.split(" or ", spdx, flags=re.IGNORECASE):  # Zenodo lowercases the operator too
         if item.lower().startswith(("http://", "https://", "ftp://", "sftp://")):
             parts.append(item)
         else:
             key = item.casefold()
             parts.append(key if grouped else key.replace("(", "").replace(")", ""))
-    return " or ".join(parts)
+    return " or ".join(parts if grouped else sorted(parts))
 
 
 # ORCID: a URL or a bare iD.
@@ -202,8 +202,8 @@ def doi_key(doi: str) -> str:
 def repo_decode(raw: object) -> str | None:
     """The repository URL without ``git+``, ``.git`` or a trailing slash.
 
-    npm's shorthands (``github:o/r``) and SSH remotes (``git@github.com:o/r.git``)
-    expand to the https URL.
+    npm's shorthands (``github:o/r``) and SSH remotes (``git@github.com:o/r.git``, ``ssh://git@host:2222/o/r``)
+    expand to the https URL, without a port.
     """
     if not isinstance(raw, str) or not raw.strip():
         return None
@@ -211,7 +211,7 @@ def repo_decode(raw: object) -> str | None:
     if match := _NPM_SHORTHAND.match(url):
         url = f"https://{_NPM_HOSTS[match['host']]}/{match['path']}"
     elif match := _SSH.match(url):
-        url = f"https://{match['host']}/{match['path']}"
+        url = f"https://{match['host'] or match['scp_host']}/{match['path']}"
     while url.endswith(("/", ".git")):
         url = url.rstrip("/").removesuffix(".git").rstrip()  # what the suffix hid may be space
     return url or None

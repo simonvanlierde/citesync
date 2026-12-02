@@ -532,7 +532,13 @@ def _same_people(ref: Doc, doc: Doc, term: str, *, names: bool) -> bool:
 
 
 def _show_people(people: tuple[Person, ...]) -> str:
-    return "; ".join(f"{p.name or '?'}" + (f" ({p.orcid})" if p.orcid else "") for p in people)
+    """Each name, with its given name when that is not where the name starts ("Hua Luogeng", given "Luogeng")."""
+    return "; ".join(
+        f"{p.name or '?'}"
+        + (f" (given name {p.given})" if p.given and not (p.name or "").startswith(p.given) else "")
+        + (f" ({p.orcid})" if p.orcid else "")
+        for p in people
+    )
 
 
 def _show(value: object) -> str:

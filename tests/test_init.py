@@ -447,3 +447,29 @@ def test_init_names_a_manifest_it_skipped(tmp_path: Path, run: "Run") -> None:
     assert "package.json: skipped" in err
     _, _, err = run("export", "--format", "cff", "--root", str(tmp_path))
     assert "package.json: skipped" in err
+
+
+HUA = {"@type": "Person", "name": "Hua Luogeng", "givenName": "Luogeng"}
+
+
+def test_a_family_first_name_keeps_its_given_name(tmp_path: Path, run: "Run") -> None:
+    """A CodeMeta ``name`` that ends with its ``givenName`` puts the family name first, in every file made from it."""
+    codemeta = {"@context": "https://w3id.org/codemeta/3.0", "@type": "SoftwareSourceCode", "name": "demo"}
+    (tmp_path / "codemeta.json").write_text(json.dumps(codemeta | {"author": [HUA]}), encoding="utf-8")
+
+    code, out, _ = run("init", "--root", str(tmp_path))
+    assert code == 0
+    assert "check the name split: 'Hua Luogeng' became given 'Luogeng', family 'Hua'" in out
+    cff = tmp_path / "CITATION.cff"
+    assert "  - given-names: Luogeng\n    family-names: Hua\n" in cff.read_text(encoding="utf-8")
+    assert run("check", "-q", "--root", str(tmp_path), "--source", "codemeta.json") == (0, "", "")
+
+    _, apa, _ = run("export", "--format", "apa", "--root", str(tmp_path), "--source", "codemeta.json")
+    assert apa.startswith("Hua, L. ")
+
+    text = cff.read_text(encoding="utf-8")
+    swapped = text.replace("given-names: Luogeng\n    family-names: Hua", "given-names: Hua\n    family-names: Luogeng")
+    cff.write_text(swapped, encoding="utf-8")
+    code, out, _ = run("check", "--root", str(tmp_path), "--source", "codemeta.json")
+    assert code == 1
+    assert "codemeta.json has 'Hua Luogeng (given name Luogeng)'" in out

@@ -92,6 +92,13 @@ def test_repo_decode_strips_npm_spelling() -> None:
     assert codecs.repo_decode("git+https://github.com/o/r.git") == "https://github.com/o/r"
 
 
+@pytest.mark.parametrize(
+    "raw", ["ssh://git@host:2222/o/r", "ssh://git@host:22/o/r.git", "ssh://git@host/o/r", "git@host:o/r.git"]
+)
+def test_repo_decode_drops_an_ssh_port(raw: str) -> None:
+    assert codecs.repo_decode(raw) == "https://host/o/r"
+
+
 def test_repo_decode_expands_npm_shorthands() -> None:
     for raw in ("github:o/r", "git@github.com:o/r.git", "git+ssh://git@github.com/o/r.git"):
         assert codecs.repo_decode(raw) == "https://github.com/o/r", raw
@@ -329,6 +336,8 @@ def test_version_key_equality(a: str, b: str, *, equal: bool) -> None:
     ("a", "b", "equal"),
     [
         ("(MIT OR Apache-2.0)", "mit or apache-2.0", True),
+        ("Apache-2.0 OR MIT", "MIT OR Apache-2.0", True),  # either choice, in any order
+        ("(MIT AND Apache-2.0) OR GPL-3.0", "GPL-3.0 OR (MIT AND Apache-2.0)", False),  # grouped: left as written
         ("(MIT AND Apache-2.0) OR GPL-3.0", "MIT AND Apache-2.0 OR GPL-3.0", False),
         ("(GPL-2.0 WITH Classpath-exception-2.0) OR MIT", "GPL-2.0 WITH Classpath-exception-2.0 OR MIT", False),
     ],

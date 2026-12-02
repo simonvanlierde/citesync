@@ -630,11 +630,11 @@ KEYWORDS = '  - "alpha"\n  - "beta"\n  - "gamma"\n  - "delta"\n'
 
 @pytest.mark.parametrize(
     ("planted", "written"),
-    [(KEYWORDS.replace("  -", "    -"), KEYWORDS), (KEYWORDS + "...\n", KEYWORDS)],
-    ids=["second-sequence-indent", "document-end"],
+    [(KEYWORDS.replace("  -", "    -"), KEYWORDS)],
+    ids=["second-sequence-indent"],
 )
 def test_the_cff_layout_write_does_not_keep(planted: str, written: str, tmp_path: Path, run: "Run") -> None:
-    """The two limits docs/write.md names: if this fails, write keeps them now, so update the docs."""
+    """The limit docs/write.md names: if this fails, write keeps them now, so update the docs."""
     root = _synthetic(tmp_path / "repo", 'source = "codemeta.json"\nmanifests = []\n')
     cff = _edit(root / "CITATION.cff", KEYWORDS, planted)
     _edit(root / "codemeta.json", '"1.2.3"', '"1.2.4"')
@@ -1843,3 +1843,33 @@ def test_skipped_terms_read_as_one_note_each_or_one_line() -> None:
     skipped = {"roles": "no CodeMeta roles", "funding": "no grant ids"}
     assert skipped_text(skipped) == "roles: no CodeMeta roles; funding: no grant ids"
     assert skipped_notes(skipped) == ["leaving out roles: no CodeMeta roles", "leaving out funding: no grant ids"]
+
+
+@pytest.mark.parametrize("cut", ['[[project.authors]]\nname = "Alan Turing"\n', ""], ids=["renamed", "added"])
+def test_pyproject_authors_as_array_of_tables(cut: str, tmp_path: Path, run: "Run") -> None:
+    """``[[project.authors]]`` keeps its table layout when an author is renamed or added."""
+    root = _synthetic(tmp_path / "repo", 'write-manifests = ["author"]\n')
+    pyproject = root / "pyproject.toml"
+    text = pyproject.read_text(encoding="utf-8")
+    tables = '[[project.authors]]\nname = "Ada Lovelace"\n\n' + cut.replace("Turing", "Turin")
+    pyproject.write_text(
+        text.replace('authors = [{ name = "Ada Lovelace" }, { name = "Alan Turing" }]\n', "") + "\n" + tables,
+        encoding="utf-8",
+    )
+
+    code, _, err = run("write", "--root", str(root))
+    assert (code, err) == (0, "")
+    written = pyproject.read_text(encoding="utf-8")
+    assert '[[project.authors]]\nname = "Alan Turing"' in written
+    assert 'Turin"' not in written
+    assert run("check", "-q", "--root", str(root)) == (0, "", "")
+
+
+def test_cff_end_marker_is_kept(tmp_path: Path, run: "Run") -> None:
+    root = _synthetic(tmp_path / "repo", 'source = "codemeta.json"\n')
+    shutil.copy(PLANTED / "CITATION.cff", root / "CITATION.cff")
+    cff = root / "CITATION.cff"
+    cff.write_text(cff.read_text(encoding="utf-8") + "...\n", encoding="utf-8")
+
+    assert run("write", "-q", "--root", str(root))[0] == 0
+    assert cff.read_text(encoding="utf-8") == _expected("CITATION.cff").decode() + "...\n"

@@ -48,6 +48,20 @@ identifiers:
 JSON = '{\n  "name": "x",\n  "author": [{"name": "Ada Lovelace"}],\n  "nested": {"key\\"q": 1}\n}\n'
 
 
+# The root entity ("./") is not the first in @graph, so its keys are found by its id.
+RO_CRATE = """\
+{
+  "@graph": [
+    {"@id": "ro-crate-metadata.json", "version": "0"},
+    {
+      "@id": "./",
+      "version": "1.0"
+    }
+  ]
+}
+"""
+
+
 @pytest.mark.parametrize(
     ("name", "text", "key", "at"),
     [
@@ -62,6 +76,7 @@ JSON = '{\n  "name": "x",\n  "author": [{"name": "Ada Lovelace"}],\n  "nested": 
         ("codemeta.json", JSON, ("name",), (2, 3)),
         ("codemeta.json", JSON, ("author",), (3, 3)),
         ("codemeta.json", JSON, ("nested", 'key"q'), (4, 14)),
+        ("ro-crate-metadata.json", RO_CRATE, ("@graph", "version"), (6, 7)),
     ],
 )
 def test_key_positions(name: str, text: str, key: tuple[str, ...], at: tuple[int, int], tmp_path: Path) -> None:

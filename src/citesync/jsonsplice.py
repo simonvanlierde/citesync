@@ -39,6 +39,11 @@ def _node(text: str, i: int, key_at: int | None = None) -> tuple[int, int, dict[
         j += text[j] == ","
 
 
+def _same(a: Any, b: Any) -> bool:  # noqa: ANN401
+    """Equal as JSON text: Python's ``1 == 1.0 == True`` would hide a type change."""
+    return json.dumps(a) == json.dumps(b)
+
+
 def splice(text: str, old: Any, new: Any) -> str:  # noqa: ANN401
     """``text``, the JSON of ``old``, with each value that differs in ``new`` replaced in place."""
     indent = re.search(r"\n([ \t]+)\S", text)
@@ -59,7 +64,7 @@ def splice(text: str, old: Any, new: Any) -> str:  # noqa: ANN401
 def _edits(text: str, node: tuple[int, int, Any, Any], old: Any, new: Any, edits: list, indent: str) -> None:  # noqa: ANN401
     """Collect a replacement for each smallest value that differs between ``old`` and ``new``."""
     start, end, kids, _ = node
-    if type(old) is type(new) and old == new:
+    if _same(old, new):
         return
     if isinstance(old, dict) and isinstance(new, dict) and list(old) == list(new):
         for key in old:
@@ -67,7 +72,7 @@ def _edits(text: str, node: tuple[int, int, Any, Any], old: Any, new: Any, edits
     elif isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
         for i, (a, b) in enumerate(zip(old, new, strict=True)):
             _edits(text, kids[i], a, b, edits, indent)
-    elif isinstance(old, list) and isinstance(new, list) and old and new[: len(old)] == old:
+    elif isinstance(old, list) and isinstance(new, list) and old and _same(new[: len(old)], old):
         # appended to: add after the last element in its layout, leaving the others' text alone
         last_start, last_end, *_ = kids[len(old) - 1]
         line = text[text.rfind("\n", 0, last_start) + 1 :]

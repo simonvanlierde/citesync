@@ -715,6 +715,7 @@ def _yaml(text: str) -> YAML:
     yaml.preserve_quotes = True
     yaml.width = 1 << 16
     yaml.explicit_start = bool(re.search(r"^---", text, re.MULTILINE))
+    yaml.explicit_end = bool(re.search(r"^\.\.\.[ \t]*$", text, re.MULTILINE))
     if indent:
         yaml.indent(mapping=max(indent - (offset or 0), 2), sequence=indent, offset=offset or 0)
     return yaml
@@ -1017,6 +1018,8 @@ def _relist(old: list[Any], new: list[Any]) -> None:
 
     In place keeps the list's own layout (a multi-line TOML array, a YAML sequence's comments).
     """
+    if isinstance(old, tomlkit.items.AoT):  # [[project.authors]] takes tables, not inline ones
+        new = [_table(el) if isinstance(el, tomlkit.items.InlineTable) else el for el in new]
     kept = [el for el in old if any(el is n for n in new)]
     if len(kept) <= len(new) and all(a is b for a, b in zip(kept, new, strict=False)):
         for i in reversed(range(len(old))):
@@ -1026,6 +1029,12 @@ def _relist(old: list[Any], new: list[Any]) -> None:
     else:  # a reorder: rebuild the list
         old.clear()
         old.extend(new)
+
+
+def _table(inline: tomlkit.items.InlineTable) -> tomlkit.items.Table:
+    table = tomlkit.table()
+    table.update(inline)
+    return table
 
 
 def _matches(decoded: list[Person | None], people: tuple[Person, ...]) -> list[int | None]:
@@ -1052,7 +1061,7 @@ def _fields(fmt: str, p: Person, path: str, mapping: Mapping, term: str) -> dict
     gkey, fkey, okey = (relative(at, path) if (at := mapping[fmt, t]) else None for t in person_terms(term))
     given, family = given_family(p)
     if gkey == fkey:
-        fields = {gkey: codecs.zenodo_name_encode(given, family) if fmt == "zenodo" else p.name}
+        fields = {gkey: codecs.zenodo_name_encode(given, family) if fmt == "zenodo" and family else p.name}
     else:
         fields = {gkey: given, fkey: family}
     if okey and p.orcid:
