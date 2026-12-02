@@ -1001,7 +1001,12 @@ def person(  # noqa: C901 - one branch per format's person shape
 
     orcid = (codemeta_orcid if fmt in _JSONLD else codecs.orcid_decode)(sub(orcid_term))
     given, family = None, None
-    if mapping[fmt, given_term] == mapping[fmt, family_term]:
+    # Compare the paths of this element's alternative: Dublin Core splits dcterms:creator into
+    # given and family names, but dc:creator holds the whole name in one string.
+    given_path, family_path = mapping[fmt, given_term], mapping[fmt, family_term]
+    if given_path and family_path:
+        given_path, family_path = relative(given_path, parent, alternative), relative(family_path, parent, alternative)
+    if given_path == family_path:
         raw = sub(given_term)
         if fmt == "zenodo":
             given, family = codecs.zenodo_name_decode(raw) or (None, None)

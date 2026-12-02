@@ -481,6 +481,13 @@ def test_person(fmt: str, entry: dict[str, str], expected: Person, *, organizati
     assert (found, found and found.organization) == (expected, organization)
 
 
+def test_a_person_reads_the_name_paths_of_its_own_alternative() -> None:
+    mapping = load_mapping()
+    parent = str(mapping["dublin-core", "author"])
+    # The second alternative, dc:creator, holds the whole name in one string.
+    assert person("dublin-core", "Ada Lovelace", parent, mapping, "author", 1) == Person("Ada Lovelace")
+
+
 def test_an_unsupported_file_lists_the_supported_names() -> None:
     with pytest.raises(CheckError) as raised:
         format_of("docs/setup.cfg")
