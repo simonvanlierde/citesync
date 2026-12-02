@@ -1710,7 +1710,7 @@ def test_cff_preserves_a_bom_inside_the_final_value(tmp_path: Path, run: "Run") 
     assert target.read_bytes().startswith(b"\xef\xbb\xbf")
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only folder")
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs POSIX permissions and a non-root user")
 def test_a_folder_it_cannot_write_into_is_a_clear_error(tmp_path: Path, run: "Run") -> None:
     root = _synthetic(tmp_path / "repo", 'exports = ["ro/citation.bib"]\n')
     (root / "ro").mkdir()
@@ -1723,7 +1723,7 @@ def test_a_folder_it_cannot_write_into_is_a_clear_error(tmp_path: Path, run: "Ru
     assert sorted(p.name for p in (root / "ro").iterdir()) == []
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root writes into a read-only folder")
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="needs POSIX permissions and a non-root user")
 def test_a_folder_it_cannot_create_is_a_clear_error(tmp_path: Path, run: "Run") -> None:
     root = _synthetic(tmp_path / "repo", 'files = ["CITATION.cff", "sub/codemeta.json"]\n')
     root.chmod(stat.S_IRUSR | stat.S_IXUSR)
