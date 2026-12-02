@@ -498,6 +498,10 @@ def test_lint_refuses_a_record_over_1_mb():
             "cff-version: 1.2.0\ntitle: lensgrind\nmessage: Cite this.\nauthors:\n  - family-names: Curie\n",
         ),
         ("pyproject.toml", "[project\nname = 'broken'\n"),
+        (
+            "pom.xml",
+            '<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><name>Lensgrind</name></project>',
+        ),
     ],
 )
 def test_lint_supports_other_metadata_formats(
