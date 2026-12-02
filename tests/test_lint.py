@@ -208,7 +208,7 @@ def _write(path: Path, content: str | bytes) -> None:
 
 def _stdin(data: bytes) -> io.TextIOWrapper:
     """A stdin whose ``buffer`` holds ``data``, as --files-from reads it."""
-    return io.TextIOWrapper(io.BytesIO(data))
+    return io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
 
 
 def _corpus(root: Path) -> Path:
@@ -621,6 +621,25 @@ def test_files_from_reads_any_file_name_and_crlf(
         args = ["list.txt"]
     code, out, _ = run("lint", "--json", "--files-from", *args)
     assert (code, json.loads(out)["summary"]["files"]) == (0, 2)
+
+
+@pytest.mark.parametrize("source", ["stdin", "file"])
+def test_a_list_name_windows_cannot_decode_is_a_clear_error(
+    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    """Windows decodes file names strictly, so a list holding one that isn't UTF-8 can't be read."""
+    if sys.platform != "win32":
+        monkeypatch.setattr(os, "fsdecode", lambda name: name.decode("utf-8", "surrogatepass"))
+    listing = b"x\xff.json\n"
+    monkeypatch.chdir(tmp_path)
+    if source == "stdin":
+        monkeypatch.setattr("sys.stdin", _stdin(listing))
+        args = ["-"]
+    else:
+        (tmp_path / "list.txt").write_bytes(listing)
+        args = ["list.txt"]
+    code, _, err = run("lint", "--files-from", *args)
+    assert (code, f"{args[0]}: cannot read the list of paths" in err) == (3, True), err
 
 
 @pytest.mark.skipif(os.name != "posix", reason="needs symlinks and FIFOs")

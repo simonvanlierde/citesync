@@ -83,6 +83,10 @@ docstring-code-format = true
 
 [tool.ruff.lint]
 select = ["ALL"]
+# Text I/O without encoding= reads cp1252 on Windows; the rule is preview-only, so opt into it alone.
+preview = true
+explicit-preview-rules = true
+extend-select = ["PLW1514"]
 ignore = [
   "ANN204",  # missing-return-type-special-method
   "COM812",  # trailing-comma-missing: conflicts with the formatter
