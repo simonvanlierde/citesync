@@ -54,8 +54,9 @@ jobs:
       - run: uv sync --locked
       # Checks every locked dependency, dev group included, against the OSV database
       # for known vulnerabilities and deprecated or quarantined projects. Still
-      # experimental in uv, hence the preview flag. The lockfile is the same on every
-      # leg, so this and the license check run on one.
+      # experimental in uv, hence the preview flag. It reads the whole lockfile, the same on
+      # every leg, so it runs on one. So does the license check: no shipped dependency has a
+      # Python-version marker, so both legs install the same packages.
       - if: matrix.python == '3.14'
         run: uv audit --locked --preview-features audit-command
       # Lists the license of each locked package that ships (every extra and workspace

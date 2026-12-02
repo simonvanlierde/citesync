@@ -303,7 +303,7 @@ ci *args: check
     report=$(mktemp) && trap 'rm -f "$report"' EXIT
     REQUIRE_REAL_NAMES=1 uv run --locked pytest -q --cov --cov-report=json:"$report"
     jq -e '.totals.percent_statements_covered >= 80' "$report" >/dev/null || { echo "coverage under 80%" >&2; exit 1; }
-    {{ just_executable() }} --justfile {{ justfile() }} playground-check {{ args }}
+    {{ just_executable() }} --justfile {{ quote(justfile()) }} playground-check {{ args }}
 
 # A repo's own recipes that copier updates never touch. A `local-check` recipe there runs
 # at the end of `just check`.

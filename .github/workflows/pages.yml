@@ -7,12 +7,15 @@ on:
     # file anywhere is caught by tests/test_site_docs.py in python.yml, which runs on every PR.
     paths:
       - "**.md"
+      - ".github/*.md"
       - "playground/**"
       - "src/**"
       - "docs/**"
       - "docs-overrides/**"
       - "tests/contracts/**"
       - "tests/test_matrix_consumer.py"
+      - "tests/test_contribution_contract.py"
+      - "tests/conftest.py"
       - "pyproject.toml"
       - "uv.lock"
       - "package.json"
