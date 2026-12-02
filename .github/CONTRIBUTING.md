@@ -23,7 +23,8 @@ request outside what the project sets out to do is closed with a link to this se
 ## Set up and check
 
 The [README](../README.md) says how to install the tools, the dependencies
-and the git hooks. `just check` runs the checks CI runs, and `just fmt` fixes and
+and the git hooks. `just check` runs the lint, type and test checks CI runs, `just ci` adds
+the real-name test, the coverage gate and the browser tests, and `just fmt` fixes and
 formats.
 
 Before changing the code, read [architecture](../docs/architecture.md).

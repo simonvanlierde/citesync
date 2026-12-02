@@ -50,10 +50,11 @@ The playground uses the Python engine from this checkout through Pyodide 314.0.7
 
 ```sh
 just check
-just playground-build
 pnpm exec playwright install chromium firefox webkit
-pnpm run test:browser
+just playground-check
 ```
+
+`just playground-check` builds the site and runs the browser tests; extra arguments reach Playwright, so `just playground-check --project=chromium` runs one engine.
 
 Browser tests run the same journeys in Chromium, Firefox and WebKit using Playwright’s pinned browsers. Set `CHROME_PATH` to override only Chromium. CI uses the matching Playwright image with browser system dependencies already installed. Local machines need the libraries reported by Playwright. The tests run actual Pyodide conversion, name correction, form generation, parse-error recovery, runtime-download failure/retry, stale-export protection, typing during startup, ambiguous detection, focus retention, template downloads and accessibility checks. Network assertions check that metadata is not included in requests and drafts are not saved to web storage. Native copy actions run in all three engines. Clipboard contents are also read back in Chromium, which supports Playwright’s clipboard permission grants. Screenshots and retained documentation traces go in `test-results/`. R imports accept only the documented static Authors@R subset; uploaded R is never evaluated. Julia UUIDs are not DOIs. See [supported files](../docs/formats.md#r-and-julia-imports) for role and licence limits. No physical-device or guaranteed offline test is included.
 

@@ -104,6 +104,7 @@ prek install           # git hooks
 
 ```sh
 just check       # lint, types and tests for every stack here
+just ci          # check, plus the real-name test, the coverage gate and the browser tests
 just fmt         # apply each stack's fixes and formatting
 just hooks       # the git hooks, as the checks workflow runs them
 ```
