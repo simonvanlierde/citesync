@@ -179,8 +179,10 @@ def test_composer_nested_json_reports_an_unreadable_file(tmp_path: Path, monkeyp
     path.write_text('{"extra": []}', encoding="utf-8")
     mapping = load_mapping()
     monkeypatch.setattr(json, "loads", too_deep)
-    with pytest.raises(UnreadableError, match="nested too deeply"):
+    # json.loads stands in for a stack too small for the nesting, so this branch runs on every machine.
+    with pytest.raises(UnreadableError) as raised:
         read_doc(tmp_path, path.name, mapping)
+    assert str(raised.value) == "composer.json: metadata is nested too deeply"
 
 
 def test_composer_proprietary_license_is_omitted_from_cff(tmp_path: Path):
