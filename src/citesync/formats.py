@@ -146,22 +146,27 @@ def given_family(p: Person) -> tuple[str | None, str]:
 
 
 def same_name(p: Person, q: Person) -> bool:
-    """Equal names or equal parts; a one-string name also matches the other's ``"Family Given"`` or ``"FamilyGiven"``.
+    """Equal names or equal parts, also for one-string names in family-first or comma order.
 
     Two split names in the opposite order still differ: there the parts say which is the family name.
     Parts decide for a CodeMeta name written family first ("Hua Luogeng") beside its parts.
     """
     if p.given and q.given and codecs.name_key(p.given) != codecs.name_key(q.given):
         return False  # the same whole name split in two places ("Hua Luogeng") is two readings, not one
+    if p.given and p.family and q.given and q.family:
+        return codecs.name_key(p.family) == codecs.name_key(q.family)
     a, b = codecs.name_key(p.name or ""), codecs.name_key(q.name or "")
     if a == b:
         return True
     p_split, q_split = bool(p.given and p.family), bool(q.given and q.family)
-    if p_split and q_split:
-        return codecs.name_key(f"{p.given} {p.family}") == codecs.name_key(f"{q.given} {q.family}")
     if p_split == q_split:
         return False
-    split, one = (p, b) if p_split else (q, a)
+    split, unsplit, one = (p, q, b) if p_split else (q, p, a)
+    if "," in one and not unsplit.organization:
+        given, family = codecs.split_name(unsplit.name)
+        return [codecs.name_key(given), codecs.name_key(family)] == [
+            codecs.name_key(part) for part in (split.given, split.family) if part
+        ]
     return one in {codecs.name_key(f"{split.family}{sep}{split.given}") for sep in (" ", "")}
 
 

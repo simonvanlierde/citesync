@@ -19,7 +19,7 @@ from citesync import codecs
 from citesync.check import Finding, compare
 from citesync.cli import _sarif, main
 from citesync.errors import UnreadableError
-from citesync.formats import Doc, load
+from citesync.formats import Doc, Person, load, same_name
 from citesync.mapping import TERMS
 from tests.conftest import OUTPUT_SCHEMA
 
@@ -717,6 +717,10 @@ def test_order_and_case_do_not_matter(tmp_path: Path, run: "Run") -> None:
 MISMATCHED = [("author-mismatch", "codemeta.json", "author")]
 
 
+def test_display_equality_does_not_override_two_complete_splits() -> None:
+    assert not same_name(Person("Ada Lovelace", "Ada", "Lovelace"), Person("Ada Lovelace", "Ada", "Byron"))
+
+
 @pytest.mark.parametrize(
     ("given", "family", "other", "expected"),
     [
@@ -735,6 +739,36 @@ def test_family_first_names_match_only_against_one_name(
         "codemeta.json": _codemeta(author=[other]),
     }
     assert _triples(_split(_check_json(tmp_path, run, files))[0]) == expected
+
+
+@pytest.mark.parametrize(
+    ("given", "family", "other", "expected"),
+    [
+        (
+            "Ada Marie",
+            "Smith",
+            {"givenName": "Ada", "familyName": "Marie Smith"},
+            (
+                "'Ada Marie Smith (given name Ada, family name Marie Smith)', "
+                "CITATION.cff has 'Ada Marie Smith (given name Ada Marie, family name Smith)'"
+            ),
+        ),
+        (
+            "Adam",
+            "Jones",
+            {"name": "Adam Smith", "givenName": "Ada"},
+            "'Adam Smith (given name Ada)', CITATION.cff has 'Adam Jones'",
+        ),
+    ],
+)
+def test_author_mismatch_explains_the_name_parts(
+    given: str, family: str, other: dict, expected: str, tmp_path: Path, run: "Run"
+) -> None:
+    files = {
+        "CITATION.cff": CFF + f"authors:\n  - {{given-names: {given}, family-names: {family}}}\n",
+        "codemeta.json": _codemeta(author=[other]),
+    }
+    assert [f["message"] for f in _split(_check_json(tmp_path, run, files))[0]] == [expected]
 
 
 @pytest.mark.parametrize(

@@ -47,7 +47,7 @@ def core(family: str) -> str:
 
 def want(row: dict) -> str:
     """The gold family name, with a Jr. or III after it, as citesync keeps it."""
-    suffix = row["suffix"] or ""
+    suffix = (row["suffix"] or "").casefold()
     return f"{row['last']} {suffix}" if suffix.removesuffix(".") in _name_parts()["suffixes"] else row["last"] or ""
 
 

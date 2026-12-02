@@ -2,6 +2,7 @@ import hashlib
 import itertools
 import json
 import os
+import runpy
 import unicodedata
 from collections.abc import Callable
 from pathlib import Path
@@ -226,3 +227,9 @@ def test_write_preserves_structured_parts(tmp_path: Path, case: dict):
     before = target.read_bytes()
     assert main(["write", "--root", str(tmp_path), "--source", "CITATION.cff"]) == 0
     assert target.read_bytes() == before
+
+
+def test_openalex_score_keeps_uppercase_suffixes() -> None:
+    script = Path(__file__).resolve().parents[1] / "just" / "score_openalex_names.py"
+    want = runpy.run_path(str(script))["want"]
+    assert want({"last": "carberry", "suffix": "IV"}) == "carberry iv"
