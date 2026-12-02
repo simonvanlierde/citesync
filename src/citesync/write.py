@@ -1017,12 +1017,14 @@ def _relist(old: list[Any], new: list[Any]) -> None:
         for i in reversed(range(len(old))):
             if not any(old[i] is n for n in kept):
                 del old[i]
-        old.extend(new[len(kept) :])
+        added = new[len(kept) :]
+        old.extend(added)
     else:  # a reorder: rebuild the list
         old.clear()
         old.extend(new)
+        return
 
-    if last is not None and old and last is not old[-1]:
+    if last is not None and added:
         # tomlkit attaches the gap and comments before the next header to the last author table.
         body = last.value.body
         end = len(body)

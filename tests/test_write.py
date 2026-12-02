@@ -1920,6 +1920,22 @@ def test_an_appended_author_keeps_the_gap_before_the_next_table(gap: str, tmp_pa
     )
 
 
+def test_reordering_author_tables_does_not_double_the_gap(tmp_path: Path, run: "Run") -> None:
+    root = _synthetic(tmp_path / "repo", 'files = []\nwrite-manifests = ["author"]\n')
+    pyproject = root / "pyproject.toml"
+    pyproject.write_text(
+        '[project]\nname = "synthetic-agree"\nversion = "1.2.3"\n'
+        '\n[[project.authors]]\nname = "Alan Turing"\n'
+        '\n[[project.authors]]\nname = "Ada Lovelace"\n'
+        "\n[build-system]\nrequires = []\n",
+        encoding="utf-8",
+    )
+    assert run("write", "--root", str(root))[0] == 0
+    assert pyproject.read_text(encoding="utf-8").endswith(
+        'name = "Ada Lovelace"\n\n[[project.authors]]\nname = "Alan Turing"\n\n[build-system]\nrequires = []\n'
+    )
+
+
 @pytest.mark.parametrize("ending", ["...\n", "... # end\n# footer\n", "...\n# footer"])
 def test_cff_end_marker_is_kept(ending: str, tmp_path: Path, run: "Run") -> None:
     root = _synthetic(tmp_path / "repo", 'source = "codemeta.json"\n')
