@@ -3,6 +3,7 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "playground",
   testMatch: "*.spec.mjs",
+  fullyParallel: true,
   timeout: 120000,
   use: {
     baseURL: "http://127.0.0.1:8469",
