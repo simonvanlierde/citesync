@@ -238,7 +238,7 @@ def test_an_ignored_finding_is_not_written(tmp_path: Path, run: "Run") -> None:
 def _edit(path: Path, old: str, new: str) -> str:
     text = path.read_text(encoding="utf-8")
     assert old in text, old
-    path.write_text(text.replace(old, new), encoding="utf-8")
+    path.write_text(text.replace(old, new), encoding="utf-8", newline="")  # keep the line ends as they are
     return text.replace(old, new)
 
 
