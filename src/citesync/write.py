@@ -1030,7 +1030,7 @@ def _relist(old: list[Any], new: list[Any]) -> None:
             end -= 1
         tail = body[end:]
         del body[end:]
-        if tail and isinstance(tail[0][1], Whitespace) and any(t is last for t in old):
+        if tail and isinstance(tail[0][1], Whitespace):
             last.add(tomlkit.nl())
         for _, trivia in tail:
             old[-1].append(None, trivia)

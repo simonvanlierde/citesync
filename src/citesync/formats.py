@@ -164,9 +164,9 @@ def same_name(p: Person, q: Person) -> bool:
     split, unsplit, one = (p, q, b) if p_split else (q, p, a)
     if "," in one and not unsplit.organization:
         given, family = codecs.split_name(unsplit.name)
-        return codecs.name_key(given) == codecs.name_key(split.given or "") and codecs.name_key(
-            family
-        ) == codecs.name_key(split.family or "")
+        return [codecs.name_key(given), codecs.name_key(family)] == [
+            codecs.name_key(part) for part in (split.given, split.family) if part
+        ]
     return one in {codecs.name_key(f"{split.family}{sep}{split.given}") for sep in (" ", "")}
 
 

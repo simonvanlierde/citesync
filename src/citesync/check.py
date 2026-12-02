@@ -547,7 +547,8 @@ def _show_people(people: tuple[Person, ...], *, parts: bool = False) -> str:
     for p in people:
         name = p.name or "?"
         detail = []
-        if p.given and (parts or not (codecs.name_key(name) + " ").startswith(codecs.name_key(p.given) + " ")):
+        given = codecs.name_key(p.given or "").split()
+        if given and (parts or codecs.name_key(name).split()[: len(given)] != given):
             detail.append(f"given name {p.given}")
         if parts and p.family:
             detail.append(f"family name {p.family}")

@@ -1872,6 +1872,10 @@ def test_a_comma_name_round_trips_through_zenodo(display: str, zenodo_name: str,
     assert data["creators"] == [{"name": zenodo_name}]
     assert run("check", "--root", str(tmp_path))[0] == 0
 
+    data["creators"][0]["name"] = "Byron, Josiah"
+    (tmp_path / ".zenodo.json").write_text(json.dumps(data), encoding="utf-8")
+    assert run("check", "--root", str(tmp_path))[0] == 1
+
 
 @pytest.mark.parametrize("cut", ['[[project.authors]]\nname = "Alan Turing"\n', ""], ids=["renamed", "added"])
 def test_pyproject_authors_as_array_of_tables(cut: str, tmp_path: Path, run: "Run") -> None:
@@ -1893,19 +1897,26 @@ def test_pyproject_authors_as_array_of_tables(cut: str, tmp_path: Path, run: "Ru
     assert run("check", "-q", "--root", str(root)) == (0, "", "")
 
 
-@pytest.mark.parametrize("gap", ["\n", "\n# Build dependencies\n", "\n\n"])
+@pytest.mark.parametrize("gap", ["\n", "# Build dependencies\n", "\n# Build dependencies\n", "\n\n"])
 def test_an_appended_author_keeps_the_gap_before_the_next_table(gap: str, tmp_path: Path, run: "Run") -> None:
-    root = _synthetic(tmp_path / "repo", 'write-manifests = ["author"]\n')
+    root = _synthetic(tmp_path / "repo", 'files = []\nwrite-manifests = ["author"]\n')
+    _edit(
+        root / "CITATION.cff", '    family-names: "Turing"\n', '    family-names: "Turing"\n  - name: The Lens Group\n'
+    )
     pyproject = root / "pyproject.toml"
     pyproject.write_text(
         '[project]\nname = "synthetic-agree"\nversion = "1.2.3"\n'
-        '\n[[project.authors]]\nname = "Ada Lovelace"\n'
+        '\n[[project.authors]]\nname = "Ada Lovelace"\nemail = "ada@example.org"\n'
         f"{gap}[build-system]\nrequires = []\n",
         encoding="utf-8",
     )
     assert run("write", "--root", str(root))[0] == 0
+    before_append = "\n" if gap.startswith("\n") else ""
     assert pyproject.read_text(encoding="utf-8").endswith(
-        f'name = "Ada Lovelace"\n\n[[project.authors]]\nname = "Alan Turing"\n{gap}[build-system]\nrequires = []\n'
+        'email = "ada@example.org"\n'
+        f'{before_append}[[project.authors]]\nname = "Alan Turing"\n'
+        '[[project.authors]]\nname = "The Lens Group"\n'
+        f"{gap}[build-system]\nrequires = []\n"
     )
 
 
