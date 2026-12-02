@@ -105,8 +105,8 @@ ignore = [
 "src/citesync/cli.py" = ["T201"]
 # A byte-for-byte copy of CRediT Matrix's script, which reports to the terminal.
 "tests/contracts/shared-names/fetch_real_names.py" = ["T201"]
-"scripts/**" = ["INP001", "T201"]  # command-line scripts print and are no package
-"api/src/*.py" = ["INP001"]  # the Worker loads its modules from api/src, not as a package
+"scripts/**" = ["INP001", "T201"] # command-line scripts print and are no package
+"api/src/*.py" = ["INP001"] # the Worker loads its modules from api/src, not as a package
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
@@ -149,23 +149,23 @@ source_paths = ["src/citesync"]
 only_mutate = ["src/citesync/check.py", "src/citesync/codecs.py", "src/citesync/write.py", "src/citesync/jsonsplice.py", "src/citesync/formats.py"]
 pytest_add_cli_args_test_selection = ["tests"]
 also_copy = [
-  "api/src",
-  "api/README.md",
-  "docs",
-  "playground",
-  "README.md",
-  "CHANGELOG.md",
-  "CITATION.cff",
-  "codemeta.json",
-  ".github",
-  "just",
-  "scripts",
-  "GOVERNANCE.md",
-  "PRODUCT.md",
-  "LICENSE",
-  "committed.toml",
-  ".pre-commit-config.yaml",
-  ".pre-commit-hooks.yaml",
+    "api/src", # create api/ before copying the guide into it
+    "api/README.md",
+    "docs",
+    "playground",
+    "README.md",
+    "CHANGELOG.md",
+    "CITATION.cff",
+    "codemeta.json",
+    ".github",
+    "just",
+    "scripts",
+    "GOVERNANCE.md",
+    "PRODUCT.md",
+    "LICENSE",
+    "committed.toml",
+    ".pre-commit-config.yaml",
+    ".pre-commit-hooks.yaml",
 ]
 
 [tool.coverage.run]

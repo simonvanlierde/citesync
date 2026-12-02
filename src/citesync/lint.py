@@ -21,7 +21,8 @@ from citesync.mapping import load_mapping
 _WALK_NAMES = FORMAT_OF.keys() | {"dataset.codemeta.json"}
 _CODEMETA = Path("codemeta.json")
 
-_WALKED_SYMLINK = "a symlink, not followed in a directory: name it to lint it"
+_WALKED_SYMLINK = "a symlink, not followed in a directory"
+_SYMLINK_HINT = "Name the symlink explicitly to lint it."
 
 
 def lint(
@@ -29,7 +30,8 @@ def lint(
 ) -> Iterator[tuple[str, list[Finding]]]:
     """(file, findings) for each file in ``args`` and each known metadata filename under a directory there.
 
-    Directory walks skip hidden directories and ``node_modules``. A path named twice is linted once.
+    Directory walks skip hidden directories, ``node_modules`` and Python virtual environments.
+    A path named twice is linted once.
     A directory that can't be listed gives an ``unreadable`` finding, so a corpus never looks clean by accident.
     Symlinks in ``explicit``, the command-line subset of ``args``, are opened only when reached as operands.
     With ``raw_paths``, the outer file name retains the file-system spelling for code scanning.
@@ -44,18 +46,32 @@ def lint(
                 continue
             seen.add(key)
             name = shown(path)
-            findings = [Finding(name, None, "unreadable", problem)] if problem else lint_file(path)
+            hint = _SYMLINK_HINT if problem == _WALKED_SYMLINK else None
+            findings = [Finding(name, None, "unreadable", problem, hint=hint)] if problem else lint_file(path)
             yield path if raw_paths else name, findings
 
 
 def _key(path: str, cwd: str) -> str:
     """Match absolute and relative spellings without collapsing ``..`` across a symlink."""
     absolute = os.path.join(cwd, path)  # noqa: PTH118 - no per-file Path object for ordinary names
+    if "\0" in absolute:  # an invalid list entry still gets its own unreadable finding
+        return absolute
     if ".." not in absolute or ".." not in Path(absolute).parts:
         return os.path.normpath(absolute)
     # Resolve the directory, so `..` follows symlinks as the OS does, but keep a final symlink unresolved.
     head, name = os.path.split(absolute)
     return os.path.realpath(absolute) if name == ".." else os.path.join(os.path.realpath(head), name)  # noqa: PTH118
+
+
+def scan_path(file: str, cwd: Path, top: Path, *, absolute_external: bool) -> str:
+    """Locate a scan artifact without replacing a symlink with its target."""
+    try:
+        path = Path(_key(file, str(cwd)))
+    except (OSError, ValueError):
+        return file
+    if path.is_relative_to(top):
+        return path.relative_to(top).as_posix()
+    return path.as_posix() if absolute_external else file
 
 
 def _files(arg: str) -> Iterator[tuple[str, str | None]]:
@@ -77,6 +93,10 @@ def _under(top: str) -> Iterator[tuple[str, str | None]]:
             entries = sorted(listing, key=lambda e: e.name)
     except OSError as err:
         yield top, f"cannot list: {err.strerror}"
+        return
+    if any(
+        entry.name == "pyvenv.cfg" and (entry.is_symlink() or entry.is_file(follow_symlinks=False)) for entry in entries
+    ):
         return
     for entry in entries:
         if entry.name in _WALK_NAMES and not entry.is_dir(follow_symlinks=False):

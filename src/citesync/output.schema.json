@@ -180,6 +180,15 @@
   },
   "$defs": {
     "position": { "type": ["integer", "null"], "minimum": 1 },
+    "jsonl_record": {
+      "description": "One file's record from `lint --format jsonl`.",
+      "type": "object",
+      "required": ["file", "findings"],
+      "properties": {
+        "file": { "type": "string" },
+        "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } }
+      }
+    },
     "finding": {
       "type": "object",
       "required": ["rule", "severity", "file", "term", "message", "help", "url", "line", "column"],

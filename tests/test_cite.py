@@ -970,3 +970,20 @@ def test_kind_needs_one_known_type_in_a_list(raw: list[str], kind: str | None):
             _kind(raw, "src")
     else:
         assert _kind(raw, "src") == kind
+
+
+def test_cite_cleans_terminal_unsafe_provider_text(
+    responses: dict[str, tuple[int, bytes]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    url = "https://api.crossref.org/works/10.12345%2FPaper"
+    payload = json.loads(responses[url][1])
+    payload["message"]["title"] = ["Lens\u202eCalibrator\u2069Notes\u2029Today"]
+    payload["message"]["author"][0]["given"] = "A\u200cda"
+    responses[url] = (200, json.dumps(payload).encode())
+    monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
+    assert main(["cite", "10.12345/Paper", "--format", "csl-json"]) == 0
+    record = json.loads(capsys.readouterr().out)[0]
+    assert record["title"] == "Lens Calibrator Notes Today"
+    assert record["author"][0]["given"] == "A\u200cda"

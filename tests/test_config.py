@@ -10,6 +10,7 @@ from hypothesis import strategies as st
 
 from citesync.cli import main
 from citesync.config import Config, as_dict, git_top, load_config, render
+from citesync.errors import CheckError
 
 CFF = 'cff-version: 1.2.0\nmessage: "m"\ntitle: "x"\n'
 
@@ -236,3 +237,18 @@ def test_an_empty_git_folder_is_not_a_repo(tmp_path: Path) -> None:
     (repo / "src").mkdir()
     assert git_top(repo / "src") == repo
     assert git_top(tmp_path) is None
+
+
+def test_render_escapes_only_terminal_unsafe_characters() -> None:
+    path = "lab\u202e\u2028\u2066\u200d🧪/codemeta.json"
+    cfg = Config(source=path, files=(path,), required_fields=((path, ("name",)),))
+    rendered = render(cfg)
+    assert rendered.count(r"\u202e\u2028\u2066" + "\u200d🧪") == 3
+    assert tomllib.loads(rendered)["required-fields"] == {path: ["name"]}
+
+
+@pytest.mark.parametrize("value", ["MIT\nOR Apache-2.0", "MIT\u202e", "MIT\u2028", "\tMIT"])
+def test_nonprintable_dataset_license_is_rejected(tmp_path: Path, value: str) -> None:
+    (tmp_path / "citesync.toml").write_text(f"dataset-license = {json.dumps(value)}\n", encoding="utf-8")
+    with pytest.raises(CheckError, match="dataset-license"):
+        load_config(tmp_path)
