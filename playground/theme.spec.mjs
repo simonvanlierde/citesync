@@ -25,8 +25,11 @@ test("theme choice overrides the system and follows navigation between both surf
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("data-theme", chosen);
     await expect(page.locator("html")).toHaveCSS("color-scheme", chosen);
+    const chrome = page.locator('meta[name="theme-color"]').first();
+    await expect(chrome).toHaveAttribute("content", chosen === "dark" ? "#1c2320" : "#f3eddf");
     await page.getByRole("button", { name: `Switch to ${colorScheme} theme` }).click();
     await expect(page.locator("html")).toHaveCSS("color-scheme", colorScheme);
+    await expect(chrome).toHaveAttribute("content", colorScheme === "dark" ? "#1c2320" : "#f3eddf");
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page

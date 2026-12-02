@@ -140,6 +140,28 @@ def test_check_url_accepts(url: str) -> None:
     assert check_url(url) is None
 
 
+@pytest.mark.parametrize(
+    ("target", "filename"),
+    [(GOOD, None), ("https://example.org/CITATION.cff", "CITATION.cff")],
+)
+def test_source_returns_utf8_for_local_editing_without_caching(target: str, filename: str | None) -> None:
+    content = b"example\r\n"
+    fetch_one, asked = _hops(Upstream(200, content_type="text/plain", body=content))
+    reply = _call("GET", f"{BASE}/source?url={target}", fetch_one=fetch_one)
+    assert (reply.status, asked) == (200, [target])
+    assert reply.headers["cache-control"] == "no-store"
+    assert reply.headers["content-type"] == "application/json"
+    assert json.loads(reply.body) == {"text": content.decode(), "filename": filename}
+
+
+def test_source_shares_fetch_guards_and_rejects_non_utf8() -> None:
+    assert _call("GET", f"{BASE}/source?url={GOOD}", allowed=False).status == 429
+    assert _call("GET", f"{BASE}/source?url=http://example.org/").status == 400
+    assert _call("POST", f"{BASE}/source?url={GOOD}").status == 405
+    fetch_one, _ = _hops(Upstream(200, content_type="text/plain", body=b"\xff"))
+    assert _call("GET", f"{BASE}/source?url={GOOD}", fetch_one=fetch_one).status == 502
+
+
 def test_get_lints_the_fetched_record_as_the_cli_reports_it() -> None:
     fetch_one, asked = _hops(Upstream(200, content_type="application/ld+json; charset=utf-8", body=RECORD))
     reply = _call("GET", f"{BASE}/lint?url={GOOD}", fetch_one=fetch_one)
@@ -338,7 +360,7 @@ def test_rules_is_the_cli_rules_report() -> None:
 def test_openapi_inlines_the_report_schema(path: str) -> None:
     doc = json.loads(_call("GET", f"{BASE}{path}").body)
     assert doc["openapi"].startswith("3.1")
-    assert set(doc["paths"]) == {"/lint", "/rules", "/", "/openapi.json"}
+    assert set(doc["paths"]) == {"/lint", "/rules", "/source", "/", "/openapi.json"}
     schemas = doc["components"]["schemas"]
     assert "findings" in schemas["Output"]["properties"]
     assert schemas["Output"]["properties"]["findings"]["items"] == {"$ref": "#/components/schemas/Output/$defs/finding"}

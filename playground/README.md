@@ -1,14 +1,13 @@
-# Generate citation files in the browser
+# Check metadata and generate citations in the browser
 
-[Open the playground](https://simonvanlierde.com/citesync/) to generate citation files without installing Python.
-Opened files, pasted text and form details stay in the browser and aren't saved between visits. **Fetch** in
-**Validate** sends the address you enter to the citesync service. You need a network connection to load the converter.
+[Open the playground](https://simonvanlierde.com/citesync/) to check project metadata and make citation files without installing Python.
+Opened files, pasted text and form details stay in the browser and aren't saved between visits. **Fetch** sends the address you enter to the citesync service. You need a network connection to load the converter.
 
 ## Paste a file or enter project details
 
 In **Use a file**, paste, drop or open one metadata file, up to 1 MB.
 If the playground detects the wrong format, select the input filename yourself.
-Choose **Try an example** to see a generated citation, or **Enter details** to start without a file.
+The playground opens with an editable example. To start from a blank form, choose **Clear**, then **Enter details**.
 
 The playground reads [citation files](../docs/formats.md) and package metadata from Python,
 Rust, JavaScript, R, Julia, PHP and Java. It doesn't execute package code, fetch repository links
@@ -36,20 +35,27 @@ If copying is unavailable, download the file instead.
 
 ## Check a metadata file
 
-In **Validate metadata**, paste, open or drop any supported citation or package metadata file (auto-detected or chosen in the format picker) and choose **Validate** (or press Ctrl/⌘ + Enter) to see the
-[`citesync lint`](../docs/check.md#lint-many-files) findings, grouped by severity. Each finding links to its rule.
-**Try an example** loads a CodeMeta record with one error and two warnings. Lint checks property names, value types
-and Role references on CodeMeta, and parse/import findings on other supported formats. It doesn't check required fields or validate full JSON-LD.
+Findings and citation files update from the same source. The playground checks your
+draft after a short pause. Press Ctrl/⌘ + Enter to check it now. Select a line
+number in **Findings** to jump to that line in the file.
 
-To check a published record, enter its address and choose **Fetch**. This sends the address to the citesync
-service, which downloads the record and lints it. If that fails, open the address, copy the JSON and paste it.
-Don't fetch an address that holds a token or password: the service receives it, and after a check it
-also appears in the page's link.
-A link ending in `#validate=url:` and the encoded address opens the tab with the address filled in; it
-doesn't fetch until you choose **Fetch**.
+[`citesync lint`](../docs/check.md#lint-many-files) checks CodeMeta property names,
+value types and Role references. For other formats, it reports parse and import
+problems. It doesn't check required fields or validate the full schema.
 
-**Copy findings** copies a plain-text summary, and **Download findings (.jsonl)** saves the run as one line of `citesync lint --format jsonl` output.
-In a local build there is no service, so **Fetch** always fails; the browser tests stub it.
+To check a published record, open **Fetch from a URL**, enter its address and
+choose **Fetch**. The citesync service retrieves up to 100 kB of metadata and places
+it in the editor. If that fails, open the address in your browser and paste the metadata.
+Don't fetch an address that holds a token or password. The service receives the
+address, and the playground adds it to the page link when the fetch succeeds.
+A link ending in `#validate=url:` and the encoded address fills in the field
+without starting a fetch.
+
+**Copy findings** copies a plain-text summary. **Download findings (.jsonl)**
+saves one line of `citesync lint --format jsonl` output. Source jumps are shown in
+the playground only when a location is known and do not change the report.
+
+A local build has no Fetch service. Browser tests simulate it.
 
 ## Look up a field
 

@@ -359,6 +359,24 @@ def openapi() -> str:
                         "responses": {"200": report, **errors(400, 413, 415, 429, 500)},
                     },
                 },
+                "/source": {
+                    "get": {
+                        "summary": "Fetch UTF-8 metadata for local editing",
+                        "parameters": [
+                            {
+                                "name": "url",
+                                "in": "query",
+                                "required": True,
+                                "description": "The metadata file's https URL, URL-encoded.",
+                                "schema": {"type": "string", "format": "uri"},
+                            }
+                        ],
+                        "responses": {
+                            "200": _response("The fetched metadata and its filename hint.", "Source"),
+                            **errors(400, 429, 500, 502, 504),
+                        },
+                    }
+                },
                 "/rules": static("The lint rules, as `citesync rules --format json` prints them", "Rules"),
                 "/": openapi_doc,
                 "/openapi.json": openapi_doc,
@@ -368,6 +386,14 @@ def openapi() -> str:
                     "Output": output,
                     "Report": {"allOf": [output_ref, {"required": ["summary", "findings"]}]},
                     "Rules": {"allOf": [output_ref, {"required": ["rules"]}]},
+                    "Source": {
+                        "type": "object",
+                        "required": ["text", "filename"],
+                        "properties": {
+                            "text": {"type": "string"},
+                            "filename": {"enum": [None, *sorted(FORMAT_OF)]},
+                        },
+                    },
                     "OpenAPI": {"type": "object", "required": ["openapi", "paths"]},
                     "Problem": {
                         "type": "object",
@@ -431,7 +457,8 @@ async def _route(  # noqa: C901, PLR0911, PLR0912 - one return per route and ref
     parts = urlsplit(url)
     path = parts.path.removesuffix("/")
     reading = method in {"GET", "HEAD"}
-    if path not in {*_READ_ONLY, f"{BASE}/lint"}:
+    source = path == f"{BASE}/source"
+    if not source and path not in {*_READ_ONLY, f"{BASE}/lint"}:
         return problem(404, f"no such endpoint; see {BASE}/openapi.json")
     if method == "OPTIONS":
         return Reply(204, "", _PREFLIGHT)
@@ -439,6 +466,8 @@ async def _route(  # noqa: C901, PLR0911, PLR0912 - one return per route and ref
         if not reading:
             return problem(405, f"use GET for {path}", {"allow": "GET, HEAD, OPTIONS"})
         return _json_reply(_static_report(rules=path.endswith("/rules")), _STATIC, headers.get("if-none-match"))
+    if source and not reading:
+        return problem(405, "use GET for /source", {"allow": "GET, HEAD, OPTIONS"})
     if not reading and method != "POST":
         return problem(405, "use GET with ?url= or POST the record", {"allow": "GET, HEAD, POST, OPTIONS"})
     if not await allow():
@@ -464,6 +493,8 @@ async def _route(  # noqa: C901, PLR0911, PLR0912 - one return per route and ref
         if body is None:
             return problem(413, TOO_BIG)
         return lint_reply(body, filename, filename=filename)
+    if source and any(name != "url" for name, _ in query):
+        return problem(400, "give only ?url= and URL-encode the record URL")
     if any(name not in {"url", "filename"} for name, _ in query):
         return problem(400, "give only ?url= (and optional &filename=), and URL-encode the record URL")
     urls = [value for name, value in query if name == "url"]
@@ -479,9 +510,17 @@ async def _route(  # noqa: C901, PLR0911, PLR0912 - one return per route and ref
     record = await fetch_record(target, fetch_one)
     if isinstance(record, Reply):
         return record
+    filename = filename or PurePosixPath(urlsplit(target).path).name
+    if source:
+        try:
+            text = record.decode("utf-8")
+        except UnicodeDecodeError:
+            return problem(502, "the fetched record is not UTF-8")
+        body = json.dumps({"text": text, "filename": filename if filename in FORMAT_OF else None})
+        return Reply(200, body, {"content-type": "application/json", "cache-control": "no-store"})
     return lint_reply(
         record,
         target,
-        filename=filename or PurePosixPath(urlsplit(target).path).name,
+        filename=filename,
         if_none_match=headers.get("if-none-match"),
     )

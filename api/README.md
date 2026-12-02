@@ -8,6 +8,7 @@ A Cloudflare Worker that runs [`citesync lint`](../docs/check.md#lint-many-files
 | --- | --- |
 | `GET /citesync/api/v1/lint?url=<https URL>` | Fetches and lints the record. URL-encode the address. If its path has no supported filename, pass `&filename=<supported-file>` to select the format. Findings name the URL. |
 | `POST /citesync/api/v1/lint` | Lints a UTF-8 body up to 100 kB. Pass `?filename=<supported-file>` to select the format. The filename defaults to `codemeta.json` and appears in findings. |
+| `GET /citesync/api/v1/source?url=<https URL>` | Returns the fetched UTF-8 text and a supported filename hint, or null when the path provides none. The playground uses this route to check the file locally. |
 | `GET /citesync/api/v1/rules` | The rules, as `citesync rules --format json` prints them. |
 | `GET /citesync/api/v1/` or `/openapi.json` | The OpenAPI 3.1 description. |
 
@@ -15,7 +16,7 @@ Both methods accept JSON, JSON-LD, YAML, TOML, XML and plain text. GET also acce
 
 When GET has no filename override, it uses the filename in the URL if supported and falls back to CodeMeta otherwise.
 
-A lint answers 200 with the report `citesync lint --format json` prints, even when it holds error findings. A record that can't be parsed as the selected format gives an `unreadable` finding. When no lint ran, the answer is an RFC 9457 `application/problem+json`:
+The source route uses the same URL, size and rate limits as lint. A lint answers 200 with the report `citesync lint --format json` prints, even when it holds error findings. A record that can't be parsed as the selected format gives an `unreadable` finding. When no lint ran, the answer is an RFC 9457 `application/problem+json`:
 
 | Status | When |
 | ---: | --- |
@@ -23,7 +24,7 @@ A lint answers 200 with the report `citesync lint --format json` prints, even wh
 | 405 | A method the path doesn't take. `Allow` lists the ones it does. |
 | 413 | The POST body is larger than 100 kB. |
 | 415 | The POST body has an unsupported media type or names a charset other than UTF-8. |
-| 429 | Over 20 lint requests a minute from one IPv4 address or IPv6 /64. `Retry-After` says when to try again. |
+| 429 | Over 20 lint or source requests a minute from one IPv4 address or IPv6 /64. `Retry-After` says when to try again. |
 | 500 | The lint failed. The answer holds no details, and nothing is logged. |
 | 502 | The record URL failed, answered a non-2xx status, redirected more than 3 times or to a URL that may not be fetched, returned HTML or another unsupported media type, or exceeded 100 kB. |
 | 504 | The record URL took longer than 10 seconds, redirects and body included. |
@@ -37,8 +38,8 @@ curl -s -H 'content-type: application/yaml' --data-binary @CITATION.cff \
 
 The API accepts records up to 100 kB. Send a record you already have with POST to skip the upstream fetch. Use the CLI for larger records or batches. Record structure as well as size affects CPU time.
 
-Lint reports use `Cache-Control: no-store`. The rules and OpenAPI description can be cached for one hour.
-GET responses have an `ETag`. Send `If-None-Match` to get 304 when the response is unchanged.
+Lint reports and fetched metadata use `Cache-Control: no-store`. The rules and OpenAPI description can be cached for one hour.
+GET responses for lint, rules and OpenAPI have an `ETag`. Send `If-None-Match` to get 304 when the response is unchanged.
 For a lint request, the Worker still fetches the source before comparing the tag.
 
 Any origin may call the API from a browser without credentials. The API exposes `ETag` and `Retry-After`,

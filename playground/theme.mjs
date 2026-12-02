@@ -1,6 +1,12 @@
 (() => {
   const root = document.documentElement;
   const system = window.matchMedia("(prefers-color-scheme: dark)");
+  const themeColors = Object.fromEntries(
+    [...document.querySelectorAll('meta[name="theme-color"][data-theme-color]')].map((meta) => [
+      meta.dataset.themeColor,
+      meta.content,
+    ]),
+  );
   let preference;
   try {
     const stored = localStorage.getItem("citesync-theme");
@@ -26,7 +32,7 @@
     }
     for (const meta of document.querySelectorAll('meta[name="theme-color"]')) {
       meta.removeAttribute("media");
-      meta.content = theme === "dark" ? "#181715" : "#f4f1ea";
+      meta.content = themeColors[theme] ?? (theme === "dark" ? "#181715" : "#f4f1ea");
     }
   }
 

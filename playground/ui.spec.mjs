@@ -13,17 +13,18 @@ function documentBox(locator) {
 test("names the converter download host", async ({ page }) => {
   await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
   await page.goto("/");
-  await expect(page.getByRole("contentinfo", { name: "About citesync" })).toContainText("cdn.jsdelivr.net");
+  await expect(page.locator("#privacy-note")).toContainText("cdn.jsdelivr.net");
 });
 
 test("empty preview offers an example only when using a file", async ({ page }) => {
   await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
   await page.goto("/");
+  await page.locator("#clear-input").click();
   const hint = page.locator("#empty-result");
   const example = hint.getByRole("button", { name: "Load an example" });
   await expect(hint).toContainText("Your citation files will appear here when you add project metadata.");
   await example.click();
-  await expect(page.locator("#input")).toHaveValue(/^\[project\]/);
+  await expect(page.locator("#input")).toHaveValue(/Rain Gauge Reader/);
   await page.locator("#clear-input").click();
   await page.getByRole("tab", { name: "Enter details" }).click();
   await expect(hint).toBeVisible();
@@ -80,11 +81,11 @@ test("automatic detection, live name corrections, exports, form and parse recove
   await page.goto("/");
   await accessible(page);
   await expect(page.getByRole("button", { name: "Generate citation files" })).toHaveCount(0);
+  await choose(page, "source-format", "pyproject.toml");
   await page.getByRole("button", { name: "Try an example" }).click();
   await expect(page.locator("#name-review")).toBeVisible({ timeout: 90000 });
-  await expect(page.locator("#detected-format")).toHaveText("Detected pyproject.toml");
+  await expect(page.locator("#detected-format")).toHaveText("Using pyproject.toml");
   expect(downloads).toHaveLength(0);
-  await expect(page.locator("#runtime")).toHaveText("Finishing converter setup… You can keep editing.");
   await expect(page.locator("#runtime")).toBeHidden();
   await expect(page.locator('#output-file option[value="CITATION.cff"]')).toHaveText("CITATION.cff — GitHub citation");
   await expect(page.locator('#output-file option[value=".zenodo.json"]')).toHaveText(".zenodo.json — Zenodo deposit");
@@ -167,7 +168,7 @@ test("background runtime failure preserves a draft and retries without a generat
   await accessible(page);
   await page.unroute("https://cdn.jsdelivr.net/**");
   await page.locator("#retry").click();
-  await expect(page.locator("#name-review")).toBeVisible({ timeout: 90000 });
+  await expect(page.locator("#output")).toContainText("Rain Gauge Reader", { timeout: 90000 });
 });
 
 test("a newer draft wins while the runtime loads; ambiguous input needs an override", async ({ page }) => {
@@ -185,7 +186,7 @@ test("a newer draft wins while the runtime loads; ambiguous input needs an overr
   });
   await page.goto("/");
   await page.locator("#input").fill(JSON.stringify({ name: "old-project", author: "Antonie van Leeuwenhoek" }));
-  await expect(page.locator("#message")).toContainText("Preparing");
+  await expect(page.locator("#output-panel")).toHaveAttribute("aria-busy", "true");
   await page.locator("#input").fill(JSON.stringify({ name: "latest-project", author: "Marie Skłodowska-Curie" }));
   release();
   await expect(page.locator("#output")).toContainText("latest-project", { timeout: 90000 });
@@ -295,6 +296,7 @@ test("example switching preserves edits; name review and optional fields do not 
 
 test("invalid input clears progress", async ({ page }) => {
   await page.goto("/");
+  await choose(page, "source-format", "pyproject.toml");
   await page.locator("#example").click();
   await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
   await choose(page, "source-format", "pyproject.toml");
@@ -310,18 +312,16 @@ test("invalid input clears progress", async ({ page }) => {
 test("selecting an output keeps the preview and copy action in place", async ({ page }) => {
   await page.goto("/");
   await page.setViewportSize({ width: 1440, height: 1000 });
-  const entry = await page.getByRole("tab", { name: "Use a file", exact: true }).boundingBox();
-  const title = await page.locator("#result-title").boundingBox();
-  expect(title.y + title.height / 2).toBeCloseTo(entry.y + entry.height / 2, 0);
-  await page.locator("#example").click();
-  await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
+  await expect(page.locator("#output")).toContainText("Rain Gauge Reader", { timeout: 90000 });
   for (const width of [1440, 1024]) {
     await page.setViewportSize({ width, height: 1000 });
-    expect((await documentBox(page.locator("#output"))).y).toBeCloseTo(
-      (await documentBox(page.locator("#input"))).y,
-      0,
-    );
+    const input = await documentBox(page.locator("#input"));
+    const findings = await documentBox(page.locator("#findings-pane"));
+    const output = await documentBox(page.locator("#output-pane"));
+    expect(input.width).toBeGreaterThan(findings.width * 2);
+    expect(output.y).toBeGreaterThan(input.y + input.height);
   }
+  await page.locator("#clear-input").click();
   await page.getByRole("tab", { name: "Enter details" }).click();
   await page.locator("#title").fill("lensgrind");
   await page.locator('#authors [data-part="family"]').fill("Curie");
@@ -413,6 +413,7 @@ test("project metadata transfers between entry methods without replacing an unch
 
 test("form validation uses the note colours and technical hints stay visible", async ({ page }) => {
   await page.goto("/");
+  await page.locator("#clear-input").click();
   await page.getByRole("tab", { name: "Enter details" }).click();
   await page.locator("#title").fill("lensgrind");
   await expect(page.locator("#message")).toHaveAttribute("data-notice", "true");
@@ -440,7 +441,7 @@ test("an arriving preview preserves an output choice being clicked", async ({ pa
     window.Worker = class extends NativeWorker {
       set onmessage(receive) {
         super.onmessage = (event) => {
-          if (window.holdPreview && event.data.type === "result") {
+          if (window.holdPreview && event.data.type === "result" && event.data.result.files) {
             window.releasePreview = () => receive(event);
           } else receive(event);
         };
@@ -448,6 +449,7 @@ test("an arriving preview preserves an output choice being clicked", async ({ pa
     };
   });
   await page.goto("/");
+  await choose(page, "source-format", "pyproject.toml");
   await page.locator("#example").click();
   await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
   await page.evaluate(() => {
@@ -494,6 +496,7 @@ test("a cancelled view transfer cannot overwrite a newer file draft", async ({ p
     };
   });
   await page.goto("/");
+  await choose(page, "source-format", "pyproject.toml");
   await page.locator("#example").click();
   await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
   await page.getByRole("tab", { name: "Enter details" }).click();
@@ -535,6 +538,7 @@ test("a delayed file read cannot replace metadata typed afterwards", async ({ pa
 
 test("entry tabs use keyboard activation without losing the current draft", async ({ page }) => {
   await page.goto("/");
+  await page.locator("#clear-input").click();
   await page.locator("#file-tab").focus();
   await page.keyboard.press("ArrowRight");
   await expect(page.locator("#form-tab")).toBeFocused();
@@ -720,6 +724,7 @@ test("the file lists are grouped, sorted and searchable, and checked names stay 
 test("opening a file list scrolls the list, not the page", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto("/");
+  await page.locator("#clear-input").click();
   await page.getByRole("tab", { name: "Enter details" }).click();
   await page.locator("#title").fill("lensgrind");
   await page.locator('#authors [data-part="family"]').fill("Curie");
