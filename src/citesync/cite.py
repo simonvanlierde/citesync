@@ -19,7 +19,7 @@ from citesync.write import citation_file, skipped_notes
 
 def _render(work: Work, fmt: str, mapping: Mapping) -> tuple[str, list[str]]:
     if fmt not in {"cff", "codemeta"}:
-        return render(fmt, work.record, kind=work.kind)
+        return render(fmt, work.record, kind=work.kind, split=False)
     if work.kind not in {"software", "dataset"}:
         msg = f"{fmt} is available for software and dataset citations"
         raise CheckError(msg)

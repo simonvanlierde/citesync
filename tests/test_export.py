@@ -787,7 +787,7 @@ def test_a_person_read_from_pyproject_is_personal(tmp_path: Path) -> None:
     authors = read_doc(tmp_path, "pyproject.toml", load_mapping()).record["author"]
     name = _creator(FULL | {"author": authors}).find("d:creatorName", NS)
     assert name is not None
-    assert (name.get("nameType"), name.text) == ("Personal", "Marie Curie")
+    assert (name.get("nameType"), name.text) == ("Personal", "Curie, Marie")  # split as init splits it for CFF
 
 
 def test_family_given_needs_both_parts() -> None:
@@ -979,3 +979,56 @@ def test_tagged_exports_are_kept_in_step(path: str, first: str, tmp_path: Path, 
     assert (root / path).read_text(encoding="utf-8").startswith(first + "\n")
     code, out, _ = run("check", "--root", str(root))
     assert code == 0, out
+
+
+def test_export_splits_a_one_string_author_as_init_does(tmp_path: Path, run: "Run") -> None:
+    """Cargo and npm keep each author as one string; citation styles want the family name first."""
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "x"\nversion = "1.0.0"\nauthors = ["Ada Lovelace", "Alan Turing <alan@example.org>"]\n',
+        encoding="utf-8",
+    )
+    _, apa, _ = run("export", "--format", "apa", "--root", str(tmp_path), "--source", "Cargo.toml")
+    assert apa.startswith("Lovelace, A., & Turing, A. (n.d.).")
+    _, bib, _ = run("export", "--format", "bibtex", "--root", str(tmp_path), "--source", "Cargo.toml")
+    assert "author = {{Lovelace}, {Ada} and {Turing}, {Alan}}" in bib
+
+
+@pytest.mark.parametrize(
+    ("person", "author"),
+    [
+        (Person("Lovelace Ada King", given="Ada"), "{Lovelace Ada King}"),  # a given name not at the end: kept whole
+        (Person("Example Lab", organization=True), "{Example Lab}"),
+    ],
+)
+def test_bibtex_keeps_a_name_it_cannot_split_whole(person: Person, author: str) -> None:
+    assert f"author = {{{author}}}," in render("bibtex", FULL | {"author": (person,)})[0]
+
+
+def test_bibtex_url_braces_are_escaped() -> None:
+    """An article's own url, which the repository URL would otherwise fill."""
+    rec = {k: v for k, v in FULL.items() if k != "codeRepository"} | {"url": "https://example.org/a{b}"}
+    text = render("bibtex", rec, kind="article")[0]
+    assert "url = {https://example.org/a%7Bb%7D}," in text
+
+
+def test_jsonld_retains_the_parts_the_source_actually_gives() -> None:
+    partial = Person("Hua Luogeng", given="Luogeng")
+    text, _ = render("jsonld", {"name": "Demo", "author": (partial,), "contributor": (partial,)})
+    data = json.loads(text)
+    assert data["author"] == data["contributor"] == [{"@type": "Person", "name": "Hua Luogeng", "givenName": "Luogeng"}]
+
+
+@pytest.mark.parametrize(
+    ("fmt", "author"),
+    [
+        ("apa", "The Rust Project Developers. (n.d.)."),
+        ("bibtex", "author = {{The Rust Project Developers}},"),
+        ("ris", "AU  - The Rust Project Developers"),
+    ],
+)
+def test_export_keeps_a_group_author_whole(fmt: str, author: str, tmp_path: Path, run: "Run") -> None:
+    """A one-string author that reads as a group is not split into a given and family name."""
+    (tmp_path / "Cargo.toml").write_text(
+        '[package]\nname = "x"\nversion = "1.0.0"\nauthors = ["The Rust Project Developers"]\n', encoding="utf-8"
+    )
+    assert author in run("export", "--format", fmt, "--root", str(tmp_path), "--source", "Cargo.toml")[1]
