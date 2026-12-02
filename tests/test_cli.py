@@ -448,3 +448,10 @@ def test_abbreviated_options_are_usage_errors(args: list[str], capsys: pytest.Ca
     out, err = capsys.readouterr()
     assert (exc.value.code, out) == (2, "")
     assert "unrecognized arguments" in err
+
+
+def test_python_dash_m_citesync_prints_the_version() -> None:
+    from citesync.cli import _version  # noqa: PLC0415
+
+    run = subprocess.run([sys.executable, "-m", "citesync", "--version"], capture_output=True, text=True, check=False)
+    assert (run.returncode, run.stdout.strip()) == (0, f"citesync {_version()}")

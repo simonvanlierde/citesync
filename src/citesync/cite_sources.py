@@ -7,13 +7,14 @@ import re
 import unicodedata
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field, replace
+from functools import partial
 from math import isfinite
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, unquote, urlsplit
 
 from citesync import codecs
-from citesync.cite_evidence import openalex_work, work_id
+from citesync.cite_evidence import json_object, openalex_work, work_id
 from citesync.codecs import split_name
 from citesync.errors import CheckError
 from citesync.formats import (
@@ -129,11 +130,7 @@ class Work:
     attribution: tuple[dict[str, object], ...] = ()
 
 
-def _object(value: object, source: str) -> dict[str, Any]:
-    if not isinstance(value, dict):
-        msg = f"{source}: expected a metadata object"
-        raise CheckError(msg)
-    return value
+_object = partial(json_object, template="{}: expected a metadata object")
 
 
 def _json(body: bytes, source: str) -> Any:  # noqa: ANN401 - the provider's JSON shape is validated by its caller

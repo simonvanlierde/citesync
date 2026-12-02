@@ -16,6 +16,7 @@ from ruamel.yaml import YAML
 
 from citesync.cli import main
 from citesync.formats import dangling_roles
+from citesync.write import skipped_notes, skipped_text
 
 if TYPE_CHECKING:
     from tests.conftest import Run
@@ -1830,3 +1831,9 @@ def test_rewriting_a_codemeta_json_reports_no_roles_left_out(tmp_path: Path, run
     dataset.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     _, out, _ = run("write", "--root", str(root))
     assert out.splitlines()[0] == "wrote dataset.codemeta.json"
+
+
+def test_skipped_terms_read_as_one_note_each_or_one_line() -> None:
+    skipped = {"roles": "no CodeMeta roles", "funding": "no grant ids"}
+    assert skipped_text(skipped) == "roles: no CodeMeta roles; funding: no grant ids"
+    assert skipped_notes(skipped) == ["leaving out roles: no CodeMeta roles", "leaving out funding: no grant ids"]

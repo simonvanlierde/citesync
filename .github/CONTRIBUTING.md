@@ -16,7 +16,7 @@ Open an issue before starting a feature or another large change. Send small fixe
 ## Set up and check
 
 Follow the [development setup](../README.md#development). Run `just py-test -k NAME` for focused
-Python tests or `just check` for the local suite. For site work, see the
+Python tests, `just check` for the local suite, or `just ci` for everything CI runs. For site work, see the
 [playground build and browser tests](../playground/README.md#run-locally).
 The [architecture guide](../docs/architecture.md) shows where to start in the code.
 

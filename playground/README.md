@@ -52,15 +52,16 @@ To build only the documentation, run `just docs`. Edit the original Markdown, no
 
 ## Check
 
-Build the site before running browser tests. In a checkout with the
+`just playground-check` builds the site, then runs the browser tests. In a checkout with the
 [development dependencies](../README.md#development) and Playwright's browsers installed, run:
 
 ```sh
-just playground-build && just playground-check
+just playground-check
 ```
 
 Playwright tests Chromium, Firefox and WebKit. Conversion tests need access to jsDelivr. Set `CHROME_PATH` to use a different
 Chromium executable. Screenshots and retained traces are in `test-results/`.
+Extra arguments reach Playwright: `just playground-check --project=chromium` runs one engine.
 
 ## Publish
 

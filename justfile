@@ -287,10 +287,22 @@ og-card:
 playground: playground-build
     uv run --no-project python -m http.server 8468 --bind 127.0.0.1 --directory site
 
-# Frontend checks; browser tests start their own server.
-playground-check:
+# Frontend checks and browser tests against a fresh build; the tests start their own server.
+# Extra arguments reach Playwright (`just playground-check --project=chromium`).
+playground-check *args: playground-build
     pnpm run check
-    pnpm run test:browser
+    pnpm run test:browser {{ args }}
+
+# What CI runs beyond `just check`: the real-name test, the 80% coverage gate, and the playground
+# build with its browser tests. Arguments reach Playwright, as in playground-check.
+ci *args: check
+    #!/usr/bin/env bash
+    set -euo pipefail
+    uv run --script tests/contracts/shared-names/fetch_real_names.py
+    report=$(mktemp) && trap 'rm -f "$report"' EXIT
+    REQUIRE_REAL_NAMES=1 uv run --locked pytest -q --cov --cov-report=json:"$report"
+    jq -e '.totals.percent_statements_covered >= 80' "$report" >/dev/null || { echo "coverage under 80%" >&2; exit 1; }
+    {{ just_executable() }} --justfile {{ quote(justfile()) }} playground-check {{ args }}
 
 # A repo's own recipes that copier updates never touch. A `local-check` recipe there runs
 # at the end of `just check`.

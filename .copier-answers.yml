@@ -21,7 +21,7 @@ project_description: Check that CITATION.cff, codemeta.json, .zenodo.json and th
 project_name: citesync
 public: true
 publish_to_pypi: true
-python_api: true
+python_api: false
 python_dir: .
 python_kind: library
 python_layout: src

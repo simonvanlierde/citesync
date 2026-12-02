@@ -14,7 +14,7 @@ from citesync.errors import CheckError
 from citesync.export import render
 from citesync.formats import Doc
 from citesync.mapping import Mapping, load_mapping, source_pin
-from citesync.write import citation_file
+from citesync.write import citation_file, skipped_notes
 
 
 def _render(work: Work, fmt: str, mapping: Mapping) -> tuple[str, list[str]]:
@@ -29,7 +29,7 @@ def _render(work: Work, fmt: str, mapping: Mapping) -> tuple[str, list[str]]:
     doc = Doc(work.source, "", work.record, frozenset(), None, release=True)
     with TemporaryDirectory() as root:
         text, skipped = citation_file(fmt, Path(root), Config(), doc, mapping, resource_type=work.kind)
-    return text, [f"leaving out {term}: {reason}" for term, reason in skipped.items()]
+    return text, skipped_notes(skipped)
 
 
 def _unversioned(arxiv: str) -> str:

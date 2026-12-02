@@ -5,6 +5,8 @@
     homepage is the page whose canonical URL is the site URL. Undefined values fail the build. #}
 {% block extrahead %}
   <script src="{{ 'assets/theme.mjs' | url }}"></script>
+  {#- The body face, found otherwise only after the theme CSS and plex.css load. #}
+  <link rel="preload" href="{{ 'assets/fonts/plex-sans-latin.woff2' | url }}" as="font" type="font/woff2" crossorigin>
   {%- if page is defined and page.canonical_url is defined and page.canonical_url and config.extra.og_image is defined %}
   {#- canonical_url always ends in a slash; a hand-edited site_url may not. URLs stay unescaped: the
       escape filter writes / as &#x2f;, which some link-preview scrapers do not decode. #}

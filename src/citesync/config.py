@@ -256,13 +256,13 @@ def _write_manifests(value: object, origin: str) -> tuple[str, ...]:
 
 
 def _exports(value: object, origin: str) -> tuple[str, ...]:
-    from citesync.export import SUFFIXES, format_of  # noqa: PLC0415 - only when a config lists exports
+    from citesync.export import SUFFIXES, export_format_of  # noqa: PLC0415 - only when a config lists exports
 
     if not isinstance(value, list):
         msg = f"{origin}: exports must be a list of paths"
         raise CheckError(msg)
     for item in value:
-        if not isinstance(item, str) or format_of(item) is None:
+        if not isinstance(item, str) or export_format_of(item) is None:
             msg = f"{origin}: exports entry {item!r} must end in one of {', '.join(SUFFIXES)}"
             raise CheckError(msg)
     return tuple(dict.fromkeys(_relative(item, origin, "exports") for item in value))

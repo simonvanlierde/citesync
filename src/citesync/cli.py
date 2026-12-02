@@ -591,13 +591,13 @@ def _export(root: Path, config: Config, fmt: str) -> int:
     from citesync.check import dataset_codemeta_path, read_docs, software_docs  # noqa: PLC0415
     from citesync.export import record, render  # noqa: PLC0415
     from citesync.mapping import load_mapping  # noqa: PLC0415
-    from citesync.write import _merged, citation_file, union  # noqa: PLC0415
+    from citesync.write import citation_file, merged, skipped_notes, union  # noqa: PLC0415
 
     mapping = load_mapping()
     if fmt == "cff":  # built as init builds it, so it needs no CITATION.cff to read
-        source, left_out = _merged(root, config, mapping)
+        source, left_out = merged(root, config, mapping)
         text, skipped = citation_file(fmt, root, config, source, mapping)
-        notes = [f"leaving out {term}: {why}" for term, why in skipped.items()] + left_out
+        notes = skipped_notes(skipped) + left_out
     else:
         docs, read = read_docs(root, config, mapping)
         docs = software_docs(docs, dataset_codemeta_path(root, config))
@@ -607,7 +607,7 @@ def _export(root: Path, config: Config, fmt: str) -> int:
             raise CheckError(msg)
         if fmt in _CITATION_FILES:
             text, skipped = citation_file(fmt, root, config, replace(docs[0], record=union(docs, config)), mapping)
-            notes = [f"leaving out {term}: {why}" for term, why in skipped.items()]
+            notes = skipped_notes(skipped)
         else:
             text, notes = render(fmt, record(docs))
     sys.stdout.write(text)
@@ -638,7 +638,7 @@ def _cite(args: argparse.Namespace) -> int:
 
 def _init(root: Path, config: Config, *, diff: bool, as_json: bool) -> int:
     """Write a new CITATION.cff, or with ``diff`` print it as a diff from nothing."""
-    from citesync.write import init  # noqa: PLC0415
+    from citesync.write import init, skipped_text  # noqa: PLC0415
 
     text, skipped, splits, left_out = init(root, config, dry_run=diff)
     if as_json:
@@ -651,7 +651,7 @@ def _init(root: Path, config: Config, *, diff: bool, as_json: bool) -> int:
             )
         )
         return 0
-    left = "; ".join(f"{term}: {why}" for term, why in skipped.items())
+    left = skipped_text(skipped)
     notes = [
         f"check the name split: {name!r} became given {given!r}, family {family!r}" for name, given, family in splits
     ] + left_out
