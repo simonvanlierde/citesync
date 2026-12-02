@@ -318,6 +318,7 @@ VOCAB_FILES = {
     "no @vocab": ({k: v for k, v in HSSI_CONTEXT.items() if k != "@vocab"}, {}, [(None, "unreadable")]),
     "another @vocab": ({**HSSI_CONTEXT, "@vocab": "https://example.org/"}, {}, [(None, "unreadable")]),
     "a later @vocab wins": ([HSSI_CONTEXT, {"@vocab": "https://example.org/"}], {}, [(None, "unreadable")]),
+    "empty context": ([], {}, [(None, "unreadable")]),
     "reset clears schema vocab": ([HSSI_CONTEXT, None], {}, [(None, "unreadable")]),
     "reset clears CodeMeta version": (["https://w3id.org/codemeta/4.0", None], {}, [(None, "unreadable")]),
     "reset clears old prefixes and inline terms": (
@@ -382,8 +383,8 @@ def test_lint_reads_a_schema_org_vocab_as_codemeta_4_0(
 )
 def test_a_prefix_bound_elsewhere_says_which_iri(bindings: dict[str, object], messages: list[str]) -> None:
     text = json.dumps({**HSSI, "@context": {**HSSI_CONTEXT, **bindings}})
-    found = [f.message for f in lint_text(text, "codemeta.json") if f.rule == "context-prefix-mismatch"]
-    assert found == messages
+    found = [(f.term, f.message) for f in lint_text(text, "codemeta.json") if f.rule == "context-prefix-mismatch"]
+    assert found == [("@context", message) for message in messages]
 
 
 @pytest.mark.parametrize(
