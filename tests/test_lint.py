@@ -500,6 +500,7 @@ def test_a_nul_byte_in_the_list_is_one_unreadable_path(
     assert out.count("unreadable") >= 2  # both bad paths reach the report, in every format
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows drops trailing spaces from file names")
 def test_files_from_splits_only_at_newlines(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch) -> None:
     """U+2028 and a name of spaces are file names, not separators or blank lines."""
     for name in ("a\u2028b.json", "   "):

@@ -518,6 +518,7 @@ def test_a_near_miss_keyword_takes_the_source_spelling_in_place(
         assert 'keywords = ["alpha", "big data", "gamma", "delta"]' in (root / "pyproject.toml").read_text("utf-8")
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Windows has no POSIX file modes")
 def test_write_keeps_the_file_mode(tmp_path: Path, run: "Run") -> None:
     root = _synthetic(tmp_path / "repo")
     shutil.copy(PLANTED / "codemeta.json", root / "codemeta.json")
@@ -800,7 +801,7 @@ def test_replacing_the_person_of_a_role_warns(tmp_path: Path, run: "Run") -> Non
     cff = root / "CITATION.cff"
     old = '  - given-names: "Ada"\n    family-names: "Lovelace"\n    orcid: "https://orcid.org/0000-0002-1825-0097"\n'
     new = '  - given-names: "Grace"\n    family-names: "Hopper"\n    orcid: "https://orcid.org/0000-0001-5109-3700"\n'
-    cff.write_text(cff.read_text(encoding="utf-8").replace(old, new))
+    cff.write_text(cff.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
 
     code, out, err = run("write", "--root", str(root))
     assert (code, err) == (0, ""), out
@@ -1070,7 +1071,8 @@ def test_a_listed_codemeta_json_that_is_missing_is_created(rel: str, tmp_path: P
     finally:
         os.umask(umask)
     assert (root / rel).read_text(encoding="utf-8") == CREATED
-    assert stat.S_IMODE((root / rel).stat().st_mode) == 0o644, "what open() would give a new file"
+    if os.name == "posix":  # Windows has no POSIX file modes
+        assert stat.S_IMODE((root / rel).stat().st_mode) == 0o644, "what open() would give a new file"
     assert run("check", "--root", str(root))[0] == 0
 
 
@@ -1127,7 +1129,9 @@ def test_any_codemeta_version_passes_and_stays_when_unset(tmp_path: Path, run: "
 def test_a_date_cff_cannot_hold_is_left_for_a_hand_edit(tmp_path: Path, run: "Run") -> None:
     root = _synthetic(tmp_path / "repo", 'source = "codemeta.json"\n')
     codemeta = root / "codemeta.json"
-    codemeta.write_text(codemeta.read_text().replace('"2026-01-15"', '"January 2026"'), encoding="utf-8")
+    codemeta.write_text(
+        codemeta.read_text(encoding="utf-8").replace('"2026-01-15"', '"January 2026"'), encoding="utf-8"
+    )
     before = _snapshot(root)
     code, out, _ = run("write", "--root", str(root))
     assert code == 1

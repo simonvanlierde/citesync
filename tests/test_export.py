@@ -873,7 +873,10 @@ def test_a_list_of_organisations_gives_the_first_name(tmp_path: Path, run: "Run"
 def test_a_date_that_cannot_be_used_names_its_file_and_field(tmp_path: Path, run: "Run") -> None:
     root = _datacite_repo(tmp_path)
     cff = root / "CITATION.cff"
-    cff.write_text(cff.read_text(encoding="utf-8").replace("date-released: 2026-01-15", 'date-released: "Jan 2026"'))
+    cff.write_text(
+        cff.read_text(encoding="utf-8").replace("date-released: 2026-01-15", 'date-released: "Jan 2026"'),
+        encoding="utf-8",
+    )
     err = run("export", "--root", str(root), "--format", "datacite")[2]
     assert err.startswith("citesync: CITATION.cff: date-released ('Jan 2026') can't be used: write YYYY")
 

@@ -48,7 +48,7 @@ def test_every_fixture_file_has_a_record() -> None:
     """record.json lists every metadata file in the fixture, so none goes unread."""
     names = {"CITATION.cff", "codemeta.json", ".zenodo.json", "pyproject.toml", "Cargo.toml", "package.json"}
     on_disk = {
-        (repo.name, str(path.relative_to(repo)))
+        (repo.name, path.relative_to(repo).as_posix())
         for repo in FIXTURES.glob("*/")
         for path in repo.rglob("*")
         if path.name in names

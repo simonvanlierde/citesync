@@ -1,5 +1,5 @@
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -277,7 +277,7 @@ def test_required_fields_apply_to_dataset_codemeta(tmp_path: Path, rel: str) -> 
         encoding="utf-8",
     )
     cfg = load_config(tmp_path)
-    rel = str(Path(rel))
+    rel = str(PurePosixPath(rel))
     missing, _, _ = check(tmp_path, cfg)
     assert {(f.file, f.term) for f in missing if f.rule == "required-field-missing"} == {
         (rel, term) for term in ["name", "version", "author", "license"]

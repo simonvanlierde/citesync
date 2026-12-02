@@ -277,7 +277,7 @@ def test_r_and_julia_templates_read_back_through_the_imports(tmp_path: Path):
     }
     templates, notes = package_templates(record)
     for filename in ("DESCRIPTION", "Project.toml"):
-        (tmp_path / filename).write_text(templates[filename])
+        (tmp_path / filename).write_text(templates[filename], encoding="utf-8")
     r = read_doc(tmp_path, "DESCRIPTION", load_mapping()).record
     assert (r["name"], r["version"], r["license"]) == ("lensgrind: Grind: Lenses", "1.4.0", "GPL-3.0-or-later")
     assert (r["description"], r["codeRepository"]) == (
@@ -326,7 +326,7 @@ def test_the_r_template_spells_licences_as_r_does(spdx: str, r: str, tmp_path: P
 
     description = package_templates({"name": "lensgrind: Grind Lenses", "license": spdx})[0]["DESCRIPTION"]
     assert f"License: {r}\n" in description
-    (tmp_path / "DESCRIPTION").write_text(description)
+    (tmp_path / "DESCRIPTION").write_text(description, encoding="utf-8")
     assert read_doc(tmp_path, "DESCRIPTION", load_mapping()).record["license"] == spdx
 
 

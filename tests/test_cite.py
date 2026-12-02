@@ -693,7 +693,9 @@ def test_save_responses_reports_a_missing_parent(
     monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
     capture = tmp_path / "missing" / "capture"
     message = _cite_error(["cite", "10.12345/Paper", "--save-responses", str(capture)], capsys)
-    assert message == f"{capture}: can't save responses: No such file or directory"
+    with pytest.raises(FileNotFoundError) as missing:  # the OS's own words, which differ on Windows
+        capture.mkdir()
+    assert message == f"{capture}: can't save responses: {missing.value.strerror}"
 
 
 @pytest.mark.parametrize(
@@ -771,6 +773,7 @@ def test_arxiv_cite_survives_a_bad_datacite_reply(
     assert (author["given"], author["family"]) == ("Ada", "Valence")
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Windows has no POSIX file modes")
 def test_saved_responses_follow_the_umask(
     responses: dict[str, tuple[int, bytes]],
     monkeypatch: pytest.MonkeyPatch,
@@ -815,6 +818,7 @@ def test_a_lone_surrogate_from_any_provider_never_crashes(
     assert "unexpected error" not in capsys.readouterr().out
 
 
+@pytest.mark.skipif(os.name != "posix", reason="Windows has no POSIX file modes")
 def test_saved_responses_keep_a_setgid_parent(
     responses: dict[str, tuple[int, bytes]],
     monkeypatch: pytest.MonkeyPatch,
