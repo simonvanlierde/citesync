@@ -228,6 +228,117 @@ def test_lint_file(tmp_path: Path, name: str, expected: list[tuple[str | None, s
     assert [(f.term, f.rule) for f in lint_file(str(path))] == expected
 
 
+# A NASA HSSI record, trimmed and with example people: an inline schema.org @vocab and no CodeMeta context,
+# with codemeta bound to the context file's HTML page, which JSON-LD 1.1 doesn't use as a prefix
+HSSI_CONTEXT = {
+    "@vocab": "https://schema.org/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "codemeta": "https://github.com/codemeta/codemeta/blob/master/codemeta.jsonld",
+    "dcat": "http://www.w3.org/ns/dcat#",
+}
+HSSI = {
+    "@id": "https://doi.org/10.5555/12345678",
+    "@type": ["SoftwareSourceCode", "SoftwareApplication"],
+    "@context": HSSI_CONTEXT,
+    "author": {
+        "@list": [
+            {
+                "@id": ADA,
+                "@type": "Person",
+                "givenName": "Josiah",
+                "familyName": "Carberry",
+                "affiliation": {"@type": "Organization", "name": "Carberry Institute"},
+                "jobTitle": "Professor",
+            }
+        ]
+    },
+    "codemeta:buildInstructions": "https://example.org/docs/",
+    "codemeta:developmentStatus": "Active",
+    "creativeWorkStatus": {"@type": "DefinedTerm", "name": "Active"},
+    "name": "Example Toolkit",
+    "offers": {"@type": "Offer", "price": 0, "priceCurrency": "USD"},
+    "subjectOf": {"@id": "https://example.org/record", "@type": ["CreativeWork", "dcat:CatalogRecord"]},
+}
+_HSSI_FOREIGN = [
+    ("author.jobTitle", "foreign-term"),
+    ("creativeWorkStatus", "foreign-term"),
+    ("offers", "foreign-term"),
+    ("subjectOf", "foreign-term"),
+]
+_NOT_CODEMETA = ("@context", "context-not-codemeta")
+_PREFIX = ("@context", "context-prefix-mismatch")
+# @context, then other keys over HSSI: the (term, rule) findings lint gives
+VOCAB_FILES = {
+    "https @vocab": (HSSI_CONTEXT, {}, [_NOT_CODEMETA, _PREFIX, *_HSSI_FOREIGN]),
+    "http @vocab": ({**HSSI_CONTEXT, "@vocab": "http://schema.org/"}, {}, [_NOT_CODEMETA, _PREFIX, *_HSSI_FOREIGN]),
+    "context list": ([HSSI_CONTEXT], {}, [_NOT_CODEMETA, _PREFIX, *_HSSI_FOREIGN]),
+    "codemeta 3.x namespace": (
+        {**HSSI_CONTEXT, "codemeta": "https://codemeta.github.io/terms/"},
+        {},
+        [_NOT_CODEMETA, *_HSSI_FOREIGN],
+    ),
+    "codemeta 4.0 namespace": (
+        {**HSSI_CONTEXT, "codemeta": {"@id": "https://w3id.org/codemeta/terms/", "@prefix": True}},
+        {},
+        [_NOT_CODEMETA, *_HSSI_FOREIGN],
+    ),
+    "schema prefix elsewhere": (
+        {**HSSI_CONTEXT, "schema": "https://example.org/schema/"},
+        {},
+        [_NOT_CODEMETA, _PREFIX, _PREFIX, *_HSSI_FOREIGN],
+    ),
+    "beside a CodeMeta context": (
+        ["https://w3id.org/codemeta/4.0", {"@vocab": "https://schema.org/", "codemeta": "https://example.org/"}],
+        {},
+        [_PREFIX, *_HSSI_FOREIGN],
+    ),
+    "@list of the wrong type": (
+        HSSI_CONTEXT,
+        {"author": {"@list": [{"@type": "SoftwareSourceCode"}]}},
+        [_NOT_CODEMETA, _PREFIX, ("author", "wrong-type"), *_HSSI_FOREIGN[1:]],
+    ),
+    "@set of text": (
+        HSSI_CONTEXT,
+        {"author": {"@set": ["Josiah Carberry"]}},
+        [_NOT_CODEMETA, _PREFIX, ("author", "text-not-object"), *_HSSI_FOREIGN[1:]],
+    ),
+    "@value text": (
+        HSSI_CONTEXT,
+        {"author": {"@value": "Josiah Carberry"}},
+        [_NOT_CODEMETA, _PREFIX, ("author", "text-not-object"), *_HSSI_FOREIGN[1:]],
+    ),
+    "@value number": (
+        HSSI_CONTEXT,
+        {"codeRepository": {"@value": 5}},
+        [_NOT_CODEMETA, _PREFIX, *_HSSI_FOREIGN, ("codeRepository", "wrong-type")],
+    ),
+    "no @vocab": ({k: v for k, v in HSSI_CONTEXT.items() if k != "@vocab"}, {}, [(None, "unreadable")]),
+    "another @vocab": ({**HSSI_CONTEXT, "@vocab": "https://example.org/"}, {}, [(None, "unreadable")]),
+}
+
+
+@pytest.mark.parametrize(("context", "body", "expected"), VOCAB_FILES.values(), ids=VOCAB_FILES.keys())
+def test_lint_reads_a_schema_org_vocab_as_codemeta_4_0(
+    tmp_path: Path, context: object, body: dict[str, object], expected: list[tuple[str | None, str]]
+) -> None:
+    path = tmp_path / "codemeta.json"
+    _write(path, json.dumps({**HSSI, "@context": context, **body}))
+    found = lint_file(path.as_posix())
+    assert [(f.term, f.rule) for f in found] == expected
+    for f in found:
+        if f.rule == "foreign-term":
+            assert f.message == "not a CodeMeta 4.0 term; resolves under @vocab (schema.org)"
+        elif f.rule == "context-not-codemeta":
+            assert f.message == "no CodeMeta context; read as CodeMeta 4.0 because @vocab is schema.org"
+
+
+def test_check_still_needs_a_codemeta_context(tmp_path: Path) -> None:
+    """Only lint falls back to 4.0: write would replace the inline context, prefixes and all, with CodeMeta's."""
+    _write(tmp_path / "codemeta.json", json.dumps(HSSI))
+    with pytest.raises(formats.UnreadableError, match="is not CodeMeta"):
+        read_doc(tmp_path, "codemeta.json", load_mapping())
+
+
 def test_an_unreadable_finding_keeps_the_parser_position(tmp_path: Path) -> None:
     path = tmp_path / "codemeta.json"
     path.write_text('{\n  "name": }', encoding="utf-8")

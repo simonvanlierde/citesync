@@ -93,7 +93,7 @@ def lint_file(path: str) -> list[Finding]:
         if fmt == "codemeta":
             # The vocabulary rules don't need to extract a record with the field mapping.
             data = parse_data(read_text(file, name), _CODEMETA, name)
-            found = codemeta_rules(data, detect_version(fmt, data, name) or "", name)
+            found = codemeta_rules(data, detect_version(fmt, data, name, schema_fallback=True) or "", name)
         else:
             doc = read_standalone_doc(file, name, load_mapping(), fmt=fmt)
             found = (*doc.file_rules, *((term, "metadata-omitted", message) for term, message in doc.import_notes))

@@ -77,6 +77,8 @@ _NPM_BARE_REPO = re.compile(r"^[\w.-]+/[\w.-]+$")
 _URL_LABELS = {"source": "Source", "sourcecode": "Source", "repository": "Repository", "homepage": "Homepage"}
 _TOML_AT = re.compile(r" \(at (?:line (\d+), column (\d+)|end of document)\)$")
 _CODEMETA_2_DOI = "https://doi.org/10.5063/schema/codemeta-2.0"
+_SCHEMA_ORG = frozenset({"http://schema.org/", "https://schema.org/"})
+_CODEMETA_TERMS = frozenset({"https://codemeta.github.io/terms/", "https://w3id.org/codemeta/terms/"})  # 2.0-3.1, 4.0
 _KEYWORD_COMMAS = re.compile("[,\uff0c\u3001]")  # ASCII, full-width and ideographic commas
 
 
@@ -384,8 +386,9 @@ _TEXT_TYPES = frozenset({"Text", "URL", "Date", "DateTime", "Time", "Number", "I
 def codemeta_rules(data: dict[str, Any], version: str, rel: str) -> tuple[tuple[str, str, str], ...]:
     """(key path, rule id, message) for the rules that read one codemeta.json alone, which check and lint share.
 
-    These are ``unknown-term``, ``foreign-term``, ``wrong-type`` and ``text-not-object`` (:func:`stray_terms`),
-    and ``role-dangling`` (:func:`dangling_roles`).
+    These are ``context-not-codemeta`` and ``context-prefix-mismatch`` (:func:`context_rules`), ``unknown-term``,
+    ``foreign-term``, ``wrong-type`` and ``text-not-object`` (:func:`stray_terms`), and ``role-dangling``
+    (:func:`dangling_roles`).
 
     Raises:
         UnreadableError: when ``data``, the file ``rel``, nests too deeply for the walk.
@@ -399,7 +402,41 @@ def codemeta_rules(data: dict[str, Any], version: str, rel: str) -> tuple[tuple[
     for key in dict.fromkeys(k for k, _ in dangling):
         orcids = ", ".join(orcid for k, orcid in dangling if k == key)
         roles.append((key, "role-dangling", f"a Role points at {orcids}, which no Person in author or contributor has"))
-    return (*terms, *roles)
+    return (*context_rules(data), *terms, *roles)
+
+
+def _inline_contexts(data: dict[str, Any]) -> list[dict[str, Any]]:
+    context = data.get("@context")
+    return [item for item in (context if isinstance(context, list) else [context]) if isinstance(item, dict)]
+
+
+def schema_vocab(data: dict[str, Any]) -> bool:
+    """Whether an inline ``@context`` object of ``data`` sets ``@vocab`` to schema.org."""
+    return any(item.get("@vocab") in _SCHEMA_ORG for item in _inline_contexts(data))
+
+
+def context_rules(data: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
+    """(key path, rule id, message) for the ``@context`` rules.
+
+    ``context-not-codemeta`` when only a schema.org ``@vocab`` made ``data`` CodeMeta, then a
+    ``context-prefix-mismatch`` for each of the ``codemeta`` and ``schema`` prefixes an inline context binds elsewhere.
+    """
+    found = []
+    if codemeta_version(data.get("@context")) is None and schema_vocab(data):
+        message = "no CodeMeta context; read as CodeMeta 4.0 because @vocab is schema.org"
+        found.append(("@context", "context-not-codemeta", message))
+    bound = {}
+    for item in _inline_contexts(data):
+        for prefix in ("codemeta", "schema"):
+            if prefix in item:  # a later context overrides an earlier one
+                iri = item[prefix]
+                bound[prefix] = iri.get("@id") if isinstance(iri, dict) else iri
+    for prefix, iri in bound.items():
+        if prefix == "codemeta" and iri not in _CODEMETA_TERMS:
+            found.append(("@context", "context-prefix-mismatch", f"codemeta is {iri!r}, not a CodeMeta term namespace"))
+        elif prefix == "schema" and iri not in _SCHEMA_ORG:
+            found.append(("@context", "context-prefix-mismatch", f"schema is {iri!r}, not schema.org"))
+    return tuple(found)
 
 
 def stray_terms(data: dict[str, Any], version: str) -> tuple[tuple[str, str, str], ...]:
@@ -410,8 +447,10 @@ def stray_terms(data: dict[str, Any], version: str) -> tuple[tuple[str, str, str
     The version's term list also checks the suffix of a ``codemeta:`` key. A ``schema:`` key passes unchecked.
     An unknown key is ``foreign-term`` when it may come from another context: an IRI, a key with another
     prefix, or a term of an inline context object. This also applies when the file names a remote context
-    besides CodeMeta or sets ``@vocab``, or the key sits under an object with its own ``@context``. Otherwise
-    the key is ``unknown-term``. A path joins nested keys with dots, without list indexes, and is reported once.
+    besides CodeMeta or sets ``@vocab`` to anything but schema.org, or the key sits under an object with its own
+    ``@context``. Under a schema.org ``@vocab`` an unknown key is ``foreign-term`` too, and the values of CodeMeta
+    terms are still checked, since CodeMeta's terms are schema.org's. Otherwise the key is ``unknown-term``.
+    A path joins nested keys with dots, without list indexes, and is reported once.
     Neither is looked inside, and nor is ``@context`` or an object whose ``@type`` the version's context doesn't
     define, such as a schema.org ``PropertyValue``: its keys are that type's, which no CodeMeta list holds.
     Values under another context aren't type-checked.
@@ -422,9 +461,14 @@ def stray_terms(data: dict[str, Any], version: str) -> tuple[tuple[str, str, str
     context = data.get("@context")
     items = context if isinstance(context, list) else [context]
     inline = frozenset(key for item in items if isinstance(item, dict) for key in item)
-    remote = "@vocab" in inline or any(isinstance(item, str) and codemeta_version(item) is None for item in items)
+    remote = any(
+        (isinstance(item, str) and codemeta_version(item) is None)
+        or (isinstance(item, dict) and "@vocab" in item and item["@vocab"] not in _SCHEMA_ORG)
+        for item in items
+    )
+    schema = schema_vocab(data)
     found: dict[str, tuple[str, str, str]] = {}
-    for path, stray in _walk(data, "", version, vocab, inline, foreign=remote):
+    for path, stray in _walk(data, "", version, vocab, inline, foreign=remote, schema=schema):
         # one finding per path, list indexes dropped, so an error in a later item replaces an earlier warning
         if path not in found or (stray[0] == "wrong-type" and found[path][1] == "text-not-object"):
             found[path] = (path, *stray)
@@ -432,12 +476,15 @@ def stray_terms(data: dict[str, Any], version: str) -> tuple[tuple[str, str, str
 
 
 def _walk(
-    node: object, path: str, version: str, vocab: Vocabulary, inline: frozenset[str], *, foreign: bool
+    node: object, path: str, version: str, vocab: Vocabulary, inline: frozenset[str], *, foreign: bool, schema: bool
 ) -> Iterator[tuple[str, tuple[str, str]]]:
-    """(key path, (rule id, message)) for each stray key or off-range value in ``node``, its keys under ``path``."""
+    """(key path, (rule id, message)) for each stray key or off-range value in ``node``, its keys under ``path``.
+
+    ``schema`` says the file's ``@vocab`` is schema.org, so an unknown key resolves there.
+    """
     if isinstance(node, list):
         for el in node:
-            yield from _walk(el, path, version, vocab, inline, foreign=foreign)
+            yield from _walk(el, path, version, vocab, inline, foreign=foreign, schema=schema)
         return
     if not isinstance(node, dict):
         return
@@ -448,10 +495,10 @@ def _walk(
         if key in {"@context", "@type", "@id", "type", "id"}:  # the CodeMeta contexts alias @type and @id
             continue
         if key.startswith("@"):
-            yield from _walk(value, path, version, vocab, inline, foreign=foreign)
+            yield from _walk(value, path, version, vocab, inline, foreign=foreign, schema=schema)
         elif (term := key.removeprefix("codemeta:")) in vocab.terms:
-            yield from _term(key, term, value, path, version, vocab, inline, foreign=foreign)
-        elif stray := _stray(key, version, vocab.terms, foreign=foreign or key in inline):
+            yield from _term(key, term, value, path, version, vocab, inline, foreign=foreign, schema=schema)
+        elif stray := _stray(key, version, vocab.terms, foreign=foreign or key in inline, schema=schema):
             yield f"{path}{key}", stray
 
 
@@ -465,11 +512,12 @@ def _term(
     inline: frozenset[str],
     *,
     foreign: bool,
+    schema: bool,
 ) -> Iterator[tuple[str, tuple[str, str]]]:
     """The finding for the value of ``key``, the CodeMeta ``term``, off its range, then those inside the value."""
     if not (foreign or key in inline) and (off := _off_range(value, vocab.ranges.get(term), vocab, version)):
         yield f"{path}{key}", off
-    yield from _walk(value, f"{path}{key}.", version, vocab, inline, foreign=foreign)
+    yield from _walk(value, f"{path}{key}.", version, vocab, inline, foreign=foreign, schema=schema)
 
 
 def _types(node: dict[str, Any]) -> set[str]:
@@ -517,12 +565,17 @@ def _off_range(value: object, kinds: tuple[str, ...] | None, vocab: Vocabulary, 
 
 
 def _items(value: object) -> Iterator[object]:
-    """The items of a value, a list, or a JSON-LD ``@list`` or ``@set`` object, at any depth."""
+    """The items of a value, a list, or a JSON-LD ``@list`` or ``@set`` object, at any depth.
+
+    A JSON-LD ``@value`` object is its value, so ``{"@value": "Ada"}`` is text.
+    """
     if isinstance(value, list):
         for item in value:
             yield from _items(item)
     elif isinstance(value, dict) and ("@list" in value or "@set" in value):
         yield from _items(value.get("@list", value.get("@set")))
+    elif isinstance(value, dict) and "@value" in value:
+        yield value["@value"]
     else:
         yield value
 
@@ -534,7 +587,7 @@ def _expects(kinds: tuple[str, ...], version: str) -> str:
 
 
 @functools.cache  # a key repeated in each of many list items is looked up once
-def _stray(key: str, version: str, terms: frozenset[str], *, foreign: bool) -> tuple[str, str] | None:
+def _stray(key: str, version: str, terms: frozenset[str], *, foreign: bool, schema: bool) -> tuple[str, str] | None:
     """(rule id, message) for a stray key, or None for an accepted key."""
     prefix, colon, rest = key.partition(":")
     # NOTE: citesync has no schema.org term list, so any schema: key passes
@@ -547,6 +600,8 @@ def _stray(key: str, version: str, terms: frozenset[str], *, foreign: bool) -> t
     message = f"not a CodeMeta {version} term"
     if colon or foreign:
         return "foreign-term", f"{message}; from another context"
+    if schema:
+        return "foreign-term", f"{message}; resolves under @vocab (schema.org)"
     other = next((v for v in ("3.1", "4.0") if key in (context_terms(v) or ())), None)
     return "unknown-term", message + (f"; CodeMeta {other} has it" if other else did_you_mean(key, terms))
 
@@ -716,8 +771,10 @@ def codemeta_version(context: object) -> str | None:
     return None
 
 
-def detect_version(fmt: str, data: dict[str, Any], rel: str) -> str | None:
+def detect_version(fmt: str, data: dict[str, Any], rel: str, *, schema_fallback: bool = False) -> str | None:
     """The CodeMeta or CFF version of ``data``, or None for other formats.
+
+    With ``schema_fallback``, CodeMeta with no CodeMeta context but a schema.org ``@vocab`` reads as 4.0.
 
     Raises:
         UnreadableError: when it names no version citesync reads.
@@ -726,6 +783,8 @@ def detect_version(fmt: str, data: dict[str, Any], rel: str) -> str | None:
         version = codemeta_version(data.get("@context"))
         if "@context" not in data:
             raise UnreadableError(rel, "has no @context, so it isn't CodeMeta")
+        if version is None and schema_fallback and schema_vocab(data):
+            return "4.0"
         if version not in CODEMETA_VERSIONS:
             msg = f"@context {data.get('@context')!r} is not CodeMeta {', '.join(CODEMETA_VERSIONS)}"
             raise UnreadableError(rel, msg)

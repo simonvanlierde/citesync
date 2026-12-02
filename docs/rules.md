@@ -126,6 +126,22 @@ With `codemeta-version` unset, the rule is silent: CodeMeta 2.0, 3.0, 3.1 and 4.
 
 To fix: Change the `@context` to the configured version, or set `codemeta-version` in the config.
 
+## context-not-codemeta
+
+codemeta.json names no CodeMeta context, so lint reads it as CodeMeta 4.0 by its schema.org `@vocab`. Severity: warning.
+
+Only `lint` reads such a file, and only when an inline `@context` object sets `@vocab` to `https://schema.org/` or `http://schema.org/`. Without one the file is `unreadable`. `check` and `write` still need a CodeMeta context, since write would replace the inline context with it.
+
+To fix: Add `https://w3id.org/codemeta/4.0` to `@context`, before any inline context object.
+
+## context-prefix-mismatch
+
+An inline `@context` binds the `codemeta` or `schema` prefix to the wrong IRI. Severity: warning.
+
+`codemeta` must be a CodeMeta term namespace: `https://w3id.org/codemeta/terms/` (4.0) or `https://codemeta.github.io/terms/` (2.0 to 3.1). `schema` must be `https://schema.org/` or `http://schema.org/`. An IRI that doesn't end in `/` or `#`, such as a link to the CodeMeta context file, isn't even used as a prefix by JSON-LD 1.1, so `codemeta:` keys expand to nonsense IRIs. citesync still reads `codemeta:` keys as CodeMeta terms. One finding per prefix.
+
+To fix: Bind `codemeta` to `https://w3id.org/codemeta/terms/` and `schema` to `https://schema.org/`.
+
 ## role-dangling
 
 A CodeMeta Role in codemeta.json points at a person who isn't listed. Severity: warning.
@@ -146,7 +162,7 @@ To fix: Fix the spelling, or declare the context the term comes from in `@contex
 
 A key in codemeta.json may come from a context other than CodeMeta. Severity: warning.
 
-An unknown key may come from an inline term, another prefix or a full IRI. A remote context besides CodeMeta, a custom `@vocab` or an object's own context can also define keys. citesync does not fetch contexts to check them.
+An unknown key may come from an inline term, another prefix or a full IRI. A remote context besides CodeMeta, a custom `@vocab` or an object's own context can also define keys. citesync does not fetch contexts to check them. Under a schema.org `@vocab`, the message says the key resolves there, and the values of CodeMeta terms are still type-checked.
 
 To fix: Check the key is meant to come from that context, or use the CodeMeta term.
 
