@@ -1,6 +1,5 @@
 """Find and validate the config: the first location found wins, flags override it."""
 
-import json
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path, PurePosixPath
@@ -130,11 +129,11 @@ def load_config(
         **{key.replace("-", "_"): _PARSE[key](value, origin) for key, value in raw.items() if key not in field_tables},
     )
     if source is not None:
-        config = replace(config, source=_path(source, FORMAT_OF, "--source", "source"))
+        config = replace(config, source=parse_override("source", source))
     if dataset_codemeta is not None:
-        config = replace(config, dataset_codemeta=_dataset_codemeta(dataset_codemeta, "--dataset-codemeta"))
+        config = replace(config, dataset_codemeta=parse_override("dataset-codemeta", dataset_codemeta))
     if dataset_license is not None:
-        config = replace(config, dataset_license=_dataset_license(dataset_license, "--dataset-license"))
+        config = replace(config, dataset_license=parse_override("dataset-license", dataset_license))
     if config.dataset_license is not None and config.dataset_codemeta is None:
         config = replace(config, dataset_codemeta="dataset.codemeta.json")
     return _with_field_selections(root, config, raw, field_tables)
@@ -337,12 +336,22 @@ def _dataset_license(value: object, origin: str) -> str:
 # Manifests, dataset files and the read-only imports docs/formats.md lets a check compare.
 _COMPARABLE = MANIFESTS | DATASET_FILES | {name: IMPORTS[name] for name in ("composer.json", "pom.xml")}
 
-# One parser per key; each raises CheckError naming the key.
-_PARSE: dict[str, Callable[[object, str], Any]] = {
+_OVERRIDES: dict[str, Callable[[object, str], str]] = {
     "source": lambda value, origin: _path(value, FORMAT_OF, origin, "source"),
-    "codemeta-version": _codemeta_version,
     "dataset-codemeta": _dataset_codemeta,
     "dataset-license": _dataset_license,
+}
+
+
+def parse_override(key: str, value: str) -> str:
+    """Validate a CLI setting without reading the project config or filesystem."""
+    return _OVERRIDES[key](value, f"--{key}")
+
+
+# One parser per key; each raises CheckError naming the key.
+_PARSE: dict[str, Callable[[object, str], Any]] = {
+    **_OVERRIDES,
+    "codemeta-version": _codemeta_version,
     "files": lambda value, origin: _paths(value, CITATION_FILES, origin, "files"),
     "manifests": lambda value, origin: _paths(value, _COMPARABLE, origin, "manifests"),
     "write-manifests": _write_manifests,
@@ -364,43 +373,43 @@ def as_dict(config: Config) -> dict[str, Any]:
 
 def render(config: Config) -> str:
     """The config as TOML, headed by where it came from (``citesync config``)."""
+    from tomlkit import inline_table, item  # noqa: PLC0415 - only the text config command needs the writer
+
+    def value(data: object) -> str:
+        return item(data).as_string()
+
+    def field_table(entries: tuple[tuple[str, tuple[str, ...]], ...]) -> str:
+        table = inline_table()
+        table.update(entries)
+        return table.as_string()
+
     lines = [
         f"# from {config.origin}",
-        f"source = {json.dumps(config.source)}",
-        f"codemeta-version = {json.dumps(config.codemeta_version)}"
+        f"source = {value(config.source)}",
+        f"codemeta-version = {value(config.codemeta_version)}"
         if config.codemeta_version is not None
         else "# codemeta-version: not set, so any supported @context passes",
-        f"dataset-codemeta = {json.dumps(config.dataset_codemeta)}"
+        f"dataset-codemeta = {value(config.dataset_codemeta)}"
         if config.dataset_codemeta is not None
         else "# dataset-codemeta: not set",
-        f"dataset-license = {json.dumps(config.dataset_license)}"
+        f"dataset-license = {value(config.dataset_license)}"
         if config.dataset_license is not None
         else "# dataset-license: not set",
-        f"files = {json.dumps(list(config.files))}"
+        f"files = {value(config.files)}"
         if config.files is not None
         else "# files: not set, so every citation file present",
-        f"manifests = {json.dumps(list(config.manifests))}"
+        f"manifests = {value(config.manifests)}"
         if config.manifests is not None
         else "# manifests: not set, so every release manifest at the repo root",
-        f"write-manifests = {json.dumps(list(config.write_manifests))}",
-        f"exports = {json.dumps(list(config.exports))}",
-        *(
-            setting
-            + " = {"
-            + ", ".join(
-                f"{json.dumps(path, ensure_ascii=False)} = {json.dumps(list(terms))}" for path, terms in selected
-            )
-            + "}"
-            for setting, selected in (
-                ("required-fields", config.required_fields),
-                ("fill-missing", config.fill_missing),
-            )
-        ),
-        f"zenodo-contributor-type = {json.dumps(config.zenodo_contributor_type)}"
+        f"write-manifests = {value(config.write_manifests)}",
+        f"exports = {value(config.exports)}",
+        f"required-fields = {field_table(config.required_fields)}",
+        f"fill-missing = {field_table(config.fill_missing)}",
+        f"zenodo-contributor-type = {value(config.zenodo_contributor_type)}"
         if config.zenodo_contributor_type is not None
         else "# zenodo-contributor-type: not set, so new contributors need a hand edit",
-        f"keywords-case-sensitive = {json.dumps(config.keywords_case_sensitive)}",
-        f"keywords-ignore-separators = {json.dumps(config.keywords_ignore_separators)}",
-        f"ignore = {json.dumps(list(config.ignore))}",
+        f"keywords-case-sensitive = {value(config.keywords_case_sensitive)}",
+        f"keywords-ignore-separators = {value(config.keywords_ignore_separators)}",
+        f"ignore = {value(config.ignore)}",
     ]
     return "\n".join(lines)

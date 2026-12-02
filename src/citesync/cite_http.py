@@ -197,8 +197,10 @@ class Responses:
             setgid = destination.parent.stat().st_mode & stat.S_ISGID  # mkdir keeps a setgid parent's bit
             staging.chmod(setgid | (0o777 & ~mask))  # mkdtemp makes it owner-only; match a plain mkdir
             staging.rename(destination)
+            staging = None
         except OSError as err:
-            if staging is not None:
-                shutil.rmtree(staging, ignore_errors=True)
             msg = f"{destination}: can't save responses: {err.strerror}"
             raise CheckError(msg) from err
+        finally:
+            if staging is not None:
+                shutil.rmtree(staging, ignore_errors=True)

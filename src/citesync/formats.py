@@ -122,6 +122,18 @@ class Person:
     organization: bool = field(default=False, compare=False)
 
 
+def given_family(p: Person) -> tuple[str | None, str]:
+    """``p``'s given and family names; without a family name, ``name`` split by :func:`codecs.split_name`.
+
+    The family name is empty only for a person with neither. The caller decides whether a person may be
+    split: an organization's name has no parts.
+    """
+    if p.family is not None:
+        return p.given, p.family
+    given, family = codecs.split_name(p.name)
+    return given or None, family
+
+
 def same_name(p: Person, q: Person) -> bool:
     """Equal names; a one-string name also matches the other's ``"Family Given"`` or ``"FamilyGiven"``.
 
@@ -1004,7 +1016,12 @@ def person(  # noqa: C901 - one branch per format's person shape
 
     orcid = (codemeta_orcid if fmt in _JSONLD else codecs.orcid_decode)(sub(orcid_term))
     given, family = None, None
-    if mapping[fmt, given_term] == mapping[fmt, family_term]:
+    # Compare the paths of this element's alternative: Dublin Core splits dcterms:creator into
+    # given and family names, but dc:creator holds the whole name in one string.
+    given_path, family_path = mapping[fmt, given_term], mapping[fmt, family_term]
+    if given_path and family_path:
+        given_path, family_path = relative(given_path, parent, alternative), relative(family_path, parent, alternative)
+    if given_path == family_path:
         raw = sub(given_term)
         if fmt == "zenodo":
             given, family = codecs.zenodo_name_decode(raw) or (None, None)

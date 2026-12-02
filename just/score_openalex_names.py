@@ -18,7 +18,7 @@ import urllib.request
 from collections import Counter
 from pathlib import Path
 
-from citesync.codecs import _PARTICLES, _SUFFIXES, split_name
+from citesync.codecs import _name_parts, split_name
 
 URL = (
     "https://raw.githubusercontent.com/ourresearch/human-name-parser-gold-standard/"
@@ -40,7 +40,7 @@ def fold(s: str) -> str:
 def core(family: str) -> str:
     """The family name without the particles before it."""
     words = family.split()
-    while len(words) > 1 and words[0] in _PARTICLES:
+    while len(words) > 1 and words[0] in _name_parts()["particles"]:
         words = words[1:]
     return " ".join(words)
 
@@ -48,7 +48,7 @@ def core(family: str) -> str:
 def want(row: dict) -> str:
     """The gold family name, with a Jr. or III after it, as citesync keeps it."""
     suffix = row["suffix"] or ""
-    return f"{row['last']} {suffix}" if suffix.removesuffix(".") in _SUFFIXES else row["last"] or ""
+    return f"{row['last']} {suffix}" if suffix.removesuffix(".") in _name_parts()["suffixes"] else row["last"] or ""
 
 
 def in_sample(row: dict) -> bool:

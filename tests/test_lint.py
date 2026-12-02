@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import select
 import subprocess
 import sys
 from collections.abc import Callable
@@ -132,6 +133,68 @@ def test_text_not_object_names_the_expected_classes() -> None:
     assert message == "text, CodeMeta 3.0 expects Organization or Person"
 
 
+REMOTE = [CONTEXT, "https://example.org/context.jsonld"]
+PROPERTY_VALUE = {"propertyID": "doi", "value": "10.5555/12345678"}
+
+# body under CONTEXT, or with its own @context: the (key, rule, message) findings
+FINDINGS = {
+    "a number where Number is allowed": ({"copyrightYear": 2024}, []),
+    "a boolean after an allowed number": (
+        {"copyrightYear": [2024, True]},
+        [("copyrightYear", "wrong-type", "a boolean, CodeMeta 3.0 expects Number")],
+    ),
+    "a number": ({"codeRepository": 5}, [("codeRepository", "wrong-type", "a number, CodeMeta 3.0 expects URL")]),
+    "a boolean": ({"codeRepository": True}, [("codeRepository", "wrong-type", "a boolean, CodeMeta 3.0 expects URL")]),
+    "a wrong type after a null": (
+        {"author": [None, {"@type": "SoftwareSourceCode"}]},
+        [("author", "wrong-type", "SoftwareSourceCode, CodeMeta 3.0 expects Organization or Person")],
+    ),
+    "a wrong type after an untyped object": (
+        {"author": [{"name": "Ada"}, {"@type": "SoftwareSourceCode"}]},
+        [("author", "wrong-type", "SoftwareSourceCode, CodeMeta 3.0 expects Organization or Person")],
+    ),
+    "two wrong types": (
+        {"author": {"@type": ["SoftwareSourceCode", "Dataset"]}},
+        [("author", "wrong-type", "Dataset and SoftwareSourceCode, CodeMeta 3.0 expects Organization or Person")],
+    ),
+    "one class expected": ({"editor": "Ada"}, [("editor", "text-not-object", "text, CodeMeta 3.0 expects Person")]),
+    "the first of two errors on one path": (
+        {"author": [{"@type": "Person", "affiliation": 5}, {"@type": "Person", "affiliation": True}]},
+        [("author.affiliation", "wrong-type", "a number, CodeMeta 3.0 expects Organization")],
+    ),
+    "an object under @id is not looked inside": ({"author": {"@type": "Person", "@id": {"x": 1}}}, []),
+    "a type set by the type alias is not looked inside": (
+        {"identifier": {"type": "PropertyValue", **PROPERTY_VALUE}},
+        [],
+    ),
+    "a type list is not looked inside": ({"identifier": {"@type": ["PropertyValue"], **PROPERTY_VALUE}}, []),
+    "remote context, under a term": (
+        {"@context": REMOTE, "author": {"foo": 1}},
+        [("author.foo", "foreign-term", "not a CodeMeta 3.0 term; from another context")],
+    ),
+    "remote context, in a list under a term": (
+        {"@context": REMOTE, "author": [{"foo": 1}]},
+        [("author.foo", "foreign-term", "not a CodeMeta 3.0 term; from another context")],
+    ),
+    "remote context, under @graph": (
+        {"@context": REMOTE, "@graph": [{"foo": 1}]},
+        [("foo", "foreign-term", "not a CodeMeta 3.0 term; from another context")],
+    ),
+}
+
+
+@pytest.mark.parametrize(("body", "expected"), FINDINGS.values(), ids=FINDINGS.keys())
+def test_findings(body: dict[str, object], expected: list[tuple[str, str, str]]) -> None:
+    assert list(codemeta_rules({"@context": CONTEXT, **body}, "3.0", "codemeta.json")) == expected
+
+
+def test_three_expected_kinds_are_listed() -> None:
+    found = codemeta_rules(
+        {"@context": "https://w3id.org/codemeta/4.0", "developmentStatus": {"@type": "Person"}}, "4.0", "codemeta.json"
+    )
+    assert [m for _, _, m in found] == ["Person, CodeMeta 4.0 expects DefinedTerm, Text or URL"]
+
+
 def test_a_4_0_only_type_is_not_looked_past_in_a_3_x_file() -> None:
     """DefinedTerm is a 4.0 context type. In a 3.x file its keys are schema.org's, not CodeMeta terms to check."""
     status = {"@type": "DefinedTerm", "termCode": "active", "name": "Active"}
@@ -183,8 +246,9 @@ def test_nesting_too_deep_for_the_term_walk_is_unreadable(tmp_path: Path, caller
     if caller == "lint":
         assert [(f.rule, f.message) for f in lint_file(str(path))] == [("unreadable", "metadata is nested too deeply")]
     else:
-        with pytest.raises(formats.UnreadableError, match="nested too deeply"):
+        with pytest.raises(formats.UnreadableError) as raised:
             read_doc(tmp_path, "codemeta.json", load_mapping())
+        assert str(raised.value) == "codemeta.json: metadata is nested too deeply"
 
 
 @pytest.mark.parametrize(
@@ -484,6 +548,32 @@ def test_files_from(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch)
     assert found == [("missing.json", "unreadable"), ("typo/codemeta.json", "unknown-term")]
 
 
+@pytest.mark.skipif(os.name != "posix", reason="select() needs to support subprocess pipes")
+def test_jsonl_reads_paths_before_stdin_closes(tmp_path: Path) -> None:
+    (tmp_path / "first.json").write_text(_codemeta(), encoding="utf-8")
+    command = [sys.executable, "-m", "citesync", "lint", "--format", "jsonl", "--files-from", "-"]
+    with subprocess.Popen(  # noqa: S603 - fixed command
+        command, cwd=tmp_path, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    ) as proc:
+        assert proc.stdin is not None
+        assert proc.stdout is not None
+        try:
+            proc.stdin.write(b"first.json\n")
+            proc.stdin.flush()
+            ready, _, _ = select.select([proc.stdout], [], [], 5)
+            assert ready, "lint did not emit a record while stdin stayed open"
+            assert json.loads(os.read(proc.stdout.fileno(), 4096)) == {"file": "first.json", "findings": []}
+            proc.stdin.write(b"missing.json\n")
+            remaining, err = proc.communicate(timeout=5)
+            second = json.loads(remaining)
+            assert second["file"] == "missing.json"
+            assert [f["rule"] for f in second["findings"]] == ["unreadable"]
+            assert (proc.returncode, err) == (1, b"")
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
 def test_an_empty_files_from_list_lints_nothing(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(_corpus(tmp_path))
     monkeypatch.setattr("sys.stdin", _stdin(b""))
@@ -548,17 +638,19 @@ def test_a_walked_metadata_path_that_is_not_a_file_is_unreadable(tmp_path: Path,
     found = sorted((Path(f["file"]).parent.name, f["rule"], f["message"]) for f in json.loads(out)["findings"])
     assert found == [
         ("fifo", "unreadable", "not a regular file"),
-        ("link", "unreadable", "a symlink: name it before its directory to lint it"),
+        ("link", "unreadable", "a symlink, not followed in a directory: name it to lint it"),
     ]
 
 
 @pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
-def test_an_explicit_symlink_uses_the_named_format(tmp_path: Path, run: "Run") -> None:
+@pytest.mark.parametrize("dir_first", [False, True])
+def test_an_explicit_symlink_uses_the_named_format(tmp_path: Path, run: "Run", *, dir_first: bool) -> None:
     (tmp_path / "corpus").mkdir()
     _write(tmp_path / "outside.txt", "cff-version: 1.2.0\ntitle: Lensgrind\n")
     path = tmp_path / "corpus" / "CITATION.cff"
     path.symlink_to(tmp_path / "outside.txt")
-    code, out, err = run("lint", "--format", "jsonl", str(path), str(path.parent))
+    operands = (path.parent, path) if dir_first else (path, path.parent)
+    code, out, err = run("lint", "--format", "jsonl", *(str(p) for p in operands))
     assert (code, err) == (0, "")
     assert json.loads(out) == {"file": path.as_posix(), "findings": []}
 
@@ -608,6 +700,75 @@ def test_a_symlink_reached_twice_is_reported_once(tmp_path: Path, run: "Run") ->
     assert len(json.loads(out)["findings"]) == 1
 
 
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
+@pytest.mark.parametrize(
+    ("args", "listing", "status"),
+    [
+        (["corpus", "corpus/codemeta.json"], b"", 0),
+        (["corpus/codemeta.json", "corpus"], b"", 0),
+        (["--files-from", "-"], b"corpus\ncorpus/codemeta.json\n", 1),
+        (["--files-from", "-"], b"corpus/codemeta.json\ncorpus\n", 0),
+    ],
+    ids=["argv-dir-first", "argv-link-first", "stdin-dir-first", "stdin-link-first"],
+)
+def test_symlink_precedence(
+    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch, args: list[str], listing: bytes, status: int
+) -> None:
+    (tmp_path / "corpus").mkdir()
+    (tmp_path / "valid.json").write_text(_codemeta(), encoding="utf-8")
+    (tmp_path / "corpus" / "codemeta.json").symlink_to(tmp_path / "valid.json")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.stdin", _stdin(listing))
+    code, out, err = run("lint", "--format", "jsonl", *args)
+    assert (code, err) == (status, "")
+    row = json.loads(out)
+    assert row["file"] == "corpus/codemeta.json"
+    assert [f["rule"] for f in row["findings"]] == (["unreadable"] if status else [])
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
+@pytest.mark.parametrize(
+    ("cwd", "args"),
+    [
+        ("corpus", ["..", "codemeta.json"]),
+        ("corpus", ["../corpus", "./codemeta.json"]),
+        (".", ["corpus", "corpus/../corpus/codemeta.json"]),
+        (".", ["corpus/..", "corpus/codemeta.json"]),
+    ],
+)
+def test_a_named_symlink_wins_whatever_the_spelling(
+    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch, cwd: str, args: list[str]
+) -> None:
+    (tmp_path / "corpus").mkdir()
+    (tmp_path / "valid.json").write_text(_codemeta(), encoding="utf-8")
+    (tmp_path / "corpus" / "codemeta.json").symlink_to(tmp_path / "valid.json")
+    monkeypatch.chdir(tmp_path / cwd)
+    code, out, err = run("lint", "--format", "jsonl", *args)
+    rows = [json.loads(line) for line in out.splitlines()]
+    assert (code, err) == (0, "")
+    assert [row["findings"] for row in rows if "codemeta" in row["file"]] == [[]]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
+@pytest.mark.parametrize("absolute", ["corpus", "corpus/codemeta.json"])
+@pytest.mark.parametrize("directory_first", [False, True])
+def test_positional_symlink_precedence_mixes_absolute_and_relative_paths(
+    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch, absolute: str, *, directory_first: bool
+) -> None:
+    (tmp_path / "corpus").mkdir()
+    (tmp_path / "valid.json").write_text(_codemeta(), encoding="utf-8")
+    (tmp_path / "corpus" / "codemeta.json").symlink_to(tmp_path / "valid.json")
+    monkeypatch.chdir(tmp_path)
+
+    paths = ["corpus", "corpus/codemeta.json"]
+    paths[paths.index(absolute)] = (tmp_path / absolute).as_posix()
+    if not directory_first:
+        paths.reverse()
+    code, out, err = run("lint", "--format", "jsonl", *paths)
+    assert (code, err) == (0, "")
+    assert json.loads(out) == {"file": paths[1 if directory_first else 0], "findings": []}
+
+
 def test_an_empty_directory_says_so(tmp_path: Path, run: "Run") -> None:
     code, _, err = run("lint", str(tmp_path))
     assert code == 0
@@ -653,6 +814,28 @@ def test_code_scanning_paths_are_relative_to_the_repo(
     assert "sub/not-json/codemeta.json" in out
     assert str(tmp_path) not in out
     assert ".." not in out
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks and POSIX file names as bytes")
+def test_sarif_lint_locations_name_the_original_file(
+    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (tmp_path / "corpus").mkdir()
+    odd_name = os.fsdecode(b"name-\xff.json")
+    (tmp_path / odd_name).write_text("{", encoding="utf-8")
+    (tmp_path / "valid.json").write_text(_codemeta(), encoding="utf-8")
+    (tmp_path / "corpus" / "codemeta.json").symlink_to(tmp_path / "valid.json")
+    monkeypatch.chdir(tmp_path)
+
+    code, out, err = run("lint", "--format", "sarif", "corpus", odd_name)
+    assert (code, err) == (1, "")
+    results = json.loads(out)["runs"][0]["results"]
+    assert {r["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] for r in results} == {
+        "corpus/codemeta.json",
+        "name-%FF.json",
+    }
 
 
 @pytest.mark.parametrize(

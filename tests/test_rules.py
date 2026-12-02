@@ -23,8 +23,7 @@ def test_rules_doc_is_current() -> None:
 
 
 def test_output_schema_admits_every_rule() -> None:
-    schema = json.loads((ROOT / "tests" / "output.schema.json").read_text(encoding="utf-8"))
-    pattern = re.compile(schema["$defs"]["finding"]["properties"]["rule"]["pattern"])
+    pattern = re.compile(OUTPUT_SCHEMA["$defs"]["finding"]["properties"]["rule"]["pattern"])
     assert all(pattern.match(rule) for rule in RULES)
 
 

@@ -12,26 +12,41 @@ from citesync.mapping import load_mapping
 _WALK_NAMES = FORMAT_OF.keys() | {"dataset.codemeta.json"}
 _CODEMETA = Path("codemeta.json")
 
+_WALKED_SYMLINK = "a symlink, not followed in a directory: name it to lint it"
 
-def lint(args: Iterable[str]) -> Iterator[tuple[str, list[Finding]]]:
+
+def lint(
+    args: Iterable[str], *, explicit: Iterable[str] = (), raw_paths: bool = False
+) -> Iterator[tuple[str, list[Finding]]]:
     """(file, findings) for each file in ``args`` and each known metadata filename under a directory there.
 
     Directory walks skip hidden directories and ``node_modules``. A path named twice is linted once.
     A directory that can't be listed gives an ``unreadable`` finding, so a corpus never looks clean by accident.
+    Symlinks in ``explicit``, the command-line subset of ``args``, are opened only when reached as operands.
+    With ``raw_paths``, the outer file name retains the file-system spelling for code scanning.
     """
+    cwd = str(Path.cwd())
+    explicit_keys = {_key(arg, cwd) for arg in explicit}
     seen = set()
     for arg in args:
         for path, problem in _files(arg):
-            if (key := _key(path)) in seen:
+            key = _key(path, cwd)
+            if key in seen or (problem == _WALKED_SYMLINK and key in explicit_keys):
                 continue
             seen.add(key)
             name = shown(path)
-            yield name, [Finding(name, None, "unreadable", problem)] if problem else lint_file(path)
+            findings = [Finding(name, None, "unreadable", problem)] if problem else lint_file(path)
+            yield path if raw_paths else name, findings
 
 
-def _key(path: str) -> str:
-    """What two names of one file share. A name with ``..`` stays whole: through a symlink, ``a/../x`` isn't ``x``."""
-    return path if ".." in path else os.path.normpath(path)
+def _key(path: str, cwd: str) -> str:
+    """Match absolute and relative spellings without collapsing ``..`` across a symlink."""
+    absolute = os.path.join(cwd, path)  # noqa: PTH118 - no per-file Path object for ordinary names
+    if ".." not in absolute or ".." not in Path(absolute).parts:
+        return os.path.normpath(absolute)
+    # Resolve the directory, so `..` follows symlinks as the OS does, but keep a final symlink unresolved.
+    head, name = os.path.split(absolute)
+    return os.path.realpath(absolute) if name == ".." else os.path.join(os.path.realpath(head), name)  # noqa: PTH118
 
 
 def _files(arg: str) -> Iterator[tuple[str, str | None]]:
@@ -56,7 +71,7 @@ def _under(top: str) -> Iterator[tuple[str, str | None]]:
         return
     for entry in entries:
         if entry.name in _WALK_NAMES and not entry.is_dir(follow_symlinks=False):
-            problem = "a symlink: name it before its directory to lint it" if entry.is_symlink() else None
+            problem = _WALKED_SYMLINK if entry.is_symlink() else None
             yield Path(entry.path).as_posix(), problem
         elif entry.name != "node_modules" and not entry.name.startswith(".") and entry.is_dir(follow_symlinks=False):
             yield from _under(entry.path)

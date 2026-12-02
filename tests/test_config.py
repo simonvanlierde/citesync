@@ -1,12 +1,15 @@
 """Config discovery in the D7 order (first found wins), validation, and `citesync config`."""
 
 import json
+import tomllib
 from pathlib import Path
 
 import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 from citesync.cli import main
-from citesync.config import git_top, load_config
+from citesync.config import Config, as_dict, git_top, load_config, render
 
 CFF = 'cff-version: 1.2.0\nmessage: "m"\ntitle: "x"\n'
 
@@ -74,6 +77,43 @@ def test_config_prints_defaults(tmp_path: Path, capsys: pytest.CaptureFixture[st
         "keywords-ignore-separators = false\n"
         "ignore = []\n"
     )
+
+
+def test_config_prints_copyable_toml_with_unicode_paths(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    original = """
+source = "lab 🧪/CITATION.cff"
+codemeta-version = "4.0"
+dataset-codemeta = "lab 🧪/dataset.json"
+dataset-license = "MIT"
+files = ["lab 🧪/codemeta.json"]
+manifests = ["lab 🧪/pyproject.toml"]
+write-manifests = ["license", "version"]
+exports = ["lab 🧪/paper.bib"]
+required-fields = { "lab 🧪/codemeta.json" = ["name"] }
+fill-missing = { "lab 🧪/codemeta.json" = ["version"] }
+zenodo-contributor-type = "Researcher"
+keywords-case-sensitive = true
+ignore = ["version-mismatch"]
+"""
+    path = tmp_path / "citesync.toml"
+    path.write_text(original, encoding="utf-8")
+    expected = load_config(tmp_path)
+    assert main(["config", "--root", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert tomllib.loads(out)["source"] == "lab 🧪/CITATION.cff"
+    path.write_text(out, encoding="utf-8")
+    assert as_dict(load_config(tmp_path)) == as_dict(expected)
+
+
+@given(st.text())
+@example('🧪"\\\t\n')
+def test_render_round_trips_toml_strings(text: str) -> None:
+    path = f"{text}/codemeta.json"
+    cfg = Config(source=path, files=(path,), required_fields=((path, ("name",)),))
+    result = tomllib.loads(render(cfg))
+    assert result["source"] == path
+    assert result["files"] == [path]
+    assert result["required-fields"] == {path: ["name"]}
 
 
 def test_keywords_ignore_separators(tmp_path: Path) -> None:

@@ -1,9 +1,11 @@
 # Shared structured-name cases
 
 These files come from CRediT Matrix under the [MIT licence](LICENSE). `SOURCE.json`
-records each source path, Git blob revision and SHA-256.
+records where each one is here (`path`), its source path, Git blob revision and SHA-256.
+`people.json` ships in the package as `src/citesync/shared-names.json`, as `split_name`
+reads its particles, suffixes and given-name endings from it.
 
-To update the fixtures, copy the files unchanged. Update the pins with
+To update the files, copy each one unchanged to its `path`. Update the pins with
 `git hash-object <file>` and `sha256sum <file>`. The tests verify both hashes.
 
 Structured name fields are authoritative. Display names alone do not establish

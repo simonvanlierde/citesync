@@ -11,11 +11,24 @@ To upgrade:
 
 ### Changed
 
+- **Breaking:** Invalid values for `--source`, `--dataset-codemeta` and `--dataset-license` now exit 2. A valid source path whose file is missing and an invalid project config still exit 3 ([exit codes](docs/check.md#findings-and-exit-codes)).
+- Each command's help has its own example. Errors about incompatible options point to that command's help.
+- `lint --files-from` reads paths as they arrive. JSONL can emit each result before the producer closes its output ([lint](docs/check.md#lint-many-files)).
+- Plain text respects `CLICOLOR`, `CLICOLOR_FORCE` and `TERM=dumb` in addition to the existing colour settings. Console reports use UTF-8 with LF line endings ([accessibility](docs/accessibility.md)).
 - The [quickstart](docs/getting-started.md) now separates checking, previewing and applying changes. The playground’s copyable command only checks the repository.
 - `citesync lint` checks supported metadata files offline, without a source or config. Directory searches skip `node_modules`, which you can still name explicitly ([lint guide](docs/check.md#lint-many-files)).
 
+### Added
+
+- `write --json` includes the paths it changed and the number of findings it fixed, even with `--quiet`. The installed package includes the versioned JSON schema ([output formats](docs/output.md#json)).
+
 ### Fixed
 
+- A closed output pipe exits quietly with 141, including for help, version and usage errors. Other output write failures exit 3 without a traceback. Output to a stream the shell closed (`>&-`, `2>&-`) is dropped without changing the exit code. Ctrl-C during output does not retry the failed write ([exit codes](docs/check.md#findings-and-exit-codes)).
+- `write --diff` produces an applicable patch for files without a final newline, files with Unicode line separators and in-repo symlink targets. Preview and write both exit 3 on conflicting edits and indirect edits to the source. Write reports and `written_files` name a symlink's target, as the patch does ([write](docs/write.md)).
+- `init` and CFF export respect which metadata files the project selects ([init](docs/init.md)).
+- `config` prints valid TOML for paths and values containing Unicode. SARIF output points to filenames containing spaces or reserved URI characters ([output formats](docs/output.md)).
+- An explicitly named lint path takes precedence over a symlink skipped during directory discovery. Diagnostic text escapes terminal control, line-separator and bidi-override characters in filenames while keeping joiners and non-breaking spaces, and interrupting a citation capture removes its staging files.
 - On Windows, output piped into a reader that stops early, such as `citesync rules | more`, now ends quietly with exit 141, as on Linux and macOS, instead of a traceback and exit 120.
 - On Windows, `citesync lint` reports a directory named in a `--files-from` list as `cannot read: Is a directory`, not `Permission denied`.
 

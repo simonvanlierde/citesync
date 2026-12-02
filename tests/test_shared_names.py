@@ -10,19 +10,20 @@ import pytest
 
 from citesync import codecs
 from citesync.cli import main
-from citesync.codecs import _GIVEN_NAME_ENDS, _PARTICLES, _SUFFIXES, split_name
+from citesync.codecs import _name_parts, split_name
 from citesync.formats import Person, read_doc, same_name
 from citesync.mapping import load_mapping
 
-FIXTURE = Path(__file__).parent / "contracts/shared-names"
-CORPUS = json.loads((FIXTURE / "people.json").read_text(encoding="utf-8"))
+ROOT = Path(__file__).parents[1]
+FIXTURE = ROOT / "tests/contracts/shared-names"
+CORPUS = json.loads((ROOT / "src/citesync/shared-names.json").read_text(encoding="utf-8"))
 # Where each real name is, not the name: fetch_real_names.py fetches the names into this cache.
 REAL_CACHE = FIXTURE / ".cache/real-names-v2.json"
 
 
 @pytest.mark.parametrize("source", json.loads((FIXTURE / "SOURCE.json").read_text(encoding="utf-8")))
 def test_canonical_corpus_pin(source: dict):
-    data = (FIXTURE / Path(source["source_path"]).name).read_bytes()
+    data = (ROOT / source["path"]).read_bytes()
     assert source["source_path"] in {
         "conformance/names/people.json",
         "conformance/names/real-names-v2.json",
@@ -37,9 +38,7 @@ def test_canonical_corpus_pin(source: dict):
 
 def test_split_name_matches_the_shared_rules():
     assert CORPUS["version"] == 4
-    assert set(CORPUS["name_parts"]["particles"]) == _PARTICLES
-    assert set(CORPUS["name_parts"]["suffixes"]) == _SUFFIXES
-    assert set(CORPUS["name_parts"]["given_name_ends"]) == _GIVEN_NAME_ENDS
+    assert _name_parts() == {kind: set(words) for kind, words in CORPUS["name_parts"].items()}
 
 
 _FAMILY_KEYS = ("dropping-particle", "non-dropping-particle", "family", "suffix")
