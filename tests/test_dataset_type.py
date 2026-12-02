@@ -8,7 +8,7 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from citesync.formats import codemeta_is_dataset
+from citesync.formats import codemeta_is_dataset, codemeta_type_key
 
 if TYPE_CHECKING:
     from tests.conftest import Run
@@ -176,9 +176,12 @@ def test_bare_dataset_requires_an_explicit_schema_definition(
             True,
         ),
         ([{"Dataset": "https://example.org/Dataset"}, "https://w3id.org/codemeta/3.0"], "Dataset", False),
+        (["https://w3id.org/codemeta/4.0"], "schema:Dataset", True),
+        (["https://example.org/context", {"@vocab": "http://schema.org/"}], "Dataset", True),
+        (["https://w3id.org/codemeta/3.0"], [1, "schema:Dataset"], True),
     ],
 )
-def test_dataset_type_context_order(contexts: list[object], kind: str, *, expected: bool) -> None:
+def test_dataset_type_context_order(contexts: list[object], kind: object, *, expected: bool) -> None:
     assert codemeta_is_dataset({"@context": contexts, "@type": kind}) is expected
 
 
@@ -186,3 +189,18 @@ def test_dataset_type_context_order(contexts: list[object], kind: str, *, expect
 def test_explicit_dataset_iris_do_not_depend_on_context(contexts: list[object]) -> None:
     for kind in ("http://schema.org/Dataset", "https://schema.org/Dataset"):
         assert codemeta_is_dataset({"@context": contexts, "@type": kind})
+
+
+@pytest.mark.parametrize(
+    ("data", "key"),
+    [
+        ({"@context": "https://schema.org", "type": "https://schema.org/Dataset"}, "type"),
+        ({"@context": [], "type": "Dataset"}, "type"),
+        ({"@context": {"type": "@type"}, "type": "Dataset"}, "type"),
+        ({"@context": {"type": {"@id": "@type"}}, "type": "Dataset"}, "type"),
+        ({"@context": {"type": {"@id": "https://example.org/type"}}, "type": "Dataset"}, "@type"),
+        ({"@context": "https://w3id.org/codemeta/3.0", "@type": "Dataset", "type": "SoftwareSourceCode"}, "@type"),
+    ],
+)
+def test_codemeta_type_key(data: dict[str, object], key: str) -> None:
+    assert codemeta_type_key(data) == key
