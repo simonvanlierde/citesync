@@ -104,10 +104,11 @@ prek install           # git hooks
 
 ```sh
 just check       # lint, types and tests for every stack here
-just ci          # check, plus the real-name test, the coverage gate and the browser tests
 just fmt         # apply each stack's fixes and formatting
 just hooks       # the git hooks, as the checks workflow runs them
 ```
+
+`just ci` adds what CI runs beyond `just check`: the real-name test, the coverage gate and the browser tests, which need `pnpm exec playwright install` first.
 
 `just mutation` mutation-tests the modules `only_mutate` lists under `[tool.mutmut]` in `pyproject.toml`. CI runs it weekly, on Mondays ([`mutation.yml`](.github/workflows/mutation.yml)). It fails when the tests miss a change that `tests/mutation-baseline.txt` doesn't list. A change that can't alter behaviour goes in that file, with the reason. It also fails when the tests now catch a listed change, so drop that line. `just mutation-diff` runs only the functions your branch changed since `origin/main`; a ready pull request that changes `src/` gets that run too, as an advisory check that shows new survivors and never blocks a merge.
 
