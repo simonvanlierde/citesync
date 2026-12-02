@@ -1108,10 +1108,23 @@ def test_a_folder_named_like_a_metadata_file_is_walked_not_read(tmp_path: Path) 
     assert [path for path, _ in _under(str(tmp_path))] == [(tmp_path / "codemeta.json" / "CITATION.cff").as_posix()]
 
 
-def test_venv_is_skipped_during_walk_but_explicit_files_still_work(tmp_path: Path, run: "Run") -> None:
+@pytest.mark.parametrize(
+    "linked_marker",
+    [False, pytest.param(True, marks=pytest.mark.skipif(os.name != "posix", reason="needs symlinks"))],
+)
+def test_venv_is_skipped_during_walk_but_explicit_files_still_work(
+    tmp_path: Path, run: "Run", *, linked_marker: bool
+) -> None:
     venv = tmp_path / "example-environment"
     venv.mkdir()
-    _write(venv / "pyvenv.cfg", "include-system-site-packages = false\n")
+    marker = venv / "pyvenv.cfg"
+    content = "include-system-site-packages = false\n"
+    if linked_marker:
+        target = tmp_path / "venv-settings.cfg"
+        _write(target, content)
+        marker.symlink_to(target)
+    else:
+        _write(marker, content)
     venv_file = venv / "lib" / "docs" / "DESCRIPTION"
     venv_file.parent.mkdir(parents=True)
     _write(venv_file, "not a description file")

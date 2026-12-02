@@ -85,7 +85,9 @@ def _under(top: str) -> Iterator[tuple[str, str | None]]:
     except OSError as err:
         yield top, f"cannot list: {err.strerror}"
         return
-    if any(entry.name == "pyvenv.cfg" and entry.is_file(follow_symlinks=False) for entry in entries):
+    if any(
+        entry.name == "pyvenv.cfg" and (entry.is_symlink() or entry.is_file(follow_symlinks=False)) for entry in entries
+    ):
         return
     for entry in entries:
         if entry.name in _WALK_NAMES and not entry.is_dir(follow_symlinks=False):
