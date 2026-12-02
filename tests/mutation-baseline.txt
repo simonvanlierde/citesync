@@ -14,6 +14,51 @@ citesync.check.x_git_tags__mutmut_42  encoding=None reads the locale's encoding,
 citesync.check.x_git_tags__mutmut_47  "UTF-8" and "utf-8" name the same codec
 citesync.check.x_git_tags__mutmut_55  a ref name has no space, so a packed-refs line splits the same from either end
 citesync.check.x_version_behind_tag__mutmut_5  with no version, Version(None) is InvalidVersion and returns []; the early return only spares packaging's import, which test_check_leaves_slow_imports_alone checks in a subprocess mutmut doesn't reach
+citesync.formats.x__adapt_cargo__mutmut_23  a Cargo workspace is only passed on when it holds a workspace key, so the default is never used
+citesync.formats.x__adapt_cargo__mutmut_25  a Cargo workspace is only passed on when it holds a workspace key, so the default is never used
+citesync.formats.x__maven_licence_url__mutmut_14  re.IGNORECASE makes the upper-case scheme names match the same text
+citesync.formats.x__read_doc__mutmut_89  fmt only changes locate for cargo and the zenodo SWHID row, and the export-only term is publisher
+citesync.formats.x__read_doc__mutmut_90  term only changes locate for codeRepository and the zenodo SWHID row, and the export-only term is publisher
+citesync.formats.x__read_doc__mutmut_152  every imported format that reaches here sets _import_notes, so the default is never used
+citesync.formats.x__read_doc__mutmut_154  every imported format that reaches here sets _import_notes, so the default is never used
+citesync.formats.x__read_doc__mutmut_162  maven.parse never sets _import_notes, so excluding maven changes nothing
+citesync.formats.x__read_doc__mutmut_163  maven.parse never sets _import_notes, so excluding maven changes nothing
+citesync.formats.x__read_term__mutmut_14  the alternative index only reaches person, which has no one to read when nothing was found
+citesync.formats.x__read_term__mutmut_148  re.IGNORECASE makes the upper-case operator names match the same text
+citesync.formats.x__zenodo_doi__mutmut_7  a value-less identifier reads as "" or "None", and neither holds the DOI prefix
+citesync.formats.x__zenodo_doi__mutmut_9  a value-less identifier reads as "" or "None", and neither holds the DOI prefix
+citesync.formats.x__zenodo_doi__mutmut_12  a value-less identifier reads as "" or "XXXX", and neither holds the DOI prefix
+citesync.formats.x_cff_person__mutmut_27  family-names is then None instead of "" or absent, and the person reads the same
+citesync.formats.x_codemeta_is_dataset__mutmut_1  the starting value is only ever read as false, like None
+citesync.formats.x_codemeta_is_dataset__mutmut_2  the starting value is only ever read as false, like None
+citesync.formats.x_codemeta_is_dataset__mutmut_3  the starting value is only ever read as false, like None
+citesync.formats.x_codemeta_is_dataset__mutmut_4  the starting value is only ever read as false, like False
+citesync.formats.x_codemeta_is_dataset__mutmut_27  dataset_iris holds the http and the https schema.org Dataset, so the scheme chosen never changes the answer
+citesync.formats.x_codemeta_is_dataset__mutmut_28  dataset_iris holds the http and the https schema.org Dataset, so the scheme chosen never changes the answer
+citesync.formats.x_codemeta_is_dataset__mutmut_31  dataset_iris holds the http and the https schema.org Dataset, so the scheme chosen never changes the answer
+citesync.formats.x_codemeta_is_dataset__mutmut_32  dataset_iris holds the http and the https schema.org Dataset, so the scheme chosen never changes the answer
+citesync.formats.x_codemeta_is_dataset__mutmut_49  "" and None are both read as false
+citesync.formats.x_codemeta_is_dataset__mutmut_68  "" and None are both read as false
+citesync.formats.x_codemeta_is_dataset__mutmut_69  None and False are both read as false
+citesync.formats.x_codemeta_type_key__mutmut_11  the alias is only compared with "@type", which "" and None both fail
+citesync.formats.x_locate__mutmut_12  a workspace with no package gives {"package": None} or {}, and neither has a value for any Cargo term
+citesync.formats.x_locate__mutmut_14  a workspace with no package gives {"package": None} or {}, and neither has a value for any Cargo term
+citesync.formats.x_parse_data__mutmut_28  tomllib already refuses a lone surrogate, so the check finds nothing in TOML data either way
+citesync.formats.x_parse_data__mutmut_29  tomllib already refuses a lone surrogate, so the check finds nothing in TOML data either way
+citesync.formats.x_parse_data__mutmut_56  the TOML error position has both groups or neither
+citesync.formats.x_parse_data__mutmut_81  ruamel sets a problem on every error it raises, so str(err) is never the fallback
+citesync.formats.x_person__mutmut_98  a fallback that is no ORCID reads as None either way, since codemeta_orcid follows
+citesync.formats.x_person__mutmut_109  a fallback that is no ORCID reads as None either way, since codemeta_orcid follows
+citesync.formats.x_person__mutmut_112  a fallback that is no ORCID reads as None either way, since codemeta_orcid follows
+citesync.formats.x_person__mutmut_113  a fallback that is no ORCID reads as None either way, since codemeta_orcid follows
+citesync.formats.x_person__mutmut_195  complete_name_parts("XXXX", ...) and ("", ...) give the same parts for any given or family name
+citesync.formats.x_read_text__mutmut_10  O_NONBLOCK exists on POSIX, where mutation runs; the default only serves Windows
+citesync.formats.x_read_text__mutmut_13  O_NONBLOCK exists on POSIX, where mutation runs; the default only serves Windows
+citesync.formats.x_read_text__mutmut_16  O_NONBLOCK exists on POSIX, where mutation runs; the default only serves Windows
+citesync.formats.x_read_text__mutmut_18  encoding=None reads the locale's encoding, UTF-8 wherever the tests run
+citesync.formats.x_read_text__mutmut_20  encoding omitted reads the locale's encoding, UTF-8 wherever the tests run
+citesync.formats.x_read_text__mutmut_22  "UTF-8" and "utf-8" name the same codec
+citesync.formats.x_read_text__mutmut_44  on POSIX a directory opens and fails the regular-file check first, so this branch only serves Windows
 citesync.jsonsplice.x__skip__mutmut_2  _skip only runs inside a container or before a colon, so i never reaches the end of valid JSON
 citesync.jsonsplice.x__skip__mutmut_4  X never stands between two tokens of valid JSON
 citesync.jsonsplice.x__node__mutmut_8  no JSON value starts with X
