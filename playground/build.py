@@ -113,8 +113,8 @@ def _site(manifest: dict[str, object]) -> None:
         shutil.copyfile(OUTPUT / name, target / name)
     shutil.copytree(WHEELS, target / "wheels")
     html = (OUTPUT / "index.html").read_text().replace("<!-- footer -->", _footer("./", str(manifest["version"])))
-    html = html.replace('"main.mjs"', f'"{folder}/main.mjs"').replace('"style.css"', f'"{folder}/style.css"')
-    html = html.replace('"theme.mjs"', f'"{folder}/theme.mjs"')
+    for name in ("theme.mjs", "fonts/plex-sans-latin.woff2", "fonts/plex.css", "style.css", "main.mjs"):
+        html = html.replace(f'"{name}"', f'"{folder}/{name}"')
     html = html.replace('href="https://simonvanlierde.com/citesync/docs/', 'href="docs/')
     # Platforms cache a link preview by image URL, so the card URL carries the PNG's hash.
     card = hashlib.sha256((OUTPUT / "og.png").read_bytes()).hexdigest()[:8]
