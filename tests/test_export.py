@@ -198,7 +198,20 @@ def test_jsonld_is_plain_schema_org() -> None:
         ("MIT", "https://spdx.org/licenses/MIT"),
         ("https://example.org/licence", "https://example.org/licence"),
         ("MIT OR Apache-2.0", [f"{SPDX}MIT", f"{SPDX}Apache-2.0"]),
-        ("(MIT AND (Apache-2.0 OR GPL-2.0+))", [f"{SPDX}MIT", f"{SPDX}Apache-2.0", f"{SPDX}GPL-2.0+"]),
+        ("MIT OR MIT", f"{SPDX}MIT"),
+        ("GPL-2.0-only OR GPL-3.0-or-later", [f"{SPDX}GPL-2.0-only", f"{SPDX}GPL-3.0-or-later"]),
+        ("(MIT OR Apache-2.0)", [f"{SPDX}MIT", f"{SPDX}Apache-2.0"]),
+        # an AND would read back as OR (license_decode), so only a pure disjunction is listed
+        ("MIT AND Apache-2.0", None),
+        ("(MIT AND (Apache-2.0 OR GPL-2.0+))", None),
+        # SPDX operators are case-sensitive (Annex D.2)
+        ("GPL-2.0 or later", None),
+        ("mit or apache-2.0", None),
+        ("MIT)OR(Apache-2.0", None),
+        ("(MIT", None),
+        ("MIT)", None),
+        ("proprietary OR MIT", None),
+        ("DocumentRef-a:LicenseRef-b", None),
         ("GPL-2.0 WITH Classpath-exception-2.0", None),
         ("MIT OR LicenseRef-lab-terms", None),
         ("LicenseRef-lab-terms", None),
@@ -245,9 +258,10 @@ def test_every_export_keeps_both_licences_of_a_multi_licence_source(
     for fmt in formats:
         code, out, err = run("export", "--root", str(tmp_path), "--format", fmt)
         assert code == 0, err
-        assert "MIT" in out, fmt
-        assert "Apache-2.0" in out, fmt
-        if fmt == "jsonld":
+        if fmt != "jsonld":
+            assert "MIT" in out, fmt
+            assert "Apache-2.0" in out, fmt
+        else:
             assert json.loads(out)["license"] == [f"{SPDX}MIT", f"{SPDX}Apache-2.0"]
 
 

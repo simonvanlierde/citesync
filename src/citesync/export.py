@@ -59,19 +59,21 @@ _LATIN = str.maketrans(
     {"ł": "l", "ø": "o", "đ": "d", "ħ": "h", "\u0131": "i", "ß": "ss", "æ": "ae", "œ": "oe", "þ": "th"}
 )
 _SPDX_ID = re.compile(r"(?!LicenseRef-|proprietary$)[A-Za-z0-9.+-]+", re.IGNORECASE)
-_SPDX_JOIN = re.compile(r"\s+(?:OR|AND)\s+", re.IGNORECASE)
 _URL = re.compile(r"https?://\S+")
 _SPDX_PAGES = "https://spdx.org/licenses/"
 
 
 def _spdx_ids(expression: str) -> list[str]:
-    """The ids of an expression that only joins SPDX ids with OR and AND (parentheses optional), else ``[]``.
+    """The distinct ids of an SPDX id or a pure ``A OR B`` disjunction, else ``[]``.
 
-    A ``WITH`` exception or a ``LicenseRef-`` id has no licence page that says the same, so the whole
-    expression is refused rather than listed without it.
+    One pair of parentheses around the whole expression is allowed. Anything else is refused: ``AND`` and
+    ``WITH`` have no list form, and `license_decode` reads a list back as ``OR``, so listing an ``AND`` would
+    change its meaning on a round trip. A ``LicenseRef-`` id has no licence page. This is not
+    `codecs.license_choices`, which matches ``or`` in any case and accepts unbalanced parentheses.
     """
-    ids = [i.strip() for i in _SPDX_JOIN.split(expression.replace("(", " ").replace(")", " "))]
-    if not all(_SPDX_ID.fullmatch(i) for i in ids):  # "see LICENSE" or "GPL-2.0 WITH x" leave spaces in an id
+    inner = expression[1:-1] if expression.startswith("(") and expression.endswith(")") else expression
+    ids = inner.split(" OR ")  # SPDX operators are case-sensitive (spec v2.3.1, Annex D.2)
+    if not all(_SPDX_ID.fullmatch(i) for i in ids):
         return []
     return list(dict.fromkeys(ids))
 
