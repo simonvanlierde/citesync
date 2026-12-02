@@ -299,7 +299,12 @@ UNREADABLE = {
     "YAML problem": ("CITATION.cff", "a: [\n", ("expected the node content, but found '<stream end>'", 2, 1)),
     "not a mapping": ("codemeta.json", "[]", ("the top level is not a mapping", None, None)),
     "NaN": ("codemeta.json", '{"version": NaN}', ("NaN is not valid JSON", None, None)),
-    "nested too deeply": ("codemeta.json", "[" * 99_999 + "]" * 99_999, ("metadata is nested too deeply", None, None)),
+    # Inside a mapping: where json.loads takes the depth (its limit follows the stack size), the term walk refuses it.
+    "nested too deeply": (
+        "codemeta.json",
+        '{"@context": "https://w3id.org/codemeta/3.0", "keywords": ' + "[" * 99_999 + "]" * 99_999 + "}",
+        ("metadata is nested too deeply", None, None),
+    ),
     "no @context": ("codemeta.json", '{"name": "x"}', ("has no @context, so it isn't CodeMeta", None, None)),
     "another @context": (
         "codemeta.json",
