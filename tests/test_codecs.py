@@ -397,7 +397,13 @@ def test_publisher_decode_takes_a_name_or_an_organization(raw: object, expected:
 
 
 @pytest.mark.parametrize(
-    "url", ["http://example.org/Licence(foo)", "https://example.org/Licence(foo)", "HTTPS://example.org/Licence(foo)"]
+    "url",
+    [
+        "http://example.org/Licence(foo)",
+        "https://example.org/Licence(foo)",
+        "HTTPS://example.org/Licence(foo)",
+        "https://example.org/Licence)example",
+    ],
 )
 def test_custom_url_in_licence_expression_keeps_its_path(url: str) -> None:
     assert codecs.license_key(url + ")") == url + ")"

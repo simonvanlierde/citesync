@@ -247,7 +247,7 @@
       "al",
       "van't"
     ],
-    "suffixes": ["jr", "sr", "ii", "iii", "junior"],
+    "suffixes": ["jr", "sr", "ii", "iii", "iv", "junior"],
     "given_name_ends": [
       "angeles",
       "belen",
@@ -406,6 +406,22 @@
         "given": "Josiah",
         "family": "Carberry",
         "suffix": "Jr."
+      }
+    },
+    {
+      "display": "Carberry, Josiah, IV",
+      "csl": {
+        "given": "Josiah",
+        "family": "Carberry",
+        "suffix": "IV"
+      }
+    },
+    {
+      "display": "Josiah Carberry IV",
+      "csl": {
+        "given": "Josiah",
+        "family": "Carberry",
+        "suffix": "IV"
       }
     },
     {
