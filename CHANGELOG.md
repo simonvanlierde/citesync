@@ -29,6 +29,8 @@ To upgrade:
 - `init` and CFF export respect which metadata files the project selects ([init](docs/init.md)).
 - `config` prints valid TOML for paths and values containing Unicode. SARIF output points to filenames containing spaces or reserved URI characters ([output formats](docs/output.md)).
 - An explicitly named lint path takes precedence over a symlink skipped during directory discovery. Diagnostic text escapes terminal control, line-separator and bidi-override characters in filenames while keeping joiners and non-breaking spaces, and interrupting a citation capture removes its staging files.
+- On Windows, output piped into a reader that stops early, such as `citesync rules | more`, now ends quietly with exit 141, as on Linux and macOS, instead of a traceback and exit 120.
+- On Windows, `citesync lint` reports a directory named in a `--files-from` list as `cannot read: Is a directory`, not `Permission denied`.
 
 ## [0.9.0] - 2026-12-02
 

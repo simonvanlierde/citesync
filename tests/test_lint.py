@@ -254,11 +254,15 @@ def test_nesting_too_deep_for_the_term_walk_is_unreadable(tmp_path: Path, caller
 @pytest.mark.parametrize(
     ("make", "message"),
     [
-        (os.mkfifo, "not a regular file"),  # a FIFO would block the read
-        (os.mkdir, "cannot read: Is a directory"),
-        (lambda _: None, "cannot read: No such file or directory"),
+        pytest.param(
+            getattr(os, "mkfifo", None),
+            "not a regular file",  # a FIFO would block the read
+            id="fifo",
+            marks=pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs FIFOs"),
+        ),
+        pytest.param(os.mkdir, "cannot read: Is a directory", id="directory-by-list"),
+        pytest.param(lambda _: None, "cannot read: No such file or directory", id="missing"),
     ],
-    ids=["fifo", "directory-by-list", "missing"],
 )
 def test_a_path_that_is_not_a_file_is_unreadable(tmp_path: Path, make: Callable[[Path], object], message: str) -> None:
     path = tmp_path / "x.json"
@@ -516,10 +520,20 @@ def test_a_directory_it_cannot_list_is_unreadable(tmp_path: Path, run: "Run") ->
     assert found == [(str(locked), "cannot list: Permission denied")]
 
 
+def _write_or_skip(path: Path, text: str) -> None:
+    """Write a file whose name the file system may refuse, as APFS refuses names that aren't UTF-8."""
+    try:
+        path.write_text(text, encoding="utf-8")
+    except OSError as error:
+        if sys.platform != "darwin":
+            raise
+        pytest.skip(f"the file system refuses the name: {error}")
+
+
 @pytest.mark.skipif(os.name != "posix", reason="POSIX file names are bytes")
 def test_a_file_name_that_is_not_utf8_is_printed_escaped(tmp_path: Path, run: "Run") -> None:
     name = os.fsdecode(b"\xff.json")
-    (tmp_path / name).write_text("{", encoding="utf-8")
+    _write_or_skip(tmp_path / name, "{")
     code, out, _ = run("lint", str(tmp_path / name))
     assert code == 1
     assert "\\xff.json:1:2: error[unreadable]" in out
@@ -578,6 +592,7 @@ def test_a_nul_byte_in_the_list_is_one_unreadable_path(
     assert out.count("unreadable") >= 2  # both bad paths reach the report, in every format
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows drops trailing spaces from file names")
 def test_files_from_splits_only_at_newlines(tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch) -> None:
     """U+2028 and a name of spaces are file names, not separators or blank lines."""
     for name in ("a\u2028b.json", "   "):
@@ -594,7 +609,7 @@ def test_files_from_reads_any_file_name_and_crlf(
     tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch, source: str
 ) -> None:
     """A name that isn't UTF-8 is linted, not a reason to stop; a CRLF list reads the same from stdin or a file."""
-    (tmp_path / os.fsdecode(b"x\xff.json")).write_text(_codemeta(), encoding="utf-8")
+    _write_or_skip(tmp_path / os.fsdecode(b"x\xff.json"), _codemeta())
     (tmp_path / "v.json").write_text(_codemeta(), encoding="utf-8")
     listing = b"x\xff.json\r\nv.json\r\n\r\n"
     monkeypatch.chdir(tmp_path)
@@ -809,7 +824,7 @@ def test_sarif_lint_locations_name_the_original_file(
     (tmp_path / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
     (tmp_path / "corpus").mkdir()
     odd_name = os.fsdecode(b"name-\xff.json")
-    (tmp_path / odd_name).write_text("{", encoding="utf-8")
+    _write_or_skip(tmp_path / odd_name, "{")
     (tmp_path / "valid.json").write_text(_codemeta(), encoding="utf-8")
     (tmp_path / "corpus" / "codemeta.json").symlink_to(tmp_path / "valid.json")
     monkeypatch.chdir(tmp_path)

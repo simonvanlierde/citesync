@@ -7,6 +7,7 @@ The import adapters (:mod:`citesync.core_metadata`, :mod:`citesync.research_meta
 parse their syntax into the format's own shape, which the format's rows then read.
 """
 
+import errno
 import functools
 import json
 import os
@@ -633,7 +634,9 @@ def read_text(path: Path, rel: str, *, size_limited: bool = False) -> str:
                 raise UnreadableError(rel, "use a metadata file smaller than 1 MB")
             return file.read()
     except OSError as err:
-        raise UnreadableError(rel, f"cannot read: {err.strerror}") from err
+        # Windows refuses to open a directory with "Permission denied"
+        reason = os.strerror(errno.EISDIR) if os.path.isdir(path) else err.strerror  # noqa: PTH112 - never raises
+        raise UnreadableError(rel, f"cannot read: {reason}") from err
     except UnicodeDecodeError as err:
         raise UnreadableError(rel, f"not UTF-8 at byte {err.start}") from err
     except ValueError as err:  # a NUL byte in the path

@@ -97,7 +97,7 @@ def _require_comments(source: Path, html: str) -> None:
 
 def _stage_guide(source: Path, destination: Path) -> None:
     """Keep prose in its original file and resolve its links from the published route."""
-    lines = source.read_text().splitlines(keepends=True)
+    lines = source.read_text(encoding="utf-8").splitlines(keepends=True)
     protected = set()
     headings: set[str] = set()
     description = ""
@@ -140,7 +140,7 @@ def _stage_guide(source: Path, destination: Path) -> None:
     output = SOURCE / destination
     output.parent.mkdir(parents=True, exist_ok=True)
     frontmatter = f"---\ndescription: {json.dumps(description, ensure_ascii=False)}\n---\n\n" if description else ""
-    output.write_text(frontmatter + "".join(rewritten))
+    output.write_text(frontmatter + "".join(rewritten), encoding="utf-8")
 
 
 def prepare() -> None:

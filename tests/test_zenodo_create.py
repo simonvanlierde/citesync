@@ -253,8 +253,8 @@ def test_create_zenodo_uses_configured_contributor_type(tmp_path: Path) -> None:
     expected = [{"name": "van Leeuwenhoek, Antonie", "type": "Researcher"}]
     assert json.loads(preview[".zenodo.json"])["contributors"] == expected
     write(tmp_path, config)
-    assert json.loads((tmp_path / ".zenodo.json").read_text())["contributors"] == expected
-    assert json.loads(path.read_text()) == source
+    assert json.loads((tmp_path / ".zenodo.json").read_text(encoding="utf-8"))["contributors"] == expected
+    assert json.loads(path.read_text(encoding="utf-8")) == source
     assert write(tmp_path, config)[0] == {}
 
 
@@ -265,7 +265,7 @@ def test_configured_type_does_not_invent_an_unnamed_contributor(tmp_path: Path) 
         "author": [{"name": "Example Lab"}],
         "contributor": [{"@id": "https://orcid.org/0000-0002-1825-0097"}],
     }
-    (tmp_path / "codemeta.json").write_text(json.dumps(source))
+    (tmp_path / "codemeta.json").write_text(json.dumps(source), encoding="utf-8")
     config = Config(source="codemeta.json", files=(".zenodo.json",), manifests=(), zenodo_contributor_type="Researcher")
     texts, skipped, _, _ = write(tmp_path, config)
     assert "contributors" not in json.loads(texts[".zenodo.json"])

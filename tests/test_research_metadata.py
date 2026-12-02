@@ -235,7 +235,7 @@ def test_imports_create_citations_without_rewriting_the_source(filename: str, te
         codemeta_version="4.0",
     )
     write(tmp_path, config)
-    data = json.loads((tmp_path / "codemeta.json").read_text())
+    data = json.loads((tmp_path / "codemeta.json").read_text(encoding="utf-8"))
     assert data["name"] == ("lensgrind: Measure Microscope Optics" if filename == "DESCRIPTION" else "Lensgrind")
     assert data["author"][0]["familyName"] == "Skłodowska-Curie"
     assert data["author"][0]["@id"] == "https://orcid.org/0000-0002-1825-0097"
@@ -257,12 +257,14 @@ def test_imports_create_citations_without_rewriting_the_source(filename: str, te
     [("Title: Measure Microscope Optics\n", "lensgrind: Measure Microscope Optics"), ("", "lensgrind")],
 )
 def test_r_name_is_package_and_title_as_r_tools_write_it(title: str, name: str, tmp_path: Path):
-    (tmp_path / "DESCRIPTION").write_text(f"Package: lensgrind\n{title}Version: 1.0\n")
+    (tmp_path / "DESCRIPTION").write_text(f"Package: lensgrind\n{title}Version: 1.0\n", encoding="utf-8")
     assert read_doc(tmp_path, "DESCRIPTION", load_mapping()).record["name"] == name
 
 
 def test_julia_fields_outside_its_spec_are_not_read(tmp_path: Path):
-    (tmp_path / "Project.toml").write_text(JULIA.replace("[deps]", 'description = "Grinds lenses."\n[deps]'))
+    (tmp_path / "Project.toml").write_text(
+        JULIA.replace("[deps]", 'description = "Grinds lenses."\n[deps]'), encoding="utf-8"
+    )
     record = read_doc(tmp_path, "Project.toml", load_mapping()).record
     assert "license" not in record
     assert "description" not in record
@@ -279,7 +281,9 @@ def test_julia_fields_outside_its_spec_are_not_read(tmp_path: Path):
     ],
 )
 def test_dynamic_or_unbounded_r_expressions_are_rejected(expression: str, tmp_path: Path):
-    (tmp_path / "DESCRIPTION").write_text("Package: lensgrind\nVersion: 1.0\nAuthors@R: " + expression)
+    (tmp_path / "DESCRIPTION").write_text(
+        "Package: lensgrind\nVersion: 1.0\nAuthors@R: " + expression, encoding="utf-8"
+    )
     with pytest.raises(UnreadableError, match="Authors@R"):
         read_doc(tmp_path, "DESCRIPTION", load_mapping())
     assert not (tmp_path / "marker").exists()
@@ -290,7 +294,7 @@ def test_dynamic_or_unbounded_r_expressions_are_rejected(expression: str, tmp_pa
     ["Package: lensgrind\nPackage: other", "Package: lensgrind\nbroken", " stray continuation", R + "\nPackage: other"],
 )
 def test_malformed_dcf_is_rejected(text: str, tmp_path: Path):
-    (tmp_path / "DESCRIPTION").write_text(text)
+    (tmp_path / "DESCRIPTION").write_text(text, encoding="utf-8")
     with pytest.raises(UnreadableError):
         read_doc(tmp_path, "DESCRIPTION", load_mapping())
 
@@ -298,7 +302,8 @@ def test_malformed_dcf_is_rejected(text: str, tmp_path: Path):
 def test_r_maintainer_and_legacy_prose_are_not_invented_as_authors(tmp_path: Path):
     (tmp_path / "DESCRIPTION").write_text(
         "Package: lensgrind\nVersion: 1.0\nAuthor: Example Lab and others\n"
-        "Maintainer: Ada Lovelace <ada@example.org>\nLicense: MIT + file LICENSE\n"
+        "Maintainer: Ada Lovelace <ada@example.org>\nLicense: MIT + file LICENSE\n",
+        encoding="utf-8",
     )
     doc = read_doc(tmp_path, "DESCRIPTION", load_mapping())
     assert "author" not in doc.record
@@ -308,7 +313,7 @@ def test_r_maintainer_and_legacy_prose_are_not_invented_as_authors(tmp_path: Pat
 
 def test_r_roles_without_aut_are_not_promoted(tmp_path: Path):
     text = R.replace('role = c("aut", "cre")', 'role = "cre"')
-    (tmp_path / "DESCRIPTION").write_text(text)
+    (tmp_path / "DESCRIPTION").write_text(text, encoding="utf-8")
     doc = read_doc(tmp_path, "DESCRIPTION", load_mapping())
     assert "author" not in doc.record
     assert len(doc.record["contributor"]) == 1
@@ -316,14 +321,14 @@ def test_r_roles_without_aut_are_not_promoted(tmp_path: Path):
 
 @pytest.mark.parametrize("authors", ["42", "[42]", "[{given-names=12}]", '[{name="Example Lab", given-names="Marie"}]'])
 def test_invalid_julia_author_shapes_are_actionable(authors: str, tmp_path: Path):
-    (tmp_path / "Project.toml").write_text('name="Lensgrind"\nauthors=' + authors)
+    (tmp_path / "Project.toml").write_text('name="Lensgrind"\nauthors=' + authors, encoding="utf-8")
     with pytest.raises(UnreadableError, match="author"):
         read_doc(tmp_path, "Project.toml", load_mapping())
 
 
 def test_julia_cff_name_particle_and_missing_optional_fields(tmp_path: Path):
     text = 'name="Lensgrind"\nauthors=[{given-names="Antonie", family-names="Leeuwenhoek", name-particle="van"}]'
-    (tmp_path / "Project.toml").write_text(text)
+    (tmp_path / "Project.toml").write_text(text, encoding="utf-8")
     doc = read_doc(tmp_path, "Project.toml", load_mapping())
     assert doc.record["author"][0].family == "van Leeuwenhoek"
     assert "version" not in doc.record
@@ -349,7 +354,7 @@ def test_julia_authors_read_as_pkg_writes_them(
     organization: bool,  # noqa: FBT001
     tmp_path: Path,
 ):
-    (tmp_path / "Project.toml").write_text(f'name="Lensgrind"\nauthors=[{author}]')
+    (tmp_path / "Project.toml").write_text(f'name="Lensgrind"\nauthors=[{author}]', encoding="utf-8")
     person = read_doc(tmp_path, "Project.toml", load_mapping()).record["author"][0]
     assert (person.name, person.organization) == (name, organization)
 
@@ -363,8 +368,10 @@ def test_non_package_julia_environment_transfers_as_a_partial_draft():
 @pytest.mark.parametrize("filename", ["DESCRIPTION", "Project.toml", "JuliaProject.toml"])
 def test_import_sources_cannot_be_written_even_with_direct_manifest_opt_in(filename: str, tmp_path: Path):
     text = R if filename == "DESCRIPTION" else JULIA
-    (tmp_path / filename).write_text(text)
-    (tmp_path / "codemeta.json").write_text('{"@context":"https://w3id.org/codemeta/3.0","version":"9.0"}')
+    (tmp_path / filename).write_text(text, encoding="utf-8")
+    (tmp_path / "codemeta.json").write_text(
+        '{"@context":"https://w3id.org/codemeta/3.0","version":"9.0"}', encoding="utf-8"
+    )
     before = (tmp_path / filename).read_bytes()
     config = Config(source="codemeta.json", manifests=(filename,), write_manifests=("version",))
     assert write(tmp_path, config)[0] == {}
@@ -382,13 +389,13 @@ def test_import_sources_cannot_be_written_even_with_direct_manifest_opt_in(filen
     ],
 )
 def test_r_licence_spellings_have_explicit_meaning(license_text: str, expected: str, tmp_path: Path):
-    (tmp_path / "DESCRIPTION").write_text(R.replace("GPL (>= 2)", license_text))
+    (tmp_path / "DESCRIPTION").write_text(R.replace("GPL (>= 2)", license_text), encoding="utf-8")
     assert read_doc(tmp_path, "DESCRIPTION", load_mapping()).record["license"] == expected
 
 
 @pytest.mark.parametrize("license_text", ["GPL", "file LICENSE", "GPL-2 + file LICENSE", "LicenseRef-example"])
 def test_ambiguous_or_external_r_licences_are_not_guessed(license_text: str, tmp_path: Path):
-    (tmp_path / "DESCRIPTION").write_text(R.replace("GPL (>= 2)", license_text))
+    (tmp_path / "DESCRIPTION").write_text(R.replace("GPL (>= 2)", license_text), encoding="utf-8")
     doc = read_doc(tmp_path, "DESCRIPTION", load_mapping())
     assert "license" not in doc.record
     assert any(term == "license" for term, _ in doc.import_notes)
@@ -408,7 +415,7 @@ def test_ambiguous_or_external_r_licences_are_not_guessed(license_text: str, tmp
     ],
 )
 def test_bad_static_person_values_are_actionable(expression: str, tmp_path: Path):
-    (tmp_path / "DESCRIPTION").write_text("Package: lensgrind\nAuthors@R: " + expression)
+    (tmp_path / "DESCRIPTION").write_text("Package: lensgrind\nAuthors@R: " + expression, encoding="utf-8")
     with pytest.raises(UnreadableError):
         read_doc(tmp_path, "DESCRIPTION", load_mapping())
 
@@ -417,7 +424,7 @@ def test_r_name_vectors_and_literal_quotes_are_retained(tmp_path: Path):
     text = """Package: lensgrind
 Authors@R: person(given=c('Marie', 'Salomea'), family="Skłodowska-Curie", role="aut")
 """
-    (tmp_path / "DESCRIPTION").write_text(text)
+    (tmp_path / "DESCRIPTION").write_text(text, encoding="utf-8")
     person = read_doc(tmp_path, "DESCRIPTION", load_mapping()).record["author"][0]
     assert person.given == "Marie Salomea"
     assert person.family == "Skłodowska-Curie"
@@ -425,7 +432,8 @@ Authors@R: person(given=c('Marie', 'Salomea'), family="Skłodowska-Curie", role=
 
 def test_r_never_labels_a_homepage_as_a_repository(tmp_path: Path):
     (tmp_path / "DESCRIPTION").write_text(
-        R.replace("https://example.org/docs, https://github.com/simonvanlierde/citesync", "https://example.org/docs")
+        R.replace("https://example.org/docs, https://github.com/simonvanlierde/citesync", "https://example.org/docs"),
+        encoding="utf-8",
     )
     doc = read_doc(tmp_path, "DESCRIPTION", load_mapping())
     assert "codeRepository" not in doc.record
@@ -439,14 +447,14 @@ def test_explicit_empty_julia_author_and_partial_r_drafts_transfer():
 
 
 def test_non_iso_r_date_is_omitted_with_a_notice(tmp_path: Path):
-    (tmp_path / "DESCRIPTION").write_text(R + "Date: yesterday\n")
+    (tmp_path / "DESCRIPTION").write_text(R + "Date: yesterday\n", encoding="utf-8")
     doc = read_doc(tmp_path, "DESCRIPTION", load_mapping())
     assert "datePublished" not in doc.record
     assert any(term == "datePublished" for term, _ in doc.import_notes)
 
 
 def test_iso_r_date_and_julia_entity_are_preserved(tmp_path: Path):
-    (tmp_path / "DESCRIPTION").write_text(R + "Date: 2026-10-31\n")
+    (tmp_path / "DESCRIPTION").write_text(R + "Date: 2026-10-31\n", encoding="utf-8")
     assert read_doc(tmp_path, "DESCRIPTION", load_mapping()).record["datePublished"] == "2026-10-31"
     result = generate({"filename": "Project.toml", "text": JULIA})
     organization = json.loads(result["files"]["codemeta.json"])["author"][1]
@@ -456,7 +464,7 @@ def test_iso_r_date_and_julia_entity_are_preserved(tmp_path: Path):
 
 @pytest.mark.parametrize("text", ['uuid="bad"', "name=42", 'authors=[{orcid="bad", given-names="Marie"}]', "[broken"])
 def test_invalid_julia_scalar_values_are_rejected(text: str, tmp_path: Path):
-    (tmp_path / "Project.toml").write_text(text)
+    (tmp_path / "Project.toml").write_text(text, encoding="utf-8")
     with pytest.raises(UnreadableError):
         read_doc(tmp_path, "Project.toml", load_mapping())
 
@@ -480,20 +488,22 @@ def test_unicode_julia_names_survive_import(name: str):
 
 
 def test_malformed_r_repository_url_is_reported_not_crashed(tmp_path: Path):
-    (tmp_path / "DESCRIPTION").write_text("Package: lensgrind\nURL: https://[broken\n")
+    (tmp_path / "DESCRIPTION").write_text("Package: lensgrind\nURL: https://[broken\n", encoding="utf-8")
     with pytest.raises(UnreadableError, match="URL"):
         read_doc(tmp_path, "DESCRIPTION", load_mapping())
 
 
 def test_r_author_who_also_contributed_is_one_author_not_a_contributor(tmp_path: Path):
-    (tmp_path / "DESCRIPTION").write_text(R.replace('role = c("aut", "cre")', 'role = c("aut", "ctb")'))
+    (tmp_path / "DESCRIPTION").write_text(
+        R.replace('role = c("aut", "cre")', 'role = c("aut", "ctb")'), encoding="utf-8"
+    )
     record = read_doc(tmp_path, "DESCRIPTION", load_mapping()).record
     assert [person.family for person in record["author"]] == ["Skłodowska-Curie"]
     assert [person.family for person in record["contributor"]] == ["Hopper"]
 
 
 def test_description_reads_through_the_r_description_rows(tmp_path: Path):
-    (tmp_path / "DESCRIPTION").write_text(R + "Date: 2026-10-31\n")
+    (tmp_path / "DESCRIPTION").write_text(R + "Date: 2026-10-31\n", encoding="utf-8")
     data, mapping = load(tmp_path / "DESCRIPTION", "DESCRIPTION"), load_mapping()
 
     def at(term: str) -> list:
@@ -512,7 +522,7 @@ def test_description_reads_through_the_r_description_rows(tmp_path: Path):
 
 
 def test_project_toml_reads_through_the_julia_rows(tmp_path: Path):
-    (tmp_path / "Project.toml").write_text(JULIA)
+    (tmp_path / "Project.toml").write_text(JULIA, encoding="utf-8")
     data, mapping = load(tmp_path / "Project.toml", "Project.toml"), load_mapping()
 
     def at(term: str) -> list:

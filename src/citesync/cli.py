@@ -10,10 +10,12 @@ written file into place failed: files moved before it stay written.
 from __future__ import annotations
 
 import argparse
+import errno
 import io
 import json
 import os
 import re
+import stat
 import sys
 from dataclasses import replace
 from functools import partial
@@ -468,8 +470,8 @@ def entry() -> NoReturn:
 
 def _output_failed(failure: _OutputError) -> int:
     """Prevent retries on a failed output stream during interpreter shutdown."""
-    code = EXIT_CLOSED_PIPE if isinstance(failure.error, BrokenPipeError) else EXIT_COULD_NOT_RUN
     broken, other = (sys.stderr, sys.stdout) if failure.stderr else (sys.stdout, sys.stderr)
+    code = EXIT_CLOSED_PIPE if _closed_pipe(failure.error, broken) else EXIT_COULD_NOT_RUN
     _discard(broken)
     try:
         if code == EXIT_COULD_NOT_RUN and not failure.stderr:
@@ -479,6 +481,18 @@ def _output_failed(failure: _OutputError) -> int:
     except _OutputError:
         _discard(other)
     return code
+
+
+def _closed_pipe(error: OSError, stream: TextIO) -> bool:
+    """Whether the reader stopped early: Windows reports that as EINVAL on the pipe, not EPIPE."""
+    if isinstance(error, BrokenPipeError):
+        return True
+    if sys.platform != "win32" or error.errno != errno.EINVAL:
+        return False
+    try:
+        return stat.S_ISFIFO(os.fstat(stream.fileno()).st_mode)
+    except (OSError, ValueError):
+        return False
 
 
 def _discard(stream: TextIO) -> None:

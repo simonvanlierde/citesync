@@ -1,0 +1,57 @@
+name: platforms
+
+# The test suite on macOS and Windows. Every other job runs on Linux, but citesync also has
+# Windows-only code paths (console newlines, strict file-name decoding, file: URIs, Ctrl-C exits)
+# and macOS file systems that ignore case. Weekly, so the slower runners stay off every pull
+# request; a pull request that edits this file runs it once.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: [".github/workflows/platforms.yml"]
+  schedule:
+    - cron: "23 5 * * 1" # Mondays, 05:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_MALWARE_CHECK: "1"
+  UV_PREVIEW_FEATURES: malware-check
+
+jobs:
+  test:
+    name: "platforms: tests on ${{ matrix.os }}"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Linux covers every supported Python; one version is enough for the platform.
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.9"
+          python-version: "3.14"
+      - run: uv sync --locked
+      - run: uv run pytest
+
+  notify:
+    # Weekly only. Opens one issue, or comments on the open one, when a platform fails.
+    name: "platforms: report failure"
+    needs: [test]
+    # A job that runs past timeout-minutes ends cancelled, not failed.
+    if: always() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
+    permissions:
+      issues: write # opens or comments on the failure issue
+    uses: $/.github/workflows/report-failure.yml
+    with:
+      title: Weekly macOS or Windows test run failed

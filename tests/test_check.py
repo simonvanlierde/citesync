@@ -1043,6 +1043,7 @@ def test_github_format_quiet_has_no_summary(tmp_path: Path, run: "Run") -> None:
     ]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows forbids ':' in file names")
 def test_github_format_escapes_the_file_property(tmp_path: Path, run: "Run") -> None:
     (tmp_path / "a,b:c").mkdir()
     (tmp_path / "a,b:c" / "package.json").write_text('{"name": "x", "license": "MIT"}', encoding="utf-8")

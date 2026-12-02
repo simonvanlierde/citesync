@@ -49,7 +49,7 @@ def test_distribution_source_generates_all_citation_files(filename: str, tmp_pat
         source=filename, files=("codemeta.json", ".zenodo.json"), manifests=(), write_manifests=("version",)
     )
     write(tmp_path, config)
-    data = json.loads((tmp_path / "codemeta.json").read_text())
+    data = json.loads((tmp_path / "codemeta.json").read_text(encoding="utf-8"))
     assert data["name"] == "lensgrind"
     assert data["license"] == "https://spdx.org/licenses/Apache-2.0"
     assert data["codeRepository"] == "https://example.org/lensgrind"
@@ -63,7 +63,7 @@ def test_distribution_source_generates_all_citation_files(filename: str, tmp_pat
 
 def test_legacy_licence_is_not_invented_as_spdx(tmp_path: Path) -> None:
     source = tmp_path / "PKG-INFO"
-    source.write_text(METADATA.replace("License-Expression: Apache-2.0", "License: A custom licence"))
+    source.write_text(METADATA.replace("License-Expression: Apache-2.0", "License: A custom licence"), encoding="utf-8")
     doc = read_doc(tmp_path, "PKG-INFO", load_mapping())
     assert "license" not in doc.record
     assert any("License" in message for _, message in doc.import_notes)
@@ -94,14 +94,14 @@ def test_legacy_licence_is_not_invented_as_spdx(tmp_path: Path) -> None:
 )
 def test_malformed_or_ambiguous_metadata_is_actionable(change: Callable[[str], str], tmp_path: Path) -> None:
     path = tmp_path / "METADATA"
-    path.write_text(change(METADATA))
+    path.write_text(change(METADATA), encoding="utf-8")
     with pytest.raises(UnreadableError):
         read_doc(tmp_path, "METADATA", load_mapping())
 
 
 def test_repeated_urls_and_named_contacts_are_retained_by_adapter(tmp_path: Path) -> None:
     path = tmp_path / "METADATA"
-    path.write_text(METADATA)
+    path.write_text(METADATA, encoding="utf-8")
     data = load(path, "METADATA")
     assert data["Project-URL"] == [
         {"label": "documentation", "url": "https://example.org/docs"},
@@ -126,7 +126,8 @@ def test_author_order_survives_contact_enrichment(tmp_path: Path) -> None:
         METADATA.replace(
             "Author: Marie Skłodowska-Curie\nAuthor: Antonie van Leeuwenhoek",
             "Author: Antonie van Leeuwenhoek\nAuthor: Marie Skłodowska-Curie",
-        )
+        ),
+        encoding="utf-8",
     )
     people = read_doc(tmp_path, "METADATA", load_mapping()).record["author"]
     assert [person.name for person in people] == ["Antonie van Leeuwenhoek", "Marie Skłodowska-Curie"]
@@ -151,7 +152,8 @@ def test_author_splits_at_commas_but_keeps_a_company_suffix(author: str, names: 
 def test_an_author_email_comment_keeps_the_address_out_of_the_name(tmp_path: Path) -> None:
     (tmp_path / "METADATA").write_text(
         "Metadata-Version: 2.4\nName: lensgrind\nVersion: 1.0\n"
-        "Author-email: Marie Skłodowska-Curie (Example Lab) <marie@example.org>\n"
+        "Author-email: Marie Skłodowska-Curie (Example Lab) <marie@example.org>\n",
+        encoding="utf-8",
     )
     people = read_doc(tmp_path, "METADATA", load_mapping()).record["author"]
     assert [person.name for person in people] == ["Marie Skłodowska-Curie"]
@@ -159,10 +161,10 @@ def test_an_author_email_comment_keeps_the_address_out_of_the_name(tmp_path: Pat
 
 def test_distribution_metadata_is_never_a_write_target(tmp_path: Path) -> None:
     (tmp_path / "CITATION.cff").write_text(
-        "cff-version: 1.2.0\nmessage: Cite this.\ntitle: lensgrind\nversion: 2.0.0\n"
+        "cff-version: 1.2.0\nmessage: Cite this.\ntitle: lensgrind\nversion: 2.0.0\n", encoding="utf-8"
     )
     path = tmp_path / "METADATA"
-    path.write_text(METADATA)
+    path.write_text(METADATA, encoding="utf-8")
     original = path.read_bytes()
     config = Config(manifests=("METADATA",), write_manifests=("version",))
     changed, _, _, _ = write(tmp_path, config)
@@ -172,7 +174,7 @@ def test_distribution_metadata_is_never_a_write_target(tmp_path: Path) -> None:
 
 def test_private_licence_reference_does_not_become_a_public_spdx_url(tmp_path: Path) -> None:
     path = tmp_path / "METADATA"
-    path.write_text(METADATA.replace("Apache-2.0", "LicenseRef-Example-Lab"))
+    path.write_text(METADATA.replace("Apache-2.0", "LicenseRef-Example-Lab"), encoding="utf-8")
     doc = read_doc(tmp_path, "METADATA", load_mapping())
     assert "license" not in doc.record
     assert any("LicenseRef" in message for _, message in doc.import_notes)
@@ -180,7 +182,7 @@ def test_private_licence_reference_does_not_become_a_public_spdx_url(tmp_path: P
 
 def test_import_notices_are_reported_by_check(tmp_path: Path) -> None:
     path = tmp_path / "METADATA"
-    path.write_text(METADATA.replace("License-Expression: Apache-2.0", "License: Custom lab terms"))
+    path.write_text(METADATA.replace("License-Expression: Apache-2.0", "License: Custom lab terms"), encoding="utf-8")
     found, _, _ = check(tmp_path, Config(source="METADATA", manifests=()))
     notices = [f for f in found if f.rule == "metadata-omitted"]
     assert len(notices) == 1
@@ -189,9 +191,9 @@ def test_import_notices_are_reported_by_check(tmp_path: Path) -> None:
 
 
 def test_read_only_source_does_not_stop_updates_to_other_files(tmp_path: Path) -> None:
-    (tmp_path / "METADATA").write_text(METADATA)
+    (tmp_path / "METADATA").write_text(METADATA, encoding="utf-8")
     (tmp_path / "CITATION.cff").write_text(
-        "cff-version: 1.2.0\nmessage: Cite this.\ntitle: lensgrind\nversion: 2.0.0\n"
+        "cff-version: 1.2.0\nmessage: Cite this.\ntitle: lensgrind\nversion: 2.0.0\n", encoding="utf-8"
     )
     changed, _, _, _ = write(tmp_path, Config(source="METADATA", manifests=()))
     assert "version: 1.4.0" in changed["CITATION.cff"]
@@ -204,7 +206,8 @@ def test_legacy_sdist_metadata_does_not_promote_maintainers(tmp_path: Path) -> N
         "Metadata-Version: 1.2\nName: lensgrind\nVersion: 1.0\nAuthor: Antonie van Leeuwenhoek\n"
         "Author-email: antonie@example.org\n"
         "Maintainer: Marie Skłodowska-Curie\n"
-        "Maintainer-email: marie@example.org\nLicense: MIT\n"
+        "Maintainer-email: marie@example.org\nLicense: MIT\n",
+        encoding="utf-8",
     )
     doc = read_doc(tmp_path, "PKG-INFO", load_mapping())
     assert doc.record["license"] == "MIT"
@@ -216,7 +219,8 @@ def test_wheel_metadata_can_use_only_named_email_authors(tmp_path: Path) -> None
     path = tmp_path / "METADATA"
     path.write_text(
         "Metadata-Version: 2.6\nName: lensgrind\nVersion: 1.0\n"
-        "Author-email: Marie Skłodowska-Curie <marie@example.org>\n\nMeasure optics.\n"
+        "Author-email: Marie Skłodowska-Curie <marie@example.org>\n\nMeasure optics.\n",
+        encoding="utf-8",
     )
     doc = read_doc(tmp_path, "METADATA", load_mapping())
     assert [person.name for person in doc.record["author"]] == ["Marie Skłodowska-Curie"]
@@ -225,7 +229,7 @@ def test_wheel_metadata_can_use_only_named_email_authors(tmp_path: Path) -> None
 
 def test_missing_optional_distribution_fields_stay_absent(tmp_path: Path) -> None:
     path = tmp_path / "METADATA"
-    path.write_text("Metadata-Version: 2.6\nName: lensgrind\nVersion: 1.0\n")
+    path.write_text("Metadata-Version: 2.6\nName: lensgrind\nVersion: 1.0\n", encoding="utf-8")
     assert read_doc(tmp_path, "METADATA", load_mapping()).record == {"name": "lensgrind", "version": "1.0"}
 
 
@@ -259,18 +263,19 @@ BARE = "Metadata-Version: 2.6\nName: lensgrind\nVersion: 1.0\n"
 def test_repository_comes_from_the_well_known_labels_in_order(
     headers: str, repository: str | None, tmp_path: Path
 ) -> None:
-    (tmp_path / "METADATA").write_text(BARE + headers)
+    (tmp_path / "METADATA").write_text(BARE + headers, encoding="utf-8")
     assert read_doc(tmp_path, "METADATA", load_mapping()).record.get("codeRepository") == repository
 
 
 def test_description_comes_from_summary_only(tmp_path: Path) -> None:
-    (tmp_path / "METADATA").write_text(BARE + "Description: The whole README.\n\nBody text.\n")
+    (tmp_path / "METADATA").write_text(BARE + "Description: The whole README.\n\nBody text.\n", encoding="utf-8")
     assert "description" not in read_doc(tmp_path, "METADATA", load_mapping()).record
 
 
 def test_labels_that_normalise_alike_must_agree(tmp_path: Path) -> None:
     (tmp_path / "METADATA").write_text(
-        BARE + "Project-URL: Source Code, https://example.org/a\nProject-URL: source-code, https://example.org/b\n"
+        BARE + "Project-URL: Source Code, https://example.org/a\nProject-URL: source-code, https://example.org/b\n",
+        encoding="utf-8",
     )
     with pytest.raises(UnreadableError, match="conflicting values"):
         read_doc(tmp_path, "METADATA", load_mapping())
@@ -281,7 +286,8 @@ def test_metadata_reads_through_the_pkg_info_rows(tmp_path: Path) -> None:
         METADATA.replace(
             "Author: Antonie van Leeuwenhoek\n",
             "Author-email: Antonie van Leeuwenhoek <antonie@example.org>, Tu Youyou <tu@example.org>\n",
-        )
+        ),
+        encoding="utf-8",
     )
     data, mapping = load(tmp_path / "METADATA", "METADATA"), load_mapping()
 

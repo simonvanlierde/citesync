@@ -82,7 +82,9 @@ def test_maven_rejects_invalid_xml(tmp_path: Path, text: str, diagnostic: str):
 
 @pytest.mark.parametrize(("version", "expected"), [("1.2.3", "1.2.3"), ("${revision}", None)])
 def test_project_version_overrides_parent_without_interpolation(tmp_path: Path, version: str, expected: str | None):
-    (tmp_path / "pom.xml").write_text(POM.replace("<artifactId>", f"<version>{version}</version><artifactId>"))
+    (tmp_path / "pom.xml").write_text(
+        POM.replace("<artifactId>", f"<version>{version}</version><artifactId>"), encoding="utf-8"
+    )
     record = read_doc(tmp_path, "pom.xml", load_mapping()).record
     assert record.get("version") == expected
 
