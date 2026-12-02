@@ -1,117 +1,84 @@
 # How `citesync check` works
 
-`citesync check` compares eleven fields with one file, the source (CITATION.cff by default): title/name, version, authors and contributors with ORCID, licence, DOI, Software Heritage identifier (SWHID), repository URL, description, keywords and release date. When the source doesn't hold a field (pyproject.toml has no DOI), the other files that hold it must agree with each other.
+`citesync check` compares citation files, package manifests and dataset metadata with a source file (CITATION.cff by default). If the source lacks a value, the other files that hold it must agree. See the [rules](rules.md) for what each check compares.
 
-To check metadata files on their own, with no source, see [Lint many files](#lint-many-files).
-
-To compare an actual wheel and source distribution before publishing, follow the [release metadata check](release-metadata.md).
+Use [`citesync lint`](#lint-many-files) to check metadata files without comparing them, or the [release metadata guide](release-metadata.md) to check a built wheel and source distribution.
 
 ## Options
 
-```sh
-citesync check --source pyproject.toml  # pick another source file
-citesync check --root path/to/repo      # check another directory
-citesync check --format json            # or --json; also github and sarif, see output.md
-citesync check -v                       # also list the fields not compared and the manifests left out
-citesync check -q                       # only errors, no summary line
-citesync check --color never            # or always; the default, auto, colours on a terminal
-citesync rules                          # every rule and its severity; --json or --format json too
-```
+| Option | Use |
+| --- | --- |
+| `--source pyproject.toml` | Compare against a different source. |
+| `--root path/to/repo` | Use an existing directory as the root. |
+| `--format json`, `github` or `sarif` | Produce a [machine-readable report](output.md). |
+| `-v` | Show skipped fields and manifests. |
+| `-q` | Show only errors in text output, without a summary. |
+| `--color always` or `never` | Override the default terminal detection. |
 
 ## Which files it reads
 
-By default it reads every citation file present, and the package manifests and dataset files (`ro-crate-metadata.json`, `croissant.json`) at the repo root. It skips a pyproject.toml without `[build-system]`, a private package.json, and any field in pyproject's `dynamic` list. `-v` names each manifest it skipped and why ([`manifest-skipped`](rules.md#manifest-skipped)). It reads a Cargo workspace through `[workspace.package]`. [Configuration](config.md) changes the lists.
+Without [configuration](config.md), check reads the citation files, [automatically discovered manifests](formats.md) and dataset files at the repository root. It skips a pyproject.toml without `[build-system]`, a private package.json and fields that pyproject.toml lists as `dynamic`. Use `-v` to see skipped manifests. Explicitly listing a manifest under `manifests` checks it even if it is private.
 
-Run from a subdirectory, citesync walks up to the nearest directory with a citation file or a citesync config. It stops at the git root, so a submodule keeps its own files, and uses the git root when it found neither. File paths in findings are relative to that root. `citesync config` prints the root in use. `--root` must be a directory.
+From a subdirectory, citesync looks up to the nearest directory with a citation file or configuration. If it finds neither, it uses the git root or, outside git, the starting directory. Run `citesync config` to see the selected root. Paths in findings are relative to that root.
 
-A file citesync can't read or parse is an [`unreadable`](rules.md#unreadable) finding. The other files are still checked against each other.
-
-Every key in codemeta.json must be a term of the CodeMeta version its `@context` names, by the term list citesync vendors from codemeta-drift. A misspelt or unknown key is an [`unknown-term`](rules.md#unknown-term) error, such as `licence` for `license`, or `softwareSuggestions` in a 4.0 file. The same term check applies after the `codemeta:` prefix. A `schema:` key passes unchecked. Unknown keys another context may define, including keys with other prefixes, give a [`foreign-term`](rules.md#foreign-term) warning. citesync doesn't look inside a schema.org object such as a `PropertyValue`, and doesn't check a 2.0 file. A key repeated in several list items, such as `nick` on two authors, is one finding, at the first.
-
-Each value must also fit its term's range, from the same export: `author` expects a Person or an Organization. An object whose `@type`, and every schema.org class above it, is outside the range is a [`wrong-type`](rules.md#wrong-type) error, such as `"author": {"@type": "SoftwareSourceCode"}`. So is a number or boolean where the range has no Number, Boolean or Text. Text where the range lists only objects, such as `"author": "Ada Lovelace"`, is a [`text-not-object`](rules.md#text-not-object) warning. schema.org treats ranges as guidelines, so these pass: an object with no `@type` or only an `@id`, a Role, a type with a prefix such as `ex:Robot`, a schema.org type the export names no parents for, such as `Corporation`, any object where the range has only datatypes, such as a Grant under 3.x `funding` (Text), a term with no range, and any value under another context. A key gets one finding, the error first.
+An unreadable file produces an [`unreadable`](rules.md#unreadable) error. Check still compares the readable files. It also checks CodeMeta keys and value types offline. See [`unknown-term`](rules.md#unknown-term), [`foreign-term`](rules.md#foreign-term), [`wrong-type`](rules.md#wrong-type) [`text-not-object`](rules.md#text-not-object) and [`role-dangling`](rules.md#role-dangling).
 
 ## How values compare
 
-citesync treats these spellings as equal:
+Equivalent spellings do not cause findings. For example, SPDX identifiers match their URLs, bare ORCIDs and DOIs match their resolver URLs, and `v1.2.3` matches `1.2.3`. Repository URLs match their npm shorthands and SSH forms. On GitHub, GitLab, Codeberg, Gitea and Bitbucket a branch, tag or file URL names its repository. Software Heritage identifiers compare by their core, without qualifiers. Names and keywords ignore case by default. Titles and descriptions do not.
 
-- SPDX ids, SPDX URLs and Zenodo's lowercase ids. A licence list reads as `A OR B`.
-- ORCID URLs and bare iDs.
-- Zenodo's `"Family, Given"` and npm or Cargo `"Name <email>"`. CFF `name-particle` and `name-suffix` count as part of the family name. A name in one string, such as codemeta `name` or npm `author`, also matches given and family names written family name first, as in `Tu Youyou` or `屠呦呦`. Two split names must have the same parts.
-- DOIs with or without `https://doi.org/`, and a DOI in a codemeta.json PropertyValue.
-- SWHIDs by their core, `swh:1:<type>:<hash>`, in any case of the hash. Qualifiers after `;`, such as `;origin=...`, don't compare, since CFF 1.2.0 takes none: `write` spells a SWHID in CITATION.cff without them, and elsewhere keeps them with the hash in lower case, as Zenodo requires. CFF reads the `identifiers` entry of type `swh`, .zenodo.json the `related_identifiers` entry with scheme `swh` or with no scheme, and codemeta.json a SWHID in `identifier`, as a string or a PropertyValue beside the DOI.
-- Repository URLs, read as npm's hosted-git-info reads them: with or without `git+`, `.git`, `http://` or `www.`, as npm shorthands (`github:owner/repo`) or SSH remotes. A branch, tag or file page on GitHub, GitLab, Codeberg, Gitea or Bitbucket names its repository, as in `…/tree/v1.0`. Host names, and GitHub paths, compare in any case.
-- PEP 621 url labels, normalised as packaging does (`Source Code`, `homepage`).
-- PEP 440 versions: `v1.2.3` = `1.2.3`, `1.0` = `1.0.0`, `0.3.1-rc.1` = `0.3.1rc1`, `1.0.0-dev.1` = `1.0.0.dev1`. A version that isn't PEP 440 (`unreleased`) must match exactly.
+Citation files must agree on author and contributor order. A full name can match split given and family names in either order. When both files split the name, the parts must agree. If both files give an ORCID, it must agree too. A single author in npm or Quarto is compared with the first author. An author list in either of those files is unreadable. See [`author-mismatch`](rules.md#author-mismatch) and [`contributor-mismatch`](rules.md#contributor-mismatch).
 
-Names and keywords compare case-insensitively. Titles and descriptions compare as written. All of them compare with whitespace collapsed and Unicode in NFC. Findings show each file's own spelling. Two config keys change how keywords compare:
-
-- `keywords-case-sensitive = true` compares keywords by case too.
-- `keywords-ignore-separators = true` treats `big-data`, `big_data` and `big data` as equal. Without it, the finding names such a keyword as a near miss, and write gives it the source's spelling.
-
-A [dataset file](formats.md#dataset-files) is compared like a citation file, on every field it holds.
-When `dataset-license` is configured, dataset CodeMeta, RO-Crate and Croissant use that licence instead of the software source's. Manifests are compared on version, authors' names (and npm contributors' names), licence, repository URL and keywords. They aren't compared on name or description. npm's and Quarto's one `author` is compared with the first author, and an `author` list there, in package.json or a Quarto `_extension.yml`, makes the file `unreadable`.
+Manifests compare version, names of authors and supported contributors, licence, repository URL and keywords. Manifest keywords can be a [subset](rules.md#keywords-not-subset) of citation keywords. Dataset files compare like citation files, using the configured [dataset licence](datasets.md) when set.
 
 ## Findings and exit codes
 
-Each finding is a line, `file:line:column: severity[rule] field: message`, with a `help:` line under it that says what to do. The line and column point at the key the finding is about; a finding with no such key, such as a file citesync can't read at all, names the file alone. A line after the findings counts them. When check fails, a last line counts the errors `citesync write` would fix:
+A text finding names the file, the location when known, the [rule](rules.md) and what to do next.
 
 ```text
-.zenodo.json:2:1: error[unreadable] Expecting property name enclosed in double quotes
-  help: Fix the file so its parser accepts it.
 codemeta.json:3:3: error[version-mismatch] version: '2.0.0', CITATION.cff has '1.0.0'
   help: Make the file agree with the source, or the other way round if the source is wrong.
-2 errors, 0 warnings in 3 files
+1 error, 0 warnings in 2 files
 1 fixable with `citesync write`
 ```
 
-A keyword finding between citation files names the words that are missing and extra, not both lists.
-
-On a terminal the severity is in colour. `NO_COLOR` turns colour off. `FORCE_COLOR` turns it on anywhere, and `FORCE_COLOR=0` or `false` turns it off. `NO_COLOR` wins. `--color always` or `never` wins over both.
-
-A config error names the bad entry first and suggests the closest valid one. An `ignore` entry that matched no finding prints a warning to stderr, unless you pass `-q`.
-
-`citesync rules` lists every rule id and its severity. [rules.md](rules.md) says how to fix each one.
+With the default `--color auto`, a non-empty `NO_COLOR` turns colour off and takes precedence over `FORCE_COLOR`. A non-empty `FORCE_COLOR` turns it on, except for `0` or `false`. An explicit `--color always` or `never` takes precedence over both.
 
 | Exit | When |
 | ---: | --- |
-| 0 | no error finding: warnings and info don't fail a run |
-| 1 | an error finding, an unreadable file included |
-| 2 | usage error: an unknown command or option, an option that doesn't go with another, or an unknown rule for `explain`. stdout is empty; stderr prints the usage and says why, or with `--json` stdout holds the report |
-| 3 | citesync couldn't run: a bad config, a missing source file, a file it can't write, or an internal error. stdout is empty and stderr says why, or with `--json` the report holds the error. A missing source names the root it looked in |
-| 130 | interrupted with Ctrl-C. Files `write` moved into place before stay written. The command then ends by SIGINT, as Ctrl-C does, so a shell loop around it stops too |
-| 141 | the reader of the output closed it early, as `head -1` does. Nothing is printed to stderr. A shell gives the same status to a command killed by SIGPIPE |
+| 0 | No error findings. Warnings and info do not fail a run. |
+| 1 | At least one error finding, including an unreadable file. |
+| 2 | Invalid command or options. |
+| 3 | Could not run, for example because of a bad config, missing source or internal error. |
+| 130 | Interrupted with Ctrl-C. Files already moved into place by `write` stay written. |
+| 141 | The reader closed the output early, for example with `head`. |
 
-The JSON, GitHub and SARIF formats are in [output.md](output.md).
+For exit 2 or 3, text mode explains the error on stderr. In JSON mode, read the [error report](output.md#json) from stdout.
 
 ## Require selected fields
 
-Set [`required-fields`](config.md#require-values-in-selected-files) to fail check when selected files omit values.
-The check uses CodeMeta terms and the pinned format mapping. It reports missing values even when the source also lacks them.
-By default, check allows omissions and write preserves them.
-Set [`fill-missing`](write.md#fill-missing-fields) to let write copy selected missing values from the source.
+By default, check allows omissions. Set [`required-fields`](config.md#require-values-in-selected-files) to report missing or empty values even if the source does not supply them. Use [`fill-missing`](write.md#fill-missing-fields) to let write copy selected missing values.
 
 ## Lint many files
 
-`citesync lint` checks each [supported metadata file](formats.md) on its own, offline. It uses no source file or config and doesn't compare files. It checks what citesync can read, not the full schema of each format. Use `check` to verify generated exports against a source.
-
-All formats can report [`unreadable`](rules.md#unreadable), with a line and column when the parser gives them. Importers can also warn about [`metadata-omitted`](rules.md#metadata-omitted). CodeMeta files get the same vocabulary and Role rules as `check`: `unknown-term`, `foreign-term`, `wrong-type`, `text-not-object` and `role-dangling`. A CodeMeta 2.0 file is read, but its terms aren't checked.
+`citesync lint` checks [supported metadata files](formats.md) offline, without a source or config. It checks what citesync can read, without validating the full schema of each format. CodeMeta also gets key, type and role checks. CodeMeta 2.0 files are read but their terms are not checked. Use `check` to verify generated exports against a source.
 
 ```sh
 citesync lint                            # supported metadata files under .
 citesync lint CITATION.cff pyproject.toml
 citesync lint corpus/ extra/1234.json     # search corpus/ and read 1234.json as CodeMeta
 find corpus -name 'record-*.json' | citesync lint --files-from -
-citesync lint corpus --format jsonl       # one JSON object per file, as it goes
+citesync lint corpus --format jsonl
 ```
 
-Directory searches use the filenames in the [supported files list](formats.md), including `dataset.codemeta.json`. They skip generated exports, other filenames and hidden directories. An explicitly named file uses its recognized format, or CodeMeta if its name isn't recognized. If a CodeMeta corpus uses a name reserved for another format, lint a copy with a different filename.
+Directory searches use supported filenames, including `dataset.codemeta.json`. They skip generated exports, other filenames and hidden directories. Explicit paths with unrecognized names read as CodeMeta. If a CodeMeta file uses a filename reserved for another format, lint a copy with a different name.
 
-The directory search doesn't follow symlinks. It reports links with supported metadata filenames as `unreadable` and skips other links. To lint the file a symlink points to, name the symlink on its own or before the directory that contains it. A path named twice is linted once.
+Directory searches don't follow symlinks. A walked symlink with a supported filename is `unreadable`. To lint its target, name the symlink on its own or before the directory that contains it. A path named twice is linted once.
 
-`--files-from FILE` reads one path per line, including paths with spaces. Use `-` to read stdin. Lines may end in `\r\n`, and lint skips only empty lines. An empty list with no other paths lints nothing. When lint finds no file, it says so on stderr and exits 0.
+`--files-from` takes one path per line, including paths with spaces, or reads stdin with `-`. An empty list with no other paths checks nothing.
 
-One bad file doesn't stop the batch. A directory lint can't list or a file it can't read gets an `unreadable` finding. A filename that isn't valid UTF-8 is printed with `\xNN` escapes.
+An [unreadable file](rules.md#unreadable) does not stop the batch. Parser errors can include a line and column, and importers can warn about [omitted metadata](rules.md#metadata-omitted). When no files are found, lint exits 0 and prints a warning unless you pass `-q`.
 
-`--format` takes `text`, `json`, `github`, `sarif` or `jsonl`, and `--json` works too. `--color` acts as in `check`. `-q` hides warnings and the summary in text, GitHub and SARIF output. JSON and JSONL keep all findings. The exit codes are the same as in `check`: 0 for no error finding, 1 for an error finding, 2 for a usage error, 3 when lint can't run, such as with an unreadable `--files-from` list. With `jsonl`, each line is `{"file": "...", "findings": [...]}`, and the findings are the objects of the [JSON format](output.md#json). It has no summary line: the exit code says whether any error was found, and a run that can't finish prints its error on stderr as text. `github` and `sarif` give each path relative to the git repository, as code scanning expects. With `sarif` and more than 5,000 results, lint prints a note on stderr, unless `-q`. GitHub code scanning shows only the top 5,000 results of a run by severity, and refuses a run with more than 25,000.
+Lint uses the [same exit codes](#findings-and-exit-codes) and [report formats](output.md) as check, plus [JSON Lines](output.md#json-lines) for large batches. JSON and JSON Lines keep warnings even with `-q`. A run that cannot finish, for example because its `--files-from` list cannot be read, exits 3. In JSON Lines mode, that error goes to stderr as text.
 
-`just bench-lint` times a generated corpus of 10,000 files, then one file. The [decision](decisions/0008-lint-codemeta-offline.md) gives the budget: 3 s for the corpus and 70 ms for one file, on one core, and the reasons for the design. On an idle Linux machine, with the type rules, the corpus took 0.81 s and one file 63 ms (means of 5 and 30 runs).
+Run `just bench-lint` to time a 10,000-file CodeMeta corpus and a single file against the [performance budget](decisions/0008-lint-codemeta-offline.md).

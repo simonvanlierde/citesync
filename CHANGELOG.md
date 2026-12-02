@@ -1,18 +1,17 @@
 # Changelog
 
-All notable changes to this project are documented here.
-
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this
-project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+This changelog follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
 To upgrade:
 
-- **Breaking:** `citesync lint` scans directories for all supported metadata filenames. When you pass a file explicitly, its supported filename takes precedence over the CodeMeta fallback. If a CodeMeta corpus uses a name reserved for another format, lint a copy with a different filename ([lint guide](docs/check.md#lint-many-files)).
+- **Breaking:** `citesync lint` scans for all supported metadata filenames. If a CodeMeta corpus uses a name reserved for another format, lint a copy with a different filename ([lint guide](docs/check.md#lint-many-files)).
 
 ### Changed
 
+- The [quickstart](docs/getting-started.md) now separates checking, previewing and applying changes. The playground’s copyable command only checks the repository.
 - `citesync lint` checks supported metadata files offline, without a source or config. It reports reader errors and import warnings alongside the existing CodeMeta rules ([lint guide](docs/check.md#lint-many-files)).
 
 ## [0.9.0] - 2026-12-02

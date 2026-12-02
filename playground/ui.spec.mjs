@@ -263,7 +263,7 @@ test("example switching preserves edits; name review and optional fields do not 
   await page.getByRole("button", { name: "Copy code", exact: true }).click();
   await expect(page.locator("#snippet-status")).toHaveText("Copied.");
   if (browserName === "chromium")
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("uvx citesync init");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("uvx citesync check");
   await choose(page, "output-file", "package.json");
   await expect(page.locator("#zip")).toBeHidden();
   await expect(page.locator("#download")).toBeEnabled();
@@ -712,7 +712,8 @@ test("opening a file list scrolls the list, not the page", async ({ page }) => {
   expect(
     await page.evaluate(() => document.querySelector("#output-file-list").getBoundingClientRect().bottom > innerHeight),
   ).toBe(true);
-  expect(await page.evaluate(() => scrollY)).toBe(before);
+  // Allow Firefox's one-pixel variation without accepting a page jump.
+  expect(Math.abs((await page.evaluate(() => scrollY)) - before)).toBeLessThanOrEqual(1);
 });
 
 test("a one-word Latin name is listed but doesn't open the name review", async ({ page }) => {

@@ -266,7 +266,6 @@ repo-settings:
     repo=${repo_full_name##*/}
     echo "PyPI pending publisher: https://pypi.org/manage/account/publishing/?provider=github&project_name=citesync&owner=$owner&repository=$repo&workflow_filename=python-release.yml&environment=pypi"
     echo "Zenodo: https://zenodo.org/account/settings/github/"
-    if [ -f .github/first-release.md ]; then echo "First-release checklist: gh issue create --title 'First release' --body-file .github/first-release.md"; fi
 # Set the GitHub About box from your answers: description and a topic per stack. Adds topics, never removes yours. Safe to rerun.
 repo-about:
     gh repo edit --description 'Generate and synchronize software citation files from package metadata. CLI, pre-commit hook and browser playground.' --homepage 'https://simonvanlierde.com/citesync/' --add-topic python --add-topic citation --add-topic codemeta --add-topic zenodo --add-topic software-metadata --add-topic pre-commit

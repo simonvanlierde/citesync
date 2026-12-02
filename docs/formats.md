@@ -22,36 +22,28 @@ Reading, updating and creating a file are separate operations:
 | croissant.json | Yes, a Croissant 1.1 dataset | Never | No, sourceledger `release` makes it |
 | Exports: `.bib`, `.csl.json`, `.apa.txt`, `.jsonld`, `.datacite.xml`, `.ris`, `.enw` | Compared whole with what the source gives | Made again whole | `citesync write`, when listed in `exports` ([exports](export.md)) |
 
-The dataset CodeMeta file is a derived destination, not a source. Any supported software metadata file can be the source. For example, `citesync init` can read a package manifest
-to create CITATION.cff. It does not require an existing codemeta.json.
+At the repository root, `check` discovers citation files, pyproject.toml, Cargo.toml, package.json, Typst and Quarto manifests, and dataset files. Use the other readers as explicit sources. Composer and Maven files can also be listed under [`manifests`](config.md). The dataset CodeMeta file is derived, not a source.
 
-The [init guide](init.md) explains how fields are combined and names are split.
-The [write guide](write.md) describes file creation, omitted fields and preservation of existing data.
-The [configuration reference](config.md) lists the manifest fields that can be updated.
+Use [`init`](init.md) to create CITATION.cff from package metadata. See [`write`](write.md) for what it can update and what it preserves.
 
 ## Dataset files
 
-Use a separate [dataset CodeMeta file](datasets.md) when software and data have different licences. citesync writes and checks that file; sourceledger writes the derived RO-Crate and Croissant files described below.
+The [dataset guide](datasets.md) shows how to write dataset CodeMeta and check RO-Crate and Croissant files produced by sourceledger.
 
-sourceledger's `release` copies the name, description, licence, version, DOI, release date and authors from codemeta.json into `ro-crate-metadata.json` and `croissant.json`. `check` compares them with the source like a citation file, on every field they hold, so a release made from a stale codemeta.json shows up. It finds them at the repo root; a release folder goes under `manifests`, such as `manifests = ["pyproject.toml", "release/ro-crate-metadata.json"]`. `write` never changes them: fix the source, run `citesync write`, then `sourceledger release` again.
+For RO-Crate, citesync reads the `@graph` entry with `@id` `./` and resolves references within that graph. A crate without that root, such as a detached crate whose root is a URL, is [unreadable](rules.md#unreadable). A DOI can be a string, an `@id`, or a PropertyValue's `url` or `doi:` value.
 
-An RO-Crate is read from its root data entity, the `@graph` entry with `@id` `./`. Each reference there, such as an author written as `{"@id": "https://orcid.org/..."}`, is read through the entity with that `@id`. A crate without that entry, such as a detached crate whose root is a URL, is [`unreadable`](rules.md#unreadable). A DOI may be a string, an `@id`, or a PropertyValue's `url` or `doi:` `value`; citesync takes the first value spelled as a DOI.
-
-Not compared, because citesync can't read them as values: a person reference with no entity in `@graph`, a licence entity whose `@id` is a local one such as `#license` (the rows read its `@id`, not its `url`), keywords given as `DefinedTerm` references, and Croissant keys with the `sc:` prefix, such as `sc:name`. sourceledger writes none of these. Both files are read through codemeta-drift's `ro-crate` and `croissant` rows ([decision 0002](decisions/0002-vendored-mapping.md)).
+Unresolved person references, licence entities with a local `@id` like `#license`, keywords given as DefinedTerm references and Croissant keys prefixed with `sc:` are not compared. The [pinned mapping](decisions/0002-vendored-mapping.md) defines the fields each reader uses.
 
 ## Plugin manifests
 
-A Typst package's `typst.toml` and a Quarto extension's `_extension.yml` carry a version and authors that should move with each release. citesync reads them through their own rows in the field mapping: `typst.toml` gives `name`, `version`, `authors`, `license`, `description`, `repository` and `keywords`; `_extension.yml` gives `title` (as the name), `version` and its one `author` (an `author` list makes the file `unreadable`). A field a format has no row path for, such as a Quarto extension's licence or keywords, is neither read nor written. A Quarto extension lives under `_extensions/<name>/`, so list it under `manifests`:
+citesync reads a Typst package's name, version, authors, licence, description, repository and keywords. It reads a Quarto extension's title, version and single author. An author list makes a Quarto extension manifest unreadable. List nested plugin manifests explicitly:
 
 ```toml
 manifests = ["typst/typst.toml", "quarto/_extensions/lensgrind/_extension.yml"]
 write-manifests = ["version"]
 ```
 
-A `typst.toml` or `_extension.yml` at the repo root is read by default, as the other manifests are. `write` edits `_extension.yml` through the same YAML round trip as CITATION.cff, so its comments and quoting stay.
-
-Package manifests also control builds, dependencies and publishing. citesync handles their
-citation metadata; it does not generate complete package configurations.
+This checks both files and lets write update versions. It does not generate complete package manifests.
 
 ## Python distribution metadata
 
@@ -64,41 +56,32 @@ citesync write --source lensgrind.egg-info/PKG-INFO
 
 List codemeta.json and .zenodo.json in `files` when creating them. Distribution metadata is not discovered automatically or accepted as a writable manifest; its bytes stay unchanged. The browser accepts either filename, detects pasted headers as METADATA and generates the same citation outputs.
 
-The reader follows the [Python Core Metadata specification](https://packaging.python.org/en/latest/specifications/core-metadata/), using email-header parsing and UTF-8. It supports versions 1.0, 1.1, 1.2 and 2.1 through 2.6, with a 1 MB input limit. Name and Version are required. Malformed headers, conflicting single-value fields, repeated Project-URL labels with different URLs, unsupported metadata versions and invalid License-Expression values are errors.
+The [Python Core Metadata](https://packaging.python.org/en/latest/specifications/core-metadata/) reader accepts UTF-8 metadata up to 1 MB, in versions 1.0, 1.1, 1.2 and 2.1 to 2.6. It requires Name and Version. Malformed headers, conflicting single values or Project-URL labels, and invalid License-Expression values are errors.
 
-The reader turns the headers into header names and values, and codemeta-drift's pkg-info rows read Name, Version, Summary, author names, keywords, licence and the repository URL from them ([coverage matrix](https://github.com/simonvanlierde/codemeta-drift/blob/main/docs/coverage.md)). Description and the message body hold the README, so they aren't read as the summary. The repository is the first Project-URL labelled source, repository, sourcecode or github, in that order, with labels compared in lower case without punctuation or spaces, so `Source Code` matches; with none of those, it's Home-page. Repeated Author, Author-email and Project-URL headers are read in full. Named email contacts enrich matching author names; other named contacts are appended. Unnamed email addresses do not invent author names. Commas separate names in Author, as the pyproject.toml spec writes them, except that a company suffix (Inc, LLC, Ltd, GmbH, PBC, Corp) stays with the name before it and "et al." is dropped. Quote a name containing a comma, such as "Sun, Junyi", and review inferred name splits. Email addresses and unrelated URL labels are not citation fields. Maintainers never become authors automatically.
+- The reader uses Summary as the description. For the repository URL, it tries Project-URL labels in this order: source, repository, sourcecode, github. If none are present, it uses Home-page. Label matching ignores case, punctuation and spaces.
+- Named Author-email contacts can add to Author. Email-only contacts and Maintainer do not supply author names. Separate names with commas and quote an individual name containing a comma, such as `"Sun, Junyi"`. Review any inferred name splits.
+- A legacy License header is imported only if it is valid SPDX. Unusable licence text and private LicenseRef values produce a [`metadata-omitted`](rules.md#metadata-omitted) notice. No DOI or ORCID is inferred.
 
-License-Expression is checked as SPDX. A legacy License value is carried over only when it is itself a valid SPDX expression; other free text is omitted with a `metadata-omitted` notice. Private LicenseRef values also get a notice rather than an invented public SPDX URL. Missing optional fields stay absent. No DOI or ORCID is inferred from package URLs or email addresses.
+Use the [release metadata guide](release-metadata.md) to compare the metadata from both distribution files.
 
 ## Composer import
 
-Run `citesync init --source composer.json` from the project root, or open the file in the playground. To compare it against an existing citation file, list it under `manifests`.
-
-citesync reads package metadata directly from [Composer JSON](https://getcomposer.org/doc/04-schema.md). It reads all named authors and accepts a licence string or a list of alternatives. It uses `source.url` or `support.source` for the repository URL. It can read the version and release date when the file supplies them. citesync leaves the manifest untouched and runs no Composer scripts.
+Run `citesync init --source composer.json`, or open the file in the playground. The [Composer](https://getcomposer.org/doc/04-schema.md) reader uses named authors, a single licence or list of alternatives, and `source.url` or `support.source` for the repository. It also reads an explicit version or release date. No Composer scripts run.
 
 ## Maven import
 
-Run `citesync init --source pom.xml` from the project root, or open the file in the playground. List it under `manifests` to compare it with existing citation files.
-
-citesync reads the name, description, developers, contributors, and SCM URL from a UTF-8 [Maven POM](https://maven.apache.org/pom.html). It reads absolute HTTP, HTTPS, FTP, and SFTP licence URLs. Relative licence paths are omitted. If the project omits its version, citesync uses the version written in its parent declaration. It leaves the POM untouched. It reads only the named file and omits values that need Maven interpolation. It neither loads another POM nor runs a build.
+Run `citesync init --source pom.xml`, or open the file in the playground. The [Maven](https://maven.apache.org/pom.html) reader uses the POM's name, description, developers, contributors and SCM URL. It reads absolute HTTP, HTTPS, FTP and SFTP licence URLs and falls back to the version in the parent declaration. It skips values that need Maven interpolation and never loads the parent POM or runs a build.
 
 ## R and Julia imports
 
-Use these files as an explicit source; they are not discovered automatically or accepted as writable manifests:
+Pass `citesync init --source DESCRIPTION` or `citesync init --source Project.toml`, or open either file in the playground. JuliaProject.toml is an alias for Project.toml. The readers parse static metadata and do not run project code.
 
-```sh
-citesync init --source DESCRIPTION
-citesync init --source Project.toml
-```
+For R, the citation name is `Package: Title`, or `Package` alone if Title is missing. The reader accepts UTF-8 or ASCII, ISO dates and identifiable repository URLs, not a homepage as a fallback.
 
-List codemeta.json and .zenodo.json in `files` when creating those files with `write`. Uploaded files also work in the playground, with matching examples and automatic detection. Inputs stay byte-identical; no R, Julia, build script or package import runs. The reader parses each file into its own fields, with `Authors@R` as a list of people, and codemeta-drift's r-description and julia rows say which fields hold each value.
+Use `Authors@R` with literal `person()` calls, optionally joined with `c()`. Given and family names can be strings or string vectors. Use named email, role and comment arguments. `comment = c(ORCID = "...")` preserves an ORCID. `aut` makes an author, and `ctb` without `aut` makes a contributor. `cre` alone does not make an author. Free-text Author and Maintainer fields are not imported, and expressions such as `paste()` are not evaluated.
 
-R DESCRIPTION gives the citation name as `Package: Title`, such as `lensgrind: Measure Microscope Optics`, the way cffr and codemetar write it, or `Package` alone when there's no title. It reads Description, Version, ISO Date, licence and a repository URL when one can be identified. A homepage is not assumed to be a repository. UTF-8 and ASCII are supported; convert other encodings before importing.
+R's common GPL, LGPL, AGPL and BSD forms are normalized to SPDX. Ambiguous licences, LicenseRef values, terms like `+ file LICENSE` and non-ISO dates are omitted with a notice.
 
-`Authors@R` supports literal `person()` calls, optionally joined by `c()`. Given and family names can be strings or `c()` vectors of strings. The first two positional arguments are given and family names; use named email, role and comment arguments. Named `comment = c(ORCID = "...")` preserves an ORCID. `aut` people are authors; people with `ctb` and no `aut` are contributors, so a person with both roles is one author. `cre` alone never makes a maintainer an author. Other roles are not translated into CRediT or Zenodo types. Calls such as `paste()`, `readRDS()` and `system()`, variables and other expressions are rejected rather than evaluated. Free-text Author and Maintainer fields are not parsed; use Authors@R or enter structured details in the playground.
+Julia reads string authors and CFF-shaped person or entity tables, including name particles and ORCIDs. Name, version and authors may be absent. Licence and description keys are not imported, and the package UUID is not treated as a DOI.
 
-R's common GPL/LGPL/AGPL version forms and BSD abbreviations are normalized to SPDX. Licence alternatives use `OR`. Ambiguous licences, LicenseRef values and `+ file LICENSE` terms are omitted with a notice: the importer does not read or guess external licence terms. Non-ISO dates are also omitted with a notice. Package names are never treated as DOIs.
-
-Julia supports string authors and CFF-shaped person/entity tables, including name particles and ORCIDs. Name and version are imported when supplied. Project.toml has no description or licence field, so a `description` or `license` key someone adds isn't read; the importer is not a full Julia package validator. A project used only as an environment can omit name, version and authors; those values are not invented. Its partial metadata can be transferred to the playground's details form. UUIDs identify Julia packages, not DOIs, and are not put in the DOI field. JuliaProject.toml is an alias of Project.toml.
-
-Specifications: [Writing R Extensions](https://cran.r-project.org/doc/manuals/r-release/R-exts.html#The-DESCRIPTION-file), [Julia project files](https://pkgdocs.julialang.org/v1/toml-files/). The original R crosswalk's Author-role and Description mappings also informed the normalization; the typed author tables follow Julia's current CFF-based specification.
+See [Writing R Extensions](https://cran.r-project.org/doc/manuals/r-release/R-exts.html#The-DESCRIPTION-file) and the [Julia project file reference](https://pkgdocs.julialang.org/v1/toml-files/).

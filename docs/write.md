@@ -1,83 +1,110 @@
 # How `citesync write` works
 
-`citesync write` fixes disagreements reported by `check` and adds fields you select under `fill-missing`. `citesync write --diff` prints the same edits as a unified diff and writes nothing, and on stderr how many findings it would fix in how many files. It exits 1 when there is a change or a file it can't read, so CI can run it.
+Preview changes before editing files:
+
+```sh
+citesync write --diff
+```
+
+The preview writes nothing. It exits 1 if it would change a file or if a file
+is unreadable. Review the diff, then run `citesync write` to apply the changes
+it can make. If you used `--source` to check a different file, use the same
+option for preview and write.
 
 ## What it writes
 
-It writes every citation file that isn't the source. It changes a manifest only for the fields listed in `write-manifests` (see [config.md](config.md)). A configured [dataset CodeMeta file](datasets.md) receives shared source fields, its Dataset type and the dataset licence.
+Write edits selected citation files to match the source, CITATION.cff by
+default. It never rewrites the source. It changes supported manifest fields
+only when you opt in with [`write-manifests`](config.md#other-settings).
+Read-only imports, RO-Crate and Croissant stay unchanged. See
+[supported files](formats.md) for what write can edit.
 
-PKG-INFO, METADATA, R DESCRIPTION, Julia Project.toml/JuliaProject.toml, Composer composer.json and Maven pom.xml are read-only sources, and `ro-crate-metadata.json` and `croissant.json` are only compared ([dataset files](formats.md#dataset-files)). `write` never changes them, even when `write-manifests` is enabled.
+Write leaves these alone:
 
-It leaves these alone:
+- Omitted values, unless selected under [`fill-missing`](#fill-missing-fields).
+- Fields the source lacks, even when other files disagree.
+- Values that compare equal, such as `v1.2.3` and `1.2.3`.
+- Unreadable files and findings whose rule is in `ignore`.
 
-- a field a file leaves out, unless you select it under [`fill-missing`](#fill-missing-fields);
-- a field the source doesn't hold (no DOI in pyproject.toml);
-- values that compare equal, such as `v1.2.3` against `1.2.3`;
-- findings whose rule is in `ignore`, and `unreadable` files.
+For a [dataset CodeMeta file](datasets.md), write also sets the Dataset type
+and the configured dataset licence.
 
 ## Fill missing fields
 
-Name the citation file and the CodeMeta terms to copy from the configured source.
+In citesync.toml, name an existing citation file and the CodeMeta terms to
+copy from the source:
 
 ```toml
 [fill-missing]
 "codemeta.json" = ["version", "codeRepository"]
 ```
 
-Run `citesync write --diff` to preview the additions. Run `citesync write` to apply them.
-Choose existing CFF, CodeMeta or Zenodo citation files. For nested paths, list the file under [`files`](config.md) as well. A configured dataset CodeMeta file can use its own dataset licence.
-Each addition needs a source value the target can represent. Preview and write report when they cannot copy a selected source value. Populated fields and other files follow the existing write rules. See [`required-fields`](config.md#require-values-in-selected-files) if you also want `check` to report omissions.
+For nested paths, include the file under [`files`](config.md) as well.
+The source must have a value the target can store. Preview and write report
+additions they cannot make. Use [`required-fields`](config.md#require-values-in-selected-files)
+if omitted values should also fail check.
 
 ## Create citation files
 
-List a missing codemeta.json or .zenodo.json under `files` to create it from the source:
+List missing citation files under `files` to create them from the source:
 
 ```toml
-# citesync.toml
 files = ["codemeta.json", ".zenodo.json"]
 ```
 
-Preview the files with `citesync write --diff`. Run `citesync write` to create them.
-Without that setting, write only updates files that exist. Ignoring `file-missing` also prevents creation.
-[`citesync init`](init.md) creates a CITATION.cff. Files under `exports` (BibTeX, CSL-JSON, APA, JSON-LD, DataCite XML, RIS, EndNote) are created when missing and made again whole whenever they differ from the source ([citation exports](export.md)).
+Preview with `citesync write --diff`. Run `citesync write` to create the files.
+Ignoring `file-missing` prevents creation. Use [`citesync init`](init.md) for
+CITATION.cff and [`exports`](export.md#keep-exports-up-to-date) for generated
+bibliographies.
 
-A new codemeta.json gets the configured `codemeta-version`, else 3.0, the version Software Heritage reads.
-A new .zenodo.json gets `upload_type: software` and the supported fields the source holds.
-Repository URLs and Software Heritage identifiers become separate `related_identifiers` entries.
-Creators use Zenodo's `Family, Given` spelling and bare ORCID iDs.
+A new codemeta.json uses `codemeta-version`, or 3.0 if unset. A new
+.zenodo.json uses `upload_type: software`. Write copies supported fields
+from the source and reports values it cannot represent, such as a compound
+licence. It does not combine values from other files.
 
-Review the new .zenodo.json before publishing a release. Only the compared fields are copied;
-funding, affiliations, communities and references need separate review. Missing source fields stay absent.
-The output is metadata for Zenodo's GitHub integration, not a complete deposition API request.
-Write reports fields it cannot represent, including compound licences, authors without names and
-contributors without a type when `zenodo-contributor-type` is not configured. It leaves those fields out rather than choosing values.
-A successful `citesync check` confirms agreement, not that Zenodo will accept a release.
+Review .zenodo.json before releasing. It is for Zenodo's GitHub integration,
+not a complete deposition API request. Add or check funding, affiliations,
+communities and references separately. Passing `citesync check` does not mean
+Zenodo will accept the metadata.
 
 ## How it spells values
 
-Write keeps each file's layout: comments, key order, quoting and indentation. It spells each value the way that file does, such as Zenodo's `"Family, Given"` and lowercase licence ids, or semver in Cargo.toml and package.json.
-
-Some values a file can't hold, such as a licence with `AND` in CITATION.cff, or a post-release version in Cargo.toml. Write leaves those as they were, and the finding says why.
+Write uses the destination's conventions, such as `Family, Given` and bare
+ORCID iDs in .zenodo.json. It preserves comments, order and unmapped fields
+where the format's writer permits. It leaves unsupported values unchanged and
+reports why. For example, Cargo cannot store a PEP 440 post-release version.
+Edit inherited Cargo values in `[workspace.package]`, not in a field assigned
+with `.workspace = true`.
 
 ## Authors and contributors
 
-Contributors are written as authors are. The [contribution guide](contributions.md)
-shows the checked people/role contract and each format's limits.
-
-- An author whose name or ORCID matches keeps the rest of their entry, such as an email or affiliation. Anyone else gets a new entry.
-- If that would drop an old entry with more than a name and ORCID, for example after a rename, write leaves that file's authors for you to edit.
-- The same goes for an old entry with an ORCID when a new author without one comes in: that may be the same person renamed, and write won't guess.
-- An author with only a name, such as an organization, keeps it as a family name. A new one goes into codemeta.json as an `Organization`.
-- Zenodo requires a contributor `type`. Set `zenodo-contributor-type = "Researcher"` (or another [supported type](config.md)) to seed new contributors, including in a newly created .zenodo.json. Existing types are preserved; CRediT roles never determine the type. In an existing target, an explicit empty `contributors: []` allows additions; select an absent field under `fill-missing` to add it. Without a configured type, add new contributors by hand.
-- CITATION.cff, .zenodo.json and the exports have no field for CodeMeta contribution roles. When `write` rewrites their people, creates one, or remakes an export from a codemeta.json with roles, it reports `leaving out roles`; codemeta.json keeps them ([contributions](contributions.md)).
-- A Cargo field inherited with `.workspace = true` stays as it is, and the finding says so. Change it in `[workspace.package]`.
+- Write matches people by name or ORCID and keeps other fields on the matched
+  entry, such as an email or affiliation.
+- If a change would drop an entry with extra metadata, edit the list by hand.
+  The same applies if a renamed entry without an ORCID could replace one with
+  an ORCID.
+- A new organization goes into codemeta.json as an `Organization`. Formats
+  with no organization field can store it as a family name.
+- Set [`zenodo-contributor-type`](config.md#zenodo-contributors) to add a new
+  Zenodo contributor. Write preserves existing types and never derives them
+  from CRediT roles. See [contributions](contributions.md) for format limits
+  and how write reports roles it cannot store.
 
 ## Output and exit codes
 
-Write prints `wrote <file>` for each file it changed, to stderr with `--format json`, `github` or `sarif`. `--quiet` drops it. Then it reports the findings that are left, as `check` does, each with what to do about it, and ends with a count such as `9 fixed, 6 left in 6 files`. The exit codes are those of [`check`](check.md#findings-and-exit-codes).
+Write prints `wrote <file>` for each changed file. This goes to stderr in
+JSON, GitHub and SARIF modes. `--quiet` hides it. Write then checks the result
+and reports remaining findings. A run can write some changes and still exit 1
+with unresolved errors. See [exit codes](check.md#findings-and-exit-codes).
 
 ## Safety
 
-Write puts every file in a temporary file beside it before it moves any into place, so a failure leaves your files as they were. Only a failed move can leave some files written and others not. It writes through a symlink that points inside the repo. A selected fill and another edit or the source cannot resolve to the same file. It doesn't touch a file that wouldn't change, and CRLF line ends stay CRLF, and so does a CITATION.cff's byte order mark. A file with both LF and CRLF line ends gets the more common one, or LF on a tie.
+Write stages each changed file before replacing any. A failed replacement can
+leave earlier replacements in place. It follows symlinks inside the repo.
+A destination selected for filling cannot resolve to the source or another
+planned edit.
 
-In CITATION.cff, write may change a few things around what it edits. A list item it replaces loses its end-of-line comment. A sequence indented differently from the first one is reindented to match it. A closing `...` line is dropped.
+Write preserves CRLF and a CITATION.cff byte order mark. Mixed line endings
+become the more common kind, or LF on a tie. In CITATION.cff, a replaced list
+item loses its end-of-line comment. Write may also reindent sequences or drop
+a closing `...` line.
