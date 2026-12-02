@@ -248,31 +248,47 @@ def read_doc(
     fmt = fmt or format_of(rel)
     if not inside(root, rel):  # an untrusted clone could point it at any file the user can read
         raise UnreadableError(rel, "resolves outside the repo root")
-    return _read_doc(root / rel, rel, mapping, fmt=fmt, root=root, keep_empty_contributors=keep_empty_contributors)
+    return _read_doc(
+        rel,
+        mapping,
+        fmt=fmt,
+        data=load(root / rel, rel, mapping=mapping),
+        file=root / rel,
+        root=root,
+        keep_empty_contributors=keep_empty_contributors,
+    )
 
 
 def read_standalone_doc(path: Path, rel: str, mapping: Mapping, *, fmt: str) -> Doc:
     """Read a named file without checking or reading its neighbors, using ``rel`` in diagnostics."""
-    return _read_doc(path, rel, mapping, fmt=fmt)
+    return _read_doc(rel, mapping, fmt=fmt, data=load(path, rel))
+
+
+def read_standalone_text(text: str, filename: str, rel: str, mapping: Mapping, *, fmt: str) -> Doc:
+    """Read metadata ``text`` as ``filename`` without disk I/O, using ``rel`` in diagnostics."""
+    return _read_doc(rel, mapping, fmt=fmt, data=_parse_text(text, Path(filename), rel))
 
 
 def _read_doc(
-    file: Path,
     rel: str,
     mapping: Mapping,
     *,
     fmt: str,
+    data: dict[str, Any],
+    file: Path | None = None,
     root: Path | None = None,
     keep_empty_contributors: bool = False,
 ) -> Doc:
-    data = load(file, rel, mapping=mapping)
     is_dataset = fmt == "codemeta" and codemeta_is_dataset(data)
     version = detect_version(fmt, data, rel)
     release = _is_release(fmt, data)
     record, file_rules, roles, unusable = {}, (), 0, []
     gaps = (
         zenodo_gaps(data)
-        if root is not None and fmt == CITATION_FILES["CITATION.cff"] and not file.with_name(".zenodo.json").is_file()
+        if root is not None
+        and file is not None
+        and fmt == CITATION_FILES["CITATION.cff"]
+        and not file.with_name(".zenodo.json").is_file()
         else ()
     )
     try:
@@ -699,6 +715,10 @@ def load(path: Path, rel: str, *, mapping: Mapping | None = None) -> dict[str, A
         UnreadableError: when it can't be read or parsed, or its top level isn't a mapping.
     """
     text = read_text(path, rel, size_limited=path.name in IMPORTS)
+    return _parse_text(text, path, rel, mapping=mapping)
+
+
+def _parse_text(text: str, path: Path, rel: str, *, mapping: Mapping | None = None) -> dict[str, Any]:
     _refuse_bom(text, path, rel)
     if path.name == "pom.xml":
         from citesync.maven import parse  # noqa: PLC0415 - import-only adapter

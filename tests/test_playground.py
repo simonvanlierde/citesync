@@ -4,13 +4,17 @@ import json
 import tomllib
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from citesync.errors import CheckError
-from citesync.playground import generate
+from citesync.playground import generate, lint
+
+if TYPE_CHECKING:
+    from tests.conftest import Run
 
 
 def test_form_generates_matching_files():
@@ -463,3 +467,61 @@ def test_name_review_changes_only_the_author_with_a_proposed_split() -> None:
     cff = result["files"]["CITATION.cff"]
     assert "- given-names: Hua Luogeng" in cff
     assert "- given-names: L.\n    family-names: Hua" in cff
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"@context": "https://w3id.org/codemeta/3.0", "name": "rain-gauge", "programingLanguage": "Python"}',
+        '{"@context": "https://w3id.org/codemeta/3.0", "name": "rain-gauge"}',
+        '{"name": ',
+    ],
+    ids=["finding", "clean", "unreadable"],
+)
+def test_lint_matches_the_cli_jsonl_line(text: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run: "Run"):
+    (tmp_path / "codemeta.json").write_text(text, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    _, out, _ = run("lint", "codemeta.json", "--format", "jsonl")
+    assert lint(text) == json.loads(out)
+
+
+def test_lint_refuses_a_record_over_1_mb():
+    with pytest.raises(CheckError, match="1 MB"):
+        lint(" " * 1_000_001)
+
+
+@pytest.mark.parametrize(
+    ("filename", "text"),
+    [
+        (
+            "CITATION.cff",
+            "cff-version: 1.2.0\ntitle: lensgrind\nmessage: Cite this.\nauthors:\n  - family-names: Curie\n",
+        ),
+        ("pyproject.toml", "[project\nname = 'broken'\n"),
+        (
+            "pom.xml",
+            '<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><name>Lensgrind</name></project>',
+        ),
+    ],
+)
+def test_lint_supports_other_metadata_formats(
+    filename: str, text: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run: "Run"
+):
+    (tmp_path / filename).write_text(text, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    _, out, _ = run("lint", filename, "--format", "jsonl")
+    assert lint({"filename": filename, "text": text}) == json.loads(out)
+
+
+def test_read_standalone_text_preserves_diagnostic_path() -> None:
+    from citesync.formats import FORMAT_OF, read_standalone_text  # noqa: PLC0415
+    from citesync.mapping import load_mapping  # noqa: PLC0415
+
+    doc = read_standalone_text(
+        "cff-version: 1.2.0\ntitle: lensgrind\nmessage: Cite this.\nauthors:\n  - family-names: Curie\n",
+        "CITATION.cff",
+        "custom/CITATION.cff",
+        load_mapping(),
+        fmt=FORMAT_OF["CITATION.cff"],
+    )
+    assert doc.path == "custom/CITATION.cff"

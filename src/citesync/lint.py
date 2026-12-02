@@ -6,7 +6,15 @@ from pathlib import Path
 
 from citesync.check import Finding
 from citesync.errors import UnreadableError
-from citesync.formats import FORMAT_OF, codemeta_rules, detect_version, parse_data, read_standalone_doc, read_text
+from citesync.formats import (
+    FORMAT_OF,
+    codemeta_rules,
+    detect_version,
+    parse_data,
+    read_standalone_doc,
+    read_standalone_text,
+    read_text,
+)
 from citesync.mapping import load_mapping
 
 _WALK_NAMES = FORMAT_OF.keys() | {"dataset.codemeta.json"}
@@ -119,15 +127,21 @@ def lint_file(path: str) -> list[Finding]:
     return [Finding(name, key, rule, message) for key, rule, message in found]
 
 
-def lint_text(text: str, name: str) -> list[Finding]:
-    """The findings for CodeMeta JSON ``text``, named ``name`` in them, for callers that hold no file.
+def lint_text(text: str, name: str, *, filename: str = "codemeta.json") -> list[Finding]:
+    """The findings for metadata ``text``, named ``name`` in them, for callers that hold no file.
 
-    Text that can't be parsed or isn't CodeMeta gives one ``unreadable`` finding instead.
+    Use the format of ``filename``, or CodeMeta if it's unrecognized. Text that can't be parsed
+    gives one ``unreadable`` finding instead.
     """
+    fmt = FORMAT_OF.get(filename, "codemeta")
     try:
-        # The vocabulary rules don't need to extract a record with the field mapping.
-        data = parse_data(text, _CODEMETA, name)
-        found = codemeta_rules(data, detect_version("codemeta", data, name, schema_fallback=True) or "", name)
+        if fmt == "codemeta":
+            # The vocabulary rules don't need to extract a record with the field mapping.
+            data = parse_data(text, _CODEMETA, name)
+            found = codemeta_rules(data, detect_version("codemeta", data, name, schema_fallback=True) or "", name)
+        else:
+            doc = read_standalone_text(text, filename, name, load_mapping(), fmt=fmt)
+            found = (*doc.file_rules, *((term, "metadata-omitted", message) for term, message in doc.import_notes))
     except UnreadableError as err:
         return [Finding(err.path, None, "unreadable", err.message, err.line, err.column)]
     return [Finding(name, key, rule, message) for key, rule, message in found]

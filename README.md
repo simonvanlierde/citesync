@@ -36,9 +36,9 @@ to check metadata files on their own, without a source file.
 
 ## Browser playground
 
-[Open the playground](https://simonvanlierde.com/citesync/) to paste a metadata file or
-enter project details. Your input stays in the browser. The converter needs a network
-connection to load. See the [playground guide](playground/README.md).
+[Open the playground](https://simonvanlierde.com/citesync/) to paste a metadata file,
+enter project details or check a CodeMeta record. Opened files, pasted text and form details stay in the browser;
+**Fetch** sends an address to the citesync service. The converter needs a network connection to load. See the [playground guide](playground/README.md).
 
 ## Pre-commit hook
 
