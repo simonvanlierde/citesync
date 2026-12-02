@@ -130,17 +130,17 @@ To fix: Change the `@context` to the configured version, or set `codemeta-versio
 
 codemeta.json names no CodeMeta context, so lint reads it as CodeMeta 4.0 by its schema.org `@vocab`. Severity: warning.
 
-Only `lint` reads such a file, and only when an inline `@context` object sets `@vocab` to `https://schema.org/` or `http://schema.org/`. Without one the file is `unreadable`. `check` and `write` still need a CodeMeta context, since write would replace the inline context with it.
+Only `lint` reads such a file, and only when the active `@context` sets `@vocab` to `https://schema.org/` or `http://schema.org/`. Without one the file is `unreadable`. `check` and `write` still need a CodeMeta context, since write would replace the inline context with it.
 
-To fix: Add `https://w3id.org/codemeta/4.0` to `@context`, before any inline context object.
+To fix: Add `https://w3id.org/codemeta/4.0` to `@context` after the last null reset and before inline objects.
 
 ## context-prefix-mismatch
 
-An inline `@context` binds the `codemeta` or `schema` prefix to the wrong IRI. Severity: warning.
+An inline `@context` binds `codemeta` or `schema` to the wrong IRI or does not enable it as a prefix. Severity: warning.
 
-`codemeta` must be a CodeMeta term namespace: `https://w3id.org/codemeta/terms/` (4.0) or `https://codemeta.github.io/terms/` (2.0 to 3.1). `schema` must be `https://schema.org/` or `http://schema.org/`. An IRI that doesn't end in `/` or `#`, such as a link to the CodeMeta context file, isn't even used as a prefix by JSON-LD 1.1, so `codemeta:` keys expand to nonsense IRIs. citesync still reads `codemeta:` keys as CodeMeta terms. One finding per prefix.
+`codemeta` must be a CodeMeta term namespace: `https://w3id.org/codemeta/terms/` (4.0) or `https://codemeta.github.io/terms/` (2.0 to 3.1). `schema` must be `https://schema.org/` or `http://schema.org/`. An IRI that doesn't end in `/` or `#`, such as a link to the CodeMeta context file, isn't even used as a prefix by JSON-LD 1.1, so `codemeta:` keys expand to nonsense IRIs. An object definition needs `@prefix: true`, even when `@id` names the right namespace. citesync still reads `codemeta:` keys as CodeMeta terms. One finding per prefix.
 
-To fix: Bind `codemeta` to the term namespace of the file's CodeMeta version and `schema` to `https://schema.org/`.
+To fix: Bind `codemeta` to the term namespace of the file's CodeMeta version and `schema` to `https://schema.org/`. In an object definition, set `@prefix` to `true`.
 
 ## role-dangling
 

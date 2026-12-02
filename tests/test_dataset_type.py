@@ -74,10 +74,9 @@ def test_repair_preserves_other_dataset_types(dataset: Path, run: "Run") -> None
     assert json.loads(dataset.read_text(encoding="utf-8"))["@type"] == [*data["@type"], "https://schema.org/Dataset"]
 
 
-@pytest.mark.parametrize("override", [{"type": "https://example.org/type"}, None])
-def test_an_inline_context_can_remap_the_type_alias(dataset: Path, run: "Run", override: object) -> None:
+def test_an_inline_context_can_remap_the_type_alias(dataset: Path, run: "Run") -> None:
     data = json.loads(dataset.read_text(encoding="utf-8"))
-    data["@context"] = [data["@context"], override]
+    data["@context"] = [data["@context"], {"type": "https://example.org/type"}]
     del data["@type"]
     data["type"] = "Dataset"
     dataset.write_text(json.dumps(data), encoding="utf-8")
@@ -88,6 +87,21 @@ def test_an_inline_context_can_remap_the_type_alias(dataset: Path, run: "Run", o
     fixed = json.loads(dataset.read_text(encoding="utf-8"))
     assert fixed["@type"] == "https://schema.org/Dataset"
     assert fixed["type"] == "Dataset"
+
+
+@pytest.mark.parametrize("command", ["check", "write"])
+def test_a_null_context_clears_the_codemeta_version(dataset: Path, run: "Run", command: str) -> None:
+    data = json.loads(dataset.read_text(encoding="utf-8"))
+    data["@context"] = [data["@context"], None]
+    del data["@type"]
+    data["type"] = "Dataset"
+    before = json.dumps(data)
+    dataset.write_text(before, encoding="utf-8")
+
+    code, out, _ = run(command, "--root", str(dataset.parent))
+    assert code == 1
+    assert "error[unreadable]" in out
+    assert dataset.read_text(encoding="utf-8") == before
 
 
 def test_a_later_codemeta_context_restores_the_type_alias(dataset: Path, run: "Run") -> None:

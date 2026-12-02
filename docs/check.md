@@ -61,7 +61,7 @@ By default, check allows omissions. Set [`required-fields`](config.md#require-va
 
 ## Lint many files
 
-`citesync lint` checks [supported metadata files](formats.md) offline, without a source or config. It checks what citesync can read, without validating the full schema of each format. CodeMeta also gets key, type and role checks. CodeMeta 2.0 files are read but their terms are not checked. A JSON-LD file with no CodeMeta context but an inline `@vocab` of schema.org, as some catalogues publish, reads as CodeMeta 4.0 with a [`context-not-codemeta`](rules.md#context-not-codemeta) warning. Inline contexts that bind `codemeta` or `schema` to the wrong IRI get [`context-prefix-mismatch`](rules.md#context-prefix-mismatch). Use `check` to verify generated exports against a source.
+`citesync lint` checks [supported metadata files](formats.md) offline, without a source or config. It checks what citesync can read, without validating the full schema of each format. CodeMeta also gets key, type and role checks. CodeMeta 2.0 files are read but their terms are not checked. A JSON-LD file with no CodeMeta context but an inline `@vocab` of schema.org, as some catalogues publish, reads as CodeMeta 4.0 with a [`context-not-codemeta`](rules.md#context-not-codemeta) warning. Inline contexts that bind `codemeta` or `schema` to the wrong IRI or disable the prefix get [`context-prefix-mismatch`](rules.md#context-prefix-mismatch). Use `check` to verify generated exports against a source.
 
 ```sh
 citesync lint                            # supported metadata files under .

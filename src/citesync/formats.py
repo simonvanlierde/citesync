@@ -416,9 +416,17 @@ def codemeta_rules(data: dict[str, Any], version: str, rel: str) -> tuple[tuple[
     return (*context_rules(data), *terms, *roles)
 
 
+def _context_items(context: object) -> list[object]:
+    """The context entries still in effect after the last JSON-LD null reset."""
+    items = context if isinstance(context, list) else [context]
+    for i in range(len(items) - 1, -1, -1):
+        if items[i] is None:
+            return items[i + 1 :]
+    return items
+
+
 def _inline_contexts(data: dict[str, Any]) -> list[dict[str, Any]]:
-    context = data.get("@context")
-    return [item for item in (context if isinstance(context, list) else [context]) if isinstance(item, dict)]
+    return [item for item in _context_items(data.get("@context")) if isinstance(item, dict)]
 
 
 def _vocab(data: dict[str, Any]) -> object:
@@ -435,7 +443,7 @@ def context_rules(data: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
     """(key path, rule id, message) for the ``@context`` rules.
 
     ``context-not-codemeta`` when only a schema.org ``@vocab`` made ``data`` CodeMeta, then a
-    ``context-prefix-mismatch`` for each of the ``codemeta`` and ``schema`` prefixes an inline context binds elsewhere.
+    ``context-prefix-mismatch`` for each ``codemeta`` or ``schema`` binding with the wrong IRI or a disabled flag.
     """
     found = []
     if codemeta_version(data.get("@context")) is None and schema_vocab(data):
@@ -445,9 +453,9 @@ def context_rules(data: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
     for item in _inline_contexts(data):
         for prefix in ("codemeta", "schema"):
             if prefix in item:  # a later context overrides an earlier one
-                iri = item[prefix]
-                bound[prefix] = iri.get("@id") if isinstance(iri, dict) else iri
-    for prefix, iri in bound.items():
+                bound[prefix] = item[prefix]
+    for prefix, definition in bound.items():
+        iri = definition.get("@id") if isinstance(definition, dict) else definition
         if iri is None:  # null undefines the prefix, and a definition without @id binds no IRI
             continue
         if prefix == "codemeta" and not (isinstance(iri, str) and iri in _CODEMETA_TERMS):
@@ -455,6 +463,10 @@ def context_rules(data: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
             found.append(("@context", "context-prefix-mismatch", message))
         elif prefix == "schema" and not (isinstance(iri, str) and iri in _SCHEMA_ORG):
             found.append(("@context", "context-prefix-mismatch", f"schema is {json.dumps(iri)}, not schema.org"))
+        elif isinstance(definition, dict) and definition.get("@prefix") is not True:
+            found.append(
+                ("@context", "context-prefix-mismatch", f"{prefix} needs @prefix: true in its object definition")
+            )
     return tuple(found)
 
 
@@ -477,8 +489,7 @@ def stray_terms(data: dict[str, Any], version: str) -> tuple[tuple[str, str, str
     vocab = vocabulary(version)
     if vocab is None:
         return ()
-    context = data.get("@context")
-    items = context if isinstance(context, list) else [context]
+    items = _context_items(data.get("@context"))
     inline = frozenset(key for item in items if isinstance(item, dict) for key in item)
     schema = schema_vocab(data)
     remote = (_vocab(data) is not None and not schema) or any(
@@ -780,8 +791,8 @@ def parse_data(text: str, path: Path, rel: str) -> dict[str, Any]:  # noqa: C901
 
 
 def codemeta_version(context: object) -> str | None:
-    """The CodeMeta version named in an ``@context`` string or list, or None."""
-    for item in context if isinstance(context, list) else [context]:
+    """The CodeMeta version named in the active ``@context``, or None."""
+    for item in _context_items(context):
         if item == _CODEMETA_2_DOI:
             return "2.0"
         if isinstance(item, str) and (match := _CODEMETA_CONTEXT.match(item)):
