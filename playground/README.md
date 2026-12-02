@@ -1,8 +1,8 @@
 # Generate citation files in the browser
 
 [Open the playground](https://simonvanlierde.com/citesync/) to generate citation files without installing Python.
-Pasted text stays in the browser and isn't saved between visits. **Fetch** in **Validate** sends the address
-you enter to the citesync service. You need a network connection to load the converter.
+Opened files, pasted text and form details stay in the browser and aren't saved between visits. **Fetch** in
+**Validate** sends the address you enter to the citesync service. You need a network connection to load the converter.
 
 ## Paste a file or enter project details
 
@@ -43,6 +43,8 @@ and Role references. It doesn't check required fields or validate the full JSON-
 
 To check a published record, enter its address and choose **Fetch**. This sends the address to the citesync
 service, which downloads the record and lints it. If that fails, open the address, copy the JSON and paste it.
+Don't fetch an address that holds a token or password: the service receives it, and after a check it
+also appears in the page's link.
 A link ending in `#validate=url:` and the encoded address opens the tab with the address filled in; it
 doesn't fetch until you choose **Fetch**.
 

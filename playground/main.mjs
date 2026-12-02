@@ -35,6 +35,7 @@ let modeTransition = 0;
 let validating = false;
 let lintRun = 0;
 let lintLine; // the last run as a `citesync lint --format jsonl` line
+let lintFetch; // { controller, timer } of the running Fetch
 const transfers = new Map();
 const filenames = [
   "CITATION.cff",
@@ -550,7 +551,7 @@ function transferRequest(payload, type) {
     const id = ++sequence;
     const timer = setTimeout(() => {
       transfers.delete(id);
-      reject(new Error("Switching views timed out. Your draft is kept. Try again."));
+      reject(Object.assign(new Error("Switching views timed out. Your draft is kept. Try again."), { timeout: true }));
     }, 90000);
     transfers.set(id, { resolve, reject, timer });
     worker.postMessage({ id, payload, type });
@@ -578,10 +579,13 @@ async function setMode(entry) {
     return;
   }
   if (mode === entry) {
+    // back from Validate, the converter's message still applies
     if (validating) showTab(entry);
-    announce("");
+    else announce("");
     return;
   }
+  // #message and #retry only show beside a converter panel
+  if (validating) showTab(mode);
   const sourceRevision = revision;
   const stillCurrent = () => transition === modeTransition && sourceRevision === revision;
   if (entry === "form") {
@@ -793,6 +797,9 @@ const severities = [
   ["warning", "Warning", "Warnings"],
   ["info", "Note", "Notes"],
 ];
+const otherSeverity = ["other", "Other", "Other"];
+const findingFields = ["rule", "severity", "message", "help", "url"];
+const validatePrompt = $("#findings-summary").innerHTML;
 function validateMessage(text) {
   $("#validate-message").textContent = text;
 }
@@ -808,13 +815,59 @@ function withCode(text) {
     return code;
   });
 }
-function showFindings(line, source) {
+function pythonJSON(value) {
+  // json.dumps defaults, so a download matches `citesync lint --format jsonl` byte for byte
+  if (Array.isArray(value)) return `[${value.map(pythonJSON).join(", ")}]`;
+  if (value && typeof value === "object")
+    return `{${Object.entries(value)
+      .map(([key, item]) => `${pythonJSON(key)}: ${pythonJSON(item)}`)
+      .join(", ")}}`;
+  return JSON.stringify(value).replace(
+    /[\u0080-\uffff]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+}
+function clearFindings() {
+  $("#findings").replaceChildren();
+  $("#download-findings").hidden = true;
+  lintLine = undefined;
+}
+function stopFetch() {
+  if (!lintFetch) return;
+  clearTimeout(lintFetch.timer);
+  lintFetch.controller.abort();
+  lintFetch = undefined;
+  $("#fetch").disabled = false;
+}
+function clearPermalink() {
+  if (location.hash.startsWith("#validate=")) history.replaceState(null, "", location.pathname + location.search);
+}
+function startLint(status) {
+  stopFetch();
+  clearFindings();
+  validateMessage("");
+  $("#findings").setAttribute("aria-busy", "true");
+  $("#findings-summary").textContent = status;
+  return { id: ++lintRun, starter: document.activeElement };
+}
+function settle(run, target) {
+  $("#findings").setAttribute("aria-busy", "false");
+  // only take focus back from the control that started the run, never from someone typing elsewhere
+  if ([run.starter, document.body].includes(document.activeElement)) target.focus();
+}
+function failLint(run, message, target) {
+  $("#findings-summary").textContent = "Not checked.";
+  validateMessage(message);
+  settle(run, target);
+}
+function showFindings(run, line, source) {
   lintLine = line;
-  const groups = severities
-    .map((severity) => [severity, line.findings.filter((finding) => finding.severity === severity[0])])
-    .filter(([, found]) => found.length);
+  const known = severities.map(([severity]) => severity);
+  const groups = [
+    ...severities.map((severity) => [severity, line.findings.filter((finding) => finding.severity === severity[0])]),
+    [otherSeverity, line.findings.filter((finding) => !known.includes(finding.severity))],
+  ].filter(([, found]) => found.length);
   const counts = groups.map(([severity, found]) => count(found.length, severity)).join(", ");
-  $("#findings-summary").textContent = counts ? `${counts} in ${source}.` : `No findings in ${source}.`;
   const nodes = [];
   if (!groups.length) {
     const clean = document.createElement("p");
@@ -846,12 +899,15 @@ function showFindings(line, source) {
       head.append(`${finding.message}${where}`);
       const help = document.createElement("p");
       help.className = "finding-help";
-      const link = document.createElement("a");
-      link.href = finding.url;
-      link.target = "_blank";
-      link.rel = "noopener";
-      link.textContent = finding.rule;
-      help.append(...withCode(finding.help), " Rule: ", link);
+      let rule = finding.rule;
+      if (URL.canParse(finding.url) && new URL(finding.url).protocol === "https:") {
+        rule = document.createElement("a");
+        rule.href = finding.url;
+        rule.target = "_blank";
+        rule.rel = "noopener";
+        rule.textContent = finding.rule;
+      }
+      help.append(...withCode(finding.help), " Rule: ", rule);
       item.append(head, help);
       list.append(item);
     }
@@ -859,14 +915,9 @@ function showFindings(line, source) {
   }
   $("#findings").replaceChildren(...nodes);
   $("#download-findings").hidden = false;
-  $("#findings-pane").setAttribute("aria-busy", "false");
-  validateMessage("");
-  $("#findings-title").focus();
-}
-function startLint() {
-  $("#findings-pane").setAttribute("aria-busy", "true");
-  $("#findings-summary").textContent = ready ? "Checking…" : "Loading the checker…";
-  return ++lintRun;
+  // the live summary reads the counts; the heading only takes focus from the control that started the run
+  $("#findings-summary").textContent = counts ? `${counts} in ${source}.` : `No findings in ${source}.`;
+  settle(run, $("#findings-title"));
 }
 async function validatePasted() {
   const text = $("#record").value;
@@ -880,21 +931,35 @@ async function validatePasted() {
     $("#retry").hidden = true;
     startWorker();
   }
-  const run = startLint();
+  clearPermalink();
+  const run = startLint(ready ? "Checking…" : "Loading the checker…");
   try {
     const line = await transferRequest(text, "lint");
-    if (run === lintRun) showFindings(line, "the pasted record");
+    if (run.id === lintRun) showFindings(run, line, "the pasted record");
   } catch (error) {
-    if (run !== lintRun) return;
-    $("#findings-pane").setAttribute("aria-busy", "false");
-    $("#findings-summary").textContent = "Not checked.";
-    validateMessage(
+    if (run.id !== lintRun) return;
+    failLint(
+      run,
       error.input
         ? error.message
-        : "The checker could not load. Your record is still here. Check your connection, then choose Validate again.",
+        : error.timeout
+          ? "The check took too long. Your record is still here. Choose Validate to try again."
+          : "The checker could not load. Your record is still here. Check your connection, then choose Validate again.",
+      $("#record"),
     );
-    $("#validate-message").focus();
   }
+}
+function lintResponse(body) {
+  return (
+    Array.isArray(body?.findings) &&
+    !body.errors?.length &&
+    body.findings.every((finding) => findingFields.every((field) => typeof finding?.[field] === "string"))
+  );
+}
+function retryAfter(header) {
+  // Retry-After is a number of seconds or an HTTP date
+  const seconds = /^\d+$/.test(header ?? "") ? Number(header) : Math.ceil((Date.parse(header) - Date.now()) / 1000);
+  return seconds > 0 ? `in ${seconds} ${seconds === 1 ? "second" : "seconds"}` : "later";
 }
 async function validateAddress() {
   const address = $("#address").value.trim();
@@ -903,43 +968,64 @@ async function validateAddress() {
     $("#address").focus();
     return;
   }
-  const run = startLint();
-  let problem;
+  const run = startLint("Checking…");
+  const controller = new AbortController();
+  lintFetch = { controller, timer: setTimeout(() => controller.abort(), 30000) };
+  $("#fetch").disabled = true;
+  const paste = "Open the address in your browser, copy the JSON and paste it here, then choose Validate.";
+  let message = `The record could not be fetched. ${paste}`;
   try {
-    // relative, so it reaches the citesync service on the same origin as the page
+    // relative, so it reaches the citesync service under the page's own path
     const response = await fetch(`api/v1/lint?url=${encodeURIComponent(address)}`, {
       headers: { Accept: "application/json, application/problem+json" },
+      signal: controller.signal,
     });
-    const body = await response.json();
-    if (response.ok && Array.isArray(body.findings) && !body.errors?.length) {
-      if (run !== lintRun) return;
-      history.replaceState(null, "", `#validate=url:${encodeURIComponent(address)}`);
-      showFindings({ file: address, findings: body.findings }, address);
-      return;
+    if (response.status === 429) {
+      message = `Too many checks; try again ${retryAfter(response.headers.get("Retry-After"))}.`;
+    } else {
+      const body = await response.json().catch(() => undefined);
+      if (response.ok && lintResponse(body)) {
+        if (run.id !== lintRun) return;
+        stopFetch();
+        history.replaceState(null, "", `#validate=url:${encodeURIComponent(address)}`);
+        showFindings(run, { file: address, findings: body.findings }, address);
+        return;
+      }
+      const problem = body?.detail || body?.title || body?.errors?.[0]?.message;
+      if (problem) message = `${problem} ${message}`;
+      else if (response.ok) message = `The service sent findings this page can’t read. ${paste}`;
     }
-    problem = body.detail || body.title || body.errors?.[0]?.message;
   } catch {
-    // no service here, or it sent something other than JSON
+    if (run.id === lintRun && controller.signal.aborted) message = `The service took longer than 30 seconds. ${paste}`;
+    // otherwise no service here, as in development, or the network failed
   }
-  if (run !== lintRun) return;
-  $("#findings-pane").setAttribute("aria-busy", "false");
-  $("#findings-summary").textContent = "Not checked.";
-  validateMessage(
-    `${problem ? `${problem} ` : ""}The record could not be fetched. Open the address in your browser, copy the JSON and paste it here, then choose Validate.`,
-  );
-  $("#record").focus();
+  if (run.id !== lintRun) return;
+  stopFetch();
+  failLint(run, message, $("#record"));
 }
 $("#validate").addEventListener("click", validatePasted);
 $("#fetch").addEventListener("click", validateAddress);
 $("#address").addEventListener("keydown", (event) => {
-  if (event.key === "Enter") validateAddress();
+  if (event.key === "Enter" && !event.isComposing && !$("#fetch").disabled) validateAddress();
+});
+$("#address").addEventListener("input", () => {
+  if (location.hash !== `#validate=url:${encodeURIComponent($("#address").value.trim())}`) clearPermalink();
+});
+$("#record").addEventListener("input", () => {
+  // findings describe the record as it was checked
+  stopFetch();
+  lintRun++;
+  clearFindings();
+  validateMessage("");
+  $("#findings").setAttribute("aria-busy", "false");
+  $("#findings-summary").innerHTML = validatePrompt;
 });
 $("#validate-example").addEventListener("click", () => {
   $("#record").value = lintExample;
   validatePasted();
 });
 $("#download-findings").addEventListener("click", () =>
-  download(`${JSON.stringify(lintLine)}\n`, "citesync-lint.jsonl", "application/jsonl"),
+  download(`${pythonJSON(lintLine)}\n`, "citesync-lint.jsonl", "application/jsonl"),
 );
 const permalink = /^#validate=url:(.*)$/.exec(location.hash);
 if (permalink) {

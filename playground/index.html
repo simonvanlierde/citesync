@@ -30,7 +30,7 @@
 <a class="skip" href="#workspace">Skip to citation files</a>
 <header><div class="header-inner"><h1><svg class="brand-mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect width="24" height="24" rx="3" fill="#0f5c43"/><path d="M9 6H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/><path d="M9.5 10h5M9.5 14h5" fill="none" stroke="#a5dbc0" stroke-width="2.1" stroke-linecap="round"/></svg>citesync</h1><p>Generate software citation files.</p><nav class="site-nav" aria-label="Site"><a href="./" aria-current="page">Playground</a><a href="https://simonvanlierde.com/citesync/docs/">Documentation</a></nav></div></header>
 <div class="wrap">
-<p class="preview-note">Paste a metadata file, enter project details or check a CodeMeta record. Pasted text stays in the browser.</p>
+<p class="preview-note">Paste a metadata file, enter project details or check a CodeMeta record. Opened files, pasted text and form details stay in the browser.</p>
 <main id="workspace" tabindex="-1">
 <div class="workspace">
 <section aria-label="Your project">
@@ -54,9 +54,9 @@
 <div id="validate-panel" role="tabpanel" aria-labelledby="validate-tab" hidden>
 <div class="panehead"><h2><label for="record">Record to check</label></h2></div>
 <p class="hint field-hint" id="record-hint">Paste one CodeMeta JSON-LD record, up to 1 MB. Pasted text stays in your browser.</p>
-<textarea id="record" wrap="off" spellcheck="false" aria-describedby="record-hint validate-message"></textarea>
+<textarea id="record" wrap="off" spellcheck="false" aria-describedby="record-hint"></textarea>
 <label for="address">Address of a record <span class="hint">(optional)</span></label>
-<p class="hint field-hint" id="address-hint">Fetch sends this address to the citesync service, which downloads and checks the record.</p>
+<p class="hint field-hint" id="address-hint">Fetch sends this address to the citesync service, which downloads and checks the record. Leave out addresses that hold a token or password: after a check, the address also appears in this page’s link.</p>
 <div class="address-row"><input id="address" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2000" placeholder="https://" aria-describedby="address-hint"><button type="button" id="fetch">Fetch</button></div>
 <div class="file-tools validate-tools"><button type="button" class="primary" id="validate">Validate</button><button type="button" class="link" id="validate-example">Try an example</button></div>
 <p id="validate-message" role="status" tabindex="-1"></p>

@@ -9,9 +9,11 @@ system theme.
 Use Tab to move between controls. In a file selector, type to filter names. Use the
 arrow keys to move through options, Enter to select one or Escape to close the list.
 In the entry tabs, use arrow keys to move focus and Enter or Space to switch views.
-After **Validate** or **Fetch**, focus moves to the **Findings** heading. A summary such as
-"1 error, 2 warnings" is announced, and each group of findings has a heading that names its severity.
-If a fetch fails, focus moves to the record box so you can paste the record instead.
+After **Validate** or **Fetch**, a summary such as "1 error, 2 warnings" is announced, and each
+group of findings has a heading that names its severity. If focus is still on the button you chose,
+it moves to the **Findings** heading; if you moved on while the check ran, focus stays where you are.
+If a check fails, the reason is announced and focus moves the same way to the record box, so you can
+paste the record instead.
 
 The playground announces loading and errors. It disables exports while the result is
 stale or invalid. It needs JavaScript, WebAssembly and a network connection.

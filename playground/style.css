@@ -972,7 +972,7 @@ footer a {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-#findings-pane[aria-busy="true"] #findings {
+#findings[aria-busy="true"] {
   opacity: 0.55;
 }
 #findings h3 {

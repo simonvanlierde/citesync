@@ -1,4 +1,7 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
@@ -139,6 +142,7 @@ test("Fetch sends the address to the same-origin service and shows its findings"
   await expect(page.locator("#findings-title")).toBeFocused();
   expect(requests).toHaveLength(1);
   expect(requests[0].origin).toBe(new URL(page.url()).origin);
+  expect(requests[0].pathname).toBe("/api/v1/lint");
   expect(requests[0].searchParams.get("url")).toBe(address);
   expect(new URL(page.url()).hash).toBe(`#validate=url:${encodeURIComponent(address)}`);
   await accessible(page);
@@ -189,4 +193,230 @@ test("a validate permalink fills in the address without fetching it", async ({ p
   await expect(page.locator("#address")).toHaveValue(address);
   await page.waitForTimeout(500);
   expect(requests).toEqual([]);
+});
+
+const badGateway = {
+  status: 502,
+  contentType: "application/problem+json",
+  body: JSON.stringify({ type: "about:blank", title: "Bad Gateway", status: 502, detail: "The host returned 404." }),
+};
+async function openValidate(page, url = "/") {
+  await page.goto(url);
+  await page.getByRole("tab", { name: "Validate" }).click();
+  await page.locator("#address").fill(address);
+}
+function gate() {
+  let release;
+  const opened = new Promise((resolve) => {
+    release = resolve;
+  });
+  return { opened, release };
+}
+
+test("a failed run or an edited record clears the previous findings", async ({ page }) => {
+  let reply = { json: envelope([foreign]) };
+  await page.route("**/api/v1/lint?*", (route) => route.fulfill(reply));
+  await openValidate(page);
+  await page.getByRole("button", { name: "Fetch" }).click();
+  await expect(page.locator("#findings-summary")).toHaveText(`1 warning in ${address}.`);
+  await expect(page.locator("#download-findings")).toBeVisible();
+  reply = badGateway;
+  await page.getByRole("button", { name: "Fetch" }).click();
+  await expect(page.locator("#validate-message")).toHaveText(/^The host returned 404\./);
+  await expect(page.locator("#findings")).toBeEmpty();
+  await expect(page.locator("#download-findings")).toBeHidden();
+  reply = { json: envelope([foreign]) };
+  await page.getByRole("button", { name: "Fetch" }).click();
+  await expect(page.locator("#download-findings")).toBeVisible();
+  await page.locator("#record").fill("{");
+  await expect(page.locator("#findings")).toBeEmpty();
+  await expect(page.locator("#download-findings")).toBeHidden();
+  await expect(page.locator("#findings-summary")).toHaveText(/^Paste a record and choose Validate/);
+  const hash = () => page.evaluate(() => location.hash);
+  expect(await hash()).toBe(`#validate=url:${encodeURIComponent(address)}`);
+  await page.locator("#address").fill("https://example.org/records/other.json");
+  expect(await hash()).toBe("");
+});
+
+test("Fetch reports rate limits and findings it can't read", async ({ page }) => {
+  let reply = { ...badGateway, status: 429, headers: { "Retry-After": "30" } };
+  await page.route("**/api/v1/lint?*", (route) => route.fulfill(reply));
+  await openValidate(page);
+  await page.getByRole("button", { name: "Fetch" }).click();
+  await expect(page.locator("#validate-message")).toHaveText("Too many checks; try again in 30 seconds.");
+  reply = { json: envelope([{ ...foreign, message: undefined }]) };
+  await page.getByRole("button", { name: "Fetch" }).click();
+  await expect(page.locator("#validate-message")).toHaveText(/^The service sent findings this page can’t read\./);
+  await expect(page.locator("#findings-summary")).toHaveText("Not checked.");
+  reply = {
+    json: envelope([
+      { ...foreign, url: "javascript:alert(1)" },
+      { ...foreign, severity: "fatal", rule: "future-rule" },
+    ]),
+  };
+  await page.getByRole("button", { name: "Fetch" }).click();
+  await expect(page.locator("#findings-summary")).toHaveText(`1 warning, 1 other in ${address}.`);
+  await expect(page.locator("#findings h3")).toHaveText(["Warnings (1)", "Other (1)"]);
+  await expect(page.locator(".findings").first()).toContainText("Rule: foreign-term");
+  await expect(page.locator(".findings").first().locator("a")).toHaveCount(0);
+  await expect(page.locator("#findings a")).toHaveText("future-rule");
+});
+
+test("Fetch reaches the service under the page's own path", async ({ page }) => {
+  const requests = [];
+  await page.route(
+    (url) => url.pathname.startsWith("/citesync/"),
+    async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.startsWith("/citesync/api/")) {
+        requests.push(url);
+        return route.fulfill({ json: envelope([foreign]) });
+      }
+      url.pathname = url.pathname.slice("/citesync".length);
+      return route.fulfill({ response: await route.fetch({ url: url.href }) });
+    },
+  );
+  await openValidate(page, "/citesync/");
+  await page.getByRole("button", { name: "Fetch" }).click();
+  await expect(page.locator("#findings-summary")).toHaveText(`1 warning in ${address}.`);
+  expect(requests.map((url) => url.pathname)).toEqual(["/citesync/api/v1/lint"]);
+});
+
+test("a malformed permalink opens the tab with an empty address", async ({ page }) => {
+  await page.goto("/#validate=url:%E0%A4%A");
+  await expect(page.locator("#validate-panel")).toBeVisible();
+  await expect(page.locator("#address")).toHaveValue("");
+});
+
+test("one Fetch runs at a time and a result never takes focus from another tab", async ({ page }) => {
+  const requests = [];
+  const { opened, release } = gate();
+  await page.route("**/api/v1/lint?*", async (route) => {
+    requests.push(route.request().url());
+    await opened;
+    await route.fulfill({ json: envelope([foreign]) });
+  });
+  await openValidate(page);
+  await page.locator("#fetch").dblclick();
+  await expect(page.locator("#fetch")).toBeDisabled();
+  await expect(page.locator("#findings")).toHaveAttribute("aria-busy", "true");
+  await page.getByRole("tab", { name: "Use a file" }).click();
+  release();
+  await expect(page.locator("#findings-summary")).toHaveText(`1 warning in ${address}.`);
+  expect(requests).toHaveLength(1);
+  await expect(page.locator("#file-panel")).toBeVisible();
+  await expect(page.locator("#output-pane")).toBeVisible();
+  await expect(page.locator("#file-tab")).toBeFocused();
+  await page.getByRole("tab", { name: "Validate" }).click();
+  await expect(page.locator("#findings h3")).toHaveText(["Warnings (1)"]);
+  await expect(page.locator("#fetch")).toBeEnabled();
+});
+
+test("a new run aborts a running Fetch, and Fetch gives up after 30 seconds", async ({ page }) => {
+  const failed = [];
+  page.on("requestfailed", (request) => {
+    if (request.url().includes("/api/")) failed.push(request.url());
+  });
+  await page.route("**/api/v1/lint?*", () => {}); // never answers
+  await page.clock.install();
+  await openValidate(page);
+  await page.getByRole("button", { name: "Fetch" }).click();
+  await expect(page.locator("#fetch")).toBeDisabled();
+  await page.locator("#record").fill("{}");
+  await expect.poll(() => failed.length).toBe(1);
+  await expect(page.locator("#fetch")).toBeEnabled();
+  await page.getByRole("button", { name: "Fetch" }).click();
+  await page.clock.runFor(30000);
+  await expect(page.locator("#validate-message")).toHaveText(/^The service took longer than 30 seconds\./);
+  await expect.poll(() => failed.length).toBe(2);
+  await expect(page.locator("#fetch")).toBeEnabled();
+});
+
+test("Enter while composing text doesn't fetch", async ({ page }) => {
+  const requests = [];
+  await page.route("**/api/v1/lint?*", (route) => {
+    requests.push(route.request().url());
+    return route.fulfill({ json: envelope([]) });
+  });
+  await openValidate(page);
+  await page.locator("#address").dispatchEvent("keydown", { key: "Enter", isComposing: true });
+  await page.waitForTimeout(300);
+  expect(requests).toEqual([]);
+  await page.locator("#address").press("Enter");
+  await expect(page.locator("#findings-summary")).toHaveText(`No findings in ${address}.`);
+});
+
+test("going back from Validate keeps the converter's message and shows a switch in progress", async ({ page }) => {
+  const { opened, release } = gate();
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Enter details" }).click();
+  await expect(page.locator("#message")).toHaveText(/^Enter a software title/);
+  await page.getByRole("tab", { name: "Validate" }).click();
+  await page.getByRole("tab", { name: "Enter details" }).click();
+  await expect(page.locator("#message")).toHaveText(/^Enter a software title/);
+  await page.route("**/runtime.json", async (route) => {
+    await opened;
+    await route.continue();
+  });
+  await page.locator("#title").fill("lensgrind");
+  await page.getByRole("tab", { name: "Validate" }).click();
+  await page.getByRole("tab", { name: "Use a file" }).click();
+  await expect(page.locator("#message")).toBeVisible();
+  await expect(page.locator("#message")).toHaveText("Opening the file draft…");
+  await expect(page.locator("#form-panel")).toBeVisible();
+  release();
+});
+
+test("a pasted record never leaves the browser", async ({ page }) => {
+  const requests = [];
+  page.on("request", (request) =>
+    requests.push({ url: request.url(), method: request.method(), body: request.postData() }),
+  );
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Validate" }).click();
+  await page.locator("#record").fill(clean.replace("Rain Gauge Reader", "Hydrograph Private"));
+  await page.getByRole("button", { name: "Validate", exact: true }).click();
+  await expect(page.locator("#findings-summary")).toHaveText("No findings in the pasted record.", { timeout: 90000 });
+  expect(
+    requests.every(
+      (request) =>
+        request.method === "GET" &&
+        request.body === null &&
+        !request.url.includes("/api/") &&
+        !request.url.includes("Hydrograph"),
+    ),
+  ).toBe(true);
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
+});
+
+test("the download matches citesync lint --format jsonl byte for byte", async ({ page }) => {
+  const record = clean.replace('"Rain Gauge Reader"', '"Regenmesser Zürich",\n  "ex:Maßeinheit": "mm"');
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Validate" }).click();
+  await page.locator("#record").fill(record);
+  await page.getByRole("button", { name: "Validate", exact: true }).click();
+  await expect(page.locator("#findings-summary")).toHaveText("1 warning in the pasted record.", { timeout: 90000 });
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download findings (.jsonl)" }).click();
+  const browser = fs.readFileSync(await (await download).path());
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "citesync-lint-"));
+  fs.writeFileSync(path.join(directory, "codemeta.json"), record);
+  const cli = spawnSync(
+    "uv",
+    [
+      "run",
+      "--frozen",
+      "--project",
+      new URL("..", import.meta.url).pathname,
+      "citesync",
+      "lint",
+      "codemeta.json",
+      "--format",
+      "jsonl",
+    ],
+    { cwd: directory, encoding: "buffer" },
+  );
+  fs.rmSync(directory, { recursive: true });
+  expect(browser.toString("utf8")).toContain("\\u00df");
+  expect(browser.equals(cli.stdout)).toBe(true);
 });

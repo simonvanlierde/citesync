@@ -73,7 +73,10 @@ response_json
     self.postMessage({ id: data.id, type: result.error ? "input-error" : "result", ...result });
   } catch {
     self.postMessage({
-      error: "Conversion could not finish. Try a smaller file or check the metadata.",
+      error:
+        data.type === "lint"
+          ? "The check could not finish. Try a smaller record or check the JSON."
+          : "Conversion could not finish. Try a smaller file or check the metadata.",
       id: data.id,
       type: "input-error",
     });
