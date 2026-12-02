@@ -1,10 +1,10 @@
 # Check a Python release against its citations
 
-Run these checks before uploading a wheel and source distribution. Use the built files so the check can catch a stale version or licence that a check of the checkout alone could miss.
+Check the metadata inside a wheel and source distribution before publishing. The built files can disagree with the checkout.
 
 ## Build the artifacts and copy their metadata
 
-The example uses citesync 0.9.0. Start in the release checkout with Python and `uv` available. For another project, substitute its artifact and archive member names, expected package name, and citation files.
+The example uses the citesync v0.9.0 checkout with Python and `uv`. For another release, change the artifact and archive member names, package name and citation files.
 
 ```sh
 release_check=$(mktemp -d) &&
@@ -41,7 +41,7 @@ The command copies just the two metadata members and checks their Python package
 
 ## Require fields and check both artifacts
 
-Save this configuration as `citesync.toml` in the temporary directory. For a project that ships `.zenodo.json`, copy it there and add its own requirements.
+The second block requires name, version, authors and licence in both citations and both artifacts. If your project ships `.zenodo.json`, copy it into the temporary directory and add its own requirements.
 
 ```sh
 checker="$release_check/dist/citesync-0.9.0-py3-none-any.whl"
@@ -60,7 +60,7 @@ TOML
   check_metadata PKG-INFO
 ```
 
-Each command uses the built citesync wheel to check the citation files against one artifact. For another project, set `checker` to a pinned citesync version such as `citesync==0.6.0`. Run both blocks in the same CI step, and upload the artifacts from that step only after both checks pass.
+For another project, set `checker` to a pinned citesync version, for example `citesync==0.9.0`. In CI, run the two blocks in the same step. Upload the exact artifacts you checked only after both checks pass.
 
 | Field | Wheel and source distribution | Citation files |
 | --- | --- | --- |
@@ -70,7 +70,7 @@ Each command uses the built citesync wheel to check the citation files against o
 | Licence | SPDX `License-Expression` | Licence field or URL |
 | DOI and release date | The importer supplies neither | Check them separately if the release requires them |
 
-The citesync candidate had identical metadata in both artifacts. Both checks reported zero errors and warnings. Its checkout supplies CFF and CodeMeta and has no `.zenodo.json`. Add `-v` to either check to see skipped fields. See the [Python distribution reader](formats.md#python-distribution-metadata) and [required fields](config.md#require-values-in-selected-files) for the supported values.
+For this release the wheel reports mapping tag `v0.11.0` and both checks report zero errors and warnings. See [Python distribution metadata](formats.md#python-distribution-metadata) for the reader limits.
 
 ## Reproduce and repair a stale citation version
 
@@ -83,7 +83,7 @@ check_metadata METADATA
 The check exits with status 1 and includes this finding.
 
 ```text
-error[version-mismatch] version: '0.8.0', METADATA has '0.9.0'
+CITATION.cff:7:1: error[version-mismatch] version: '0.6.0', METADATA has '0.9.0'
 ```
 
 Restore the file from the checked-out release and run both checks again.

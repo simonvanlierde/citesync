@@ -160,55 +160,45 @@ RULES = {
         "warning",
         "A CodeMeta Role in codemeta.json points at a person who isn't listed.",
         "Add the person back, point the Role at their ORCID, or remove the Role.",
-        "A `Role` entry in codemeta.json's `author` or `contributor` list names its person by ORCID in"
-        " `schema:author`. credit-matrix writes CRediT roles this way. The rule warns when no `Person` in either"
-        " list has that ORCID as its `@id`, for example after someone is replaced. `write` never changes a Role.",
+        "The rule checks ORCID references in `schema:author` on Role entries under `author` or `contributor`."
+        " It warns when neither list contains that ORCID. It does not check document-local identifiers."
+        " Write leaves the Role unchanged.",
     ),
     "unknown-term": Rule(
         "error",
         "A key in codemeta.json isn't a term of its CodeMeta version.",
         "Fix the spelling, or declare the context the term comes from in `@context`.",
-        "Every key in codemeta.json, at any depth, must be a property term of the CodeMeta version its `@context`"
-        " names, a JSON-LD keyword such as `@type`, the alias `type` or `id`, or a key that may come from another"
-        " context. The same term check applies after the `codemeta:` prefix. A `schema:` key passes unchecked."
-        " The term lists come from the vendored codemeta-drift export:"
-        " 3.0 and 3.1 share one list, 4.0 has its own, so `softwareSuggestions` is unknown there. A 2.0 file isn't"
-        " checked. The message names the CodeMeta version that has the term, or else suggests the closest one."
-        " `write` never changes the key.",
+        "The pinned term list comes from the file's CodeMeta version. Versions 3.0 and 3.1 share a list,"
+        " 4.0 has its own, and 2.0 has no term check. The check applies to bare keys and the part after"
+        " `codemeta:`, but skips JSON-LD keywords, `type`, `id`, `schema:` keys and keys inside objects"
+        " of types outside CodeMeta. The message names a version with the key or suggests a close match."
+        " Write does not rename keys.",
     ),
     "foreign-term": Rule(
         "warning",
         "A key in codemeta.json may come from a context other than CodeMeta.",
         "Check the key is meant to come from that context, or use the CodeMeta term.",
-        "A key that isn't a CodeMeta term warns instead of failing when another context the file declares may"
-        " define it: a key with a prefix other than `schema:` or `codemeta:`, such as `ex:grant`, even one the"
-        " file doesn't declare, or a full IRI;"
-        " a term an inline `@context` object defines; any key when `@context` also names a remote context that"
-        " isn't CodeMeta or sets `@vocab`; and any key in an object with its own `@context`. citesync reads no"
-        " context from the network, so it can't tell whether that context defines the key.",
+        "An unknown key may come from an inline term, another prefix or a full IRI. A remote context besides"
+        " CodeMeta, a custom `@vocab` or an object's own context can also define keys. citesync does not fetch"
+        " contexts to check them.",
     ),
     "wrong-type": Rule(
         "error",
         "A codemeta.json value has a type its term's range doesn't allow.",
         "Use a value of a type the message names, or move the value to the term that expects it.",
-        "Each term's range comes from the codemeta-drift export for the file's CodeMeta version, as its term list"
-        " does. An object fails when its `@type`, and every schema.org class above that type, is outside the"
-        ' range: `author: {"@type": "SoftwareSourceCode"}`. A number or boolean fails where the range has'
-        " no Number, Boolean or Text. Ranges are guidelines in schema.org's data model, so these pass: an object"
-        " with no `@type`, a Role, a type with a prefix or an IRI, a type the export names no parents for (it may be"
-        " a subclass), any object where the range has only datatypes such as Text, a term with no range, a"
-        " CodeMeta 2.0 file, and any value under another context. Text is `text-not-object`. `citesync lint` runs"
-        " this rule too.",
+        "A value is checked against the pinned range for the file's CodeMeta version. An object fails when"
+        " neither its type nor any known parent type is in the range. A number or boolean fails when the range"
+        " allows none of Number, Boolean or Text. Objects pass if the type is absent, a Role, prefixed, an IRI,"
+        " or has no known parents. Values under foreign contexts, terms with no range and CodeMeta 2.0 files"
+        " skip type checks. An object also passes if the range lists only datatypes.",
     ),
     "text-not-object": Rule(
         "warning",
         "A codemeta.json term holds text where its range lists only objects.",
         "Write the value as an object of a type the message names, such as a Person with `givenName` and"
         " `familyName`, or ignore the rule if plain text is what you mean.",
-        "schema.org expects text to be accepted anywhere, so this warns rather than fails. It fires where the"
-        ' range has no datatype, such as `"author": "Ada Lovelace"`, where CodeMeta expects a Person or an'
-        " Organization: tools that read authors as objects lose the name. The range comes from the codemeta-drift"
-        " export, and the same values pass as for `wrong-type`. `citesync lint` runs this rule too.",
+        'For example, `"author": "Ada Lovelace"` warns because CodeMeta expects a Person or an Organization.'
+        " Readers that expect an object may lose the name. See `wrong-type` for the range and its exceptions.",
     ),
     "version-behind-tag": Rule(
         "warning",
@@ -236,25 +226,21 @@ RULES = {
     ),
     "file-missing": Rule(
         "error",
-        "A file listed under `files` doesn't exist.",
-        "Run `citesync write` to create codemeta.json or .zenodo.json; use `citesync init` for CITATION.cff,"
-        " or take the file off `files`.",
-        "Only for a citation file named in the `files` setting. Without that setting, citesync checks the citation"
-        " files that are there. `citesync write` creates codemeta.json from the source, with the configured"
-        " `codemeta-version`, else 3.0. It also creates .zenodo.json from the source, with upload_type set to software."
-        " Use `citesync init` to create a CITATION.cff.",
+        "A configured citation or dataset CodeMeta file is missing.",
+        "Run `citesync write` to create CodeMeta or Zenodo files, or `citesync init` for CITATION.cff."
+        " If you don't need the file, remove it from the configuration.",
+        "This applies to a citation file listed under `files` or a dataset CodeMeta file configured with"
+        " `dataset-codemeta` or `dataset-license`. A missing source or a missing file listed under"
+        " `manifests` stops discovery with exit 3 instead.",
     ),
     "required-field-missing": Rule(
         "error",
         "A field listed under `required-fields` has no normalized value in its selected file.",
         "Set the verified value in the selected file, or remove the requirement if it does not apply.",
-        "Each configured path must exist and hold a non-empty normalized value for every listed CodeMeta term."
-        " The check uses the pinned mapping, even when discovery excludes the file or a manifest is private."
-        " A missing file reports one finding per required term. An unreadable file reports `unreadable` instead."
-        " A missing source or explicitly listed manifest still stops discovery with exit 3 before this check runs."
-        " The source need not know the value. `identifier` requires a DOI, not an arbitrary identifier."
-        " This validates presence, not factual accuracy or full format conformance."
-        " `write` preserves omitted fields and does not fill them to satisfy this rule.",
+        "Every selected file must hold each listed value, even if discovery excludes the file or the source"
+        " lacks the value. `identifier` requires a DOI. A missing file produces one finding per required term."
+        " An unreadable file produces `unreadable` instead. A missing source or explicitly listed manifest stops"
+        " discovery with exit 3. To copy an omitted value from the source, also select it under `fill-missing`.",
     ),
     "export-stale": Rule(
         "error",
@@ -291,8 +277,8 @@ RULES = {
         "info",
         "A field was not compared.",
         "Add the field to the source if the files should carry it.",
-        "Either no file holds a value for the field, or the source could not be read. It never changes the"
-        " exit code. Text and GitHub output show it only with `--verbose`.",
+        "Either no file holds a value for the field, or the source could not be read. Use `--verbose` to see"
+        " info findings in text, GitHub or SARIF output. SARIF omits findings with no file to point to.",
     ),
 }
 
