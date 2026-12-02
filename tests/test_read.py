@@ -9,8 +9,24 @@ from typing import TYPE_CHECKING
 import pytest
 
 from citesync.errors import CheckError, UnreadableError
-from citesync.formats import FORMAT_OF, Doc, Person, format_of, load, locate, parse_data, person, read_doc, read_text
-from citesync.mapping import PEOPLE, load_mapping
+from citesync.formats import (
+    FORMAT_OF,
+    Doc,
+    Person,
+    _list_keys,
+    _off_range,
+    _read_term,
+    _walk,
+    format_of,
+    load,
+    locate,
+    parse_data,
+    person,
+    read_doc,
+    read_standalone_doc,
+    read_text,
+)
+from citesync.mapping import PEOPLE, Vocabulary, load_mapping
 
 if TYPE_CHECKING:
     from tests.conftest import Run
@@ -272,6 +288,11 @@ RECORDS = {
         '{"license": "MIT Or Apache-2.0"}',
         {"license": "MIT OR Apache-2.0"},
     ),
+    "composer time keeps what follows its first space as written": (
+        "composer.json",
+        '{"time": "June 5 2024 noon"}',
+        {"datePublished": "JuneT5 2024 noon"},
+    ),
     "codemeta 2.0 by its DOI context": (
         "codemeta.json",
         '{"@context": "https://doi.org/10.5063/schema/codemeta-2.0", "name": "x"}',
@@ -303,6 +324,11 @@ UNREADABLE = {
     "nested too deeply": (
         "codemeta.json",
         '{"@context": "https://w3id.org/codemeta/3.0", "keywords": ' + "[" * 99_999 + "]" * 99_999 + "}",
+        ("metadata is nested too deeply", None, None),
+    ),
+    "nested too deeply in a crate": (
+        "ro-crate-metadata.json",
+        '{"@graph": [{"@id": "./", "author": ' + "[" * 5_000 + "]" * 5_000 + "}]}",
         ("metadata is nested too deeply", None, None),
     ),
     "no @context": ("codemeta.json", '{"name": "x"}', ("has no @context, so it isn't CodeMeta", None, None)),
@@ -470,6 +496,24 @@ PEOPLE_CASES = {
         Person("Lovelace, Ada", None, "Lovelace, Ada"),
         False,
     ),
+    "codemeta @id wins over id when both are ORCIDs": (
+        "codemeta",
+        {"name": "Ada Lovelace", "@id": ADA_ORCID, "id": "https://orcid.org/0000-0001-5109-3700"},
+        Person("Ada Lovelace", None, "Ada Lovelace", "0000-0002-1825-0097"),
+        False,
+    ),
+    "codemeta parts beside a different name": (
+        "codemeta",
+        {"name": "A. L.", "givenName": "Ada", "familyName": "Lovelace"},
+        Person("Ada Lovelace", "Ada", "Lovelace"),
+        False,
+    ),
+    "cff-preferred given name beside a name": (
+        "cff-preferred",
+        {"given-names": "Ada", "name": "Lovelace Lab"},
+        Person("Ada", "Ada", None),
+        False,
+    ),
     "datacite personal name with no comma": (
         "datacite",
         {"nameType": "Personal", "name": "Lovelace"},
@@ -497,3 +541,86 @@ def test_an_unsupported_file_lists_the_supported_names() -> None:
     with pytest.raises(CheckError) as raised:
         format_of("docs/setup.cfg")
     assert str(raised.value) == f"docs/setup.cfg: not one of {', '.join(FORMAT_OF)}"
+
+
+def test_a_person_with_a_given_name_path_and_no_family_name_path() -> None:
+    mapping = {**load_mapping(), ("codemeta", "author.familyName"): None}
+    found = person("codemeta", {"givenName": "Ada"}, "author[]", mapping, "author")
+    assert found == Person("Ada", "Ada", None)
+
+
+def test_read_term_reads_people_from_the_alternative_that_has_them() -> None:
+    mapping = load_mapping()
+    path = str(mapping["dublin-core", "author"])
+    assert _read_term("dublin-core", "author", {"dc:creator": ["Ada Lovelace"]}, path, mapping) == (
+        Person("Ada Lovelace"),
+    )
+
+
+def test_read_text_has_no_size_limit_unless_asked(tmp_path: Path) -> None:
+    (tmp_path / "x.txt").write_text("d" * 1_000_001, encoding="utf-8")
+    assert len(read_text(tmp_path / "x.txt", "x.txt")) == 1_000_001
+
+
+def test_read_standalone_doc_keeps_no_empty_contributors(tmp_path: Path) -> None:
+    (tmp_path / ".zenodo.json").write_text('{"contributors": []}', encoding="utf-8")
+    doc = read_standalone_doc(tmp_path / ".zenodo.json", ".zenodo.json", load_mapping(), fmt="zenodo")
+    assert doc.record == {}
+
+
+def test_list_keys_reads_every_alternative_of_every_path() -> None:
+    mapping = {
+        ("ro-crate", "a"): "@graph[@id=./].x[].y | z[] | w b[]",
+        ("ro-crate", "b"): None,
+        ("croissant", "c"): "q[]",
+    }
+    assert _list_keys("ro-crate", mapping) == {"x", "z", "w b"}
+
+
+POM_YEAR = (
+    '<project xmlns="http://maven.apache.org/POM/4.0.0"><name>x</name><inceptionYear>1999</inceptionYear></project>'
+)
+
+
+def test_maven_reads_the_mapping_it_is_given(tmp_path: Path) -> None:
+    (tmp_path / "pom.xml").write_text(POM_YEAR, encoding="utf-8")
+    mapping = {**load_mapping(), ("maven", "description"): "inceptionYear"}
+    assert read_doc(tmp_path, "pom.xml", mapping).record["description"] == "1999"
+    assert load(tmp_path / "pom.xml", "pom.xml", mapping=mapping)["inceptionYear"] == "1999"
+    assert load(tmp_path / "pom.xml", "pom.xml")["name"] == "x"
+
+
+STUB = Vocabulary(
+    terms=frozenset({"author"}),
+    types=frozenset({"Person"}),
+    ranges={},
+    ancestors={"Person": frozenset({"Person"}), "ex:Foo": frozenset({"ex:Foo"})},
+)
+ONLY_PERSON = Vocabulary(terms=frozenset(), types=frozenset(), ranges={}, ancestors={"Person": frozenset({"Person"})})
+# value, the term's range: the finding of _off_range
+OFF_RANGE = {
+    "no finding for text where the range has text": ("x", ("Text",), None),
+    "integer where the range is Integer": (1, ("Integer",), None),
+    "float where the range is Float": (1.5, ("Float",), None),
+    "prefixed type beside a local one passes": ({"@type": ["Person", "ex:Foo"]}, ("Organization",), None),
+}
+
+
+@pytest.mark.parametrize(("value", "kinds", "expected"), OFF_RANGE.values(), ids=OFF_RANGE.keys())
+def test_off_range(value: object, kinds: tuple[str, ...], expected: tuple[str, str] | None) -> None:
+    assert _off_range(value, kinds, STUB, "3.0") == expected
+
+
+def test_walk_looks_inside_an_object_whose_types_are_all_the_vocabulary() -> None:
+    node = {"@type": "Person", "bogus": 1}
+    found = list(_walk(node, "author.", "3.0", STUB, frozenset(), foreign=False))
+    assert [path for path, _ in found] == ["author.bogus"]
+
+
+def test_locate_splits_alternatives_on_their_separator_only() -> None:
+    assert locate("zenodo", "name", {"a b": "v"}, "a b | c") == ({"a b": "v"}, "a b")
+
+
+def test_off_range_checks_a_class_that_is_the_whole_vocabulary() -> None:
+    found = _off_range({"@type": "Person"}, ("Organization",), ONLY_PERSON, "3.0")
+    assert found == ("wrong-type", "Person, CodeMeta 3.0 expects Organization")
