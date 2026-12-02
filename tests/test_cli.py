@@ -475,3 +475,19 @@ def test_a_closed_pipe_on_windows_is_einval_on_the_pipe(
         os.close(read)
         if not stream_is_pipe:
             os.close(write)
+
+
+@pytest.mark.parametrize(
+    ("results", "note"),
+    [
+        (5_000, None),
+        (5_001, "shows only the top 5000"),
+        (25_000, "shows only the top 5000"),
+        (25_001, "refuses a run with more than 25000"),
+    ],
+)
+def test_sarif_note_at_github_limits(results: int, note: str | None) -> None:
+    from citesync.cli import _sarif_note  # noqa: PLC0415
+
+    text = _sarif_note(results)
+    assert text is None if note is None else note in str(text)

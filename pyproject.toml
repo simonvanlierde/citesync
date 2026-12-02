@@ -7,7 +7,7 @@ requires-python = ">=3.13"
 authors = [{ name = "Simon van Lierde", email = "code@duinlab.nl" }]
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
-keywords = ["citation", "CITATION.cff", "codemeta", "zenodo", "software-metadata", "pre-commit"]
+keywords = ["citation", "CITATION.cff", "codemeta", "zenodo", "software-metadata", "pre-commit", "python"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Environment :: Console",

@@ -12,10 +12,11 @@ from typing import Any
 from ruamel.yaml import YAML
 
 from citesync.check import check, keyword_key
+from citesync.codecs import clean
 from citesync.config import Config
 from citesync.errors import CheckError
 from citesync.export import citations
-from citesync.formats import FORMAT_OF, Doc, given_family, load, read_doc
+from citesync.formats import FORMAT_OF, Doc, Person, given_family, load, read_doc
 from citesync.formats import person as read_person
 from citesync.mapping import Mapping, load_mapping
 from citesync.playground_exports import package_templates
@@ -137,19 +138,24 @@ def _details(details: dict[str, Any], *, draft: bool = False) -> str:
     authors = []
     for author in details.get("authors", []):
         node = dict(author.get("metadata", {}))
+        given, family = (author.get(key, "").strip() for key in ("given", "family"))
+        original_name = node.get("name") or node.get("givenName") or node.get("familyName")
+        if (
+            not author.get("organization")
+            and not given
+            and bool(node.get("givenName")) != bool(node.get("familyName"))
+            and isinstance(original_name, str)
+            and clean(original_name) == family
+        ):
+            authors.append(node)  # The form shows the full name until the user supplies a split.
+            continue
         for key in ("name", "givenName", "familyName", "@type", "type"):
             node.pop(key, None)
         if author.get("organization"):
-            node.update({"@type": "Organization", "name": author.get("family", "").strip()})
+            node.update({"@type": "Organization", "name": family})
         else:
             node["@type"] = "Person"
-            node.update(
-                {
-                    key: author[field].strip()
-                    for field, key in (("given", "givenName"), ("family", "familyName"))
-                    if author.get(field, "").strip()
-                }
-            )
+            node.update({key: value for key, value in (("givenName", given), ("familyName", family)) if value})
         authors.append(node)
     data["author"] = authors + roles
     return json.dumps(data, ensure_ascii=False, indent=2)
@@ -179,7 +185,8 @@ def _form_details(record: dict[str, Any], document: dict[str, Any]) -> dict[str,
     authors = []
     for p, node in zip(record.get("author", ()), metadata, strict=True):
         given, family = (p.given, p.family) if p.organization else given_family(p)
-        family = family or p.name or ""
+        if not family:  # one string the rules can't split: the whole name is the family name
+            given, family = None, p.name or ""
         authors.append({"given": given or "", "family": family, "organization": p.organization, "metadata": node})
     fields["authors"] = authors
     fields["document"] = document
@@ -187,7 +194,7 @@ def _form_details(record: dict[str, Any], document: dict[str, Any]) -> dict[str,
 
 
 def _correct_names(
-    root: Path, names: list[dict[str, str]], splits: list[tuple[str, str, str]], people: list[Any]
+    root: Path, names: list[dict[str, str]], splits: list[tuple[str, str, str]], people: tuple[Person, ...]
 ) -> None:
     if len(names) != len(splits) or any(not n.get("family", "").strip() for n in names):
         msg = "Give each reviewed author a family name, or use structured citation metadata for organisations."
@@ -195,7 +202,7 @@ def _correct_names(
     data = load(root / "CITATION.cff", "CITATION.cff")
     corrections = iter(names)
     for author, person in zip(data["authors"], people, strict=True):
-        if person.family is None and any(person.name == name for name, _, _ in splits):
+        if person.family is None and not person.organization and author.get("family-names"):
             corrected = next(corrections)
             if given := corrected.get("given", "").strip():
                 author["given-names"] = given

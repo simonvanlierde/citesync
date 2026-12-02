@@ -630,11 +630,11 @@ KEYWORDS = '  - "alpha"\n  - "beta"\n  - "gamma"\n  - "delta"\n'
 
 @pytest.mark.parametrize(
     ("planted", "written"),
-    [(KEYWORDS.replace("  -", "    -"), KEYWORDS), (KEYWORDS + "...\n", KEYWORDS)],
-    ids=["second-sequence-indent", "document-end"],
+    [(KEYWORDS.replace("  -", "    -"), KEYWORDS)],
+    ids=["second-sequence-indent"],
 )
 def test_the_cff_layout_write_does_not_keep(planted: str, written: str, tmp_path: Path, run: "Run") -> None:
-    """The two limits docs/write.md names: if this fails, write keeps them now, so update the docs."""
+    """The limit docs/write.md names: if this fails, write keeps them now, so update the docs."""
     root = _synthetic(tmp_path / "repo", 'source = "codemeta.json"\nmanifests = []\n')
     cff = _edit(root / "CITATION.cff", KEYWORDS, planted)
     _edit(root / "codemeta.json", '"1.2.3"', '"1.2.4"')
@@ -1843,3 +1843,53 @@ def test_skipped_terms_read_as_one_note_each_or_one_line() -> None:
     skipped = {"roles": "no CodeMeta roles", "funding": "no grant ids"}
     assert skipped_text(skipped) == "roles: no CodeMeta roles; funding: no grant ids"
     assert skipped_notes(skipped) == ["leaving out roles: no CodeMeta roles", "leaving out funding: no grant ids"]
+
+
+@pytest.mark.parametrize("cut", ['[[project.authors]]\nname = "Alan Turing"\n', ""], ids=["renamed", "added"])
+def test_pyproject_authors_as_array_of_tables(cut: str, tmp_path: Path, run: "Run") -> None:
+    """``[[project.authors]]`` keeps its table layout when an author is renamed or added."""
+    root = _synthetic(tmp_path / "repo", 'write-manifests = ["author"]\n')
+    pyproject = root / "pyproject.toml"
+    text = pyproject.read_text(encoding="utf-8")
+    tables = '[[project.authors]]\nname = "Ada Lovelace"\n\n' + cut.replace("Turing", "Turin")
+    pyproject.write_text(
+        text.replace('authors = [{ name = "Ada Lovelace" }, { name = "Alan Turing" }]\n', "") + "\n" + tables,
+        encoding="utf-8",
+    )
+
+    code, _, err = run("write", "--root", str(root))
+    assert (code, err) == (0, "")
+    written = pyproject.read_text(encoding="utf-8")
+    assert '[[project.authors]]\nname = "Alan Turing"' in written
+    assert 'Turin"' not in written
+    assert run("check", "-q", "--root", str(root)) == (0, "", "")
+
+
+@pytest.mark.parametrize("ending", ["...\n", "... # end\n# footer\n", "...\n# footer"])
+def test_cff_end_marker_is_kept(ending: str, tmp_path: Path, run: "Run") -> None:
+    root = _synthetic(tmp_path / "repo", 'source = "codemeta.json"\n')
+    shutil.copy(PLANTED / "CITATION.cff", root / "CITATION.cff")
+    cff = root / "CITATION.cff"
+    cff.write_text(cff.read_text(encoding="utf-8") + ending, encoding="utf-8")
+
+    assert run("write", "-q", "--root", str(root))[0] == 0
+    assert cff.read_text(encoding="utf-8") == _expected("CITATION.cff").decode() + ending
+
+
+def test_writing_a_partial_name_keeps_the_codemeta_display_name_and_affiliation(tmp_path: Path, run: "Run") -> None:
+    config = 'source = "codemeta.json"\nfiles = []\nmanifests = []\ndataset-codemeta = "dataset.codemeta.json"\n'
+    (tmp_path / "citesync.toml").write_text(config, encoding="utf-8")
+    work = {"@context": "https://w3id.org/codemeta/3.0", "name": "Demo"}
+    orcid = "https://orcid.org/0000-0002-1825-0097"
+    author = {"@type": "Person", "name": "Hua Luogeng", "givenName": "Luogeng", "@id": orcid}
+    (tmp_path / "codemeta.json").write_text(
+        json.dumps(work | {"@type": "SoftwareSourceCode", "author": [author]}), encoding="utf-8"
+    )
+    target = tmp_path / "dataset.codemeta.json"
+    affiliation = {"@type": "Organization", "name": "Example Lab"}
+    old = {"@type": "Person", "givenName": "Hua", "familyName": "Luogeng", "@id": orcid, "affiliation": affiliation}
+    target.write_text(json.dumps(work | {"@type": "Dataset", "author": [old]}), encoding="utf-8")
+
+    assert run("write", "--root", str(tmp_path))[0] == 0
+    assert json.loads(target.read_text(encoding="utf-8"))["author"] == [author | {"affiliation": affiliation}]
+    assert run("check", "-q", "--root", str(tmp_path)) == (0, "", "")

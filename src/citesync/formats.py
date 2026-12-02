@@ -125,13 +125,22 @@ class Person:
 
 
 def given_family(p: Person) -> tuple[str | None, str]:
-    """``p``'s given and family names; without a family name, ``name`` split by :func:`codecs.split_name`.
+    """``p``'s given and family names, for a file that keeps them apart.
 
-    The family name is empty only for a person with neither. The caller decides whether a person may be
-    split: an organization's name has no parts.
+    With neither, ``name`` is split by :func:`codecs.split_name`.
+
+    A person with only a given name keeps it. When ``name`` ends with it, family name first ("Hua Luogeng"
+    with given name "Luogeng"), the words before are the family name; otherwise the family name is empty.
+    The record itself leaves that family name out, as the shared name rules say; a file that needs one gets
+    this guess, which `init` lists for review. The caller decides whether a person may be split: an
+    organization's name has no parts.
     """
     if p.family is not None:
         return p.given, p.family
+    if p.given is not None:
+        words, part = (unicodedata.normalize("NFC", s).split() for s in (p.name or "", p.given))
+        lead = len(words) - len(part)
+        return p.given, " ".join(words[:lead]) if lead > 0 and words[lead:] == part else ""
     given, family = codecs.split_name(p.name)
     return given or None, family
 
@@ -142,6 +151,8 @@ def same_name(p: Person, q: Person) -> bool:
     Two split names in the opposite order still differ: there the parts say which is the family name.
     Parts decide for a CodeMeta name written family first ("Hua Luogeng") beside its parts.
     """
+    if p.given and q.given and codecs.name_key(p.given) != codecs.name_key(q.given):
+        return False  # the same whole name split in two places ("Hua Luogeng") is two readings, not one
     a, b = codecs.name_key(p.name or ""), codecs.name_key(q.name or "")
     if a == b:
         return True

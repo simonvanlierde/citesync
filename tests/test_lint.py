@@ -1056,3 +1056,11 @@ def test_an_unreadable_files_from_list_cannot_run(tmp_path: Path, run: "Run") ->
     code, _, err = run("lint", "--files-from", str(tmp_path / "nope"))
     assert code == 3
     assert "cannot read the list of paths" in err
+
+
+def test_a_folder_named_like_a_metadata_file_is_walked_not_read(tmp_path: Path) -> None:
+    from citesync.lint import _under  # noqa: PLC0415
+
+    (tmp_path / "codemeta.json").mkdir()
+    (tmp_path / "codemeta.json" / "CITATION.cff").write_text("cff-version: 1.2.0\n", encoding="utf-8")
+    assert [path for path, _ in _under(str(tmp_path))] == [(tmp_path / "codemeta.json" / "CITATION.cff").as_posix()]
