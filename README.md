@@ -66,10 +66,6 @@ With pre-commit, replace `prek` with `pre-commit`. Both hooks need Python 3.13 o
 If a configured dataset or export uses a name the hook's filter does not recognise,
 set `always_run: true` on that hook.
 
-## Social card
-
-See [how to regenerate the social card](playground/README.md#social-card).
-
 ## Development
 
 You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems), Node.js 26 and [pnpm](https://pnpm.io/).
