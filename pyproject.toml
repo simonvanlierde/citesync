@@ -149,7 +149,8 @@ source_paths = ["src/citesync"]
 only_mutate = ["src/citesync/check.py", "src/citesync/codecs.py", "src/citesync/write.py", "src/citesync/jsonsplice.py", "src/citesync/formats.py"]
 pytest_add_cli_args_test_selection = ["tests"]
 also_copy = [
-    "api/src",
+    "api/src", # create api/ before copying the guide into it
+    "api/README.md",
     "docs",
     "playground",
     "README.md",
