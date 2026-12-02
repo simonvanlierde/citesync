@@ -2,6 +2,26 @@ name: playground
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    # Inputs of the playground and docs build and of the browser tests. A link to a missing
+    # file anywhere is caught by tests/test_site_docs.py in python.yml, which runs on every PR.
+    paths:
+      - "**.md"
+      - "playground/**"
+      - "src/**"
+      - "docs/**"
+      - "docs-overrides/**"
+      - "tests/contracts/**"
+      - "tests/test_matrix_consumer.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "biome.json"
+      - "playwright.config.mjs"
+      - "zensical.toml"
+      - ".github/workflows/pages.yml"
   push:
     branches: [main]
   workflow_dispatch:
@@ -19,6 +39,7 @@ env:
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f

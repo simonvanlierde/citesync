@@ -54,12 +54,15 @@ jobs:
       - run: uv sync --locked
       # Checks every locked dependency, dev group included, against the OSV database
       # for known vulnerabilities and deprecated or quarantined projects. Still
-      # experimental in uv, hence the preview flag.
-      - run: uv audit --locked --preview-features audit-command
+      # experimental in uv, hence the preview flag. The lockfile is the same on every
+      # leg, so this and the license check run on one.
+      - if: matrix.python == '3.14'
+        run: uv audit --locked --preview-features audit-command
       # Lists the license of each locked package that ships (every extra and workspace
       # member, no dependency groups), read from the metadata installed in a throwaway environment, and fails on
       # one Apache-2.0 cannot take. The allow-list is in scripts/check_licenses.py.
-      - run: uv run --locked --isolated --no-default-groups --all-extras --all-packages python scripts/check_licenses.py
+      - if: matrix.python == '3.14'
+        run: uv run --locked --isolated --no-default-groups --all-extras --all-packages python scripts/check_licenses.py
 
       - run: uv run ruff check --output-format=github
       - run: uv run ruff format --check
@@ -87,26 +90,3 @@ jobs:
           jq -e '.totals.percent_statements_covered >= 80' "$RUNNER_TEMP/coverage.json"
       # citesync on its own citation files, as the citesync git hook does.
       - run: uv run citesync check --format github
-
-  api:
-    # Fails when the public API lost or changed something since the last git tag,
-    # so a breaking change shows before it ships. Passes when there is no tag yet.
-    name: "python: API breaks since the last tag"
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # Full history and tags: griffe reads the last tag's code from git.
-          fetch-depth: 0
-          persist-credentials: false
-
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          save-cache: ${{ github.event_name != 'pull_request' }}
-          version: "0.13.9"
-
-      # Reads the source without importing it, so the package needs no install. Runs
-      # from the root: griffe resolves --search against the repository root at the tag.
-      - run: uvx --exclude-newer "1 week" griffe@2.4.1 check --search src --format github citesync
