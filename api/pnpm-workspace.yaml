@@ -3,3 +3,7 @@
 allowBuilds:
   esbuild: false
   workerd: false
+
+# Remove once this Miniflare pin no longer needs the GHSA-37g9-w4hg-h9qr fix.
+overrides:
+  "miniflare@5.20261117.0-beta>ws": 8.23.0
