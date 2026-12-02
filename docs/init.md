@@ -29,7 +29,8 @@ Use `manifests` to include such a file. Derived datasets never supply fallback v
 Check the name splits that init prints. It can read `Family, Given` and uses
 name particles when splitting names without commas. A string such as
 `Tu Youyou` does not indicate which name comes first. Give authors explicit
-name parts in the source or correct the new CITATION.cff.
+name parts in the source or correct the new CITATION.cff. Citation exports such as
+APA and BibTeX split such names the same way.
 
 Init reports values that CITATION.cff cannot store. For example, it omits
 licences joined with `AND`. It also omits a list of alternative licences if
