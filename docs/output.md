@@ -40,7 +40,7 @@ citesync does not append another JSON object. It reports the failure on stderr i
 except that a closed pipe exits quietly.
 
 `citesync write --json` adds `written_files`, a list of repo-relative paths, and `fixed`, the number
-of findings it fixed. These fields are present with `--quiet` and when some findings remain.
+of findings it fixed. For an in-repo symlink, `written_files` names its target, as the patch does. These fields are present with `--quiet` and when some findings remain.
 If nothing changed, the values are `[]` and `0`.
 
 ### config, init, explain and rules
@@ -65,7 +65,8 @@ the enclosing table or object when possible.
 term, it is the key path, such as `author.nick`. It can be null for whole-file
 findings. `-q` and `-v` do not filter JSON findings.
 
-The installed package includes the [JSON Schema](../src/citesync/output.schema.json).
+The installed package includes the [JSON Schema](https://github.com/simonvanlierde/citesync/blob/main/src/citesync/output.schema.json)
+as `citesync/output.schema.json`; read it with `importlib.resources.files("citesync") / "output.schema.json"`.
 Accept unknown rule IDs and optional fields. Removing or retyping a field
 increments `schema_version`.
 
@@ -88,7 +89,8 @@ duplicates and sorts the entries in each directory it walks.
 `--format sarif` writes a SARIF 2.1.0 log for code scanning. It omits findings
 without a file. Use `-v` to include info findings as SARIF notes, or `-q` for
 errors only. Artifact locations use URI escaping. Inside the git repository they are
-relative to its root. For files outside it, `lint` uses absolute `file:` URIs.
+relative to its root, and outside any repository they are relative to the working directory.
+For other files, `lint` uses absolute `file:` URIs.
 
 ```sh
 citesync check --format sarif > citesync.sarif

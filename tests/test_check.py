@@ -928,7 +928,7 @@ EPILOG = """\
 exit codes:
   0  no error finding (warnings and info don't fail)
   1  an error finding; with write --diff, a change to make or a file it can't read
-  2  usage error: an unknown command, option or rule
+  2  usage error: an unknown command, option, option value or rule
   3  citesync couldn't run: a bad config, a missing source file
   130  interrupted with Ctrl-C
   141  the reader closed the output early, as head -1 does
@@ -1010,7 +1010,11 @@ def test_help(args: list[str], head: str, capsys: pytest.CaptureFixture[str], mo
     monkeypatch.setenv("COLUMNS", "100")
     with pytest.raises(SystemExit) as exc:
         main(args)
-    assert (exc.value.code, capsys.readouterr().out) == (0, head + EPILOG)
+    epilog = EPILOG
+    if args[0] == "check":  # check's help keeps to check: no write --diff exit, no explain example
+        epilog = epilog.replace("; with write --diff, a change to make or a file it can't read", "")
+        epilog = epilog.replace("examples:", "example:").replace("  citesync explain version-mismatch --json\n", "")
+    assert (exc.value.code, capsys.readouterr().out) == (0, head + epilog)
 
 
 def test_no_command_prints_the_help_and_exits_2(capsys: pytest.CaptureFixture[str]) -> None:

@@ -1,6 +1,7 @@
 """Contracts for JSON, code-scanning paths and terminal colour."""
 
 import json
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -59,6 +60,24 @@ def test_lint_uses_distinct_path_escaping_for_code_scanning(
     code, out, _ = run("lint", "--format", "github", name)
     assert code == 1
     assert out.startswith("::error file=metadata #1/naïve%2523.json,")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
+def test_sarif_follows_a_symlinked_directory_before_dotdot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run: "Run"
+) -> None:
+    """``link/../bad.json`` is ``actual/bad.json`` when ``link`` points at ``actual/sub``, as the OS opens it."""
+    root = tmp_path / "repo"
+    (root / "actual" / "sub").mkdir(parents=True)
+    (root / ".git").mkdir()
+    (root / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (root / "actual" / "bad.json").write_text("{", encoding="utf-8")
+    (root / "link").symlink_to(root / "actual" / "sub")
+    monkeypatch.chdir(root)
+    code, out, _ = run("lint", "--format", "sarif", "link/../bad.json")
+    result = json.loads(out)["runs"][0]["results"][0]
+    assert code == 1
+    assert result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] == "actual/bad.json"
 
 
 @pytest.mark.parametrize(

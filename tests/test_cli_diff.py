@@ -62,7 +62,9 @@ def test_preview_is_an_applicable_patch(tmp_path: Path, run: "Run", original: st
 
 
 @pytest.mark.skipif(os.name != "posix", reason="needs a tab in a file name")
-@pytest.mark.parametrize("name", ["notes\tpart.bib", 'préprint\t"part".bib'])
+@pytest.mark.parametrize(
+    "name", ["notes\tpart.bib", 'préprint\t"part".bib', "back\\slash.bib", "préprint.bib", "notes part.bib"]
+)
 def test_preview_quotes_a_tab_in_a_file_name(tmp_path: Path, run: "Run", name: str) -> None:
     root = tmp_path / "repo"
     root.mkdir()
@@ -86,6 +88,14 @@ def test_preview_patches_an_in_repo_symlink_target(tmp_path: Path, run: "Run", t
     (root / "codemeta.json").symlink_to(target)
     if target_state in {"existing", "also-selected"}:
         (root / target).write_bytes(CODEMETA.encode())
+    _, patch, err = run("write", "--diff", "--root", str(root))
+    patched = [line.removeprefix("+++ b/") for line in patch.splitlines() if line.startswith("+++ b/")]
+    assert patched == [target.as_posix()]
+    assert "in 1 file" in err
+    reported = root.with_name("reported")
+    shutil.copytree(root, reported, symlinks=True)
+    _, out, err = run("write", "--json", "--root", str(reported))
+    assert json.loads(out)["written_files"] == patched, err
     _verify_preview(root, run)
     assert (root / "codemeta.json").is_symlink()
 

@@ -346,17 +346,13 @@ def merged(root: Path, config: Config, mapping: Mapping) -> tuple[Doc, list[str]
     if config.source != "CITATION.cff" and not (root / config.source).is_file():
         msg = f"{config.source}: the source file is missing from {root}"
         raise CheckError(msg)
-    citations = (
-        tuple(CITATION_FILES)
-        if config.files is None
-        else sorted(config.files, key=lambda path: metadata_order(format_of(path), path))
-    )
+    citations = tuple(CITATION_FILES) if config.files is None else sorted(config.files, key=metadata_order)
     manifests = (
         MANIFESTS
         if config.manifests is None
         else sorted(
             (path for path in config.manifests if PurePosixPath(path).name not in DATASET_FILES),
-            key=lambda path: metadata_order(format_of(path), path),
+            key=metadata_order,
         )
     )
     first = next((p for p in (config.source, *citations, *manifests) if (root / p).is_file()), None)

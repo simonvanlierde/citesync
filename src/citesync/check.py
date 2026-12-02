@@ -150,9 +150,9 @@ def missing(root: Path, config: Config) -> list[str]:
     return files
 
 
-def metadata_order(fmt: str, path: str) -> tuple[int, str]:
-    """Compare or merge in format order, then by path within a format."""
-    return (*FORMATS, *IMPORTED, *DATASETS).index(fmt), path
+def metadata_order(path: str, fmt: str | None = None) -> tuple[int, str]:
+    """Compare or merge in format order (``fmt``, else the one ``path`` names), then by path within a format."""
+    return (*FORMATS, *IMPORTED, *DATASETS).index(fmt or format_of(path)), path
 
 
 def read_docs(
@@ -194,7 +194,7 @@ def read_docs(
             Finding(d.path, None, "manifest-skipped", _NOT_RELEASED[d.format]) for d in docs if d not in kept
         ]
         docs = kept
-    return docs[:1] + sorted(docs[1:], key=lambda d: metadata_order(d.format, d.path)), unreadable
+    return docs[:1] + sorted(docs[1:], key=lambda d: metadata_order(d.path, d.format)), unreadable
 
 
 _NOT_RELEASED = {

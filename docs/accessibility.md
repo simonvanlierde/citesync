@@ -34,6 +34,8 @@ Use `--color never` on `check`, `lint` or `write` for plain text. An explicit `-
 
 These settings affect text findings only. JSON, JSON Lines, GitHub annotations and SARIF do not use colour.
 
+Console output is UTF-8 with LF line endings on every platform, including Windows.
+
 ## Checks and limitations
 
 Automated tests cover Chromium, Firefox and WebKit, keyboard interactions, narrow

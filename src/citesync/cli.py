@@ -13,6 +13,7 @@ import argparse
 import io
 import json
 import os
+import re
 import sys
 from dataclasses import replace
 from functools import partial
@@ -220,22 +221,30 @@ def _openalex_work(value: str) -> str:
 _DESCRIPTION = """Check that CITATION.cff, codemeta.json, .zenodo.json and the package manifests
 (pyproject.toml, Cargo.toml, package.json, typst.toml, _extension.yml) agree, and rewrite them
 to match one source file."""
-_EPILOG = f"""exit codes:
+_EXIT_CODES = """exit codes:
   0  no error finding (warnings and info don't fail)
-  1  an error finding; with write --diff, a change to make or a file it can't read
-  2  usage error: an unknown command, option or rule
+  1  an error finding{diff}
+  2  usage error: an unknown command, option, option value or rule
   3  citesync couldn't run: a bad config, a missing source file
   130  interrupted with Ctrl-C
-  141  the reader closed the output early, as head -1 does
+  141  the reader closed the output early, as head -1 does"""
+_CONFIG = f"""config: the first of citesync.toml, .citesync.toml, [tool.citesync] in pyproject.toml,
+[workspace.metadata.citesync] or [package.metadata.citesync] in Cargo.toml, or "citesync" in package.json
+
+docs: {DOCS_URL.rstrip("/").rsplit("/", 1)[0] + "/"}"""
+_EPILOG = f"""{_EXIT_CODES.format(diff="; with write --diff, a change to make or a file it can't read")}
 
 examples:
   citesync check --json        one JSON report: findings, summary, errors
   citesync explain version-mismatch --json
 
-config: the first of citesync.toml, .citesync.toml, [tool.citesync] in pyproject.toml,
-[workspace.metadata.citesync] or [package.metadata.citesync] in Cargo.toml, or "citesync" in package.json
+{_CONFIG}"""
+_CHECK_EPILOG = f"""{_EXIT_CODES.format(diff="")}
 
-docs: {DOCS_URL.rstrip("/").rsplit("/", 1)[0] + "/"}"""
+example:
+  citesync check --json        one JSON report: findings, summary, errors
+
+{_CONFIG}"""
 
 
 _LINT_EPILOG = f"""exit codes:
@@ -314,7 +323,7 @@ def _parser() -> _Parser:
         help="output format (default: text); jsonl prints one line per file as it goes",
     )
     check = "report disagreements with the source and missing configured required-fields"
-    command("check", parents=[report], help=check, description=f"{check.capitalize()}.", epilog=_EPILOG)
+    command("check", parents=[report], help=check, description=f"{check.capitalize()}.", epilog=_CHECK_EPILOG)
     lint_ = command(
         "lint",
         parents=[lint_format, colour],
@@ -428,6 +437,9 @@ def entry() -> NoReturn:
 
     A shell loop stops on Ctrl-C only when the command was killed by the signal; exit 130 alone doesn't stop it.
     """
+    # The shell closed the stream (`2>&-`): Python gives None, so write it nowhere instead of crashing.
+    sys.stdout = sys.stdout or Path(os.devnull).open("w", encoding="utf-8")  # noqa: SIM115
+    sys.stderr = sys.stderr or Path(os.devnull).open("w", encoding="utf-8")  # noqa: SIM115
     try:
         try:
             code = main()
@@ -528,7 +540,7 @@ def _run(args: argparse.Namespace) -> int:
         files,
         args,
         None if fixed is None else len(fixed),
-        written_files=list(written) if args.command == "write" else None,
+        written_files=list(dict.fromkeys(_target(args.root, p) for p in written)) if args.command == "write" else None,
     )
     return 1 if failed else 0
 
@@ -559,6 +571,7 @@ def _lint(args: argparse.Namespace) -> int:
 
     cwd = Path.cwd() if args.format in {"github", "sarif"} else None
     top = (git_top(cwd) or cwd) if cwd is not None else None
+    args.root = top  # each artifact is located against it as it is found, so the scanning prefix is empty
     failed, files, findings = False, 0, []
     for path, found in lint(_lint_names(args), explicit=args.paths, raw_paths=top is not None):
         failed = failed or any(f.severity == "error" for f in found)
@@ -624,9 +637,14 @@ def _written(
 
     if not args.quiet:  # stdout stays one document in the json and github formats
         shown = {(f.file, f.term) for f in findings}
+        reported = set()
         for path in written:  # a field left out of a created file has no finding to carry its reason
+            target = _target(args.root, path)
+            if target in reported:
+                continue
+            reported.add(target)
             left = [f"{t}: {why}" for (p, t), why in sorted(skipped.items()) if p == path and (p, t) not in shown]
-            wrote = f"wrote {path}" + (f", leaving out {'; '.join(left)}" if left else "")
+            wrote = f"wrote {target}" + (f", leaving out {'; '.join(left)}" if left else "")
             _print(_printable(wrote), file=None if args.format == "text" else sys.stderr)
         explained = shown | {(p, t) for p, t in skipped if p in written}
         _report_unfilled(config, skipped, explained)
@@ -701,7 +719,8 @@ def _write_diff(root: Path, config: Config, *, quiet: bool) -> int:
     texts, skipped, unreadable, fixed = write(root, config, dry_run=True)
     _print(_diff(root, texts), end="")
     if texts and not quiet:
-        _print(f"would fix {_count(len(fixed), 'finding')} in {_count(len(texts), 'file')}", file=sys.stderr)
+        files = len({_target(root, path) for path in texts})
+        _print(f"would fix {_count(len(fixed), 'finding')} in {_count(files, 'file')}", file=sys.stderr)
     if not quiet:
         _report_unfilled(config, skipped, set())
     for f in unreadable:  # the diff can't show a file write never touches, so say so
@@ -836,8 +855,6 @@ def _report(
 
 def _scanning_prefix(args: argparse.Namespace) -> str:
     """Code scanning uses paths relative to the git root, not to the check root."""
-    if args.command == "lint":
-        return ""  # lint resolves each artifact against the git root as it is found
     root = args.root.resolve()
     top = git_top(root)
     return f"{root.relative_to(top).as_posix()}/" if top and top != root else ""
@@ -897,6 +914,16 @@ def _sarif(findings: list[Finding], prefix: str) -> dict[str, Any]:
     }
 
 
+def _target(root: Path, path: str) -> str:
+    """The repo-relative file an edit to ``path`` lands in: a symlinked manifest's target, as the diff names it."""
+    root = root.resolve()
+    file = (root / path).resolve()
+    if not file.is_relative_to(root):
+        msg = f"{path}: resolves outside the repo root, so write won't write it"
+        raise CheckError(msg)
+    return file.relative_to(root).as_posix()
+
+
 def _diff(root: Path, texts: dict[str, str]) -> str:
     """The unified diff from each file to its new text, with git's ``a/`` and ``b/`` prefixes.
 
@@ -904,17 +931,12 @@ def _diff(root: Path, texts: dict[str, str]) -> str:
     """
     import difflib  # noqa: PLC0415
 
-    root = root.resolve()
-    targets: dict[Path, str] = {}
+    targets: dict[str, str] = {}
     for rel, new in texts.items():
-        file = (root / rel).resolve()
-        if not file.is_relative_to(root):
-            msg = f"{rel}: resolves outside the repo root, so write won't write it"
-            raise CheckError(msg)
-        targets.setdefault(file, new)
+        targets.setdefault(_target(root, rel), new)
     chunks = []
-    for file, new in targets.items():
-        path = file.relative_to(root).as_posix()
+    for path, new in targets.items():
+        file = root.resolve() / path
         exists = file.exists()
         # A patch line ends at LF, not at an embedded Unicode separator or a bare CR.
         old_lines = io.StringIO(file.read_bytes().decode("utf-8"), newline="\n").readlines() if exists else []
@@ -984,9 +1006,15 @@ def _rules(args: argparse.Namespace) -> int:
     return 0
 
 
+# C0, C1, line separators, bidi overrides and lone surrogates (undecodable filename bytes): a file's ESC could
+# retitle the terminal, and a bidi override could make a path read differently. Joiners and spaces stay, so names
+# with ZWNJ, emoji ZWJ sequences or NBSP print as written.
+_UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069\ud800-\udfff]")
+
+
 def _printable(text: str, keep: str = "") -> str:
-    """Escape non-printing characters in a diagnostic, except those the format escapes itself."""
-    return "".join(char if char.isprintable() or char in keep else _escape_char(char) for char in text)
+    """Escape terminal-unsafe characters in a diagnostic, except those the format escapes itself."""
+    return _UNSAFE.sub(lambda m: m[0] if m[0] in keep else _escape_char(m[0]), text)
 
 
 def _escape_char(char: str) -> str:

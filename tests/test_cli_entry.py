@@ -13,7 +13,7 @@ from pathlib import Path
 import jsonschema
 import pytest
 
-from citesync.cli import _utf8_streams
+from citesync.cli import _printable, _utf8_streams
 from tests.conftest import OUTPUT_SCHEMA
 
 COMMAND = [sys.executable, "-m", "citesync"]
@@ -49,6 +49,56 @@ def test_closed_stdout_is_quiet(tmp_path: Path, args: list[str]) -> None:
             [*COMMAND, *args], cwd=tmp_path, stdout=stream, stderr=subprocess.PIPE, check=False, timeout=5
         )
     assert (result.returncode, result.stderr) == (141, b"")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell redirections")
+@pytest.mark.parametrize(("closed", "args"), [("1", ["rules"]), ("2", ["rules", "--json"]), ("2", ["check", "--x"])])
+def test_a_stream_closed_by_the_shell_is_skipped(tmp_path: Path, closed: str, args: list[str]) -> None:
+    """``2>&-`` leaves Python a None stream: the command still exits as it would with the stream open."""
+    open_ = subprocess.run([*COMMAND, *args], cwd=tmp_path, capture_output=True, check=False, timeout=5)  # noqa: S603
+    result = subprocess.run(  # noqa: S603 - fixed shell line, arguments passed as "$@"
+        ["/bin/sh", "-c", f'"$@" {closed}>&-', "sh", *COMMAND, *args],
+        cwd=tmp_path,
+        capture_output=True,
+        check=False,
+        timeout=5,
+    )
+    assert result.returncode == open_.returncode
+    assert (result.stdout if closed == "1" else result.stderr) == b""
+    if closed == "2":
+        assert result.stdout == open_.stdout
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX pipe and exit statuses")
+def test_closed_stderr_on_a_usage_error_is_quiet(tmp_path: Path) -> None:
+    reader, writer = os.pipe()
+    os.close(reader)
+    with os.fdopen(writer, "wb") as stream:
+        result = subprocess.run(  # noqa: S603 - fixed CLI
+            [*COMMAND, "check", "--unknown"],
+            cwd=tmp_path,
+            stdout=subprocess.PIPE,
+            stderr=stream,
+            check=False,
+            timeout=5,
+        )
+    assert (result.returncode, result.stdout) == (141, b"")
+
+
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("zahra\u200cmohammadi", "zahra\u200cmohammadi"),  # ZWNJ in a Persian name
+        ("\U0001f469\u200d\U0001f52c", "\U0001f469\u200d\U0001f52c"),  # emoji ZWJ sequence
+        ("van\xa0Dijk", "van\xa0Dijk"),
+        ("a\x1b[31mb", "a\\x1b[31mb"),
+        ("a\u2028b", "a\\u2028b"),
+        ("evil\u202egnp.json", "evil\\u202egnp.json"),
+        ("bad\udcffbyte", "bad\\udcffbyte"),
+    ],
+)
+def test_only_terminal_unsafe_characters_are_escaped(text: str, shown: str) -> None:
+    assert _printable(text) == shown
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the console exits 130 rather than dying by SIGINT on Windows")
@@ -174,11 +224,21 @@ def test_leaf_help_has_its_own_example(tmp_path: Path, command: str, example: st
     assert f"  citesync {command} {example}".encode() in result.stdout
 
 
-def test_diff_usage_names_json_and_points_to_write_help() -> None:
+@pytest.mark.parametrize("command", ["write", "init"])
+def test_diff_usage_names_json_and_points_to_the_command_help(command: str) -> None:
     result = subprocess.run(  # noqa: S603 - fixed CLI
-        [*COMMAND, "write", "--diff", "--json"], capture_output=True, check=False, timeout=5
+        [*COMMAND, command, "--diff", "--json"], capture_output=True, check=False, timeout=5
     )
     report = json.loads(result.stdout)
     assert (result.returncode, result.stderr) == (2, b"")
     assert "--json" in report["errors"][0]["message"]
-    assert report["errors"][0]["help"] == "see `citesync write --help`"
+    assert report["errors"][0]["help"] == f"see `citesync {command} --help`"
+
+
+@pytest.mark.parametrize("fmt", ["github", "sarif"])
+def test_diff_with_a_non_text_format_is_a_usage_error(fmt: str) -> None:
+    result = subprocess.run(  # noqa: S603 - fixed CLI
+        [*COMMAND, "write", "--diff", "--format", fmt], capture_output=True, check=False, timeout=5
+    )
+    assert (result.returncode, result.stdout) == (2, b"")
+    assert b"cannot be combined with --json or a non-text --format" in result.stderr

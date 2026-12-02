@@ -42,7 +42,11 @@ def lint(
 def _key(path: str, cwd: str) -> str:
     """Match absolute and relative spellings without collapsing ``..`` across a symlink."""
     absolute = os.path.join(cwd, path)  # noqa: PTH118 - no per-file Path object for ordinary names
-    return absolute if ".." in absolute and ".." in Path(absolute).parts else os.path.normpath(absolute)
+    if ".." not in absolute or ".." not in Path(absolute).parts:
+        return os.path.normpath(absolute)
+    # Resolve the directory, so `..` follows symlinks as the OS does, but keep a final symlink unresolved.
+    head, name = os.path.split(absolute)
+    return os.path.realpath(absolute) if name == ".." else os.path.join(os.path.realpath(head), name)  # noqa: PTH118
 
 
 def _files(arg: str) -> Iterator[tuple[str, str | None]]:

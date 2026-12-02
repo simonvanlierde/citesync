@@ -192,7 +192,7 @@
         "severity": { "enum": ["error", "warning", "info"] },
         "file": {
           "type": ["string", "null"],
-          "description": "Relative to the repo root; null for a not-checked field no file holds."
+          "description": "Relative to the repo root (for lint, as given on the command line); null for a not-checked field no file holds."
         },
         "term": {
           "type": ["string", "null"],

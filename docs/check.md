@@ -49,7 +49,7 @@ Text findings use colour on a terminal unless an override applies. See [terminal
 | 0 | No error findings. Warnings and info do not fail a run. |
 | 1 | At least one error finding, including an unreadable file. |
 | 2 | Usage error, including an invalid command, option name or option value. |
-| 3 | Could not run, for example because of a bad config, missing source file, failed write or internal error. |
+| 3 | Could not run, for example because of a bad config, missing source file, failed write, conflicting edits to one file (`write`) or internal error. |
 | 130 | Interrupted with Ctrl-C. Files already moved into place by `write` stay written. |
 | 141 | The reader closed the output early, for example with `head`. There is no broken-pipe diagnostic. |
 

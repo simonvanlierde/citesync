@@ -649,6 +649,29 @@ def test_symlink_precedence(
 
 
 @pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
+@pytest.mark.parametrize(
+    ("cwd", "args"),
+    [
+        ("corpus", ["..", "codemeta.json"]),
+        ("corpus", ["../corpus", "./codemeta.json"]),
+        (".", ["corpus", "corpus/../corpus/codemeta.json"]),
+        (".", ["corpus/..", "corpus/codemeta.json"]),
+    ],
+)
+def test_a_named_symlink_wins_whatever_the_spelling(
+    tmp_path: Path, run: "Run", monkeypatch: pytest.MonkeyPatch, cwd: str, args: list[str]
+) -> None:
+    (tmp_path / "corpus").mkdir()
+    (tmp_path / "valid.json").write_text(_codemeta(), encoding="utf-8")
+    (tmp_path / "corpus" / "codemeta.json").symlink_to(tmp_path / "valid.json")
+    monkeypatch.chdir(tmp_path / cwd)
+    code, out, err = run("lint", "--format", "jsonl", *args)
+    rows = [json.loads(line) for line in out.splitlines()]
+    assert (code, err) == (0, "")
+    assert [row["findings"] for row in rows if "codemeta" in row["file"]] == [[]]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="needs symlinks")
 @pytest.mark.parametrize("absolute", ["corpus", "corpus/codemeta.json"])
 @pytest.mark.parametrize("directory_first", [False, True])
 def test_positional_symlink_precedence_mixes_absolute_and_relative_paths(

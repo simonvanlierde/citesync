@@ -11,7 +11,7 @@ is unreadable. Review the diff, then run `citesync write` to apply the changes
 it can make. If you used `--source` to check a different file, use the same
 option for preview and write.
 
-The patch names the target of an in-repo symlink and leaves the link alone.
+The patch, the `wrote` lines and `written_files` name the target of an in-repo symlink and leave the link alone.
 Preview and write exit 3 if two paths need different edits to the same target or an edit
 would change the source through a different path. No files change in either case.
 

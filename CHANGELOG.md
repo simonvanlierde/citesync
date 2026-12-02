@@ -24,11 +24,11 @@ To upgrade:
 
 ### Fixed
 
-- A closed output pipe exits quietly with 141, including for help, version and usage errors. Other output write failures exit 3 without a traceback. Ctrl-C during output does not retry the failed write ([exit codes](docs/check.md#findings-and-exit-codes)).
-- `write --diff` produces an applicable patch for files without a final newline, files with Unicode line separators and in-repo symlink targets. Preview and write both reject conflicting edits and indirect edits to the source ([write](docs/write.md)).
+- A closed output pipe exits quietly with 141, including for help, version and usage errors. Other output write failures exit 3 without a traceback. Output to a stream the shell closed (`>&-`, `2>&-`) is dropped without changing the exit code. Ctrl-C during output does not retry the failed write ([exit codes](docs/check.md#findings-and-exit-codes)).
+- `write --diff` produces an applicable patch for files without a final newline, files with Unicode line separators and in-repo symlink targets. Preview and write both exit 3 on conflicting edits and indirect edits to the source. Write reports and `written_files` name a symlink's target, as the patch does ([write](docs/write.md)).
 - `init` and CFF export respect which metadata files the project selects ([init](docs/init.md)).
 - `config` prints valid TOML for paths and values containing Unicode. SARIF output points to filenames containing spaces or reserved URI characters ([output formats](docs/output.md)).
-- An explicitly named lint path takes precedence over a symlink skipped during directory discovery. Diagnostic text escapes non-printing characters in filenames, and interrupting a citation capture removes its staging files.
+- An explicitly named lint path takes precedence over a symlink skipped during directory discovery. Diagnostic text escapes terminal control, line-separator and bidi-override characters in filenames while keeping joiners and non-breaking spaces, and interrupting a citation capture removes its staging files.
 
 ## [0.9.0] - 2026-12-02
 
