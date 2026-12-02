@@ -17,12 +17,12 @@ citesync.check.x_version_behind_tag__mutmut_5  with no version, Version(None) is
 citesync.formats.x__adapt_cargo__mutmut_23  a Cargo workspace is only passed on when it holds a workspace key, so the default is never used
 citesync.formats.x__adapt_cargo__mutmut_25  a Cargo workspace is only passed on when it holds a workspace key, so the default is never used
 citesync.formats.x__maven_licence_url__mutmut_14  re.IGNORECASE makes the upper-case scheme names match the same text
-citesync.formats.x__read_doc__mutmut_89  fmt only changes locate for cargo and the zenodo SWHID row, and the export-only term is publisher
-citesync.formats.x__read_doc__mutmut_90  term only changes locate for codeRepository and the zenodo SWHID row, and the export-only term is publisher
-citesync.formats.x__read_doc__mutmut_152  every imported format that reaches here sets _import_notes, so the default is never used
-citesync.formats.x__read_doc__mutmut_154  every imported format that reaches here sets _import_notes, so the default is never used
-citesync.formats.x__read_doc__mutmut_162  maven.parse never sets _import_notes, so excluding maven changes nothing
-citesync.formats.x__read_doc__mutmut_163  maven.parse never sets _import_notes, so excluding maven changes nothing
+citesync.formats.x__read_doc__mutmut_84  fmt only changes locate for cargo and the zenodo SWHID row, and the export-only term is publisher
+citesync.formats.x__read_doc__mutmut_85  term only changes locate for codeRepository and the zenodo SWHID row, and the export-only term is publisher
+citesync.formats.x__read_doc__mutmut_147  every imported format that reaches here sets _import_notes, so the default is never used
+citesync.formats.x__read_doc__mutmut_149  every imported format that reaches here sets _import_notes, so the default is never used
+citesync.formats.x__read_doc__mutmut_157  maven.parse never sets _import_notes, so excluding maven changes nothing
+citesync.formats.x__read_doc__mutmut_158  maven.parse never sets _import_notes, so excluding maven changes nothing
 citesync.formats.x__read_term__mutmut_14  the alternative index only reaches person, which has no one to read when nothing was found
 citesync.formats.x__read_term__mutmut_148  re.IGNORECASE makes the upper-case operator names match the same text
 citesync.formats.x__zenodo_doi__mutmut_7  a value-less identifier reads as "" or "None", and neither holds the DOI prefix

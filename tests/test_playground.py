@@ -511,3 +511,17 @@ def test_lint_supports_other_metadata_formats(
     monkeypatch.chdir(tmp_path)
     _, out, _ = run("lint", filename, "--format", "jsonl")
     assert lint({"filename": filename, "text": text}) == json.loads(out)
+
+
+def test_read_standalone_text_preserves_diagnostic_path() -> None:
+    from citesync.formats import FORMAT_OF, read_standalone_text  # noqa: PLC0415
+    from citesync.mapping import load_mapping  # noqa: PLC0415
+
+    doc = read_standalone_text(
+        "cff-version: 1.2.0\ntitle: lensgrind\nmessage: Cite this.\nauthors:\n  - family-names: Curie\n",
+        "CITATION.cff",
+        "custom/CITATION.cff",
+        load_mapping(),
+        fmt=FORMAT_OF["CITATION.cff"],
+    )
+    assert doc.path == "custom/CITATION.cff"
