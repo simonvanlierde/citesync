@@ -51,6 +51,7 @@ citesync.write.x_new_codemeta__mutmut_47  _encode reads only the stand-in Doc's 
 citesync.write.x_new_codemeta__mutmut_56  _encode reads only the stand-in Doc's format
 citesync.write.x_new_codemeta__mutmut_98  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
 citesync.write.x_new_codemeta__mutmut_42  a new file's Doc is only encoded into, and encoding never reads its path
+citesync.write.x_new_codemeta__mutmut_104  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
 citesync.write.x__yaml__mutmut_8  any width past the longest line keeps every line whole
 citesync.write.x__yaml__mutmut_9  any width past the longest line keeps every line whole
 citesync.write.x__encode__mutmut_81  the codeRepository branch reads neither source nor keyword_key
