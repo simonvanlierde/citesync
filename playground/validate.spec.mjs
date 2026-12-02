@@ -214,6 +214,23 @@ function gate() {
   return { opened, release };
 }
 
+test("editing the address during Fetch keeps the old permalink cleared", async ({ page }) => {
+  const { opened, release } = gate();
+  await page.route("**/api/v1/lint?*", async (route) => {
+    await opened;
+    await route.fulfill({ json: envelope([foreign]) });
+  });
+  await page.goto(`/#validate=url:${encodeURIComponent(address)}`);
+  await page.getByRole("button", { name: "Fetch" }).click();
+  const differentAddress = "https://example.org/records/other.json";
+  await page.locator("#address").fill(differentAddress);
+  await expect(page).not.toHaveURL(/#validate=/);
+  release();
+  await expect(page.locator("#findings-summary")).toHaveText(`1 warning in ${address}.`);
+  await expect(page.locator("#address")).toHaveValue(differentAddress);
+  await expect(page).not.toHaveURL(/#validate=/);
+});
+
 test("a failed run clears previous findings and an edited record marks them stale", async ({ page }) => {
   let reply = { json: envelope([foreign]) };
   await page.route("**/api/v1/lint?*", (route) => route.fulfill(reply));
@@ -409,7 +426,7 @@ test("a pasted record never leaves the browser", async ({ page }) => {
 });
 
 test("the download matches citesync lint --format jsonl byte for byte", async ({ page }) => {
-  const record = clean.replace('"Rain Gauge Reader"', '"Regenmesser Zürich",\n  "ex:Maßeinheit": "mm"');
+  const record = clean.replace('"Rain Gauge Reader"', '"Regenmesser Zürich",\n  "ex:Maßeinheit\\u007f": "mm"');
   await page.goto("/");
   await page.getByRole("tab", { name: "Validate" }).click();
   await page.locator("#record").fill(record);

@@ -576,6 +576,9 @@ function showTab(entry) {
     $(`#${other}-tab`).setAttribute("aria-selected", String(other === mode));
     $(`#${other}-tab`).tabIndex = other === mode ? 0 : -1;
   }
+  $("#empty-file-hint").hidden = entry !== "file";
+  $("#empty-example").hidden = entry !== "file";
+  $("#empty-form-hint").hidden = entry !== "form";
   $("#output-pane").hidden = validating;
   $("#findings-pane").hidden = !validating;
   syncRuntime();
@@ -874,7 +877,7 @@ function pythonJSON(value) {
       .map(([key, item]) => `${pythonJSON(key)}: ${pythonJSON(item)}`)
       .join(", ")}}`;
   return JSON.stringify(value).replace(
-    /[\u0080-\uffff]/g,
+    /[\u007f-\uffff]/g,
     (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
   );
 }
@@ -1084,7 +1087,9 @@ async function validateAddress() {
       if (response.ok && lintResponse(body)) {
         if (run.id !== lintRun) return;
         stopFetch();
-        history.replaceState(null, "", `#validate=url:${encodeURIComponent(address)}`);
+        if ($("#address").value.trim() === address) {
+          history.replaceState(null, "", `#validate=url:${encodeURIComponent(address)}`);
+        }
         showFindings(run, { file: address, findings: body.findings }, address);
         return;
       }
