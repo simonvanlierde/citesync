@@ -138,10 +138,13 @@ def test_does_not_guess_between_two_people_with_the_same_name(repo: Path, capsys
     assert "matches more than one reviewed identity" in found["author"]["message"]
 
 
-def test_dataset_codemeta_is_not_checked_for_software_credit(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("kind", ["schema:Dataset", "SoftwareSourceCode"])
+def test_dataset_codemeta_is_not_checked_for_software_credit(
+    repo: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
     _put(
         repo / "dataset.codemeta.json",
-        {"@context": "https://w3id.org/codemeta/3.0", "@type": "Dataset", "name": "Tide heights"},
+        {"@context": "https://w3id.org/codemeta/3.0", "@type": kind, "name": "Tide heights"},
     )
     _check(repo)
     assert [(f["file"], f["rule"]) for f in _findings(capsys)] == [("CITATION.cff", "credit-review-unsupported")]
