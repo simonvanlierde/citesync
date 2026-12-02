@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from citesync._text import UNSAFE
 from citesync.errors import CheckError, UnreadableError, did_you_mean
 from citesync.formats import (
     CITATION_FILES,
@@ -327,8 +328,8 @@ def _dataset_codemeta(value: object, origin: str) -> str:
 
 
 def _dataset_license(value: object, origin: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        msg = f"{origin}: dataset-license must be a non-empty SPDX id, expression, or URL"
+    if not isinstance(value, str) or not value.isprintable() or not value.strip():
+        msg = f"{origin}: dataset-license must be a non-empty, printable SPDX id, expression, or URL"
         raise CheckError(msg)
     return value.strip()
 
@@ -412,4 +413,4 @@ def render(config: Config) -> str:
         f"keywords-ignore-separators = {value(config.keywords_ignore_separators)}",
         f"ignore = {value(config.ignore)}",
     ]
-    return "\n".join(lines)
+    return "\n".join(UNSAFE.sub(lambda match: f"\\u{ord(match[0]):04x}", line) for line in lines)

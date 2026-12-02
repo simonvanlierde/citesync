@@ -38,11 +38,17 @@ class Finding:
     message: str = field(compare=False)  # one finding per file, term and rule: the first comparison wins
     line: int | None = field(default=None, compare=False)
     column: int | None = field(default=None, compare=False)
+    hint: str | None = field(default=None, compare=False)
 
     @property
     def severity(self) -> str:
         """``error``, ``warning`` or ``info``, from the rule."""
         return RULES[self.rule].severity
+
+    @property
+    def help(self) -> str:
+        """What to do about this finding, normally from the rule."""
+        return self.hint or RULES[self.rule].help
 
     @property
     def text(self) -> str:
@@ -60,14 +66,13 @@ class Finding:
 
     def as_dict(self) -> dict[str, str | int | None]:
         """The JSON form."""
-        rule = RULES[self.rule]
         return {
             "rule": self.rule,
-            "severity": rule.severity,
+            "severity": self.severity,
             "file": self.file,
             "term": self.term,
             "message": self.message,
-            "help": rule.help,
+            "help": self.help,
             "url": url(self.rule),
             "line": self.line,
             "column": self.column,

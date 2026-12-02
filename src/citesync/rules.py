@@ -126,11 +126,12 @@ MISMATCH = {term: rule for term, (rule, _, _) in _FIELDS.items()}
 RULES = {
     "metadata-omitted": Rule(
         "warning",
-        "An imported metadata value cannot be represented safely.",
+        "A value was skipped when reading Python Core Metadata or R DESCRIPTION.",
         "Add an explicit supported value in the source metadata, then generate the citation files again.",
         (
-            "Legacy Core Metadata License text is not assumed to be an SPDX expression."
-            " Values that cannot be represented are omitted with this notice; import-only metadata is never rewritten."
+            "Python Core Metadata can omit licence text that cannot be converted to an SPDX expression"
+            " or a licence reference with no public SPDX URL. R DESCRIPTION can omit licence, author, date"
+            " and repository values that cannot be converted. The source files are not rewritten."
         ),
     ),
     **{rule: Rule("error", summary, _FIX, details) for rule, summary, details in _FIELDS.values()},

@@ -13,7 +13,8 @@ from pathlib import Path
 import jsonschema
 import pytest
 
-from citesync.cli import _printable, _utf8_streams
+from citesync import cli
+from citesync.cli import _output_failed, _OutputError, _printable, _utf8_streams
 from tests.conftest import OUTPUT_SCHEMA
 
 COMMAND = [sys.executable, "-m", "citesync"]
@@ -242,3 +243,127 @@ def test_diff_with_a_non_text_format_is_a_usage_error(fmt: str) -> None:
     )
     assert (result.returncode, result.stdout) == (2, b"")
     assert b"cannot be combined with --json or a non-text --format" in result.stderr
+
+
+def test_write_help_keeps_exit_codes_config_and_docs() -> None:
+    result = subprocess.run([*COMMAND, "write", "--help"], capture_output=True, check=True, timeout=5)  # noqa: S603
+    for line in (b"exit codes:", b"with write --diff", b"config: the first of citesync.toml", b"docs: https://"):
+        assert line in result.stdout
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_an_unknown_option_points_to_its_subcommand(*, as_json: bool) -> None:
+    args = ["check", "--unknown", *(["--json"] if as_json else [])]
+    result = subprocess.run([*COMMAND, *args], capture_output=True, check=False, timeout=5)  # noqa: S603
+    assert result.returncode == 2
+    if as_json:
+        assert json.loads(result.stdout)["errors"][0]["help"] == "see `citesync check --help`"
+    else:
+        assert result.stderr.startswith(b"usage: citesync check ")
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_an_unknown_root_option_points_to_the_root_command(*, as_json: bool) -> None:
+    args = ["--unknown", "check", *(["--json"] if as_json else [])]
+    result = subprocess.run([*COMMAND, *args], capture_output=True, check=False, timeout=5)  # noqa: S603
+    assert result.returncode == 2
+    if as_json:
+        assert json.loads(result.stdout)["errors"][0]["help"] == "see `citesync --help`"
+    else:
+        assert result.stderr.startswith(b"usage: citesync [-h]")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell redirection")
+def test_files_from_reports_stdin_closed_by_the_shell() -> None:
+    result = subprocess.run(  # noqa: S603
+        ["/bin/sh", "-c", '"$@" <&-', "sh", *COMMAND, "lint", "--files-from", "-", "--json"],
+        capture_output=True,
+        check=False,
+        timeout=5,
+    )
+    assert (result.returncode, result.stderr) == (3, b"")
+    assert "-: cannot read the list of paths" in json.loads(result.stdout)["errors"][0]["message"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires POSIX SIGTERM")
+def test_sigterm_runs_cleanup_before_exit(tmp_path: Path) -> None:
+    original = tmp_path / "codemeta.json"
+    original.write_text("before", encoding="utf-8")
+    script = """\
+import os
+import signal
+import sys
+from pathlib import Path
+from citesync import cli, write
+
+def stop(*args):
+    os.kill(os.getpid(), signal.SIGTERM)
+
+def work():
+    write.shutil.copymode = stop
+    write._replace(Path(sys.argv[1]), {"codemeta.json": "after"})
+
+cli.main = work
+cli.entry()
+"""
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", script, str(tmp_path)], capture_output=True, check=False, timeout=5
+    )
+    assert result.returncode == 143
+    assert list(tmp_path.iterdir()) == [original]
+    assert original.read_text(encoding="utf-8") == "before"
+
+
+@pytest.mark.parametrize(
+    ("option", "value", "as_json", "message"),
+    [
+        ("--preferred", None, True, "requires a GitHub repository URL"),
+        ("--openalex", "W1234", False, "requires --json"),
+        ("--save-responses", ".", True, "requires a new directory"),
+    ],
+)
+def test_cite_usage_errors(
+    option: str,
+    value: str | None,
+    message: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    as_json: bool,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+
+    def unexpected_citation(_args: object) -> int:
+        pytest.fail("invalid options should not reach citation lookup")
+
+    monkeypatch.setattr(cli, "_cite", unexpected_citation)
+    args = [option, *([] if value is None else [value]), *(["--json"] if as_json else [])]
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["cite", "10.12345/Paper", *args])
+    assert exc.value.code == 2
+    out, err = capsys.readouterr()
+    if as_json:
+        report = json.loads(out)
+        jsonschema.validate(report, OUTPUT_SCHEMA)
+        assert f"{option} {message}" in report["errors"][0]["message"]
+        assert report["errors"][0]["help"] == "see `citesync cite --help`"
+        assert not err
+    else:
+        assert f"{option} {message}" in err
+        assert not out
+
+
+def test_output_failure_also_flushes_and_discards_the_other_stream(monkeypatch: pytest.MonkeyPatch) -> None:
+    discarded: list[object] = []
+    flushed: list[object] = []
+
+    def fail_flush(stream: object) -> None:
+        flushed.append(stream)
+        raise _OutputError(BrokenPipeError(), stderr=stream is sys.stderr)
+
+    monkeypatch.setattr(cli, "_flush", fail_flush)
+    monkeypatch.setattr(cli, "_discard", discarded.append)
+    assert _output_failed(_OutputError(BrokenPipeError(), stderr=True)) == 141
+    assert flushed == [sys.stdout]
+    assert discarded == [sys.stderr, sys.stdout]
