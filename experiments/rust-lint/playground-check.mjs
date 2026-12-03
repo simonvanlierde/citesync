@@ -270,6 +270,55 @@ try {
     }
   }
   if (!batchOnly) {
+    const context = await browser.newContext();
+    try {
+      let fallback;
+      let attempts = 0;
+      await context.route("**/worker.mjs", (route) => {
+        attempts++;
+        fallback = route;
+      });
+      const page = await context.newPage();
+      await page.goto(origin);
+      const record = {
+        "@context": "https://w3id.org/codemeta/4.0",
+        "@type": "SoftwareSourceCode",
+        name: "Supported replacement",
+        author: [{ "@type": "Person", givenName: "Ada", familyName: "Lovelace" }],
+      };
+      const unsupported = JSON.stringify({ ...record, identifier: "https://doi.org/10.12345/lens-gauge" });
+      await page.locator("#input").fill(unsupported);
+      await page.getByRole("button", { name: "Generate citation files" }).click();
+      await expect.poll(() => attempts).toBe(1);
+      await page.locator("#input").fill(JSON.stringify(record));
+      await page.locator("#input").press("Control+Enter");
+      await fallback.abort();
+      await expect(page.locator("#output")).toContainText("title: Supported replacement");
+      await expect(page.locator("#download")).toBeEnabled();
+      assert.equal(attempts, 1, "the newer supported draft must not restart Python");
+      await page.locator("#input").fill(unsupported);
+      await page.locator("#input").press("Control+Enter");
+      await expect.poll(() => attempts).toBe(2);
+      await fallback.abort();
+      await expect(page.locator("#retry")).toBeVisible();
+      await page.evaluate(
+        (text) => {
+          const input = document.querySelector("#input");
+          input.value = text;
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          document.querySelector("#retry").click();
+        },
+        JSON.stringify({ ...record, name: "Supported retry" }),
+      );
+      await expect(page.locator("#output")).toContainText("title: Supported retry");
+      await expect(page.locator("#download")).toBeEnabled();
+      assert.equal(attempts, 2, "retrying a supported draft must not warm Python");
+      console.log("PASS: A failed Python fallback cannot block a newer Wasm generation");
+    } finally {
+      await context.close();
+    }
+  }
+  if (!batchOnly) {
     const rulesContext = await browser.newContext();
     try {
       const expected = JSON.parse(

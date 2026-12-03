@@ -167,6 +167,8 @@ fn read_record<'a>(text: &str, data: &'a Value) -> Option<Record<'a>> {
                 if !dotted_version(version) || version.len() > 32 {
                     return None;
                 }
+                // Python can encode components larger than the Rust version parser can hold.
+                crate::versions::encode_semver(version).ok()?;
                 record.version = Some(version);
             }
             key if key == slot("license")? => record.license = Some(mit(value.as_str()?)?),

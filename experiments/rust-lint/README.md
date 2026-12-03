@@ -51,7 +51,8 @@ SARIF and Wasm startup failures use Pyodide. In the preview, choose
 files, seven incomplete package templates and the optional citation ZIP
 for plain CodeMeta 4.0 software records with structured personal authors.
 The preview uses Pyodide for other records, form input and reviewed name
-corrections. Fetch keeps its existing path.
+corrections. Records with repository URLs also use Pyodide until the pinned
+mapping covers their R package template. Fetch keeps its existing path.
 
 The same generator runs from the experimental native CLI. Pass the JSON
 request file that the Python command accepts, or use `-` for standard input.

@@ -253,10 +253,12 @@ function syncRuntime() {
 }
 function startWorker() {
   $("#runtime").textContent = "Loading the converter from cdn.jsdelivr.net… You can keep\u00a0editing.";
-  startupTimeout = setTimeout(failedLoad, 90000);
-  worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
+  const current = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
+  worker = current;
+  startupTimeout = setTimeout(failedPythonLoad, 90000);
   syncRuntime();
-  worker.onmessage = ({ data }) => {
+  current.onmessage = ({ data }) => {
+    if (worker !== current) return;
     if (data.type === "setup") {
       $("#runtime").textContent = "Finishing converter setup… You can keep\u00a0editing.";
       return;
@@ -268,7 +270,7 @@ function startWorker() {
       $("#version-label").textContent = data.version;
       return;
     }
-    if (data.type === "load-error") return failedLoad();
+    if (data.type === "load-error") return failedPythonLoad();
     const transfer = transfers.get(data.id);
     if (transfer) {
       clearTimeout(transfer.timer);
@@ -279,9 +281,9 @@ function startWorker() {
     }
     finishGeneration(data);
   };
-  worker.onerror = (event) => {
+  current.onerror = (event) => {
     event.preventDefault();
-    failedLoad();
+    if (worker === current) failedPythonLoad();
   };
 }
 function finishGeneration(data) {
@@ -309,21 +311,34 @@ function finishGeneration(data) {
       "application/zip",
     );
 }
-function failedLoad(
-  message = "The converter could not load. Your input is still here. Check your connection, then retry.",
-) {
-  progress(false);
+function stopPythonWorker() {
   for (const transfer of transfers.values()) {
     clearTimeout(transfer.timer);
     transfer.reject(new Error("The converter could not load. Your input is still here. Try again."));
   }
   transfers.clear();
-  clearTimeout(timeout);
   clearTimeout(startupTimeout);
-  blocked = true;
   worker?.terminate();
   worker = undefined;
   ready = false;
+  syncRuntime();
+}
+function failedPythonLoad(message) {
+  // A retired Python worker cannot cancel a Wasm request or block a newer draft.
+  if (wasmLintPreview && pending && (pending.inWasm || pending.revision !== revision)) {
+    stopPythonWorker();
+    if (!pending.inWasm) finishGeneration({ id: pending.id });
+    return;
+  }
+  failedLoad(message);
+}
+function failedLoad(
+  message = "The converter could not load. Your input is still here. Check your connection, then retry.",
+) {
+  progress(false);
+  clearTimeout(timeout);
+  blocked = true;
+  stopPythonWorker();
   busy = false;
   pending = undefined;
   $("#runtime").hidden = true;
@@ -333,7 +348,7 @@ function failedLoad(
 }
 function generate(archive = false) {
   progress(false);
-  if (blocked) return;
+  if (blocked && !wasmLintPreview) return;
   const request = payload();
   if (!request) return;
   request.archive = archive;
@@ -344,6 +359,8 @@ function generate(archive = false) {
     }
     request.names = namesDraft;
   }
+  const inWasm = wasmLintPreview && request.filename === "codemeta.json" && !request.names;
+  if (blocked && !inWasm) return;
   progress(true);
   if (busy) {
     queued = true;
@@ -353,12 +370,12 @@ function generate(archive = false) {
   busy = true;
   exportsEnabled(false);
   $("#retry").hidden = true;
-  pending = { id: ++sequence, revision, archive };
+  pending = { id: ++sequence, revision, archive, inWasm };
   timeout = setTimeout(failedLoad, 90000);
   void runGeneration(pending.id, request);
 }
 async function runGeneration(id, request) {
-  if (wasmLintPreview && request.filename === "codemeta.json" && !request.names) {
+  if (pending.inWasm) {
     let report;
     try {
       const { generateInWasm } = await import("./rust-lint-client.mjs");
@@ -367,11 +384,17 @@ async function runGeneration(id, request) {
       // The Python worker still handles unsupported inputs and Wasm load failures.
     }
     if (pending?.id !== id) return;
+    if (pending.revision === revision && report !== undefined && blocked) {
+      blocked = false;
+      announce("");
+    }
     if (pending.revision !== revision || report !== undefined) {
       finishGeneration({ id, result: report });
       return;
     }
   }
+  if (blocked) return failedLoad();
+  pending.inWasm = false;
   if (!worker) startWorker();
   worker.postMessage({ id, payload: request });
 }
@@ -609,7 +632,7 @@ function transferRequest(payload, operation = "generate") {
       transfers.delete(id);
       const message = "The converter timed out. Your input is still here. Try again.";
       reject(Object.assign(new Error(message), { timeout: true }));
-      failedLoad(message);
+      failedPythonLoad(message);
     }, 90000);
     transfers.set(id, { resolve, reject, timer });
     worker.postMessage({ id, operation, payload });
@@ -816,8 +839,10 @@ $("#form-panel").addEventListener("submit", (event) => {
 $("#retry").addEventListener("click", () => {
   blocked = false;
   $("#retry").hidden = true;
-  startWorker();
-  worker.postMessage({ type: "warmup" });
+  if (!wasmLintPreview) {
+    startWorker();
+    worker.postMessage({ type: "warmup" });
+  }
   refresh();
 });
 $("#add-author").addEventListener("click", () => {

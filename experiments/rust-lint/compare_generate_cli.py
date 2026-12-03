@@ -48,6 +48,8 @@ def _main(executable: Path) -> None:
         _request(RECORD, names=[{"given": "Ada", "family": "Lovelace"}]),
         _request(RECORD, text="{"),
         _request(RECORD, archive="invalid"),
+        _request(RECORD | {"version": "9999999999999999999999999999.1.1"}),
+        _request(RECORD | {"codeRepository": "https://example.com/example/lensgrind"}),
         {"details": {"title": "Clock study"}},
     ]
     exe = executable.resolve()
