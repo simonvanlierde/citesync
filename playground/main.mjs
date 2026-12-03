@@ -196,10 +196,13 @@ function authorRow({ given = "", family = "", metadata = {}, organization = fals
   row.append(fields, remove);
   $("#authors").append(row);
 }
+function sourceText() {
+  const value = $("#input").value;
+  return originalFile?.value === value ? originalFile.text : value;
+}
 function payload({ check = false } = {}) {
   if (mode === "file") {
-    const value = $("#input").value;
-    const text = originalFile?.value === value ? originalFile.text : value;
+    const text = sourceText();
     if (!text.trim()) {
       if (!check) {
         $("#detected-format").textContent = "";
@@ -702,7 +705,7 @@ $("#input").addEventListener("input", () => {
 });
 $("#clear-input").addEventListener("click", () => {
   confirmReplace(() => {
-    const text = $("#input").value;
+    const text = sourceText();
     if (text) {
       lastCleared = {
         text,
@@ -1226,12 +1229,13 @@ $("#fetch").addEventListener("click", fetchSource);
 $("#cancel-fetch").addEventListener("click", () => {
   stopFetch();
   validateMessage("Fetch cancelled.");
-  $("#address").focus();
+  $("#input").focus();
 });
 $("#address").addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.isComposing && !$("#fetch").disabled) fetchSource();
 });
 $("#address").addEventListener("input", () => {
+  dismissConfirm();
   if (lintFetch) {
     stopFetch();
     validateMessage("");

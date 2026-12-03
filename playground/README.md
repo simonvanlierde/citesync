@@ -1,7 +1,7 @@
 # Check metadata and generate citations in the browser
 
 [Open the playground](https://simonvanlierde.com/citesync/) to check project metadata and make citation files without installing Python.
-Opened files, pasted text and form details stay in the browser and aren't saved between visits. **Fetch** sends a public address and online citation lookup sends a public identifier to the citesync service. You need a network connection to load the converter.
+Opened files, pasted text and form details stay in the browser and aren't saved between visits. **Fetch** sends a public address and online citation lookup sends a public identifier to the citesync service. The converter downloads from `cdn.jsdelivr.net`, so you need a network connection to load it.
 
 ## Paste a file or enter project details
 

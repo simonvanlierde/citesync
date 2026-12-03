@@ -22,7 +22,8 @@ async function sourceAction(page, id) {
 test("names the converter download host", async ({ page }) => {
   await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
   await page.goto("/");
-  await expect(page.locator("#runtime")).toContainText("cdn.jsdelivr.net");
+  const footer = page.getByRole("contentinfo", { name: "About citesync" });
+  await expect(footer.getByText("cdn.jsdelivr.net")).toBeVisible();
 });
 
 test("empty preview offers an example only when using a file", async ({ page }) => {
@@ -598,6 +599,12 @@ test("an unchanged uploaded citation file keeps its line endings", async ({ page
     .locator("#file-picker")
     .setInputFiles({ name: "CITATION.cff", mimeType: "text/plain", buffer: Buffer.from(source) });
   await expect(page.locator("#input")).toHaveValue(/lensgrind/);
+  await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
+  expect(await page.locator("#output").textContent()).toBe(source);
+  await page.locator("#source-more > summary").click();
+  await page.locator("#clear-input").click();
+  await expect(page.locator("#input")).toHaveValue("");
+  await page.locator("#undo-clear").click();
   await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
   expect(await page.locator("#output").textContent()).toBe(source);
 });

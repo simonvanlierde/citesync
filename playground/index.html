@@ -45,7 +45,6 @@
 <label for="address">Published metadata URL</label>
 <p class="hint" id="fetch-privacy">Fetch sends the URL to the citesync API and adds it to the page link. Use a public address without credentials.</p>
 <div class="address-row"><input id="address" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2000" placeholder="https://example.org/codemeta.json" aria-describedby="fetch-privacy"><button type="button" id="fetch">Fetch</button></div>
-<button type="button" class="link" id="cancel-fetch" hidden>Cancel fetch</button>
 </details>
 </div></details></div></div>
 <p class="privacy-note" id="privacy-note">Drafts aren’t uploaded or saved.</p>
@@ -56,6 +55,7 @@
 <div id="file-panel" role="tabpanel" aria-labelledby="file-tab">
 <div class="panehead"><h2><label for="input">Project metadata</label></h2><p class="hint" id="input-hint"><span id="example-cue" hidden>Edit the Radium Atlas example to see the citation update. </span>Paste or drop a file (1 MB max).</p></div>
 <p id="validate-message" role="status"></p>
+<button type="button" class="link" id="cancel-fetch" hidden>Cancel fetch</button>
 <div id="discard-confirm" class="inline-confirm" role="region" aria-label="Confirm replacing edits" hidden>
 <p id="discard-confirm-text">Discard your edits to this metadata?</p>
 <div class="inline-confirm-actions"><button type="button" class="danger-link" id="discard-proceed">Discard edits</button><button type="button" id="discard-cancel">Keep edits</button></div>
@@ -217,7 +217,7 @@
 </details>
 </details>
 </main>
-<footer aria-label="About citesync"><!-- footer --></footer>
+<footer aria-label="About citesync"><p>The converter downloads from cdn.jsdelivr.net.</p><!-- footer --></footer>
 <noscript>This playground needs JavaScript and WebAssembly. You can also run citesync from the command line.</noscript>
 </div>
 </body>
