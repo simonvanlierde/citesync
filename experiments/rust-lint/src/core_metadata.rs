@@ -209,7 +209,13 @@ fn licence(raw: &str) -> Result<String, String> {
             let expression = &word[start..end];
             let name = expression.trim_end_matches('+');
             let suffix = &expression[name.len()..];
-            let known = IDS.get(&name.to_ascii_lowercase());
+            let key = name.to_ascii_lowercase();
+            let known = match key.as_str() {
+                "and" => Some("AND"),
+                "or" => Some("OR"),
+                "with" => Some("WITH"),
+                _ => IDS.get(&key).copied(),
+            };
             known.map_or_else(
                 || word.to_owned(),
                 |id| format!("{}{id}{suffix}{}", &word[..start], &word[end..]),
@@ -447,6 +453,20 @@ mod tests {
         assert_eq!(plan.report.error_count(), 1);
         assert!(plan.replacement.is_none());
         assert_eq!(plan.fixed, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn accepts_deprecated_ids_and_gnu_plus_in_core_metadata() -> Result<(), String> {
+        for (raw, expected) in [
+            ("GPL-2.0", "GPL-2.0"),
+            ("GPL-2.0+", "GPL-2.0+"),
+            ("GPL-2.0-only+", "GPL-2.0-only+"),
+            ("BSD-2-Clause-FreeBSD", "BSD-2-Clause-FreeBSD"),
+            ("mit or apache-2.0", "MIT OR Apache-2.0"),
+        ] {
+            assert_eq!(licence(raw)?, expected);
+        }
         Ok(())
     }
 }
