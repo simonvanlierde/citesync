@@ -6,8 +6,8 @@ use std::process::{Command, Output};
 // Captured with Python's lookup CLI against the same pinned mapping.
 const AUTHOR: &str = r#"{
   "mapping": {
-    "tag": "v0.11.0",
-    "commit": "86ad9d152abcbe7237f104661bbae8aaa522ff6e"
+    "tag": "__PIN_TAG__",
+    "commit": "__PIN_COMMIT__"
   },
   "fields": {
     "author": {
@@ -64,8 +64,8 @@ const AUTHOR: &str = r#"{
 
 const ALIAS: &str = r#"{
   "mapping": {
-    "tag": "v0.11.0",
-    "commit": "86ad9d152abcbe7237f104661bbae8aaa522ff6e"
+    "tag": "__PIN_TAG__",
+    "commit": "__PIN_COMMIT__"
   },
   "fields": {
     "author.givenName": {
@@ -82,12 +82,26 @@ const ALIAS: &str = r#"{
 
 const NO_MATCH: &str = r#"{
   "mapping": {
-    "tag": "v0.11.0",
-    "commit": "86ad9d152abcbe7237f104661bbae8aaa522ff6e"
+    "tag": "__PIN_TAG__",
+    "commit": "__PIN_COMMIT__"
   },
   "fields": {}
 }
 "#;
+
+fn with_current_pin(golden: &str) -> io::Result<String> {
+    let source = include_str!("../../../src/citesync/MAPPING_SOURCE");
+    let value = |key| {
+        source
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .find_map(|(name, value)| (name == key).then_some(value))
+            .ok_or_else(|| io::Error::other(format!("missing {key} in MAPPING_SOURCE")))
+    };
+    Ok(golden
+        .replace("__PIN_TAG__", value("tag")?)
+        .replace("__PIN_COMMIT__", value("commit")?))
+}
 
 fn lookup(args: &[&str]) -> io::Result<Output> {
     Command::new(env!("CARGO_BIN_EXE_citesync-rust"))
@@ -109,7 +123,7 @@ fn lookup_matches_the_reference_stdout() -> io::Result<()> {
         assert!(output.stderr.is_empty(), "{args:?}");
         assert_eq!(
             String::from_utf8_lossy(&output.stdout),
-            expected,
+            with_current_pin(expected)?,
             "{args:?}"
         );
     }

@@ -433,6 +433,35 @@ def test_cite_keywords_drop_control_characters(
     assert json.loads(capsys.readouterr().out)["work"]["record"]["keywords"] == ["lens calibration"]
 
 
+def test_cite_datacite_does_not_infer_a_repository_or_licence_from_untyped_links(
+    responses: dict[str, tuple[int, bytes]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    url = "https://api.datacite.org/dois/10.12345%2FSoftware"
+    payload = json.loads(responses[url][1])
+    attributes = payload["data"]["attributes"]
+    attributes["url"] = "https://github.com/example/releases"
+    attributes["relatedIdentifiers"] = [
+        {
+            "relatedIdentifier": "https://github.com/example/supplement",
+            "relatedIdentifierType": "URL",
+            "relationType": "IsSupplementTo",
+        },
+        {"relatedIdentifier": "swh:1:rev:" + "0" * 40, "relatedIdentifierType": "SWHID", "relationType": "Requires"},
+    ]
+    attributes["rightsList"] = [
+        {"rightsUri": "https://rightsstatements.org/vocab/InC/1.0/"},
+        {"rightsUri": "https://spdx.org/licenses/MIT.html", "rightsIdentifierScheme": "SPDX"},
+    ]
+    responses[url] = (200, json.dumps(payload).encode())
+    monkeypatch.setattr("citesync.cite_http.fetch", responses.__getitem__)
+    assert main(["cite", "10.12345/Software", "--json"]) == 0
+    record = json.loads(capsys.readouterr().out)["work"]["record"]
+    assert record["url"] == attributes["url"]
+    assert "codeRepository" not in record
+    assert "swhid" not in record
+    assert record["license"] == "MIT"
+
+
 def test_replay_refuses_response_swapped_after_inspection(
     responses: dict[str, tuple[int, bytes]],
     monkeypatch: pytest.MonkeyPatch,

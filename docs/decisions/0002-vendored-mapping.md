@@ -19,6 +19,10 @@ Two repos, not one, so the hub can move to the CodeMeta organisation whole if th
 
 ## Consequences
 
-- Adopting a new mapping needs a codemeta-drift release and a reviewed repin.
+- Adopt new mappings by reviewing the changes and pinning the exact codemeta-drift commit. Prefer a
+  released commit. For an unreleased commit, record its `git describe` label and hashes.
+- DataCite XML uses a separate write profile from the same pin. A source repository that we know
+  can be written as a related identifier. The REST read path cannot infer that relationship in
+  reverse.
 - A new or changed mapping row can make existing CI fail, so it is a minor release with a changelog note.
 - The mapping holds paths only. Shapes a path cannot express (Cargo `.workspace = true`, npm `author` as string or object) stay in the format adapters.

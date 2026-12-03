@@ -10,7 +10,7 @@ from functools import partial
 from math import isfinite
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, unquote
 
 from citesync import codecs
 from citesync._text import UNSAFE
@@ -295,9 +295,6 @@ async def _doi_work(value: str, http: Responses, mapping: Mapping) -> Work:
         for term in ("isVersionOf", "hasVersion")
         if (ids := [item for raw in _field(mapping, provider, term, data) if (item := doi(raw))])
     }
-    if provider == "datacite" and not _is_repository(record.get("codeRepository", "")):
-        # Its crosswalk also falls back to the resource landing page, which is often not a repository.
-        record.pop("codeRepository", None)
     attribution = _crossref_attribution(data, mapping) if provider == "crossref" else ()
     return Work(kind, record, source, related=related, attribution=attribution)
 
@@ -323,11 +320,6 @@ def _crossref_attribution(data: dict[str, Any], mapping: Mapping) -> tuple[dict[
                 }
             )
     return tuple(evidence)
-
-
-def _is_repository(value: str) -> bool:
-    url = urlsplit(value)
-    return url.scheme in {"http", "https"} and url.netloc in {"github.com", "gitlab.com", "bitbucket.org"}
 
 
 def _atom_object(entry: ET.Element) -> dict[str, Any]:

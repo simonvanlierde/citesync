@@ -12,14 +12,14 @@ import unicodedata
 import xml.etree.ElementTree as ET
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from citesync import codecs
 from citesync.check import Finding
 from citesync.config import Config
 from citesync.errors import CheckError
 from citesync.formats import ROLES_LEFT_OUT, Doc, Person, given_family
-from citesync.mapping import load_mapping, parse_path, person_terms, relative
+from citesync.mapping import load_mapping, person_terms
 
 # suffix: format; the longest suffix is tried first, so citation.csl.json is never plain JSON
 SUFFIXES = {
@@ -398,98 +398,72 @@ _DATACITE_ORDER = (
     "contributors", "dates", "relatedIdentifiers", "version", "rightsList", "descriptions",
 )  # fmt: skip
 _DATACITE_NS = "http://datacite.org/schema/kernel-4"
-_DATACITE_XSD = "http://schema.datacite.org/meta/kernel-4.7/metadata.xsd"
-# Where a DataCite JSON key and its XML element or attribute differ. The rows are the REST JSON paths.
-_XML_NAMES = {"doi": "identifier", "types": "resourceType", "rightsUri": "rightsURI"}
-_XML_ATTRIBUTES = {"rightsUri", "resourceTypeGeneral"}  # JSON keys that are XML attributes
-_XML_FIXED = {"doi": {"identifierType": "DOI"}}  # attributes the XML needs and the JSON key implies
 # Not allowed in XML 1.0: the complement of its Char production, spelled without astral ranges.
 _XML_BAD = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
 
-def datacite_slots(path: str) -> list[tuple[list[str], dict[str, str], str | None]]:
-    """Where the DataCite XML holds the value of a row's JSON path: one slot per alternative.
+class _XmlSlot(TypedDict):
+    element: str
+    fixed: NotRequired[dict[str, str]]
+    attribute: NotRequired[str]
 
-    A slot is the element names from the root down, the attributes that element needs, and the
-    attribute that holds the value (None when the element's text does). The rule, step by step:
 
-    - ``key[]`` at the top is a wrapper and its singular item: ``titles[]`` is ``<titles><title>``;
-      deeper, it is only the item (``nameIdentifiers[]`` is ``<nameIdentifier>``). The singular drops
-      ``List`` or a trailing ``s``.
-    - a step that repeats the item's name (``titles[].title``) is the item itself.
-    - ``[k=v]`` is the attribute ``k="v"`` on the item.
-    - ``publisher.name`` is the text of ``publisher``: the JSON nests a name that the XML holds as text.
-    - the few names in ``_XML_NAMES`` differ between JSON and XML.
-    """
-    slots = []
-    for (steps,) in parse_path(path):
-        if len(steps) > 1 and steps[-1][0] == "name" and not steps[-2][3]:
-            steps = steps[:-1]  # noqa: PLW2901
-        names, attrs, leaf, item = [], {}, None, ""
-        for i, (key, fkey, fvalue, is_list) in enumerate(steps):
-            attrs |= _XML_FIXED.get(key, {})
-            xml = _XML_NAMES.get(key, key)
-            if key in _XML_ATTRIBUTES:
-                leaf = xml
-            elif xml != item:
-                item = ""
-                if is_list:
-                    item = xml.removesuffix("List") if xml.endswith("List") else xml.removesuffix("s")
-                    names += [xml, item] if i == 0 else [item]
-                else:
-                    names.append(xml)
-            if fkey:
-                attrs[fkey] = str(fvalue)
-        if (names, attrs, leaf) not in slots:  # ``publisher.name | publisher`` is one element
-            slots.append((names, attrs, leaf))
-    return slots
+class _XmlProfile(TypedDict):
+    schema: str
+    slots: dict[str, list[_XmlSlot]]
+
+
+@functools.cache
+def _datacite_profile() -> _XmlProfile:
+    return json.loads(Path(__file__).with_name("datacite-xml-write-4.7.json").read_text(encoding="utf-8"))
+
+
+def _xml_element(root: ET.Element, slot: _XmlSlot, extra: dict[str, str] | None = None) -> ET.Element:
+    *parents, leaf = slot["element"].split("/")
+    return ET.SubElement(_wrappers(root, parents), leaf, slot.get("fixed", {}) | (extra or {}))
 
 
 def _datacite(rec: dict[str, Any], day: tuple[int, ...] | None) -> str:  # noqa: C901 - one branch per property
-    """DataCite 4.7 XML, each element placed where codemeta-drift's datacite rows say (``datacite_slots``).
+    """DataCite 4.7 XML for known local metadata, using the vendored XML write profile.
 
     Raises:
         CheckError: when the record lacks a property the schema requires: DOI, author, publisher or release year.
     """
     _datacite_require(rec, day)
-    rows = load_mapping()
+    profile = _datacite_profile()
+    slots = profile["slots"]
     root = ET.Element(
         "resource",
         {
             "xmlns": _DATACITE_NS,
             "xmlns:xsi": "http://www.w3.org/2001/XMLSchema-instance",
-            "xsi:schemaLocation": f"{_DATACITE_NS} {_DATACITE_XSD}",
+            "xsi:schemaLocation": f"{_DATACITE_NS} {profile['schema']}",
         },
     )
 
     def put(term: str, value: str | None, extra: dict[str, str] | None = None, text: str | None = None) -> None:
-        for names, attrs, leaf in datacite_slots(str(rows["datacite", term])):
-            if names[0] not in _DATACITE_ORDER:
-                continue  # an alternative for the REST JSON that the XML has no element for, such as ``url``
-            node = _wrappers(root, names[:-1])
-            year = names[-1] == "publicationYear"
+        for slot in slots[term]:
+            year = slot["element"] == "publicationYear"
             shown = _xml(f"{day[0]:04d}" if year and day else value or "")
-            el = ET.SubElement(node, names[-1], attrs | (extra or {}))
-            if leaf and value is not None:
-                el.set(leaf, shown)
+            el = _xml_element(root, slot, extra)
+            attribute = slot.get("attribute")
+            if attribute and value is not None:
+                el.set(attribute, shown)
             if text is not None:
                 el.text = _xml(text)
-            elif not leaf or leaf == "resourceTypeGeneral":
+            elif not attribute:
                 el.text = shown
 
     put("identifier", rec["identifier"])
-    for term, role in (("author", "creator"), ("contributor", "contributor")):
-        row = str(rows["datacite", term])
-        names = datacite_slots(row)[0][0]
+    for term in ("author", "contributor"):
         for p in (p for p in rec.get(term, ()) if p.name and _xml(p.name)):
-            node = ET.SubElement(_wrappers(root, names[:-1]), names[-1])
-            if term == "contributor":
-                node.set("contributorType", "Other")  # a value choice: required, and the source holds no role
-            _datacite_person(node, p, term, role)
+            role = {"contributorType": "Other"} if term == "contributor" else None
+            node = _xml_element(root, slots[term][0], role)
+            _datacite_person(node, p, term, slots)
     put("name", rec["name"])
     put("publisher", rec["publisher"])
     put("datePublished", "-".join(f"{part:02d}" if i else f"{part:04d}" for i, part in enumerate(day or ())))
-    put("resourceType", "Software")  # fixed on purpose: citesync describes software
+    put("resourceType", "Software", text="Software")  # fixed on purpose: citesync describes software
     for keyword in dict.fromkeys(filter(None, map(_xml, rec.get("keywords", ())))):
         put("keywords", keyword)
     for term in ("version", "description"):
@@ -504,7 +478,7 @@ def _datacite(rec: dict[str, Any], day: tuple[int, ...] | None) -> str:  # noqa:
         else:
             put("license", None, text=licence)  # an expression or LicenseRef has no URI: the text is the licence
     if _xml(rec.get("codeRepository") or ""):
-        put("codeRepository", rec["codeRepository"], {"relatedIdentifierType": "URL"})
+        put("codeRepository", rec["codeRepository"])
     root[:] = sorted(root, key=lambda el: _DATACITE_ORDER.index(el.tag))
     ET.indent(root)
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode") + "\n"
@@ -547,26 +521,19 @@ def _wrappers(root: ET.Element, names: list[str]) -> ET.Element:
     return node
 
 
-def _datacite_person(node: ET.Element, p: Person, term: str, role: str) -> None:
-    """A creator or contributor: the name, and for a person the given and family names and the ORCID.
-
-    NOTE: ``creatorName`` and ``contributorName`` are required children of the element the
-    ``author`` and ``contributor`` rows name, and no row names them; the schema fixes them.
-    """
-    rows = load_mapping()
-    given_row, family_row, orcid_row = (str(rows["datacite", t]) for t in person_terms(term))
-    row = str(rows["datacite", term])
+def _datacite_person(node: ET.Element, p: Person, term: str, slots: dict[str, list[_XmlSlot]]) -> None:
+    """Write a person's fields relative to their creator or contributor element."""
+    given, family, orcid = person_terms(term)
     personal = not p.organization
-    name = ET.SubElement(node, f"{role}Name", {"nameType": "Personal" if personal else "Organizational"})
-    # DataCite writes a personal name "Family, Given" when both parts are known, else as given
+    name = _xml_element(node, slots[f"{term}.name"][0], {"nameType": "Personal" if personal else "Organizational"})
+    # DataCite writes a personal name "Family, Given" when both parts are known, else as given.
     name.text = _xml(f"{p.family}, {p.given}" if personal and p.family and p.given else p.name or "")
     if personal:
-        for sub, value in ((given_row, p.given), (family_row, p.family)):
+        for sub, value in ((given, p.given), (family, p.family)):
             if value and _xml(value):
-                ET.SubElement(node, datacite_slots(relative(sub, row))[0][0][-1]).text = _xml(value)
+                _xml_element(node, slots[sub][0]).text = _xml(value)
     if p.orcid:
-        names, attrs, _ = datacite_slots(relative(orcid_row, row))[0]
-        ET.SubElement(node, names[-1], attrs).text = f"https://orcid.org/{p.orcid}"
+        _xml_element(node, slots[orcid][0]).text = f"https://orcid.org/{p.orcid}"
 
 
 def _xml(value: str) -> str:

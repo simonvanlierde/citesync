@@ -1,0 +1,25 @@
+{
+  "schema": "https://schema.datacite.org/meta/kernel-4.7/metadata.xsd",
+  "slots": {
+    "identifier": [{"element": "identifier", "fixed": {"identifierType": "DOI"}}],
+    "author": [{"element": "creators/creator"}],
+    "author.name": [{"element": "creatorName"}],
+    "author.givenName": [{"element": "givenName"}],
+    "author.familyName": [{"element": "familyName"}],
+    "author.@id": [{"element": "nameIdentifier", "fixed": {"nameIdentifierScheme": "ORCID"}}],
+    "contributor": [{"element": "contributors/contributor"}],
+    "contributor.name": [{"element": "contributorName"}],
+    "contributor.givenName": [{"element": "givenName"}],
+    "contributor.familyName": [{"element": "familyName"}],
+    "contributor.@id": [{"element": "nameIdentifier", "fixed": {"nameIdentifierScheme": "ORCID"}}],
+    "name": [{"element": "titles/title"}],
+    "publisher": [{"element": "publisher"}],
+    "datePublished": [{"element": "dates/date", "fixed": {"dateType": "Issued"}}, {"element": "publicationYear"}],
+    "resourceType": [{"element": "resourceType", "attribute": "resourceTypeGeneral"}],
+    "keywords": [{"element": "subjects/subject"}],
+    "version": [{"element": "version"}],
+    "description": [{"element": "descriptions/description", "fixed": {"descriptionType": "Abstract"}}],
+    "license": [{"element": "rightsList/rights", "attribute": "rightsURI"}],
+    "codeRepository": [{"element": "relatedIdentifiers/relatedIdentifier", "fixed": {"relationType": "IsSupplementTo", "relatedIdentifierType": "URL"}}]
+  }
+}
