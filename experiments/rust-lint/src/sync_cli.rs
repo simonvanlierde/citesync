@@ -89,6 +89,8 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         let mut seen = std::collections::HashSet::new();
         let mut reports = Vec::new();
         let mut changes = Vec::new();
+        let mut export_inputs = (automatic && all_targets && !config.exports.is_empty())
+            .then(|| repo_rules::ExportInputs::new(source_name, &source_text));
         let mut fixed = 0;
         let mut checked_files = 1;
         if automatic && config::format_of(source_name) == Some("codemeta") {
@@ -108,6 +110,11 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         for name in &targets {
             let is_dataset = dataset.as_deref() == Some(name);
             if automatic && !is_dataset && !repo_rules::native_readable(name) {
+                if let Some(inputs) = &mut export_inputs
+                    && root.join(name).exists()
+                {
+                    inputs.observe(name, None, is_dataset);
+                }
                 reports.push(repo_rules::skipped(
                     name,
                     "no native metadata reader for this format",
@@ -173,6 +180,9 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
             let original = match read(&path) {
                 Ok(text) => text,
                 Err(error) if automatic => {
+                    if let Some(inputs) = &mut export_inputs {
+                        inputs.observe(name, None, is_dataset);
+                    }
                     reports.push(unreadable(name, error));
                     continue;
                 }
@@ -203,6 +213,9 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                         && let Some(report) =
                             repo_rules::malformed_json_target(name, &original, is_dataset)
                     {
+                        if let Some(inputs) = &mut export_inputs {
+                            inputs.observe(name, None, is_dataset);
+                        }
                         reports.push(report);
                         continue;
                     }
@@ -214,6 +227,13 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
             } else {
                 &original
             };
+            if let Some(inputs) = &mut export_inputs {
+                inputs.observe(
+                    name,
+                    Some(plan.replacement.as_deref().unwrap_or(&original)),
+                    is_dataset,
+                );
+            }
             if let Some(gaps) = &mut gaps {
                 reports.push(repo_rules::place_cff(
                     gaps.observe(name, comparison_text, is_dataset),
@@ -294,15 +314,12 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
             }
         }
         if automatic && !config.exports.is_empty() {
-            let export_source = (all_targets
-                && config::format_of(source_name) == Some("codemeta")
-                && repo_rules::is_export_source(&source_text)
-                && targets.iter().all(|target| {
-                    dataset.as_deref() == Some(target.as_str()) || !root.join(target).exists()
-                }))
-            .then_some((source_name, source_text.as_str()));
+            if let Some(inputs) = &mut export_inputs {
+                inputs.sort_peers();
+            }
             for name in &config.exports {
-                let Some(plan) = repo_rules::plan_export(&root, name, export_source, &config)
+                let Some(plan) =
+                    repo_rules::plan_export(&root, name, export_inputs.as_ref(), &config)
                 else {
                     continue;
                 };
@@ -337,9 +354,9 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         if automatic {
             report["native_scope"] = serde_json::json!({
                 "comparison_terms": citesync_rust::sync::supported_terms(),
-                "export_freshness": "supported citation formats from a single software CodeMeta source with printable metadata",
+                "export_freshness": "supported citation formats from software CodeMeta and CFF records with printable metadata",
                 "fallback_comparison_terms": GAP_TERMS,
-                "not_covered": ["other metadata readers", "multi-source export freshness", "manifest author writes", "other author and dataset fields"]
+                "not_covered": ["other metadata readers", "export freshness from other metadata formats", "manifest author writes", "other author and dataset fields"]
             });
         }
         if write && !options.diff {

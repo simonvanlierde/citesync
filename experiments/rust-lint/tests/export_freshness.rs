@@ -66,8 +66,8 @@ fn checks_previews_and_regenerates_configured_exports() -> Result<(), Box<dyn st
 }
 
 #[test]
-fn handles_refusals_and_leaves_multi_source_exports_alone() -> Result<(), Box<dyn std::error::Error>>
-{
+fn handles_refusals_and_leaves_unsupported_metadata_exports_alone()
+-> Result<(), Box<dyn std::error::Error>> {
     let root = tempfile::tempdir()?;
     fs::write(root.path().join("codemeta.json"), SOURCE)?;
     fs::write(
@@ -99,6 +99,95 @@ fn handles_refusals_and_leaves_multi_source_exports_alone() -> Result<(), Box<dy
         })
     }));
     assert!(!root.path().join("citation.datacite.xml").exists());
+    Ok(())
+}
+
+#[test]
+fn merges_the_source_then_peers_in_metadata_order_without_using_dataset_fields()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let path = root.path();
+    fs::create_dir(path.join("a"))?;
+    fs::create_dir(path.join("z"))?;
+    fs::write(
+        path.join("citesync.toml"),
+        r#"source = "codemeta.json"
+files = ["z/CITATION.cff", "a/CITATION.cff"]
+dataset-codemeta = "measurements.json"
+exports = ["citation.csl.json"]
+ignore = ["name-mismatch", "version-mismatch"]
+"#,
+    )?;
+    let source = r#"{"@context":"https://w3id.org/codemeta/4.0","name":"Lens gauge"}"#;
+    let early = "cff-version: 1.2.0\nmessage: Cite this.\ntitle: Old title\nversion: '1.2.3'\n";
+    let late = early.replace("1.2.3", "2.0.0");
+    fs::write(path.join("codemeta.json"), source)?;
+    fs::write(path.join("a/CITATION.cff"), early)?;
+    fs::write(path.join("z/CITATION.cff"), &late)?;
+    fs::write(
+        path.join("measurements.json"),
+        r#"{"@context":"https://w3id.org/codemeta/4.0","@type":"https://schema.org/Dataset","name":"Lens gauge","identifier":"https://doi.org/10.5555/data"}"#,
+    )?;
+    let written = report(path, "write", 0)?;
+    assert_eq!(written["written_files"], json!(["citation.csl.json"]));
+    let rendered: Value = serde_json::from_slice(&fs::read(path.join("citation.csl.json"))?)?;
+    assert_eq!(rendered[0]["version"], "1.2.3");
+    assert_eq!(rendered[0]["title"], "Lens gauge");
+    assert_eq!(rendered[0]["type"], "software");
+    assert!(rendered[0].get("DOI").is_none());
+    assert_eq!(fs::read_to_string(path.join("a/CITATION.cff"))?, early);
+    assert_eq!(fs::read_to_string(path.join("z/CITATION.cff"))?, late);
+    Ok(())
+}
+
+#[test]
+fn never_writes_an_export_from_a_numeric_cff_title() -> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let path = root.path();
+    fs::write(
+        path.join("citesync.toml"),
+        "source = \"CITATION.cff\"\nexports = [\"citation.bib\"]\n",
+    )?;
+    fs::write(
+        path.join("CITATION.cff"),
+        "cff-version: 1.2.0\nmessage: Cite this.\ntitle: 123\n",
+    )?;
+    fs::write(path.join("citation.bib"), "leave this alone\n")?;
+    let written = report(path, "write", 1)?;
+    assert_eq!(written["written_files"], json!([]));
+    assert_eq!(written["findings"][0]["rule"], "export-stale");
+    assert!(
+        written["findings"][0]["message"]
+            .as_str()
+            .is_some_and(|message| message.starts_with("can't be made: no file gives a title"))
+    );
+    assert_eq!(
+        fs::read_to_string(path.join("citation.bib"))?,
+        "leave this alone\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn never_refreshes_an_export_from_a_partial_record_set() -> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let path = root.path();
+    fs::write(
+        path.join("citesync.toml"),
+        "source = \"codemeta.json\"\nfiles = [\"a/codemeta.json\"]\nexports = [\"citation.bib\"]\n",
+    )?;
+    fs::write(path.join("codemeta.json"), SOURCE)?;
+    fs::create_dir(path.join("a"))?;
+    fs::write(path.join("a/codemeta.json"), "{bad json")?;
+    fs::write(path.join("citation.bib"), "leave this alone\n")?;
+    let written = report(path, "write", 1)?;
+    assert_eq!(written["written_files"], json!([]));
+    assert_eq!(written["findings"][0]["rule"], "unreadable");
+    assert_eq!(written["findings"][1]["rule"], "not-checked");
+    assert_eq!(
+        fs::read_to_string(path.join("citation.bib"))?,
+        "leave this alone\n"
+    );
     Ok(())
 }
 

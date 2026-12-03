@@ -1,4 +1,4 @@
-//! Render citations directly from a single CodeMeta record.
+//! Render citations from metadata records.
 
 use crate::crosswalk::{path, resolve};
 use indexmap::IndexMap;
@@ -62,6 +62,14 @@ pub fn render_metadata(
     }
     let dataset = crate::dataset::is_dataset(object);
     let record = Record::read(&raw, format == "datacite")?;
+    render_record(render, &record, dataset)
+}
+
+fn render_record(
+    render: Renderer,
+    record: &Record,
+    dataset: bool,
+) -> Result<CitationExport, String> {
     let mut notes = Vec::new();
     if record.invalid_date {
         notes.push(DATE_NOTE.into());
@@ -69,18 +77,20 @@ pub fn render_metadata(
     if record.roles {
         notes.push(ROLE_NOTE.into());
     }
-    let text = render(&record, dataset)?;
+    let text = render(record, dataset)?;
     Ok(CitationExport { text, notes })
 }
 
 fn mapped<'a>(record: &'a Value, term: &str) -> Result<Option<&'a Value>, String> {
-    Ok(resolve(record, path("codemeta", term)?)?
-        .into_iter()
-        .find(|value| {
-            !value.is_null()
-                && value.as_str() != Some("")
-                && !value.as_array().is_some_and(Vec::is_empty)
-        }))
+    mapped_in(record, path("codemeta", term)?)
+}
+
+fn mapped_in<'a>(record: &'a Value, slot: &str) -> Result<Option<&'a Value>, String> {
+    Ok(resolve(record, slot)?.into_iter().find(|value| {
+        !value.is_null()
+            && value.as_str() != Some("")
+            && !value.as_array().is_some_and(Vec::is_empty)
+    }))
 }
 
 struct Person {
@@ -112,13 +122,10 @@ struct Record {
 
 impl Record {
     fn read(value: &Value, xml: bool) -> Result<Self, String> {
-        let ordinary = |value| decode_text(value, xml);
-        let number = |value| decode_number(value, xml);
-        let title_value = mapped(value, "name")?;
-        let title = ordinary(title_value);
-        if title.is_empty() {
+        let record = Self::read_mapped(value, xml, "codemeta")?;
+        if record.title.is_empty() {
             return Err(if xml
-                && title_value
+                && mapped(value, "name")?
                     .and_then(Value::as_str)
                     .is_some_and(|text| !text.trim().is_empty())
             {
@@ -128,7 +135,28 @@ impl Record {
             }
             .into());
         }
-        let date_value = mapped(value, "datePublished")?;
+        Ok(record)
+    }
+
+    fn read_mapped(value: &Value, xml: bool, format: &str) -> Result<Self, String> {
+        let ordinary = |value| decode_text(value, xml);
+        let number = |value| decode_number(value, xml);
+        let cff = format == "cff-1.2.0";
+        let field = |term| match path(format, term) {
+            Ok(slot) if cff => {
+                for alternative in slot.split(" | ") {
+                    if let Some(value) = mapped_in(value, alternative)? {
+                        return Ok(Some(value));
+                    }
+                }
+                Ok(None)
+            }
+            Ok(slot) => mapped_in(value, slot),
+            Err(_) if cff && term == "publisher" => Ok(None),
+            Err(error) => Err(error),
+        };
+        let title = ordinary(field("name")?);
+        let date_value = field("datePublished")?;
         let date = if xml {
             date_value
                 .and_then(Value::as_str)
@@ -138,13 +166,19 @@ impl Record {
         };
         let parsed = date_parts(&date);
         let invalid_date = !date.is_empty() && parsed.is_none();
-        let (authors, author_roles) = people(value, "author", xml)?;
-        let (contributors, contributor_roles) = if xml {
+        let (authors, author_roles) = if cff {
+            (cff_people(value, xml)?, false)
+        } else {
+            people(value, "author", xml)?
+        };
+        let (contributors, contributor_roles) = if cff {
+            (Vec::new(), false)
+        } else if xml {
             people(value, "contributor", true)?
         } else {
             (Vec::new(), has_roles(value, "contributor")?)
         };
-        let publisher_value = mapped(value, "publisher")?;
+        let publisher_value = field("publisher")?;
         let publisher = publisher(publisher_value, xml);
         let publisher_unusable = xml
             && publisher.is_empty()
@@ -162,15 +196,25 @@ impl Record {
             });
         Ok(Self {
             title,
-            version: number(mapped(value, "version")?),
+            version: number(field("version")?),
             authors,
             contributors,
-            doi: identifier(mapped(value, "identifier")?, doi).unwrap_or_default(),
-            swhid: identifier(mapped(value, "swhid")?, swhid).unwrap_or_default(),
-            repo: repo(mapped(value, "codeRepository")?),
-            license: license(mapped(value, "license")?, xml),
-            description: ordinary(mapped(value, "description")?),
-            keywords: keywords(mapped(value, "keywords")?, xml),
+            doi: identifier(field("identifier")?, doi).unwrap_or_default(),
+            swhid: identifier(field("swhid")?, swhid).unwrap_or_default(),
+            repo: repo(field("codeRepository")?),
+            license: license(field("license")?, xml),
+            description: ordinary(field("description")?),
+            keywords: match (cff, field("keywords")?) {
+                (true, Some(value @ Value::String(_))) => {
+                    let text = ordinary(Some(value));
+                    if text.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![text]
+                    }
+                }
+                (_, raw) => keywords(raw, xml),
+            },
             date: parsed,
             invalid_date,
             date_source: date_value
@@ -188,6 +232,114 @@ impl Record {
             .and_then(|date| date.first())
             .map(u32::to_string)
             .unwrap_or_default()
+    }
+}
+
+fn cff_people(value: &Value, xml: bool) -> Result<Vec<Person>, String> {
+    let format = "cff-1.2.0";
+    let parent = path(format, "author")?;
+    let relative = |field| {
+        path(format, field)?
+            .strip_prefix(parent)
+            .and_then(|tail| tail.strip_prefix('.'))
+            .ok_or_else(|| "unpaired CFF author mapping".to_owned())
+    };
+    let given = relative("author.givenName")?;
+    let family = relative("author.familyName")?;
+    let id = relative("author.@id")?;
+    let mut authors = Vec::new();
+    for node in resolve(value, parent)? {
+        let organization = node.get(given).is_none() && node.get("name").is_some();
+        let part = |value| decode_text(value, xml);
+        let given = part(node.get(given));
+        let declared_family = part(node.get(family));
+        let base_family = if organization && declared_family.is_empty() {
+            part(node.get("name"))
+        } else {
+            declared_family
+        };
+        // These are CFF name-shape adaptations, not separate comparison terms.
+        let family = [
+            part(node.get("name-particle")),
+            base_family,
+            part(node.get("name-suffix")),
+        ]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+        let name = format!("{given} {family}").trim().to_owned();
+        let orcid = node.get(id).and_then(crate::orcid);
+        if !name.is_empty() {
+            authors.push(Person {
+                name,
+                family,
+                given,
+                organization,
+                orcid,
+            });
+        } else if orcid.is_some() {
+            return Err("cannot render a CFF author without a name".into());
+        }
+    }
+    Ok(authors)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn render_merged<'a>(
+    docs: impl IntoIterator<Item = (&'a str, &'a Value)>,
+    format: &str,
+) -> Result<CitationExport, String> {
+    let render = renderer(format).ok_or("no native citation renderer for this export format")?;
+    let xml = format == "datacite";
+    let mut docs = docs.into_iter().peekable();
+    let (source_format, source) = docs.next().ok_or("no metadata files to export")?;
+    if source_format == "codemeta" && docs.peek().is_none() {
+        return render_record(render, &Record::read(source, xml)?, false);
+    }
+    let mut record = Record::read_mapped(source, xml, source_format)?;
+    for (peer_format, peer) in docs {
+        record.fill_from(Record::read_mapped(peer, xml, peer_format)?);
+    }
+    if record.title.is_empty() {
+        return Err("no file gives a title".into());
+    }
+    render_record(render, &record, false)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Record {
+    fn fill_from(&mut self, peer: Self) {
+        for (field, value) in [
+            (&mut self.title, peer.title),
+            (&mut self.version, peer.version),
+            (&mut self.doi, peer.doi),
+            (&mut self.swhid, peer.swhid),
+            (&mut self.repo, peer.repo),
+            (&mut self.license, peer.license),
+            (&mut self.description, peer.description),
+            (&mut self.publisher, peer.publisher),
+        ] {
+            if field.is_empty() {
+                *field = value;
+            }
+        }
+        if self.authors.is_empty() {
+            self.authors = peer.authors;
+        }
+        if self.contributors.is_empty() {
+            self.contributors = peer.contributors;
+        }
+        if self.keywords.is_empty() {
+            self.keywords = peer.keywords;
+        }
+        if self.date_source.is_empty() {
+            self.date_source = peer.date_source;
+            self.date = peer.date;
+            self.invalid_date = peer.invalid_date;
+        }
+        self.publisher_unusable |= peer.publisher_unusable;
+        self.roles |= peer.roles;
     }
 }
 

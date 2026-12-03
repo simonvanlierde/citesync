@@ -101,8 +101,39 @@ pub struct ExportPlan<'a> {
     pub replacement: Option<(Option<String>, String)>,
 }
 
-/// The native renderers can sanitize control characters differently from Python.
-pub fn is_export_source(text: &str) -> bool {
+/// Snapshot the software records being checked or written. An unknown record might
+/// hold the value for a gap, so do not regenerate an export from a partial set.
+pub struct ExportInputs<'a>(Option<Vec<(&'a str, &'static str, Value)>>);
+
+impl<'a> ExportInputs<'a> {
+    pub fn new(path: &'a str, text: &str) -> Self {
+        Self(export_input(path, text).map(|doc| vec![doc]))
+    }
+
+    pub fn observe(&mut self, path: &'a str, text: Option<&str>, dataset: bool) {
+        if dataset || matches!(config::format_of(path), Some("ro-crate" | "croissant")) {
+            return;
+        }
+        if let Some(inputs) = &mut self.0 {
+            if let Some(doc) = text.and_then(|text| export_input(path, text)) {
+                inputs.push(doc);
+            } else {
+                self.0 = None;
+            }
+        }
+    }
+
+    pub fn sort_peers(&mut self) {
+        if let Some(inputs) = &mut self.0
+            && let Some((_, peers)) = inputs.split_first_mut()
+        {
+            peers.sort_by_key(|(path, _, _)| config::metadata_order(path));
+        }
+    }
+}
+
+fn export_input<'a>(path: &'a str, text: &str) -> Option<(&'a str, &'static str, Value)> {
+    // The native renderers can sanitize control characters differently from Python.
     fn printable(data: &Value) -> bool {
         match data {
             Value::String(text) => !text
@@ -114,12 +145,30 @@ pub fn is_export_source(text: &str) -> bool {
         }
     }
 
-    let Ok(data) = serde_json::from_str::<Value>(text) else {
-        return false;
-    };
-    data.as_object().is_some_and(|obj| {
-        crate::dataset::version(obj).is_some() && !crate::dataset::is_dataset(obj)
-    }) && printable(&data)
+    let format = config::format_of(path)?;
+    if !matches!(format, "codemeta" | "cff-1.2.0") || text.len() > crate::MAX_BYTES {
+        return None;
+    }
+    let mut data = parse_required(format, text).ok()?;
+    if format == "codemeta" {
+        let object = data.as_object_mut()?;
+        if !matches!(
+            crate::dataset::version(object),
+            Some("2.0" | "3.0" | "3.1" | "4.0")
+        ) || crate::dataset::is_dataset(object)
+        {
+            return None;
+        }
+        for term in ["author", "contributor"] {
+            let key = crosswalk::path(format, term).ok()?.strip_suffix("[]")?;
+            if let Some(value) = object.get_mut(key)
+                && value.is_object()
+            {
+                *value = Value::Array(vec![value.take()]);
+            }
+        }
+    }
+    printable(&data).then_some((path, format, data))
 }
 
 /// Check lexical components without following links in the destination or its parents.
@@ -144,7 +193,7 @@ pub fn writable_export(root: &Path, path: &str) -> bool {
 pub fn plan_export<'a>(
     root: &Path,
     name: &'a str,
-    source: Option<(&str, &str)>,
+    source: Option<&ExportInputs<'_>>,
     config: &config::Config,
 ) -> Option<ExportPlan<'a>> {
     if config.ignore.iter().any(|rule| rule == "export-stale") {
@@ -154,10 +203,10 @@ pub fn plan_export<'a>(
         finding: report(name, rule, None, message, &config.ignore),
         replacement,
     };
-    let Some((source_name, text)) = source else {
+    let Some(docs) = source.and_then(|input| input.0.as_ref()) else {
         return Some(finding(
             "not-checked",
-            "native export checking requires a single software CodeMeta source with printable metadata",
+            "native export checking requires supported software CodeMeta or CFF records with printable metadata",
             None,
         ));
     };
@@ -181,7 +230,10 @@ pub fn plan_export<'a>(
             None,
         ));
     }
-    let expected = match crate::citation_export::render_metadata(source_name, text, format) {
+    let expected = match crate::citation_export::render_merged(
+        docs.iter().map(|(_, format, data)| (*format, data)),
+        format,
+    ) {
         Ok(rendered) => rendered.text,
         Err(error) => {
             let error = error
@@ -572,13 +624,22 @@ fn yaml_map(map: yaml_edit::Mapping) -> Map<String, Value> {
 }
 
 fn yaml_value(node: YamlNode) -> Value {
-    // Preserve strings such as 0.1.0 rather than treating them as numbers.
     if let Some(value) = node.as_scalar() {
-        return if value.is_null() || value.as_bool().is_some() && !value.is_quoted() {
-            Value::Null
-        } else {
-            Value::String(value.as_string())
-        };
+        if value.is_null() {
+            return Value::Null;
+        }
+        if !value.is_quoted() && !value.is_block() {
+            if let Some(flag) = value.as_bool() {
+                return Value::Bool(flag);
+            }
+            if let Some(number) = value.as_i64() {
+                return Value::from(number);
+            }
+            if let Some(number) = value.as_f64() {
+                return Value::from(number);
+            }
+        }
+        return Value::String(value.as_string());
     }
     if let Some(sequence) = node.as_sequence() {
         return Value::Array(sequence.values().map(yaml_value).collect());

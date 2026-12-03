@@ -128,11 +128,11 @@ dataset licence. When the source lacks authors, PEP 621, Cargo, npm, Composer
 and Typst author names can also participate. `write` never uses these peer
 values to choose an edit.
 
-With a single software CodeMeta source containing printable metadata, `check`
-reports missing or stale configured exports and `write` regenerates them.
-Preview with `write --diff`. The checker skips unsupported export formats and
-repositories whose exports need several metadata inputs. It does not follow
-links to export destinations.
+With software CodeMeta and CFF metadata, `check` reports missing or stale
+configured exports and `write` regenerates them. Each field comes from the
+first file that holds it, starting with the configured source. Dataset files do
+not supply fields for software exports. Preview with `write --diff`. Unsupported
+metadata inputs leave exports untouched, as do links to export destinations.
 
 The native binary also has `rules`, `explain`, `lookup`, `config --json`, CFF `init` and
 `export` from explicit CodeMeta, and `cite --replay --format csl-json` for one
@@ -218,7 +218,7 @@ the shipped Python paths. Each replacement still needs its own parity check.
    parser failures. Measure first lint and larger records again in that setup.
 3. Finish repository checks and edits for the remaining fields and formats,
    including source-backed manifest authors, more manifest and citation
-   shapes, and export freshness across multiple sources. Port the remaining exports and citation providers.
+   shapes, and export freshness for other metadata formats. Port the remaining exports and citation providers.
    Prove package installation and both hooks before switching the installed command.
 
 - `uv tool install citesync` currently installs a Python wheel with a

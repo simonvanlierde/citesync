@@ -19,12 +19,30 @@ EXPORTS = (
 )
 
 
-def _run(executable: Path, root: Path) -> tuple[list[dict], str, list[dict], dict[str, bytes]]:
+def _run(executable: Path, root: Path, *, merged: bool = False) -> tuple[list[dict], str, list[dict], dict[str, bytes]]:
     root.mkdir()
     source = FIXTURE.read_text(encoding="utf-8").replace(r"\u0000", "")
+    metadata_file = "codemeta.json"
+    if merged:
+        metadata_file = "CITATION.cff"
+        (root / metadata_file).write_text(
+            """cff-version: 1.2.0
+message: Cite this software.
+title: Orbit gauge
+version: '2.0.0' # Python and Rust must both leave the source alone
+authors:
+  - given-names: Ada
+    family-names: Lovelace
+""",
+            encoding="utf-8",
+        )
+        data = json.loads(source)
+        data.update({"name": "Old title", "version": "1.0.0"})
+        data.pop("author")
+        source = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
     (root / "codemeta.json").write_text(source, encoding="utf-8")
     (root / "citesync.toml").write_text(
-        f'source = "codemeta.json"\nexports = {json.dumps(EXPORTS)}\n', encoding="utf-8"
+        f'source = "{metadata_file}"\nexports = {json.dumps(EXPORTS)}\n', encoding="utf-8"
     )
     (root / "citation.ris").write_text("obsolete\n", encoding="utf-8")
 
@@ -42,9 +60,15 @@ def _run(executable: Path, root: Path) -> tuple[list[dict], str, list[dict], dic
     assert all(f"+++ b/{name}" in diff for name in EXPORTS)
     assert not (root / "docs").exists()
     written = json.loads(invoke("write", "--json", expected=0).stdout)
-    assert written["written_files"] == sorted(EXPORTS)
-    assert written["fixed"] == len(EXPORTS)
+    assert written["written_files"] == sorted((*EXPORTS, "codemeta.json") if merged else EXPORTS)
+    assert written["fixed"] == len(EXPORTS) + (2 if merged else 0)
     exported = {name: (root / name).read_bytes() for name in EXPORTS}
+    if merged:
+        updated = json.loads((root / "codemeta.json").read_text(encoding="utf-8"))
+        assert updated["name"] == "Orbit gauge"
+        assert updated["version"] == "2.0.0"
+        assert "author" not in updated
+        exported["codemeta.json"] = json.dumps(updated, sort_keys=True).encode()
     repeat = json.loads(invoke("write", "--json", expected=0).stdout)
     assert repeat["written_files"] == []
     return findings, diff, written["findings"], exported
@@ -54,11 +78,12 @@ def _main() -> None:
     native = Path(sys.argv[1]).resolve()
     reference = Path(sys.executable).absolute().with_name("citesync")
     with tempfile.TemporaryDirectory() as temp:
-        expected = _run(reference, Path(temp) / "python")
-        actual = _run(native, Path(temp) / "rust")
-    assert actual[:3] == expected[:3], (actual[:3], expected[:3])
-    assert actual[3] == expected[3], [name for name in EXPORTS if actual[3][name] != expected[3][name]]
-    print(f"{len(EXPORTS)} configured exports match Python findings, preview diff and written bytes")  # noqa: T201
+        for merged in (False, True):
+            expected = _run(reference, Path(temp) / f"python-{merged}", merged=merged)
+            actual = _run(native, Path(temp) / f"rust-{merged}", merged=merged)
+            assert actual[:3] == expected[:3], (actual[:3], expected[:3])
+            assert actual[3] == expected[3], [name for name in actual[3] if actual[3][name] != expected[3][name]]
+    print(f"{len(EXPORTS) * 2} configured exports match Python findings, preview diff and written bytes")  # noqa: T201
 
 
 if __name__ == "__main__":
