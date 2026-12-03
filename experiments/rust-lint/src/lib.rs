@@ -799,6 +799,7 @@ mod playground_tests {
     fn ambiguous_codemeta_contexts_use_python_for_the_whole_batch() {
         for input in [
             r#"{"@context":["https://w3id.org/codemeta/4.0",{"schema":{"@id":[1e-7]}}]}"#,
+            r#"{"@context":["https://w3id.org/codemeta/4.0",{"schema":{"@id":{"number":1e-7}}}]}"#,
             r#"{"@context":["https://w3id.org/codemeta/٤.٠","https://w3id.org/codemeta/4.0"]}"#,
         ] {
             assert!(playground_report(FILE, input).is_none(), "{input}");
@@ -813,6 +814,19 @@ mod playground_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn playground_reports_active_context_warnings_without_python_when_they_match() {
+        let input = r#"{"@context":[{"schema":1e-7},"https://w3id.org/codemeta/٤.٠",null,
+            "https://w3id.org/codemeta/4.0",{"schema":"https://example.org/"}]}"#;
+        let result = serde_json::json!(playground_report(FILE, input));
+        assert_eq!(result["findings"].as_array().map(Vec::len), Some(1));
+        assert_eq!(result["findings"][0]["rule"], "context-prefix-mismatch");
+        assert_eq!(
+            result["findings"][0]["message"],
+            r#"schema is "https://example.org/", not schema.org"#
+        );
     }
 
     #[test]
