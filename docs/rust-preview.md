@@ -24,8 +24,9 @@ target/debug/citesync write --root path/to/project --dry-run
 target/debug/citesync write --root path/to/project
 ```
 
-See the [native install proof](../packaging/native/README.md) for wheel and
-archive checks. The browser build uses the matching `wasm-bindgen` CLI.
+The preview CLI also offers `lint`, `rules`, `generate`, and `export`. Use the
+released CLI for direct provider lookups or saved citation replay. See the
+[native install proof](../packaging/native/README.md) for wheel and archive checks. The browser build uses the matching `wasm-bindgen` CLI.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -72,7 +73,15 @@ documents the current wire contract.
 | `POST /validate`, `GET /rules`, `GET /openapi.json` | The API guide documents batch validation and the rule catalog. The OpenAPI document describes all published routes. | Keep these integrations and validate the advertised schemas against actual replies. |
 | Other published v1 operations | The API guide documents these operations. It includes a direct example for `POST /generate`. No per-route traffic data was available in the checkout. | Keep the current routes until their consumers are known or retirement is approved separately. |
 
-Compare the Worker against the public fixtures in a local Workers runtime.
-Measure CPU for representative lint and citation requests on the actual plan
-before deployment. Check route usage with aggregate counts only, without
-collecting URLs or query strings.
+The [Rust Worker candidate](../api/rust/README.md) tests the new transport
+against mocked upstreams in workerd. Its documented parity gaps block an
+in-place replacement of the v1 Worker.
+
+Before switching Workers, measure CPU for representative lint and citation
+requests on the actual plan. Check route usage with aggregate counts only,
+without collecting URLs or query strings.
+
+Before switching Pages, update its build to use `just playground-build`
+followed by `just docs`. Keep the prior content-hashed asset directories in
+the uploaded site so existing tabs can still load their matching Wasm.
+Retain the previous site and Worker artifacts for independent rollbacks.
