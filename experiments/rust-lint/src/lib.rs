@@ -166,6 +166,11 @@ pub fn supported_filename(file: &str) -> bool {
     if cfg!(feature = "writer") && name == "CITATION.cff" {
         return true;
     }
+    if cfg!(all(feature = "writer", not(target_arch = "wasm32")))
+        && matches!(name, "METADATA" | "PKG-INFO")
+    {
+        return true;
+    }
     name.ends_with(".json") && !CATALOG.unsupported.contains(name)
 }
 
@@ -185,7 +190,7 @@ pub fn unreadable_with_help<'a>(file: &'a str, message: &str, help: &'static str
     }
 }
 
-/// Lint one explicit CodeMeta JSON or, with the writer feature, CFF file.
+/// Lint one explicit CodeMeta JSON, CFF, or native distribution metadata file.
 /// The report holds no raw input.
 pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
     if !supported_filename(file) {
@@ -201,6 +206,13 @@ pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
     #[cfg(feature = "writer")]
     if file.rsplit(['/', '\\']).next() == Some("CITATION.cff") {
         return cff_lint::lint(file, input, &CATALOG.cff_versions);
+    }
+    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+    if matches!(
+        file.rsplit(['/', '\\']).next(),
+        Some("METADATA" | "PKG-INFO")
+    ) {
+        return core_metadata::lint(file, input);
     }
     if input.starts_with('\u{feff}') {
         return unreadable(

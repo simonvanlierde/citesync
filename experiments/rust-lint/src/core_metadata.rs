@@ -7,10 +7,37 @@ use std::str::FromStr;
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
 
+use crate::{Report, config::quote, finding, unreadable};
+
 const FORMAT: &str = "pkg-info";
 type Headers = IndexMap<String, Vec<String>>;
 
+pub(super) fn lint<'a>(file: &'a str, text: &str) -> Report<'a> {
+    let (_, notice) = match parse_record(text) {
+        Ok(record) => record,
+        Err(error) => return unreadable(file, error),
+    };
+    Report {
+        file,
+        findings: notice
+            .into_iter()
+            .map(|message| {
+                finding(
+                    file,
+                    Some("license".into()),
+                    "metadata-omitted",
+                    message.into(),
+                )
+            })
+            .collect(),
+    }
+}
+
 pub(super) fn parse(text: &str) -> Result<Value, String> {
+    parse_record(text).map(|(record, _)| record)
+}
+
+fn parse_record(text: &str) -> Result<(Value, Option<&'static str>), String> {
     let headers = read_headers(text)?;
     let version = one(&headers, "Metadata-Version", true)?.unwrap_or_default();
     if !matches!(
@@ -18,7 +45,8 @@ pub(super) fn parse(text: &str) -> Result<Value, String> {
         "1.0" | "1.1" | "1.2" | "2.1" | "2.2" | "2.3" | "2.4" | "2.5" | "2.6"
     ) {
         return Err(format!(
-            "unsupported Metadata-Version {version:?}; citesync reads 1.0 to 2.6"
+            "unsupported Metadata-Version {}; citesync reads 1.0 to 2.6",
+            quote(version)
         ));
     }
 
@@ -30,12 +58,14 @@ pub(super) fn parse(text: &str) -> Result<Value, String> {
     let version_value = one(&headers, package_version, true)?.unwrap_or_default();
     if !package_name(name_value) {
         return Err(format!(
-            "invalid Name or Version: name is invalid: {name_value:?}"
+            "invalid Name or Version: name is invalid: {}",
+            quote(name_value)
         ));
     }
     if pep440_rs::Version::from_str(version_value).is_err() {
         return Err(format!(
-            "invalid Name or Version: Invalid version: {version_value:?}"
+            "invalid Name or Version: Invalid version: {}",
+            quote(version_value)
         ));
     }
     record.insert(name.into(), name_value.into());
@@ -84,28 +114,41 @@ pub(super) fn parse(text: &str) -> Result<Value, String> {
         one(&headers, current, false)?,
         one(&headers, legacy, false)?,
     );
-    if let Some(expression) = expression {
-        let canonical = licence(expression)?;
-        if !canonical.contains("LicenseRef-") {
-            record.insert(current.into(), canonical.into());
-        }
-    } else if let Some(fallback) = fallback
-        && let Ok(canonical) = licence(fallback)
-        && !canonical.contains("LicenseRef-")
+    let notice = if let Some((header, text)) = expression
+        .map(|text| (current, text))
+        .or_else(|| fallback.map(|text| (legacy, text)))
     {
-        record.insert(legacy.into(), canonical.into());
-    }
+        match licence(text) {
+            Ok(canonical) if canonical.contains("LicenseRef-") => Some(
+                "LicenseRef has no public SPDX licence URL; review this licence in each citation file.",
+            ),
+            Ok(canonical) => {
+                record.insert(header.into(), canonical.into());
+                None
+            }
+            Err(error) if header == current => return Err(error),
+            Err(_) => Some(
+                "Legacy License text is not an SPDX expression; set License-Expression before converting it.",
+            ),
+        }
+    } else {
+        None
+    };
 
-    Ok(Value::Object(record))
+    Ok((Value::Object(record), notice))
 }
 
 fn read_headers(text: &str) -> Result<Headers, String> {
     if text.len() > crate::MAX_BYTES {
         return Err("use a metadata file smaller than 1 MB".into());
     }
-    if text.starts_with('\u{feff}') {
-        return Err("unexpected UTF-8 byte order mark (BOM)".into());
-    }
+    let normalized;
+    let text = if text.contains('\r') {
+        normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+        &normalized
+    } else {
+        text
+    };
     let mut headers = Headers::new();
     let mut previous: Option<String> = None;
     for line in text.lines() {
@@ -179,7 +222,10 @@ fn project_urls(urls: &[String]) -> Result<Value, String> {
             .filter(|ch| ch.is_alphanumeric())
             .collect();
         if by_label.contains_key(&key) && by_label[&key] != url {
-            return Err(format!("Project-URL has conflicting values for {label:?}"));
+            return Err(format!(
+                "Project-URL has conflicting values for {}",
+                quote(label)
+            ));
         }
         by_label.insert(key, url);
     }
@@ -217,7 +263,15 @@ fn licence(raw: &str) -> Result<String, String> {
                 _ => IDS.get(&key).copied(),
             };
             known.map_or_else(
-                || word.to_owned(),
+                || {
+                    if key.starts_with("licenseref-")
+                        && let Some(suffix) = expression.get("licenseref-".len()..)
+                    {
+                        format!("{}LicenseRef-{suffix}{}", &word[..start], &word[end..])
+                    } else {
+                        word.to_owned()
+                    }
+                },
                 |id| format!("{}{id}{suffix}{}", &word[..start], &word[end..]),
             )
         })
@@ -231,7 +285,43 @@ fn licence(raw: &str) -> Result<String, String> {
             ..spdx::ParseMode::STRICT
         },
     )
-    .map_err(|error| format!("invalid License-Expression: {error}"))?;
+    .map_err(|error| {
+        use spdx::error::Reason;
+        if let Some(word) = canonical.get(error.span.clone()) {
+            let before = canonical.get(..error.span.start).unwrap_or_default();
+            if matches!(error.reason, Reason::UnknownException)
+                || (matches!(error.reason, Reason::UnknownTerm)
+                    && before.split_whitespace().next_back() == Some("WITH"))
+            {
+                return format!(
+                    "invalid License-Expression: Unknown license exception: {}",
+                    quote(&word.to_ascii_lowercase())
+                );
+            }
+            if matches!(error.reason, Reason::UnknownLicense)
+                || (matches!(error.reason, Reason::UnknownTerm)
+                    && canonical.split_whitespace().count() == 1)
+            {
+                return format!(
+                    "invalid License-Expression: Unknown license: {}",
+                    quote(&word.to_ascii_lowercase())
+                );
+            }
+        }
+        format!(
+            "invalid License-Expression: Invalid license expression: {}",
+            quote(raw)
+        )
+    })?;
+    if let Some(word) = canonical
+        .split([' ', '(', ')'])
+        .find(|word| word.to_ascii_lowercase().starts_with("documentref-"))
+    {
+        return Err(format!(
+            "invalid License-Expression: Unknown license: {}",
+            quote(&word.to_ascii_lowercase())
+        ));
+    }
     Ok(canonical)
 }
 
@@ -295,7 +385,8 @@ fn authors<'a>(
                 .is_some_and(|(_, prior)| *prior != address)
             {
                 return Err(format!(
-                    "Author-email gives conflicting addresses for {name:?}"
+                    "Author-email gives conflicting addresses for {}",
+                    quote(&name)
                 ));
             }
             contacts.insert(key, (name, address));
@@ -362,6 +453,20 @@ mod tests {
     use super::*;
 
     const RELEASE: &str = "Metadata-Version: 2.6\nName: lensgrind\nVersion: 1.4.0\n";
+
+    #[test]
+    fn lint_warns_when_a_licence_cannot_be_imported() {
+        for header in [
+            "License: Ask the author",
+            "License-Expression: licenseref-Private",
+        ] {
+            let report = crate::lint("PKG-INFO", format!("{RELEASE}{header}\n").as_bytes());
+            assert_eq!(report.exit_code(), 0);
+            assert_eq!(report.findings.len(), 1);
+            assert_eq!(report.findings[0].rule, "metadata-omitted");
+            assert_eq!(report.findings[0].term.as_deref(), Some("license"));
+        }
+    }
 
     #[test]
     fn reads_headers_only_and_resolves_imported_fields() -> Result<(), String> {

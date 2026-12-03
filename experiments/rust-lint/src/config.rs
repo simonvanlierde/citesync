@@ -283,7 +283,7 @@ fn repr(value: &Value) -> String {
     }
 }
 
-fn quote(value: &str) -> String {
+pub(super) fn quote(value: &str) -> String {
     use std::fmt::Write as _;
     let delimiter = if value.contains('\'') && !value.contains('"') {
         '"'

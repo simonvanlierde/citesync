@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TypedDict
 
+from tests.test_core_metadata import METADATA
 from tests.test_lint import CONTEXT, FILES, FINDINGS, RANGES
 
 
@@ -204,6 +205,37 @@ def _lint_surface(native: Path, reference: Path, root: Path) -> None:
         assert (actual.returncode, actual.stderr) == (expected.returncode, expected.stderr), (args, actual, expected)
 
 
+def _artifact_lint(native: Path, reference: Path, root: Path) -> int:
+    metadata_cases = {
+        "release": METADATA,
+        "crlf": METADATA.replace("\n", "\r\n"),
+        "cr": METADATA.replace("\n", "\r"),
+        "missing-name": METADATA.replace("Name: lensgrind\n", ""),
+        "duplicate-name": METADATA.replace("Name: lensgrind", "Name: lensgrind\nName: other"),
+        "unsupported-version": METADATA.replace("Metadata-Version: 2.6", "Metadata-Version: 3.0"),
+        "malformed-header": "missing colon\n" + METADATA,
+        "leading-continuation": " orphan\n" + METADATA,
+        "bom": "\ufeff" + METADATA,
+        "invalid-name": METADATA.replace("Name: lensgrind", "Name: bad name"),
+        "invalid-version": METADATA.replace("Version: 1.4.0", "Version: welcome"),
+        "unknown-licence": METADATA.replace("Apache-2.0", "MadeUp"),
+        "legacy-licence": METADATA.replace("License-Expression: Apache-2.0", "License: Custom lab terms"),
+        "private-licence": METADATA.replace("Apache-2.0", "licenseref-Example-Lab"),
+    }
+    artifact_dir = root / "artifacts"
+    for label, content in metadata_cases.items():
+        path = artifact_dir / label / ("METADATA" if label != "crlf" else "PKG-INFO")
+        path.parent.mkdir(parents=True)
+        path.write_bytes(content.encode())
+    for output in ("jsonl", "json"):
+        actual = _run(native, ["artifacts"], root, format_=output)
+        expected = _run(reference, ["artifacts"], root, format_=output)
+        assert actual[0] == expected[0]
+        for item, wanted in zip(actual[1], expected[1], strict=True):
+            assert item == wanted, (item, wanted)
+    return len(metadata_cases)
+
+
 def _main() -> None:
     native = Path(sys.argv[1]).resolve()
     reference = Path(sys.executable).with_name("citesync").absolute()
@@ -224,6 +256,7 @@ def _main() -> None:
         assert _run(native, ["latin-1.json"], root) == _run(reference, ["latin-1.json"], root)
         assert _run(native, ["missing.json"], root) == _run(reference, ["missing.json"], root)
         _lint_surface(native, reference, root)
+        metadata_count = _artifact_lint(native, reference, root)
         cff_cases = {
             "release": Path("CITATION.cff").read_text(encoding="utf-8"),
             "planted": Path("tests/write/planted/CITATION.cff").read_text(encoding="utf-8"),
@@ -289,6 +322,7 @@ def _main() -> None:
         Path(sys.argv[2]).write_text(json.dumps(browser), encoding="utf-8")
     print(f"{len(browser) - 2} Python parity cases, batch ordering, and 2 scope refusals passed")  # noqa: T201 - test summary
     print(f"{len(cff_cases)} native CFF lint cases match Python")  # noqa: T201 - test summary
+    print(f"{metadata_count} native distribution metadata lint cases match Python")  # noqa: T201 - test summary
     print("Default text, quiet, color and directory discovery match Python")  # noqa: T201 - test summary
     print("GitHub annotations and SARIF reports match Python")  # noqa: T201 - test summary
 
