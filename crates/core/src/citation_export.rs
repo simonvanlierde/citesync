@@ -850,7 +850,7 @@ fn strip_prefixes<'a>(text: &'a str, prefixes: &[&str]) -> &'a str {
         .unwrap_or(text)
 }
 
-fn arxiv_id(text: &str) -> Option<String> {
+pub(super) fn arxiv_id(text: &str) -> Option<String> {
     let text = text.trim();
     let value = if let Some(tail) = prefix(text, "arxiv:") {
         tail.trim_start()
@@ -881,7 +881,7 @@ fn arxiv_id(text: &str) -> Option<String> {
     valid.then(|| value.into())
 }
 
-fn arxiv_parts(id: &str) -> (&str, &str) {
+pub(super) fn arxiv_parts(id: &str) -> (&str, &str) {
     id.rmatch_indices(['v', 'V'])
         .next()
         .and_then(|(index, _)| {

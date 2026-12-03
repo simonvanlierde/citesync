@@ -186,6 +186,51 @@ test("cite uses Crossref and falls back only to DataCite on 404 with verified po
   await problem(await request("/cite", json({ identifier: "10.1234/slow" })), 504, /timed out/);
 });
 
+test("cite checks the arXiv version, records the returned revision and replays its Atom bytes offline", async () => {
+  const requestBody = { identifier: "arxiv:2612.01234", format: "bibtex" };
+  const response = await request("/cite", json({ ...requestBody, capture: true }));
+  assert.equal(response.status, 200);
+  const captured = await response.json();
+  assert.equal(captured.input.provider, "arxiv");
+  assert.equal(captured.work.revision, "2612.01234v3");
+  assert.equal(captured.work.record.datePublished, "2026-12-01");
+  assert.match(captured.citation.text, /eprint = \{2612\.01234v3\}/);
+  const replay = await request("/cite", json({ ...requestBody, replay: captured.capture }));
+  assert.equal(replay.status, 200);
+  assert.deepEqual((await replay.json()).citation, captured.citation);
+  await problem(await request("/cite", json({ identifier: "arxiv:2612.01234v1" })), 400, /no matching record/);
+});
+
+test("cite pins GitHub metadata to a commit and renders CFF preference or a CodeMeta fallback", async () => {
+  const preferred = await request(
+    "/cite",
+    json({ identifier: "https://github.com/river-lab/notebook", preferred: true, format: "ris" }),
+  );
+  assert.equal(preferred.status, 200);
+  const result = await preferred.json();
+  assert.equal(result.work.revision, "a".repeat(40));
+  assert.equal(
+    result.work.source,
+    `https://raw.githubusercontent.com/river-lab/notebook/${"a".repeat(40)}/CITATION.cff`,
+  );
+  assert.equal(result.selected, "preferred");
+  assert.equal(result.work.kind, "software");
+  assert.equal(result.work.preferred.kind, "article");
+  assert.match(result.citation.text, /The river notebook field study/);
+  const fallback = await request(
+    "/cite",
+    json({ identifier: "https://github.com/river-lab/data", format: "csl-json" }),
+  );
+  assert.equal(fallback.status, 200);
+  const data = await fallback.json();
+  assert.equal(data.work.kind, "dataset");
+  assert.deepEqual(
+    data.provenance.responses.map(({ status }) => status),
+    [200, 404, 200],
+  );
+  assert.match(data.work.source, /codemeta\.json$/);
+});
+
 test("mixed named batches, rules, and the candidate OpenAPI return their documented shapes", async () => {
   const files = { "CITATION.cff": "cff-version: 1.2.0\n", "codemeta.json": "{}" };
   const validation = await request("/validate", json({ files }));

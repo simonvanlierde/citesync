@@ -1,9 +1,9 @@
-//! Convert a DOI provider response without network, filesystem, or clock access.
+//! Convert a public citation provider response without network, filesystem, or clock access.
 
 use crate::{
-    citation_export::{doi, render},
+    citation_export::{arxiv_id, arxiv_parts, doi, render},
     crosswalk::{path, resolve, slot},
-    metadata::{Person, record},
+    metadata::{Metadata, Person, document, record},
     render::{Renderer, set_simple},
 };
 use serde_json::{Map, Value, json};
@@ -147,15 +147,28 @@ pub fn hosted_cite(
     bytes: &[u8],
     format: &str,
 ) -> Result<Value, String> {
+    if bytes.len() > 4_000_000 {
+        return Err("citation metadata response exceeds 4 MB".into());
+    }
+    match provider {
+        "arxiv" => return arxiv(identifier, source, bytes, format),
+        "github" | "github-preferred" => {
+            return github(
+                identifier,
+                source,
+                bytes,
+                format,
+                provider == "github-preferred",
+            );
+        }
+        _ => {}
+    }
     let context = |reason| format!("{source}: {reason}");
     let provider = match provider {
         "crossref" => "crossref",
         "datacite" => "datacite",
         _ => return Err("unsupported DOI provider".into()),
     };
-    if bytes.len() > 4_000_000 {
-        return Err("citation metadata response exceeds 4 MB".into());
-    }
     let raw: Value = serde_json::from_slice(bytes).map_err(|_| context("invalid JSON metadata"))?;
     let fields = if provider == "crossref" {
         raw.get("message")
@@ -232,24 +245,53 @@ pub fn hosted_cite(
         *value = clean(value);
     }
 
-    let (text, notes) = match format {
-        "cff" | "codemeta" if kind != "software" && kind != "dataset" => {
-            return Err(format!(
-                "{format} is available for software and dataset citations"
-            ));
+    let (text, notes) = render_citation(&metadata, kind, format)?;
+    let mut related = Map::new();
+    for term in ["isVersionOf", "hasVersion"] {
+        let values: Vec<_> = mapped(data, provider, term)?
+            .into_iter()
+            .filter_map(|value| value.as_str().and_then(doi))
+            .collect();
+        if !values.is_empty() {
+            related.insert(term.into(), json!(values));
         }
-        "cff" | "codemeta" => (
-            String::from_utf8(Renderer::parse(format)?.render(&metadata)?)
+    }
+    Ok(json!({
+        "work": work(&metadata, kind, source, None, related),
+        "citation": { "format": format, "text": text },
+        "notes": notes
+    }))
+}
+
+fn render_citation(
+    metadata: &Metadata,
+    kind: &str,
+    format: &str,
+) -> Result<(String, Vec<String>), String> {
+    match format {
+        "cff" | "codemeta" if kind != "software" && kind != "dataset" => Err(format!(
+            "{format} is available for software and dataset citations"
+        )),
+        "cff" | "codemeta" => Ok((
+            String::from_utf8(Renderer::parse(format)?.render(metadata)?)
                 .map_err(|error| error.to_string())?,
             Vec::new(),
-        ),
+        )),
         "bibtex" | "ris" | "csl-json" => {
-            let citation = render(&metadata, format)?;
-            (citation.text, citation.notes)
+            let citation = render(metadata, format)?;
+            Ok((citation.text, citation.notes))
         }
-        _ => return Err("choose a citation format: bibtex, ris, csl-json, cff, codemeta".into()),
-    };
+        _ => Err("choose a citation format: bibtex, ris, csl-json, cff, codemeta".into()),
+    }
+}
 
+fn work(
+    metadata: &Metadata,
+    kind: &str,
+    source: &str,
+    revision: Option<&str>,
+    related: Map<String, Value>,
+) -> Value {
     let mut fields = Map::new();
     for (&term, value) in &metadata.scalars {
         fields.insert(term.into(), value.as_str().into());
@@ -265,10 +307,14 @@ pub fn hosted_cite(
             }
         }
     }
-    if let Some(keywords) = metadata.keywords.filter(|values| !values.is_empty()) {
+    if let Some(keywords) = metadata
+        .keywords
+        .as_ref()
+        .filter(|values| !values.is_empty())
+    {
         fields.insert("keywords".into(), json!(keywords));
     }
-    for (role, people) in metadata.people {
+    for (&role, people) in &metadata.people {
         if !people.is_empty() {
             fields.insert(
                 role.into(),
@@ -276,24 +322,229 @@ pub fn hosted_cite(
             );
         }
     }
-    let mut related = Map::new();
-    for term in ["isVersionOf", "hasVersion"] {
-        let values: Vec<_> = mapped(data, provider, term)?
-            .into_iter()
-            .filter_map(|value| value.as_str().and_then(doi))
-            .collect();
-        if !values.is_empty() {
-            related.insert(term.into(), json!(values));
+    json!({
+        "kind": kind, "record": fields, "source": source, "revision": revision,
+        "related": related, "preferred": null, "preferred_issue": null, "attribution": [],
+    })
+}
+
+fn atom_object(entry: roxmltree::Node<'_, '_>, authors: bool) -> Value {
+    let mut object = Map::new();
+    for child in entry.children().filter(roxmltree::Node::is_element) {
+        let key = child.tag_name().name().replace('-', "_");
+        let attributes = || {
+            Value::Object(
+                child
+                    .attributes()
+                    .map(|attribute| (attribute.name().into(), attribute.value().into()))
+                    .collect(),
+            )
+        };
+        let item = match key.as_str() {
+            "author" if authors => Some(atom_object(child, false)),
+            "category" | "link" => Some(attributes()),
+            _ => None,
+        };
+        if let Some(item) = item {
+            if let Some(items) = object
+                .entry(key)
+                .or_insert_with(|| Value::Array(Vec::new()))
+                .as_array_mut()
+            {
+                items.push(item);
+            }
+        } else if child.attributes().len() > 0 {
+            object.entry(key).or_insert_with(attributes);
+        } else if let Some(text) = child.text() {
+            object.entry(key).or_insert_with(|| text.trim().into());
         }
     }
-    Ok(json!({
-        "work": {
-            "kind": kind, "record": fields, "source": source, "revision": null,
-            "related": related, "preferred": null, "preferred_issue": null, "attribution": [],
-        },
-        "citation": { "format": format, "text": text },
-        "notes": notes
-    }))
+    Value::Object(object)
+}
+
+fn arxiv(identifier: &str, source: &str, bytes: &[u8], format: &str) -> Result<Value, String> {
+    let xml = std::str::from_utf8(bytes).map_err(|_| "arXiv: invalid Atom response")?;
+    if xml.contains("<!DOCTYPE") || xml.contains("<!ENTITY") {
+        return Err("arXiv: unexpected XML declaration".into());
+    }
+    let atom = roxmltree::Document::parse(xml).map_err(|_| "arXiv: invalid Atom response")?;
+    let (wanted_id, wanted_version) = arxiv_parts(identifier);
+    for entry in atom
+        .root_element()
+        .children()
+        .filter(|node| node.has_tag_name(("http://www.w3.org/2005/Atom", "entry")))
+    {
+        let data = atom_object(entry, true);
+        let Some(canonical) = mapped(&data, "arxiv", "arxivId")?
+            .into_iter()
+            .filter_map(Value::as_str)
+            .find_map(arxiv_id)
+        else {
+            continue;
+        };
+        let (found_id, version) = arxiv_parts(&canonical);
+        if !found_id.eq_ignore_ascii_case(wanted_id)
+            || (!wanted_version.is_empty() && !version.eq_ignore_ascii_case(wanted_version))
+        {
+            continue;
+        }
+        let mut metadata = record(&data, "arxiv")?;
+        metadata.bibliography.insert("arxivId", canonical.clone());
+        metadata
+            .bibliography
+            .insert("url", format!("https://arxiv.org/abs/{canonical}"));
+        if !version.is_empty() {
+            metadata.scalars.insert("version", version.into());
+        }
+        if let Some(date) = metadata.scalars.get_mut("datePublished")
+            && let Some((day, _)) = date.split_once('T')
+        {
+            *date = day.to_owned();
+        }
+        for people in metadata.people.values_mut() {
+            for person in people {
+                if let Some(parts) = person
+                    .name
+                    .as_deref()
+                    .map(|name| name.split_whitespace().collect::<Vec<_>>())
+                    && let [given, family] = parts.as_slice()
+                    && ![given, family].iter().any(|part| {
+                        matches!(
+                            part.to_ascii_lowercase().as_str(),
+                            "collaboration"
+                                | "consortium"
+                                | "group"
+                                | "team"
+                                | "project"
+                                | "committee"
+                                | "collective"
+                        )
+                    })
+                {
+                    person.given = Some((*given).into());
+                    person.family = Some((*family).into());
+                }
+            }
+        }
+        let mut related = Map::new();
+        if let Some(doi) = mapped(&data, "arxiv", "relatedDoi")?
+            .into_iter()
+            .filter_map(Value::as_str)
+            .find_map(doi)
+        {
+            related.insert("journalDoi".into(), doi.into());
+        }
+        let (text, notes) = render_citation(&metadata, "preprint", format)?;
+        let mut result = work(&metadata, "preprint", source, Some(&canonical), related);
+        if let Some(record) = result.get_mut("record").and_then(Value::as_object_mut) {
+            record.remove("arxivId");
+            record.insert("arxiv".into(), canonical.into());
+        }
+        return Ok(
+            json!({"work": result, "citation": { "format": format, "text": text }, "notes": notes}),
+        );
+    }
+    Err(format!(
+        "arXiv {identifier:?}: no matching record for the requested identifier and version"
+    ))
+}
+
+fn github(
+    identifier: &str,
+    source: &str,
+    bytes: &[u8],
+    format: &str,
+    preferred: bool,
+) -> Result<Value, String> {
+    let (prefix, filename) = source
+        .rsplit_once('/')
+        .ok_or("expected a GitHub citation source")?;
+    let revision = prefix
+        .rsplit('/')
+        .next()
+        .filter(|sha| {
+            sha.len() == 40
+                && sha
+                    .bytes()
+                    .all(|ch| ch.is_ascii_digit() || (b'a'..=b'f').contains(&ch))
+        })
+        .ok_or("expected a fixed GitHub revision")?;
+    let (mut data, source_format) =
+        document(filename, bytes, None, None).map_err(|error| format!("{source}: {error}"))?;
+    let alternate = if source_format == "cff-1.2.0" {
+        let key = path(source_format, "preferredCitation")?;
+        data.as_object_mut().and_then(|object| object.remove(key))
+    } else {
+        None
+    };
+    let mut metadata = record(&data, source_format)?;
+    if !metadata.scalars.contains_key("name") {
+        return Err(format!("{source}: citation metadata has no title"));
+    }
+    let source_kind = metadata
+        .bibliography
+        .get("resourceType")
+        .map(String::as_str);
+    let primary_kind = match source_kind {
+        Some("dataset" | "Dataset" | "data" | "schema:Dataset") => "dataset",
+        Some("software" | "SoftwareSourceCode" | "schema:SoftwareSourceCode") => "software",
+        None if source_format == "cff-1.2.0" => "software",
+        Some(kind) if kind.ends_with("/SoftwareSourceCode") => "software",
+        Some(kind) if kind.ends_with("/Dataset") => "dataset",
+        _ => {
+            return Err(format!(
+                "{source}: citation metadata does not identify a supported resource type"
+            ));
+        }
+    };
+    metadata
+        .bibliography
+        .insert("resourceType", primary_kind.into());
+    metadata
+        .scalars
+        .entry("codeRepository")
+        .or_insert_with(|| format!("https://github.com/{identifier}"));
+    let mut primary = work(&metadata, primary_kind, source, Some(revision), Map::new());
+    let resolved = alternate.as_ref().map(|value| {
+        let kinds = mapped(value, "cff-preferred", "resourceType")?;
+        let (kind, render_kind) = if kinds.first().and_then(|value| value.as_str()) == Some("data")
+        {
+            ("dataset", "Dataset")
+        } else {
+            kind(kinds).ok_or_else(|| {
+                format!("{source}: citation metadata does not identify a supported resource type")
+            })?
+        };
+        let mut metadata = record(value, "cff-preferred")?;
+        if !metadata.scalars.contains_key("name") {
+            return Err(format!(
+                "{source} preferred citation: citation metadata has no title"
+            ));
+        }
+        metadata
+            .bibliography
+            .insert("resourceType", render_kind.into());
+        Ok::<_, String>((metadata, kind))
+    });
+    let selected = match &resolved {
+        Some(Ok((record, kind))) => {
+            primary["preferred"] = work(record, kind, source, Some(revision), Map::new());
+            if preferred {
+                (record, *kind)
+            } else {
+                (&metadata, primary_kind)
+            }
+        }
+        Some(Err(issue)) if !preferred => {
+            primary["preferred_issue"] = issue.as_str().into();
+            (&metadata, primary_kind)
+        }
+        Some(Err(issue)) => return Err(issue.clone()),
+        None if preferred => return Err(format!("{source}: no preferred citation")),
+        None => (&metadata, primary_kind),
+    };
+    let (text, notes) = render_citation(selected.0, selected.1, format)?;
+    Ok(json!({"work": primary, "citation": { "format": format, "text": text }, "notes": notes}))
 }
 
 #[cfg(test)]

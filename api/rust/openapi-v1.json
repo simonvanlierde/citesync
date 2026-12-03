@@ -3,7 +3,7 @@
   "info": {
     "title": "citesync API",
     "version": "0.9.0",
-    "description": "Rust Worker candidate contract for local verification. This document does not describe the deployed service. The citation candidate supports DOI resolution and replay using Crossref and DataCite.",
+    "description": "Rust Worker candidate contract for local verification. This document does not describe the deployed service. The citation candidate supports DOI, arXiv and public GitHub citation resolution and replay.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -398,7 +398,7 @@
     "/cite": {
       "post": {
         "operationId": "cite",
-        "summary": "Resolve or replay a DOI citation",
+        "summary": "Resolve or replay a DOI, arXiv ID or public GitHub repository citation",
         "requestBody": {
           "required": true,
           "content": {
@@ -720,7 +720,7 @@
         "properties": {
           "identifier": {
             "type": "string",
-            "description": "DOI or DOI resolver URL. The candidate does not include other identifier kinds."
+            "description": "DOI or DOI resolver URL, arXiv ID or URL, or public GitHub repository URL."
           },
           "format": {
             "enum": ["bibtex", "ris", "csl-json", "cff", "codemeta"],
@@ -753,6 +753,11 @@
                 ]
               }
             ]
+          },
+          "preferred": {
+            "type": "boolean",
+            "default": false,
+            "description": "Select the preferred citation in a GitHub CITATION.cff."
           }
         },
         "required": ["identifier"],

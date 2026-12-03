@@ -10,6 +10,7 @@ base64 = "0.22.1"
 indexmap = { version = "2", features = ["serde"] }
 pep440_rs = "=0.7.3"
 regex = "1"
+roxmltree = "=0.21.2"
 spdx = "=0.13.2"
 zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 serde.workspace = true
