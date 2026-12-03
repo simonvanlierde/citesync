@@ -77,6 +77,20 @@ try {
     "",
   ].join("\n");
   const expected = original.replace('"0.1.0"', '"0.2.0"');
+  const [clean, unsupported, fallback] = await page.evaluate(async (record) => {
+    const { lint_json: lint, try_lint_playground: tryLint } = await import("/pkg/citesync_rust.js");
+    const older = record.replace("cff-version: 1.2.0", "cff-version: 1.1.0");
+    return [
+      JSON.parse(tryLint("CITATION.cff", record)),
+      JSON.parse(lint("CITATION.cff", older)),
+      tryLint("CITATION.cff", older),
+    ];
+  }, original);
+  assert.deepEqual(clean, { file: "CITATION.cff", findings: [] });
+  assert.equal(unsupported.exit, 1);
+  assert.equal(unsupported.report.findings[0].rule, "unreadable");
+  assert.equal(unsupported.report.findings[0].message, "cff-version '1.1.0', citesync reads 1.2.0");
+  assert.equal(fallback, undefined);
   const target = page.getByLabel("Target record");
   const replacement = page.getByLabel("Proposed replacement");
   const plan = page.getByRole("button", { name: "Preview edit" });

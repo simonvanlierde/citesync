@@ -79,7 +79,7 @@ fn named_files_list_keeps_order_and_continues_after_bad_operands()
     assert_eq!(rows[4]["findings"][0]["rule"], "unreadable");
     assert_eq!(
         rows[5]["findings"][0]["message"],
-        "only CodeMeta JSON files are supported"
+        "cannot lint this metadata format"
     );
     assert_eq!(rows[6]["findings"], serde_json::json!([]));
     Ok(())

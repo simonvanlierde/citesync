@@ -224,14 +224,60 @@ def _main() -> None:
         assert _run(native, ["latin-1.json"], root) == _run(reference, ["latin-1.json"], root)
         assert _run(native, ["missing.json"], root) == _run(reference, ["missing.json"], root)
         _lint_surface(native, reference, root)
+        cff_cases = {
+            "release": Path("CITATION.cff").read_text(encoding="utf-8"),
+            "planted": Path("tests/write/planted/CITATION.cff").read_text(encoding="utf-8"),
+            "licences": "cff-version: 1.2.0\ntitle: Lensgrind\nlicense: [MIT, BSD-3-Clause]\n",
+            "tolerated-shape": "cff-version: 1.2.0\ntitle: Lensgrind\nauthors: none\npreferred-citation: true\n",
+            "bom": "\ufeffcff-version: 1.2.0\r\ntitle: Lensgrind\r\n",
+            "flow": "{cff-version: '1.2.0', title: Lensgrind}",
+            "aliased-version": "x: &ver 1.2.0\ncff-version: *ver\n",
+            "tagged-version": "cff-version: !!str 1.2.0\n",
+            "anchored-authors": "cff-version: 1.2.0\nauthors: &authors [{family-names: Curie}]\nx: *authors\n",
+            "unsupported-version": "cff-version: 1.1.0\n",
+            "missing-version": "title: Lensgrind\n",
+            "plain-null-version": "cff-version: null\n",
+            "quoted-null-version": "cff-version: 'null'\n",
+            "array-version": "cff-version: [1.2.0]\n",
+            "mapping-version": "cff-version: {v: '1.2.0'}\n",
+            "booleans-read-as-text": "cff-version: false\n",
+            "not-a-mapping": "- author\n",
+            "empty-document": "# comment\n",
+            "plain-invalid-escape-text": "cff-version: 1.2.0\n" + r"title: '\uD800'",
+            "double-backslash": "cff-version: 1.2.0\n" + r'title: "\\uD800"',
+            "invalid-unicode-escape": "cff-version: 1.2.0\n" + r'title: "\uD800"',
+            "invalid-unicode-long-escape": "cff-version: 1.2.0\n" + r'title: "\U0000D800"',
+            "undefined-alias": "cff-version: 1.2.0\nauthors: *missing\n",
+            "unterminated-flow": "cff-version: 1.2.0\nauthors: [\n",
+            "multiple-documents": "---\ncff-version: 1.2.0\n---\ncff-version: 1.2.0\n",
+        }
+        cases = []
+        for label, content in cff_cases.items():
+            path = root / "cff" / label / "CITATION.cff"
+            path.parent.mkdir(parents=True)
+            path.write_text(content, encoding="utf-8")
+            cases.append(path.relative_to(root).as_posix())
+        native_cff, python_cff = _run(native, cases, root), _run(reference, cases, root)
+        assert native_cff[0] == python_cff[0]
+        for actual, expected in zip(native_cff[1], python_cff[1], strict=True):
+            assert actual == expected, (actual, expected)
+        path = root / "cff" / "CITATION.cff"
+        for malformed in ("cff-version: 1.2.0\ntitle: first\ntitle: second\n", "cff-version: 1.2.0\nauthors: [a, b}\n"):
+            path.write_text(malformed, encoding="utf-8")
+            for executable in (reference, native):
+                code, [report] = _run(executable, ["cff/CITATION.cff"], root)
+                assert code == 1
+                [finding] = report["findings"]
+                assert finding["rule"] == "unreadable"
+                assert finding["line"] in {2, 3}
+                assert finding["column"] > 0
         for name, content, message in (
             (
                 "other.json",
                 json.dumps({"@context": [CONTEXT.replace("3.0", "5.0"), CONTEXT_4, {"@vocab": "https://schema.org/"}]}),
                 "only CodeMeta 2.0, 3.0, 3.1 and 4.0 are supported",
             ),
-            ("package.json", "{}", "only CodeMeta JSON files are supported"),
-            ("CITATION.cff", "cff-version: 1.2.0", "only CodeMeta JSON files are supported"),
+            ("package.json", "{}", "cannot lint this metadata format"),
         ):
             (root / name).write_text(content, encoding="utf-8")
             code, reports = _run(native, [name], root)
@@ -241,7 +287,8 @@ def _main() -> None:
 
     if len(sys.argv) > 2:
         Path(sys.argv[2]).write_text(json.dumps(browser), encoding="utf-8")
-    print(f"{len(browser) - 3} Python parity cases, batch ordering, and 3 scope refusals passed")  # noqa: T201 - test summary
+    print(f"{len(browser) - 2} Python parity cases, batch ordering, and 2 scope refusals passed")  # noqa: T201 - test summary
+    print(f"{len(cff_cases)} native CFF lint cases match Python")  # noqa: T201 - test summary
     print("Default text, quiet, color and directory discovery match Python")  # noqa: T201 - test summary
     print("GitHub annotations and SARIF reports match Python")  # noqa: T201 - test summary
 

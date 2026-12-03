@@ -1,0 +1,250 @@
+use super::{Report, finding, unreadable};
+use std::fmt::Write as _;
+use yaml_edit::validator::{Rule, Severity, Validator};
+use yaml_edit::{AnchorRegistry, AsYaml, ParseErrorKind, Scalar, SyntaxKind, YamlFile, YamlNode};
+
+pub(super) fn lint<'a>(file: &'a str, text: &str, versions: &[&str]) -> Report<'a> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let normal;
+    let text = if text.contains('\r') {
+        normal = text.replace("\r\n", "\n").replace('\r', "\n");
+        &normal
+    } else {
+        text
+    };
+    let parsed = YamlFile::parse(text);
+    if let Some(error) = parsed.positioned_errors().first() {
+        let pos = error.start_position(text);
+        let (message, line, column) = if matches!(
+            error.kind,
+            ParseErrorKind::UnclosedFlowSequence | ParseErrorKind::UnclosedFlowMapping
+        ) && error.range.start as usize == text.len()
+        {
+            (
+                "expected the node content, but found '<stream end>'",
+                pos.line,
+                pos.column,
+            )
+        } else {
+            (error.message.as_str(), pos.line, pos.column)
+        };
+        return located(file, message.into(), line, column);
+    }
+    let yaml = parsed.tree();
+    let mut docs = yaml.documents();
+    let Some(doc) = docs.next() else {
+        return unreadable(file, "the top level is not a mapping");
+    };
+    if let Some(second) = docs.next() {
+        let point = second.as_node().map(|node| {
+            yaml_edit::byte_offset_to_line_column(text, usize::from(node.text_range().start()))
+        });
+        return point.map_or_else(
+            || unreadable(file, "but found another document"),
+            |pos| {
+                located(
+                    file,
+                    "but found another document".into(),
+                    pos.line,
+                    pos.column,
+                )
+            },
+        );
+    }
+    if let Some(error) = Validator::new()
+        .validate(&doc)
+        .into_iter()
+        .find(|error| error.severity == Severity::Error)
+    {
+        let point = error
+            .text_range
+            .map(|span| yaml_edit::byte_offset_to_line_column(text, span.start as usize));
+        let message = if error.rule == Rule::InvalidAnchor
+            && let Some(alias) = error.message.strip_prefix("Undefined alias *")
+        {
+            format!("found undefined alias {}", quoted(alias))
+        } else {
+            error.message
+        };
+        return point.map_or_else(
+            || unreadable(file, message.clone()),
+            |pos| located(file, message.clone(), pos.line, pos.column),
+        );
+    }
+    if doc.as_node().is_some_and(|root| {
+        root.descendants().any(|node| {
+            node.kind() == SyntaxKind::SCALAR
+                && node.first_token().is_some_and(|token| {
+                    token.kind() == SyntaxKind::STRING
+                        && token.text().starts_with('"')
+                        && has_surrogate(token.text())
+                })
+        })
+    }) {
+        return unreadable(file, "contains an invalid Unicode escape");
+    }
+    let Some(map) = doc.as_mapping() else {
+        return unreadable(file, "the top level is not a mapping");
+    };
+    let version = map.get("cff-version");
+    let version = match version {
+        Some(YamlNode::Alias(alias)) => {
+            match AnchorRegistry::from_document(&doc).resolve_alias(&alias) {
+                Ok(value) => Some(value),
+                Err(error) => return unreadable(file, error.to_string()),
+            }
+        }
+        other => other,
+    };
+    let scalar = match &version {
+        Some(YamlNode::Scalar(value)) if !value.is_null() => Some(value.as_string()),
+        Some(YamlNode::TaggedNode(value)) if value.resolved_tag().as_deref() != Some("!!null") => {
+            value.as_string()
+        }
+        _ => None,
+    };
+    if scalar
+        .as_deref()
+        .is_none_or(|value| !versions.contains(&value))
+    {
+        let held = version
+            .as_ref()
+            .map_or_else(|| "None".into(), |node| repr(node, 0));
+        return unreadable(
+            file,
+            format!("cff-version {held}, citesync reads {}", versions.join(", ")),
+        );
+    }
+    // Like standalone Python lint, this checks readability and CFF version, not schema conformance.
+    Report {
+        file,
+        findings: Vec::new(),
+    }
+}
+
+fn has_surrogate(raw: &str) -> bool {
+    let mut bytes = raw.as_bytes().iter();
+    while let Some(&byte) = bytes.next() {
+        if byte != b'\\' {
+            continue;
+        }
+        let digits = match bytes.next() {
+            Some(b'u') => 4,
+            Some(b'U') => 8,
+            _ => continue,
+        };
+        let value = bytes.as_slice().get(..digits).and_then(|hex| {
+            std::str::from_utf8(hex)
+                .ok()
+                .and_then(|text| u32::from_str_radix(text, 16).ok())
+        });
+        if value.is_some_and(|value| (0xd800..=0xdfff).contains(&value)) {
+            return true;
+        }
+    }
+    false
+}
+
+fn located(file: &str, message: String, line: usize, column: usize) -> Report<'_> {
+    let mut problem = finding(file, None, "unreadable", message);
+    problem.line = Some(line);
+    problem.column = Some(column);
+    Report {
+        file,
+        findings: vec![problem],
+    }
+}
+
+fn repr(node: &YamlNode, depth: usize) -> String {
+    if depth >= 16 {
+        return "...".into();
+    }
+    fn scalar(value: &Scalar) -> String {
+        if value.is_null() {
+            "None".into()
+        } else {
+            quoted(&value.as_string())
+        }
+    }
+    match node {
+        YamlNode::Scalar(value) => scalar(value),
+        YamlNode::Sequence(values) => format!(
+            "[{}]",
+            values
+                .values()
+                .map(|value| repr(&value, depth + 1))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        YamlNode::Mapping(values) => format!(
+            "{{{}}}",
+            values
+                .iter()
+                .map(|(key, value)| format!(
+                    "{}: {}",
+                    repr(&key, depth + 1),
+                    repr(&value, depth + 1)
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        YamlNode::TaggedNode(value) => match value.resolved_tag().as_deref() {
+            Some("!!null") => "None".into(),
+            _ => value
+                .as_string()
+                .map_or_else(|| "None".into(), |text| quoted(&text)),
+        },
+        YamlNode::Alias(alias) => format!("*{}", alias.name()),
+    }
+}
+
+fn quoted(value: &str) -> String {
+    let quote = if value.contains('\'') && !value.contains('"') {
+        '"'
+    } else {
+        '\''
+    };
+    let mut out = String::new();
+    out.push(quote);
+    for ch in value.chars() {
+        match ch {
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            '\n' => out.push_str("\\n"),
+            ch if ch == quote || ch == '\\' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            ch if ch.is_control() && ch as u32 <= 0xff => {
+                let _ = write!(out, "\\x{:02x}", ch as u32);
+            }
+            ch => out.push(ch),
+        }
+    }
+    out.push(quote);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cff_lint_bounds_yaml_nesting() {
+        let nested = format!(
+            "cff-version: 1.2.0\nextra: {}0{}",
+            "[".repeat(1_024),
+            "]".repeat(1_024)
+        );
+        assert_eq!(lint("CITATION.cff", &nested, &["1.2.0"]).exit_code(), 1);
+    }
+
+    #[test]
+    fn cff_lint_refuses_surrogates_only_in_double_quoted_escapes() {
+        let input = "cff-version: 1.2.0\ntitle: ";
+        for (text, exit) in [(r#""\uD800""#, 1), (r#""\\uD800""#, 0), (r"'\uD800'", 0)] {
+            let report = lint("CITATION.cff", &format!("{input}{text}"), &["1.2.0"]);
+            assert_eq!(report.exit_code(), exit);
+        }
+    }
+}

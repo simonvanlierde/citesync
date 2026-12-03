@@ -15,7 +15,7 @@ use std::process::ExitCode;
 const HELP: &str =
     "Usage: citesync-rust lint [--format text|jsonl|json|github|sarif] [--files-from FILE|-] [PATH...]
        citesync-rust {check|write|init|export|cite|config|rules|explain|lookup} --help
-Lint CodeMeta JSON files offline. Directory scans skip hidden directories, node_modules and virtual
+Lint CodeMeta JSON and CFF files offline. Directory scans skip hidden directories, node_modules and virtual
 environments. With no paths or path list, search the current directory.
 --files-from reads one path per line; - reads stdin.
 --quiet shows only errors in text and code-scanning reports. --color accepts auto, always or never.
@@ -548,7 +548,7 @@ fn lint_file<'a>(path: &Path, name: &'a str) -> Report<'a> {
         return unreadable(name, "cannot read: open: embedded null character in path");
     }
     if !supported_filename(name) || path.is_dir() {
-        return unreadable(name, "only CodeMeta JSON files are supported");
+        return unreadable(name, "cannot lint this metadata format");
     }
     let read = || -> io::Result<_> {
         let file = open_nonblocking(path)?;

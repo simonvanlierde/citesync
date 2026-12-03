@@ -28,6 +28,13 @@ def _main() -> None:
         "vocab_3": _vocabulary(source / "mapping-local.json"),
         "vocab_4": _vocabulary(source / "mapping-4.0.json"),
         "unsupported": unsupported,
+        "cff_versions": next(
+            ast.literal_eval(node.value)
+            for node in formats.body
+            if isinstance(node, ast.Assign)
+            and isinstance(target := node.targets[0], ast.Name)
+            and target.id == "CFF_VERSIONS"
+        ),
         "mismatch": rules["MISMATCH"],
         "rules": {key: [rule.severity, rule.help, rules["url"](key)] for key, rule in rules["RULES"].items()},
     }

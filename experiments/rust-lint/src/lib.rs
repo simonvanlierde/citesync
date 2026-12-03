@@ -1,4 +1,6 @@
 #[cfg(feature = "writer")]
+mod cff_lint;
+#[cfg(feature = "writer")]
 pub mod citation_export;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cite_replay;
@@ -61,6 +63,9 @@ struct Catalog<'a> {
     vocab_4: Vocabulary<'a>,
     #[serde(borrow)]
     unsupported: HashSet<&'a str>,
+    #[cfg(feature = "writer")]
+    #[serde(borrow)]
+    cff_versions: Vec<&'a str>,
     #[cfg(feature = "writer")]
     mismatch: HashMap<String, String>,
     rules: HashMap<String, (String, String, String)>,
@@ -154,6 +159,9 @@ pub const MAX_BYTES: usize = 1_000_000;
 
 pub fn supported_filename(file: &str) -> bool {
     let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    if cfg!(feature = "writer") && name == "CITATION.cff" {
+        return true;
+    }
     name.ends_with(".json") && !CATALOG.unsupported.contains(name)
 }
 
@@ -173,10 +181,11 @@ pub fn unreadable_with_help<'a>(file: &'a str, message: &str, help: &'static str
     }
 }
 
-/// Lint one explicit CodeMeta JSON file. The report holds no raw input.
+/// Lint one explicit CodeMeta JSON or, with the writer feature, CFF file.
+/// The report holds no raw input.
 pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
     if !supported_filename(file) {
-        return unreadable(file, "only CodeMeta JSON files are supported");
+        return unreadable(file, "cannot lint this metadata format");
     }
     if input.len() > MAX_BYTES {
         return unreadable(file, "use a metadata file smaller than 1 MB");
@@ -185,6 +194,10 @@ pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
         Ok(input) => input,
         Err(err) => return unreadable(file, format!("not UTF-8 at byte {}", err.valid_up_to())),
     };
+    #[cfg(feature = "writer")]
+    if file.rsplit(['/', '\\']).next() == Some("CITATION.cff") {
+        return cff_lint::lint(file, input, &CATALOG.cff_versions);
+    }
     if input.starts_with('\u{feff}') {
         return unreadable(
             file,
@@ -412,7 +425,7 @@ pub fn lint_json(file: &str, input: &str) -> Result<String, wasm_bindgen::JsErro
 
 #[cfg(any(test, target_arch = "wasm32"))]
 fn playground_report<'a>(file: &'a str, input: &str) -> Option<Report<'a>> {
-    if file != "codemeta.json" {
+    if file != "codemeta.json" && !(cfg!(feature = "writer") && file == "CITATION.cff") {
         return None;
     }
 
@@ -435,11 +448,10 @@ fn playground_batch(files: &indexmap::IndexMap<String, String>, format: &str) ->
     let reports = files
         .iter()
         .map(|(file, text)| {
-            if !matches!(
-                file.rsplit('/').next(),
-                Some("codemeta.json" | "dataset.codemeta.json")
-            ) || file.contains('\0')
-            {
+            let name = file.rsplit('/').next()?;
+            let supported = matches!(name, "codemeta.json" | "dataset.codemeta.json")
+                || cfg!(feature = "writer") && name == "CITATION.cff";
+            if !supported || file.contains('\0') {
                 return None;
             }
             let report = lint(file, text.as_bytes());
@@ -566,5 +578,24 @@ mod playground_tests {
             let input = VALID.replace("4.0", version);
             assert!(playground_report(FILE, &input).is_some(), "{version}");
         }
+    }
+
+    #[cfg(feature = "writer")]
+    #[test]
+    fn cff_readability_can_be_checked_in_writer_enabled_wasm() {
+        let valid = "cff-version: 1.2.0\n";
+        assert!(playground_report("CITATION.cff", valid).is_some());
+        assert!(playground_report("CITATION.cff", "cff-version: 1.1.0\n").is_none());
+        assert!(playground_report("CITATION.cff", "cff-version: 1.2.0\nauthors: [\n").is_none());
+        assert!(
+            playground_batch(
+                &indexmap::IndexMap::from([
+                    ("docs/CITATION.cff".into(), valid.into()),
+                    (FILE.into(), VALID.into())
+                ]),
+                "jsonl",
+            )
+            .is_some()
+        );
     }
 }
