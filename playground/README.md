@@ -61,13 +61,15 @@ A local build has no Fetch service. Browser tests simulate it.
 ## Look up a field
 
 Open **Field lookup** to search for a CodeMeta term or field path across six formats.
-The lookup uses the pinned field mapping and works even when the converter hasn't loaded.
+Each matching term lists the paths by filename. The lookup uses the pinned mapping
+and works even when the converter hasn't loaded.
 See [supported files](../docs/formats.md) for what citesync can write.
 
 ## Use citesync in a repository
 
-The playground reads one file at a time. Use the [CLI or pre-commit hook](../docs/getting-started.md)
-to check files against each other or update them as the repository changes.
+The playground reads one source file at a time. Copy the check command to compare
+metadata files in your repository. The section also links to [pre-commit](../README.md#pre-commit-hook)
+and [GitHub Actions](../docs/getting-started.md#run-in-github-actions) setup.
 
 ## Run locally
 

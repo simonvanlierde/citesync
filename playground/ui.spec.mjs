@@ -271,10 +271,6 @@ test("examples follow the selected format and name editing stays optional", asyn
   await expect(page.locator("#template-warning")).toBeVisible();
   await choose(page, "output-file", "CITATION.cff");
   await expect(page.locator("#template-warning")).toBeHidden();
-  await page.getByRole("tab", { name: "Pre-commit", exact: true }).click();
-  await expect(page.locator("#snippet-hook")).toContainText("id: citesync");
-  await page.keyboard.press("ArrowRight");
-  await expect(page.locator("#snippet-ci")).toBeVisible();
   await expect(page.getByRole("link", { name: "Docs", exact: true })).toHaveCount(1);
   await expect(page.getByRole("link", { name: "Author & portfolio", exact: true })).toHaveCount(0);
   await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
@@ -305,14 +301,46 @@ test("example switching preserves edits; name review and optional fields do not 
   await expect(page.locator("#message")).toHaveText("Copied CITATION.cff.");
   if (browserName === "chromium")
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("my-draft");
-  await page.getByRole("button", { name: "Copy code", exact: true }).click();
-  await expect(page.locator("#snippet-status")).toHaveText("Copied.");
-  if (browserName === "chromium")
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("uvx citesync check");
   await choose(page, "output-file", "package.json");
   await expect(page.locator("#zip")).toBeHidden();
   await expect(page.locator("#download")).toBeEnabled();
   await accessible(page);
+});
+
+test("the repository command copies independently of the converter and recovers when denied", async ({
+  page,
+  context,
+  browserName,
+}, testInfo) => {
+  if (browserName === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.goto("/");
+  const section = page.getByRole("region", { name: "Use citesync in your repository" });
+  const command = section.getByText("uvx citesync check", { exact: true });
+  const copy = section.getByRole("button", { name: "Copy command" });
+  const status = section.getByRole("status");
+  await expect(status).toBeEmpty();
+  await copy.click();
+  await expect(status).toHaveText("Command copied.");
+  if (browserName === "chromium")
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("uvx citesync check");
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, "writeText", {
+      value: () => Promise.reject(new Error("Clipboard denied")),
+    });
+  });
+  await copy.press("Enter");
+  await expect(status).toHaveText("Could not copy the command. Select and copy it manually.");
+  await expect(copy).toBeFocused();
+  await expect(command).toBeVisible();
+
+  for (const width of [1440, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await accessible(page);
+    if (width > 320) await section.screenshot({ path: testInfo.outputPath(`repository-${width}.png`) });
+  }
 });
 
 test("invalid input clears progress", async ({ page }) => {
@@ -405,6 +433,17 @@ test("search metadata and project information are present without JavaScript", a
   );
   await expect(page.getByRole("heading", { name: "citesync", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Use citesync in your repository" })).toBeVisible();
+  const repository = page.getByRole("region", { name: "Use citesync in your repository" });
+  await expect(repository.getByText("uvx citesync check", { exact: true })).toBeVisible();
+  await expect(repository.getByRole("button", { name: "Copy command" })).toBeHidden();
+  await expect(repository.getByRole("link", { name: "Set up pre-commit" })).toHaveAttribute(
+    "href",
+    "docs/repository/#pre-commit-hook",
+  );
+  await expect(repository.getByRole("link", { name: "GitHub Actions" })).toHaveAttribute(
+    "href",
+    "docs/getting-started/#run-in-github-actions",
+  );
   await expect(page.getByRole("link", { name: "Docs", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Author & portfolio", exact: true })).toHaveCount(0);
   await context.close();

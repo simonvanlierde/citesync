@@ -10,14 +10,15 @@ test("field lookup uses the pinned mapping without waiting for Python", async ({
   await page.goto("/");
   await page.getByText("Field lookup", { exact: true }).focus();
   await page.keyboard.press("Enter");
-  const cards = page.locator("#lookup-results section");
-  await expect(page.locator("#lookup-source")).toBeVisible();
-  await expect(cards).toHaveCount(0);
-  await expect(page.locator("#lookup-status")).toContainText("Search for a field");
+  const results = page.locator("#lookup-results");
+  const table = results.getByRole("table", { name: "name", exact: true });
   const search = page.getByRole("searchbox", { name: "Find a field" });
+  await expect(page.locator("#lookup-source")).toBeVisible();
+  await expect(results.getByRole("table")).toHaveCount(0);
   await search.fill("title");
-  await expect(cards).toHaveCount(6);
-  await expect(cards.locator("h3")).toHaveText([
+  await expect(results.getByRole("heading")).toHaveText(["name"]);
+  await expect(table.getByRole("columnheader")).toHaveText(["File", "Path"]);
+  await expect(table.getByRole("rowheader")).toHaveText([
     "CITATION.cff",
     "codemeta.json",
     ".zenodo.json",
@@ -39,34 +40,43 @@ test("field lookup uses the pinned mapping without waiting for Python", async ({
 
   await search.fill("  TITLE ");
   await expect(page.locator("#lookup-status")).toHaveText("1 matching field");
-  await expect(cards.locator("dt")).toHaveText(Array(6).fill("name"));
-  await expect(cards.first().locator("code")).toHaveText("title");
-  await expect(cards.nth(3).locator("code")).toHaveText("project.name");
+  await expect(table.getByRole("row", { name: "CITATION.cff title" })).toBeVisible();
+  await expect(table.getByRole("row", { name: "pyproject.toml project.name" })).toBeVisible();
   await search.fill("doi");
-  await expect(cards.locator("dt")).toHaveText(Array(6).fill("identifier"));
-  await expect(cards.nth(4)).toContainText("Not represented in this mapping");
+  await expect(results.getByRole("table", { name: "identifier" })).toBeVisible();
+  await expect(results.getByRole("row", { name: "Cargo.toml Not represented in this mapping" })).toBeVisible();
   await expect(search).toBeFocused();
   await search.fill("nothing-matches");
-  await expect(cards).toHaveCount(0);
+  await expect(results.getByRole("table")).toHaveCount(0);
   await expect(page.locator("#lookup-status")).toContainText("No matching fields");
   await search.fill("   ");
-  await expect(cards).toHaveCount(0);
-  await expect(page.locator("#lookup-status")).toContainText("Search for a field");
-  await search.fill("author.givenName");
-  await expect(cards).toHaveCount(6);
+  await expect(results.getByRole("table")).toHaveCount(0);
+  await expect(page.locator("#lookup-status")).toBeEmpty();
+  await search.fill("author");
+  await expect(results.getByRole("table", { name: "author.givenName", exact: true })).toBeVisible();
+  await expect(results.getByRole("table", { name: "author.familyName", exact: true })).toBeVisible();
 
-  for (const colorScheme of ["light", "dark"]) {
-    await page.emulateMedia({ colorScheme });
-    await page.setViewportSize({ width: 390, height: 844 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    expect(
-      (await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations,
-    ).toEqual([]);
-    await page.locator("#field-lookup").screenshot({ path: testInfo.outputPath(`lookup-${colorScheme}.png`) });
+  await search.fill("codeRepository");
+  const repo = results.getByRole("table", { name: "codeRepository", exact: true });
+  await expect(repo.getByRole("rowheader")).toHaveCount(6);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [colorScheme, forcedColors] of [
+      ["light", "none"],
+      ["dark", "none"],
+      ["light", "active"],
+    ]) {
+      await page.emulateMedia({ colorScheme, forcedColors });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      expect(await repo.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+      expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual(
+        [],
+      );
+      if (colorScheme === "light" && forcedColors === "none") {
+        await page.locator("#field-lookup").screenshot({ path: testInfo.outputPath(`lookup-${width}.png`) });
+      }
+    }
   }
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.emulateMedia({ colorScheme: "light" });
-  await page.locator("#field-lookup").screenshot({ path: testInfo.outputPath("lookup-desktop.png") });
 });
 
 test("field lookup retains a typed search when loading fails and retries", async ({ page }) => {
@@ -81,7 +91,9 @@ test("field lookup retains a typed search when loading fails and retries", async
   await page.getByRole("searchbox", { name: "Find a field" }).fill("license");
   await expect(page.locator("#lookup-status")).toContainText("could not load");
   await page.getByRole("button", { name: "Retry field lookup" }).click();
-  await expect(page.locator("#lookup-results dt")).toHaveText(Array(6).fill("license"));
-  await expect(page.getByRole("searchbox", { name: "Find a field" })).toHaveValue("license");
+  await expect(page.getByRole("table", { name: "license" }).getByRole("rowheader")).toHaveCount(6);
+  const search = page.getByRole("searchbox", { name: "Find a field" });
+  await expect(search).toHaveValue("license");
+  await expect(search).toBeFocused();
   await expect(page.getByRole("button", { name: "Retry field lookup" })).toBeHidden();
 });

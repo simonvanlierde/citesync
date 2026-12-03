@@ -97,34 +97,31 @@
 
 <details id="field-lookup">
 <summary>Field lookup</summary>
-<p>Find where a CodeMeta term appears in six metadata formats. Paths come from the pinned mapping; they do not promise that every field can be written.</p>
+<p>Compare field paths across six metadata formats. A mapped path does not mean citesync can write it.</p>
+<div class="field-query">
 <label for="field-search">Find a field</label>
-<p class="hint field-hint" id="field-search-hint">Search a term or path, such as name, title, author or doi.</p>
-<input type="search" id="field-search" aria-describedby="field-search-hint" autocomplete="off" spellcheck="false">
-<p id="lookup-status" role="status"></p>
+<p class="hint field-hint" id="field-search-hint">Search by CodeMeta term or field path, such as <code>title</code> or <code>doi</code>.</p>
+<input type="search" id="field-search" aria-describedby="field-search-hint" autocomplete="off" spellcheck="false" disabled>
+</div>
+<noscript><p>Field lookup needs JavaScript.</p></noscript>
+<p id="lookup-status" class="hint" role="status"></p>
 <button type="button" id="lookup-retry" hidden>Retry field lookup</button>
 <div id="lookup-results"></div>
-<p><a id="lookup-source" hidden></a></p>
+<p id="lookup-source-note" class="hint" hidden>Mapping source <a id="lookup-source"></a></p>
 </details>
 <section class="use" aria-labelledby="use-title">
 <h2 id="use-title">Use citesync in your repository</h2>
-<div class="tabs" role="tablist" aria-label="Use citesync">
-<button type="button" role="tab" id="use-cli" aria-selected="true" aria-controls="snippet-cli">Command line</button>
-<button type="button" role="tab" id="use-hook" aria-selected="false" aria-controls="snippet-hook" tabindex="-1">Pre-commit</button>
-<button type="button" role="tab" id="use-ci" aria-selected="false" aria-controls="snippet-ci" tabindex="-1">CI</button>
+<p>With <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a> installed, run this from a repository with a <code>CITATION.cff</code>. It reports differences without changing your files.</p>
+<div class="repo-command">
+<code id="repo-check-command">uvx citesync check</code>
+<button type="button" id="copy-command" hidden>Copy command</button>
 </div>
-<div role="tabpanel" id="snippet-cli" aria-labelledby="use-cli"><p>Run with <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a> from a repository with a <code>CITATION.cff</code>.</p><div class="code-block"><button type="button" class="code-copy" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="1.5"/><path d="M16 8V3H3v13h5"/></svg></button><pre tabindex="0" aria-label="Shell commands">uvx citesync check</pre></div></div>
-<div role="tabpanel" id="snippet-hook" aria-labelledby="use-hook" hidden><p>Add to <code>.pre-commit-config.yaml</code>, then run <code>prek install</code> or <code>pre-commit install</code>.</p><div class="code-block"><button type="button" class="code-copy" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="1.5"/><path d="M16 8V3H3v13h5"/></svg></button><pre tabindex="0" aria-label="Pre-commit configuration">repos:
-  - repo: https://github.com/simonvanlierde/citesync
-    rev: v0.9.0
-    hooks:
-      - id: citesync</pre></div></div>
-<div role="tabpanel" id="snippet-ci" aria-labelledby="use-ci" hidden><p>Add these steps to a GitHub Actions job running on <code>ubuntu-latest</code> with your citation files committed.</p><div class="code-block"><button type="button" class="code-copy" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="1.5"/><path d="M16 8V3H3v13h5"/></svg></button><pre tabindex="0" aria-label="GitHub Actions steps">steps:
-  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-  - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-  - run: uvx --from citesync==0.9.0 citesync check</pre></div></div>
-<span id="snippet-status" class="hint" role="status"></span>
-<a class="usage-docs" href="https://simonvanlierde.com/citesync/docs/getting-started/">Install, check and update your files</a>
+<p id="command-status" class="hint" role="status"></p>
+<ul class="usage-links">
+<li><a href="https://simonvanlierde.com/citesync/docs/getting-started/">Getting started</a></li>
+<li><a href="https://simonvanlierde.com/citesync/docs/repository/#pre-commit-hook">Set up pre-commit</a></li>
+<li><a href="https://simonvanlierde.com/citesync/docs/getting-started/#run-in-github-actions">GitHub Actions</a></li>
+</ul>
 </section>
 </main>
 <footer aria-label="About citesync"><!-- footer --></footer>

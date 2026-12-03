@@ -701,7 +701,6 @@ details p {
 }
 #message:empty,
 #status:empty,
-#snippet-status:empty,
 #template-notes:empty {
   display: none;
 }
@@ -740,27 +739,54 @@ details p {
   font-weight: 400;
   letter-spacing: -0.015em;
 }
-#lookup-results {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  gap: 16px 32px;
+#field-lookup > p:not(.hint),
+.use > p:not(.hint) {
+  max-width: 64ch;
+  font-size: 15px;
 }
-#lookup-results section {
-  min-width: 0;
-  border-top: 1px solid var(--line);
+.field-query {
+  max-width: 36rem;
+}
+#lookup-results {
+  max-width: 48rem;
 }
 #lookup-results h3 {
-  font-size: 16px;
-  margin: 16px 0;
+  margin: 20px 0 8px;
+  font-size: 17px;
+  overflow-wrap: anywhere;
 }
-#lookup-results dt {
-  margin-top: 12px;
+#lookup-results table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 14px;
+}
+#lookup-results :is(th, td) {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  text-align: left;
+  vertical-align: top;
+}
+#lookup-results th:first-child {
+  width: 37%;
+}
+#lookup-results thead {
+  background: var(--wash);
+}
+#lookup-results tbody th {
   font-weight: 500;
 }
-#lookup-results dd {
-  margin: 4px 0 0;
+#lookup-results td {
   color: var(--muted);
-  overflow-wrap: anywhere;
+}
+#lookup-results td code {
+  color: var(--ink);
+}
+#lookup-source {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 .use {
   margin-top: 32px;
@@ -774,41 +800,35 @@ details p {
   letter-spacing: -0.015em;
   margin: 0 0 12px;
 }
-.use p {
-  color: var(--muted);
-  max-width: 70ch;
-  font-size: 15px;
-}
-.use .tabs {
-  margin: 16px 0;
-}
-.code-block {
-  position: relative;
+.repo-command {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  max-width: 36rem;
+  padding: 8px 12px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
   background: var(--wash);
+  font-size: 14px;
 }
-.code-block pre {
-  padding: 16px 64px 16px 16px;
+.usage-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  padding: 0;
+  margin: 4px 0 0;
+  list-style: none;
+  font-size: 14px;
 }
-.code-copy {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  padding: 8px;
-  background: var(--paper);
-}
-.code-copy svg {
-  pointer-events: none;
-}
-.usage-docs {
-  min-height: 44px;
+.usage-links a {
   display: inline-flex;
   align-items: center;
-  margin-top: 8px;
+  min-height: 44px;
+}
+#lookup-status:empty,
+#command-status:empty {
+  margin: 0;
 }
 footer {
   margin-top: 32px;

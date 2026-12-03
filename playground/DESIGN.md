@@ -237,7 +237,7 @@ a gutter. Its format picker identifies the file. Keep whitespace-sensitive files
 Place **Copy file** and **Download file** before the preview. Offer the citation ZIP
 separately. Label package templates as incomplete and keep copy icons labelled.
 Follow the [draft and export rules](../PRODUCT.md#playground). Keep optional name
-correction separate from export eligibility. Field lookup runs without the converter.
+correction separate from export eligibility.
 
 ### Findings and source jump
 
@@ -253,6 +253,15 @@ When no location is known, omit the line control. When an edit makes findings
 stale, show an explicit notice and disable the old line controls and findings
 exports until a new check completes. Findings refresh automatically after a short
 pause in editing.
+
+### Field lookup and repository setup
+
+Keep field lookup in a disclosure below the workbench. Group matches by CodeMeta
+term, then compare filenames and paths in a compact table that wraps long paths.
+Credit the pinned mapping below the results. Lookup runs without the converter.
+
+Show the one-off repository check with a text-labelled copy button. Link to the
+setup guides for pre-commit and GitHub Actions.
 
 ### Masthead and colophon
 

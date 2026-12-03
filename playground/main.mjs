@@ -804,26 +804,18 @@ $("#download").addEventListener("click", () =>
   download(isTemplate() ? result.templates[selected] : result.files[selected], selected, "text/plain;charset=utf-8"),
 );
 $("#zip").addEventListener("click", () => generate(true));
-for (const name of ["cli", "hook", "ci"]) {
-  $(`#use-${name}`).addEventListener("click", () => {
-    $("#snippet-status").textContent = "";
-    for (const other of ["cli", "hook", "ci"]) {
-      $(`#snippet-${other}`).hidden = other !== name;
-      $(`#use-${other}`).setAttribute("aria-selected", String(other === name));
-      $(`#use-${other}`).tabIndex = other === name ? 0 : -1;
-    }
-  });
-}
-for (const button of document.querySelectorAll(".code-copy")) {
-  button.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(button.parentElement.querySelector("pre").textContent);
-      $("#snippet-status").textContent = "Copied.";
-    } catch {
-      $("#snippet-status").textContent = "Copy was blocked. Select the code and copy it manually.";
-    }
-  });
-}
+const copyCommand = $("#copy-command");
+copyCommand.addEventListener("click", async () => {
+  const status = $("#command-status");
+  status.textContent = "";
+  try {
+    await navigator.clipboard.writeText($("#repo-check-command").textContent);
+    status.textContent = "Command copied.";
+  } catch {
+    status.textContent = "Could not copy the command. Select and copy it manually.";
+  }
+});
+copyCommand.hidden = false;
 const lintExample = JSON.stringify(
   {
     "@context": "https://w3id.org/codemeta/3.0",
