@@ -178,13 +178,15 @@ def _generation_result(raw: object) -> dict[str, Any] | None:
 
 
 class _Compute:
-    def __init__(self, backend: _Backend) -> None:
+    def __init__(self, backend: _Backend | None) -> None:
         self.backend = backend
         self.trace: list[str] = []
         self.python_lint = lint_api.lint_reply
         self.python_run = lint_api.run
 
     def _invoke[T](self, request: dict[str, Any], validate: Callable[[object], T | None]) -> T | None:
+        if self.backend is None:
+            return None
         try:
             status, body = self.backend(request)
             if status == 204 and not body:
@@ -594,18 +596,31 @@ def _validate_cases() -> list[_Case]:
     ]
 
 
+async def _assert_parity(
+    case: _Case, baseline: lint_api.Reply, backend: _Backend | None, trace: tuple[str, ...], mode: str
+) -> None:
+    candidate = _Compute(backend)
+    with patch.multiple(lint_api, lint_reply=candidate.lint, run=candidate.run):
+        actual = await _route(case)
+    assert tuple(candidate.trace) == trace, (case.label, mode, candidate.trace, trace)
+    assert actual.status == baseline.status, (case.label, mode, "status", actual.status, baseline.status)
+    assert actual.headers == baseline.headers, (case.label, mode, "headers", actual.headers, baseline.headers)
+    assert actual.body == baseline.body, (case.label, mode, "body differs")
+
+
+def _decline(_: dict[str, Any]) -> tuple[int, bytes]:
+    return 204, b""
+
+
 async def _compare(case: _Case, backend: _Backend) -> tuple[lint_api.Reply, str]:
     baseline = await _route(case)
     assert baseline.status == case.status, (case.label, baseline.status, case.status)
     if case.rule:
         assert case.rule in {item["rule"] for item in json.loads(baseline.body)["findings"]}, (case.label, case.rule)
-    candidate = _Compute(backend)
-    with patch.multiple(lint_api, lint_reply=candidate.lint, run=candidate.run):
-        actual = await _route(case)
-    assert tuple(candidate.trace) == case.trace, (case.label, candidate.trace, case.trace)
-    assert actual.status == baseline.status, (case.label, "status", actual.status, baseline.status)
-    assert actual.headers == baseline.headers, (case.label, "headers", actual.headers, baseline.headers)
-    assert actual.body == baseline.body, (case.label, "body differs")
+    await _assert_parity(case, baseline, backend, case.trace, "compute enabled")
+    await _assert_parity(case, baseline, None, (), "compute disabled")
+    if case.trace == ("hit",):
+        await _assert_parity(case, baseline, _decline, ("declined",), "forced decline")
     return baseline, case.trace[0] if case.trace else "not called"
 
 
@@ -714,6 +729,10 @@ async def _run(backend: _Backend) -> None:
         counts[event] += 1
 
     print(f"Worker canary: {sum(counts.values())} identical HTTP responses, {dict(counts)}")  # noqa: T201
+    print(  # noqa: T201
+        f"Rollback: {sum(counts.values())} identical responses with compute disabled; "
+        f"{counts['hit']} identical responses when formerly supported requests decline"
+    )
 
     if checked:
         print(f"Python Worker entrypoint: {checked} direct responses match the reference router")  # noqa: T201

@@ -323,7 +323,11 @@ just worker-canary-check
 
 The check compares status, headers, body bytes and ETags with the
 unmodified Python router. It verifies which requests reached Wasm and which
-fell back. The validate canary uses the browser batch core for supported
+fell back. For the rollback check, it repeats every case with no compute
+backend attached. It also makes every Wasm hit return an empty 204 and checks
+that Python still returns the same response, including JSONL order.
+
+The validate canary uses the browser batch core for supported
 CodeMeta contexts, named JSON and distribution metadata files, and supported
 Julia project files. Python
 renders JSON and JSONL. JSON sorts the findings. JSONL
