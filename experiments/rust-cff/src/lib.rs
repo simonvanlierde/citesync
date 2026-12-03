@@ -1,7 +1,9 @@
 //! Experiment in source-preserving CFF edits.
+mod sequence;
+pub use sequence::arrange_authors;
 
 use yaml_edit::validator::{Severity, Validator};
-use yaml_edit::{ScalarStyle, ScalarValue, YamlFile};
+use yaml_edit::{Document, ScalarStyle, ScalarValue, YamlFile};
 
 /// Replace an existing plain or quoted scalar in one CFF author.
 ///
@@ -13,22 +15,7 @@ pub fn replace_author_scalar(
     key: &str,
     replacement: &str,
 ) -> Result<String, String> {
-    let file: YamlFile = source
-        .parse()
-        .map_err(|error: yaml_edit::YamlError| error.to_string())?;
-    let mut documents = file.documents();
-    let document = documents.next().ok_or("expected one YAML document")?;
-    if documents.next().is_some() {
-        return Err("expected one YAML document".to_owned());
-    }
-    if let Some(first) = Validator::new()
-        .validate(&document)
-        .into_iter()
-        .find(|violation| violation.severity == Severity::Error)
-    {
-        return Err(first.to_string());
-    }
-
+    let (file, document) = parse_document(source)?;
     let author = document
         .as_mapping()
         .and_then(|root| root.get_sequence("authors"))
@@ -52,6 +39,27 @@ pub fn replace_author_scalar(
     };
     author.set(key, value);
     Ok(file.to_string())
+}
+
+fn parse_document(source: &str) -> Result<(YamlFile, Document), String> {
+    let file: YamlFile = source
+        .parse()
+        .map_err(|error: yaml_edit::YamlError| error.to_string())?;
+    let mut documents = file.documents();
+    let document = documents.next().ok_or("expected one YAML document")?;
+    if documents.next().is_some() {
+        return Err("expected one YAML document".to_owned());
+    }
+    if let Some(first) = Validator::new()
+        .validate(&document)
+        .into_iter()
+        .find(|violation| violation.severity == Severity::Error)
+    {
+        return Err(first.to_string());
+    }
+
+    drop(documents);
+    Ok((file, document))
 }
 
 #[cfg(test)]
