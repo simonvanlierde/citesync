@@ -107,11 +107,15 @@ test("one edit invalidates both downloads and refreshes both results without mov
   await expect(page.locator("#download")).toBeEnabled();
   await expect(page.locator("#download-findings")).toBeEnabled();
   await expect(input).toBeFocused();
-  page.once("dialog", (dialog) => dialog.accept());
   await sourceAction(page, "#clear-input");
+  await page.locator("#discard-proceed").click();
   await expect(page.locator("#example-cue")).toBeHidden();
   await expect(page.locator("#findings")).toBeEmpty();
   await expect(page.locator("#download")).toBeDisabled();
+  await expect(page.locator("#clear-undo")).toBeVisible();
+  await page.locator("#undo-clear").click();
+  await expect(input).toHaveValue(clean);
+  await expect(page.locator("#clear-undo")).toBeHidden();
 });
 
 test("switching to project details updates both results and retains prior file text until edited", async ({ page }) => {
@@ -269,11 +273,6 @@ for (const action of ["clear", "example", "open", "drop", "fetch"]) {
     const input = page.locator("#input");
     await input.fill(clean);
     if (action === "fetch") await openFetch(page);
-    let prompted = false;
-    page.on("dialog", async (dialog) => {
-      prompted = true;
-      await dialog.dismiss();
-    });
     if (action === "clear") await sourceAction(page, "#clear-input");
     if (action === "example") await sourceAction(page, "#example");
     if (action === "open") {
@@ -296,7 +295,9 @@ for (const action of ["clear", "example", "open", "drop", "fetch"]) {
       await dropped.dispose();
     }
     if (action === "fetch") await page.locator("#fetch").click();
-    await expect.poll(() => prompted, { timeout: 1500 }).toBe(true);
+    await expect(page.locator("#discard-confirm")).toBeVisible();
+    await page.locator("#discard-cancel").click();
+    await expect(page.locator("#discard-confirm")).toBeHidden();
     await expect(input).toHaveValue(clean);
     expect(requests).toBe(0);
   });

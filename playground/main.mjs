@@ -465,6 +465,9 @@ function selectOutput(filename, { animate = false } = {}) {
   selected = filename;
   $("#output-file").value = filename;
   $("#output").textContent = isTemplate() ? result.templates[filename] : result.files[filename];
+  for (const button of $("#quick-formats").querySelectorAll(".quick-format")) {
+    button.setAttribute("aria-pressed", String(button.dataset.format === filename));
+  }
   if (animate) flashOutput();
   $("#filename-note").hidden = filename !== ".zenodo.json";
   $("#template-warning").hidden = !isTemplate();
@@ -593,9 +596,44 @@ function download(content, filename, type) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-function canReplaceSource() {
-  return !sourceEdited || !$("#input").value || window.confirm("Discard your edits to this metadata?");
+let pendingReplace;
+let lastCleared;
+function dismissConfirm() {
+  pendingReplace = undefined;
+  $("#discard-confirm").hidden = true;
 }
+function hideUndo() {
+  lastCleared = undefined;
+  $("#clear-undo").hidden = true;
+}
+function confirmReplace(action) {
+  dismissConfirm();
+  hideUndo();
+  if (!sourceEdited || !$("#input").value) {
+    action();
+    return true;
+  }
+  pendingReplace = action;
+  $("#source-more").open = false;
+  $("#discard-confirm").hidden = false;
+  $("#discard-cancel").focus();
+  return false;
+}
+$("#discard-proceed").addEventListener("click", () => {
+  const action = pendingReplace;
+  dismissConfirm();
+  action?.();
+});
+$("#discard-cancel").addEventListener("click", () => {
+  dismissConfirm();
+  $("#input").focus();
+});
+$("#discard-confirm").addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  dismissConfirm();
+  $("#input").focus();
+});
 async function openFile(file) {
   if (!file) return;
   const read = ++fileRead;
@@ -610,7 +648,7 @@ async function openFile(file) {
     const content = await file.arrayBuffer();
     if (!current()) return;
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
-    if (canReplaceSource()) loadSource(text, file.name);
+    confirmReplace(() => loadSource(text, file.name));
   } catch {
     if (!current()) return;
     announce("The file could not be read as UTF-8 text. Check its encoding, then try again.", { error: true });
@@ -745,6 +783,8 @@ for (const list of document.querySelectorAll('[role="tablist"]')) {
   });
 }
 $("#input").addEventListener("input", () => {
+  dismissConfirm();
+  hideUndo();
   sourceEdited = true;
   $("#source-name").textContent = "Source file";
   originalFile = undefined;
@@ -756,19 +796,54 @@ $("#input").addEventListener("input", () => {
   invalidate();
 });
 $("#clear-input").addEventListener("click", () => {
-  if (!canReplaceSource()) return;
-  sourceEdited = false;
-  $("#source-name").textContent = "Source file";
-  $("#example-cue").hidden = true;
-  originalFile = undefined;
-  exampleText = undefined;
-  fileHint = undefined;
-  sourceAddress = undefined;
-  clearPermalink();
-  $("#source-more").open = false;
-  $("#input").value = "";
-  $("#clear-input").hidden = true;
-  invalidate();
+  confirmReplace(() => {
+    const text = $("#input").value;
+    if (text) {
+      lastCleared = {
+        text,
+        filename: fileHint,
+        format: $("#source-format").value,
+        edited: sourceEdited,
+        example: Boolean(exampleText),
+        address: sourceAddress,
+      };
+    }
+    sourceEdited = false;
+    $("#source-name").textContent = "Source file";
+    $("#example-cue").hidden = true;
+    originalFile = undefined;
+    exampleText = undefined;
+    fileHint = undefined;
+    sourceAddress = undefined;
+    clearPermalink();
+    $("#source-more").open = false;
+    $("#input").value = "";
+    $("#clear-input").hidden = true;
+    result = undefined;
+    for (const id of [
+      "output-choice",
+      "output-panel",
+      "exports",
+      "filename-note",
+      "template-warning",
+      "details-notes",
+    ]) {
+      $(`#${id}`).hidden = true;
+    }
+    if (lastCleared) $("#clear-undo").hidden = false;
+    invalidate();
+    $("#input").focus();
+  });
+});
+$("#undo-clear").addEventListener("click", () => {
+  if (!lastCleared) return;
+  const saved = lastCleared;
+  hideUndo();
+  loadSource(saved.text, saved.filename, { example: saved.example, address: saved.address, edited: saved.edited });
+  if (saved.format && saved.format !== "auto") {
+    $("#source-format").value = saved.format;
+    $("#source-format").dispatchEvent(new Event("change"));
+  }
   $("#input").focus();
 });
 $("#source-format").addEventListener("change", () => {
@@ -817,6 +892,8 @@ $("#names-right").addEventListener("click", () => {
   $("#review-title").focus();
 });
 function loadSource(text, filename, { example = false, address, edited = false } = {}) {
+  dismissConfirm();
+  hideUndo();
   sourceEdited = edited;
   $("#source-more").open = false;
   const input = $("#input");
@@ -835,22 +912,21 @@ function loadSource(text, filename, { example = false, address, edited = false }
   if (!address) clearPermalink();
   if (mode !== "file") showMode("file");
 }
-function loadExample() {
-  if (!canReplaceSource()) return;
-  const chosen = $("#source-format").value;
-  const filename = chosen === "auto" ? "codemeta.json" : chosen;
-  const text = chosen === "auto" ? lintExample : examples[filename];
-  loadSource(text, filename, { example: true });
-  if (chosen !== "auto") {
-    $("#source-format").value = chosen;
-    $("#source-format").dispatchEvent(new Event("change"));
-  }
-  return true;
+function loadExample({ focus = false } = {}) {
+  return confirmReplace(() => {
+    const chosen = $("#source-format").value;
+    const filename = chosen === "auto" ? "codemeta.json" : chosen;
+    const text = chosen === "auto" ? lintExample : examples[filename];
+    loadSource(text, filename, { example: true });
+    if (chosen !== "auto") {
+      $("#source-format").value = chosen;
+      $("#source-format").dispatchEvent(new Event("change"));
+    }
+    if (focus) $("#input").focus();
+  });
 }
 for (const id of ["example", "empty-example"]) {
-  $(`#${id}`).addEventListener("click", () => {
-    if (loadExample()) $("#input").focus();
-  });
+  $(`#${id}`).addEventListener("click", () => loadExample({ focus: true }));
 }
 const more = $("#source-more");
 more.addEventListener("keydown", (event) => {
@@ -887,10 +963,26 @@ $("#copy").addEventListener("click", async () => {
   }
 });
 $("#output-file").addEventListener("change", (event) => selectOutput(event.target.value, { animate: true }));
+$("#quick-formats").addEventListener("click", (event) => {
+  const button = event.target.closest(".quick-format");
+  const format = button?.dataset.format;
+  if (!format || !result?.files?.[format] || format === selected) return;
+  selectOutput(format, { animate: true });
+});
 $("#download").addEventListener("click", () =>
   download(isTemplate() ? result.templates[selected] : result.files[selected], selected, "text/plain;charset=utf-8"),
 );
-$("#zip").addEventListener("click", () => generate(true));
+$("#zip").addEventListener("click", () => {
+  if (result?.zip && resultRevision === revision && !namesDraft) {
+    download(
+      Uint8Array.from(atob(result.zip), (char) => char.charCodeAt(0)),
+      "citesync-files.zip",
+      "application/zip",
+    );
+    return;
+  }
+  generate(true);
+});
 const copyCommand = $("#copy-command");
 copyCommand.addEventListener("click", async () => {
   const status = $("#command-status");
@@ -1056,6 +1148,7 @@ function jumpToLine(line) {
   arrivalLine = line;
   clearTimeout(arrivalTimer);
   updateGutter();
+  $("#editor-status").textContent = `Moved to line ${line}.`;
   arrivalTimer = setTimeout(() => {
     arrivalLine = undefined;
   }, 950);
@@ -1205,7 +1298,10 @@ async function fetchSource() {
     $("#address").focus();
     return;
   }
-  if (!canReplaceSource()) return;
+  confirmReplace(() => performFetch(address));
+}
+async function performFetch(address) {
+  if (lintFetch) return;
   const controller = new AbortController();
   lintFetch = { controller, timer: setTimeout(() => controller.abort(), 30000) };
   $("#fetch").disabled = true;
@@ -1327,5 +1423,18 @@ startWorker();
 worker.postMessage({ type: "warmup" });
 if (!permalink) {
   loadExample();
-  refresh();
+  const initialRevision = revision;
+  clearTimeout(debounce);
+  fetch(new URL("./example-preview.json", import.meta.url))
+    .then((response) => (response.ok ? response.json() : Promise.reject()))
+    .then((preview) => {
+      if (revision !== initialRevision || mode !== "file" || blocked || preview.text !== lintExample) return;
+      result = preview.generate;
+      resultRevision = revision;
+      render();
+      showFindings(preview.lint, { filename: "codemeta.json", text: lintExample });
+    })
+    .catch(() => {
+      if (revision === initialRevision && !result && !blocked) refresh();
+    });
 }

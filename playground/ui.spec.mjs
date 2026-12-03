@@ -167,12 +167,12 @@ test("automatic detection, live name corrections, exports, form and parse recove
   expect((await template).suggestedFilename()).toBe("package.json");
   await page.getByRole("tab", { name: "Use a file", exact: true }).click();
   await expect(page.locator("#file-panel")).toBeVisible();
-  page.once("dialog", (dialog) => dialog.accept());
   await page.locator("#file-picker").setInputFiles({
     name: "metadata.txt",
     mimeType: "text/plain",
     buffer: Buffer.from(JSON.stringify({ name: "lensgrind", author: "Marie Skłodowska-Curie" })),
   });
+  await page.locator("#discard-proceed").click();
   await expect(page.locator("#detected-format")).toHaveText("Detected package.json");
   await expect(page.locator("#name-review")).toBeVisible();
   expect(errors).toEqual([]);
@@ -691,12 +691,12 @@ test("Composer example, pasted metadata and file upload generate citations", asy
   await expect(page.locator("#detected-format")).toHaveText("Detected composer.json");
   await expect(page.locator("#output")).toContainText("optics/measurement");
   const upload = JSON.stringify({ authors: [{ name: "Mira Example" }], version: "2.3.4" });
-  page.once("dialog", (dialog) => dialog.accept());
   await page.locator("#file-picker").setInputFiles({
     name: "composer.json",
     mimeType: "application/json",
     buffer: Buffer.from(upload),
   });
+  await page.locator("#discard-proceed").click();
   await expect(page.locator("#input")).toHaveValue(upload);
   await expect(page.locator("#detected-format")).toHaveText("Detected composer.json");
   await page.getByRole("tab", { name: "Enter details" }).click();

@@ -2,6 +2,7 @@
 
 # ruff: noqa: INP001
 
+import asyncio
 import hashlib
 import json
 import shutil
@@ -16,10 +17,36 @@ from packaging.markers import Marker, default_environment
 from packaging.requirements import Requirement
 
 from citesync.mapping import source_pin
+from citesync.playground import lint
+from citesync.surface import run
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "playground"
 WHEELS = OUTPUT / "wheels"
+DEFAULT_EXAMPLE = json.dumps(
+    {
+        "@context": "https://w3id.org/codemeta/3.0",
+        "@type": "SoftwareSourceCode",
+        "name": "Rain Gauge Reader",
+        "description": "Read tipping-bucket rain gauge logs.",
+        "version": "2.1.0",
+        "publisher": "Example Observatory",
+        "programmingLanguage": "Python",
+        "ex:gaugeModel": "TB-4",
+        "codeRepository": "https://example.org/rain-gauge-reader",
+        "license": "https://spdx.org/licenses/Apache-2.0",
+        "author": [
+            {
+                "@type": "Person",
+                "@id": "https://orcid.org/0000-0002-1825-0097",
+                "givenName": "Josiah",
+                "familyName": "Carberry",
+                "affiliation": {"@type": "Organization", "name": "Example University"},
+            }
+        ],
+    },
+    indent=2,
+)
 
 
 def main() -> None:
@@ -70,6 +97,14 @@ def main() -> None:
     pin = source_pin()
     mapping = json.loads((package / "mapping-local.json").read_text(encoding="utf-8"))
     (OUTPUT / "lookup.json").write_text(json.dumps({"rows": mapping["rows"], **pin}) + "\n", encoding="utf-8")
+    preview = {
+        "text": DEFAULT_EXAMPLE,
+        "generate": asyncio.run(
+            run("generate", {"filename": "codemeta.json", "text": DEFAULT_EXAMPLE, "archive": True})
+        ),
+        "lint": lint({"filename": "codemeta.json", "text": DEFAULT_EXAMPLE}),
+    }
+    (OUTPUT / "example-preview.json").write_text(json.dumps(preview, ensure_ascii=False) + "\n", encoding="utf-8")
     _site(manifest)
     build_docs()
 
@@ -98,6 +133,7 @@ def _site(manifest: dict[str, object]) -> None:
         "locations.mjs",
         "workflows.mjs",
         "lookup.json",
+        "example-preview.json",
         "worker.mjs",
         "runtime.json",
     )
