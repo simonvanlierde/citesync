@@ -63,6 +63,17 @@ pub fn encode_semver(raw: &str) -> Result<String, String> {
     Ok(output)
 }
 
+/// Typst registries accept a numeric major, minor and patch without suffixes.
+pub fn encode_typst(raw: &str) -> Result<String, String> {
+    let encoded = encode_semver(raw)?;
+    if encoded.contains(['-', '+']) {
+        return Err(format!(
+            "Typst package versions are major.minor.patch only, not {encoded}"
+        ));
+    }
+    Ok(encoded)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

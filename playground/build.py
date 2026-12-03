@@ -102,13 +102,12 @@ def _site(manifest: dict[str, object], wasm: Path | None, frontend: Path) -> Non
         "theme.mjs",
         "main.mjs",
         "lookup.mjs",
-        "workflows.mjs",
         "lookup.json",
         "worker.mjs",
         "runtime.json",
     )
     sources = {name: OUTPUT / name for name in assets}
-    sources.update((name, frontend / name) for name in ("detect.mjs", "picker.mjs"))
+    sources.update((name, frontend / name) for name in ("detect.mjs", "picker.mjs", "workflows.mjs"))
     if wasm is not None:
         sources.update(
             (name, wasm / name)

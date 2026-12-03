@@ -61,7 +61,7 @@ uv run python -m http.server 8479 --bind 127.0.0.1 --directory experiments/rust-
 Open <http://127.0.0.1:8479>, choose **Validate**, and paste a CodeMeta 4.0
 record. The adjacent 3.0 example also runs in Wasm. The normal
 `just playground-build` generates browser JavaScript from the TypeScript
-detector and picker using Node 26. It does not need `tsc` or produce Wasm assets.
+detector, picker and workflows using Node 26. It does not need `tsc` or produce Wasm assets.
 
 Run the preview's integration check from the repository root:
 
@@ -104,8 +104,11 @@ selected root JSON scalars when `fill-missing` permits it.
 Use `--source`, `--target`, and `--term` to narrow a run. Comparison terms
 include `name`, `version`, `description`, `datePublished`, `license`, `author`,
 `codeRepository` and `keywords`. The native path compares PEP 440 versions with
-an exact-text fallback. PEP 621 and Cargo writes of versions, single licences
-and repository URLs need `write-manifests`. Keyword comparisons use the
+an exact-text fallback. PEP 621, Cargo, npm and Typst writes of versions, single licences
+and repository URLs need `write-manifests`. Typst prereleases and build
+versions are reported without changing the manifest. The writer preserves
+existing string quotes and comments in TOML. Composer checks are read-only
+and need an explicit `manifests` entry. Keyword comparisons use the
 configured case and separator rules. The writer edits JSON keyword arrays and
 CFF block sequences but refuses edits that would remove comments. It refuses to overwrite
 dynamic or inherited manifest values. CodeMeta and CFF author edits can
@@ -138,10 +141,12 @@ node experiments/rust-lint/write-browser-check.mjs experiments/rust-lint/target/
   CodeMeta-only batches match Python JSON and JSONL, including ordering. Mixed
   formats, malformed input and failed Wasm downloads use Python. A schema.org
   `@vocab` can still select CodeMeta 4.0. Remote contexts are never fetched.
-- The CLI reads explicit JSON paths with `--format json` or `--format jsonl`.
-  It does not walk directories or implement file lists, text output or code
-  scanning reports. Exit 2 means invalid usage. Exit 3 means report output
-  failed. JSON escaping and whitespace are not byte-for-byte identical.
+- The CLI reads explicit CodeMeta JSON paths with `--format json` or
+  `--format jsonl`. Pass `--files-from FILE` for one path per line or
+  `--files-from -` for stdin. JSONL emits each result as it is ready.
+  Directory discovery, text output and code scanning reports are not ported.
+  Exit 2 means invalid usage and exit 3 means a list or report I/O failure.
+  Native JSON report whitespace and escaping can differ from Python.
 - The core limits input to 1 MB, as the Python playground does. The Python CLI
   has no such limit. The Rust JSON parser has a lower nesting limit, rejects
   some out-of-range numbers, and does not reproduce every Python error message

@@ -312,3 +312,57 @@ fn a_malformed_package_does_not_prevent_other_repository_edits()
     assert_eq!(data["version"], "1.2.3");
     Ok(())
 }
+
+#[test]
+fn typst_manifest_checks_and_updates_only_a_publishable_version()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let source = root.path().join("CITATION.cff");
+    fs::write(&source, SOURCE)?;
+    fs::write(
+        root.path().join("citesync.toml"),
+        "manifests = [\"typst.toml\"]\nwrite-manifests = [\"version\"]\n",
+    )?;
+    let path = root.path().join("typst.toml");
+    let original =
+        "[package]\nname = 'rain-gauge'\nversion = '0.1.0' # keep the pin\nlicense = 'MIT'\n";
+    fs::write(&path, original)?;
+    let checked = report(&cli(root.path(), &["check", "--json"])?, 1)?;
+    assert_eq!(checked["findings"][0]["rule"], "version-mismatch");
+    assert_eq!(checked["findings"][0]["file"], "typst.toml");
+    let written = report(&cli(root.path(), &["write", "--json"])?, 0)?;
+    assert_eq!(written["written_files"], json!(["typst.toml"]));
+    let upgraded = original.replace("0.1.0", "1.2.3");
+    assert_eq!(fs::read_to_string(&path)?, upgraded);
+
+    fs::write(&source, SOURCE.replace("1.2.3", "2.0rc1"))?;
+    let refused = report(&cli(root.path(), &["write", "--json"])?, 1)?;
+    assert_eq!(refused["written_files"], json!([]));
+    assert_eq!(refused["findings"][0]["rule"], "version-mismatch");
+    assert_eq!(fs::read_to_string(&path)?, upgraded);
+    Ok(())
+}
+
+#[test]
+fn composer_is_checked_only_when_configured_and_never_edited()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    fs::write(root.path().join("CITATION.cff"), SOURCE)?;
+    let path = root.path().join("composer.json");
+    let original = r#"{"name":"example/rain-gauge","version":"0.1.0","license":"MIT"}"#;
+    fs::write(&path, original)?;
+    let default = report(&cli(root.path(), &["check", "--json"])?, 0)?;
+    assert_eq!(default["summary"]["files"], 1);
+    assert_eq!(default["findings"], json!([]));
+    fs::write(
+        root.path().join("citesync.toml"),
+        "manifests = [\"composer.json\"]\nwrite-manifests = [\"version\"]\n",
+    )?;
+    let checked = report(&cli(root.path(), &["check", "--json"])?, 1)?;
+    assert_eq!(checked["findings"][0]["rule"], "version-mismatch");
+    assert_eq!(checked["findings"][0]["file"], "composer.json");
+    let written = report(&cli(root.path(), &["write", "--json"])?, 1)?;
+    assert_eq!(written["written_files"], json!([]));
+    assert_eq!(fs::read_to_string(&path)?, original);
+    Ok(())
+}

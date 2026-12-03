@@ -78,6 +78,39 @@ def _tagged_project(executable: Path, root: Path) -> tuple[list[dict], list[dict
     return results[0], results[1], {name: (root / name).read_bytes() for name in (*FILES, "package.json")}
 
 
+def _package_project(executable: Path, root: Path, name: str, *, prerelease: bool) -> bytes:
+    root.mkdir()
+    source = FILES["CITATION.cff"] if prerelease else FILES["CITATION.cff"].replace("2.1rc2", "2.1")
+    (root / "CITATION.cff").write_text(source, encoding="utf-8")
+    (root / "citesync.toml").write_text(
+        f'manifests = ["{name}"]\nwrite-manifests = ["version"]\n',
+        encoding="utf-8",
+    )
+    package = root / name
+    original = {
+        "typst.toml": '[package]\nname = "lensgrind"\nversion = "0.1.0" # pin\nlicense = "MIT"\n',
+        "composer.json": '{"name":"example/lensgrind","version":"0.1.0","license":"MIT"}',
+        "package.json": '{"name":"lensgrind","version":"0.1.0","license":"MIT"}',
+    }[name].encode()
+    package.write_bytes(original)
+    can_write = name == "package.json" or (name == "typst.toml" and not prerelease)
+    for command, expected in (("check", 1), ("write", 0 if can_write else 1)):
+        result = subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+            [executable, command, "--json"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+        assert result.returncode == expected, (executable, command, result.stdout, result.stderr)
+    written = package.read_bytes()
+    version = b"2.1.0-rc.2" if prerelease else b"2.1.0"
+    expected_bytes = original.replace(b"0.1.0", version) if can_write else original
+    assert written == expected_bytes, (executable, name, written, expected_bytes)
+    return written
+
+
 def _main() -> None:
     native = Path(sys.argv[1]).resolve()
     reference = Path(sys.executable).absolute().with_name("citesync")
@@ -86,9 +119,15 @@ def _main() -> None:
         actual = _run(native, Path(temp) / "rust")
         tagged_rust = _tagged_project(native, Path(temp) / "tagged-rust")
         tagged_python = _tagged_project(reference, Path(temp) / "tagged-python")
+        for index, (name, prerelease) in enumerate(
+            (("typst.toml", False), ("typst.toml", True), ("composer.json", False), ("package.json", True))
+        ):
+            native_bytes = _package_project(native, Path(temp) / f"native-{index}", name, prerelease=prerelease)
+            python_bytes = _package_project(reference, Path(temp) / f"python-{index}", name, prerelease=prerelease)
+            assert native_bytes == python_bytes
     assert tagged_rust == tagged_python, (tagged_rust[:2], tagged_python[:2])
     assert actual == expected, [name for name in FILES if actual[name] != expected[name]]
-    print("Configured Cargo, PEP 621 and CodeMeta writes, release tags and malformed package reports match Python")  # noqa: T201
+    print("Repository writes, release tags and package diagnostics match Python on the project fixtures")  # noqa: T201
 
 
 if __name__ == "__main__":

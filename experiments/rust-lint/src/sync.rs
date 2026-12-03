@@ -112,13 +112,13 @@ impl Document {
                 Ok(Self::Json(data))
             }
             #[cfg(not(target_arch = "wasm32"))]
-            "pyproject.toml" | "Cargo.toml" => {
+            "pyproject.toml" | "Cargo.toml" | "typst.toml" => {
                 crate::manifest_edit::Manifest::parse(format(name), text)
                     .map(Self::Manifest)
                     .map_err(|e| format!("{name}: {e}"))
             }
             #[cfg(not(target_arch = "wasm32"))]
-            "package.json" => {
+            "package.json" | "composer.json" => {
                 let data: Value = serde_json::from_str(text).map_err(|e| format!("{name}: {e}"))?;
                 if !data.is_object() {
                     return Err(format!("{name}: expected an object"));
@@ -209,22 +209,24 @@ impl Document {
         let words = match self {
             #[cfg(not(target_arch = "wasm32"))]
             Self::Manifest(doc) => return doc.keywords(path),
-            Self::Json(data) => match crosswalk::scalar_at(data, path) {
-                None | Some(Value::Null) => return Ok(None),
-                Some(Value::String(text)) => text
-                    .split([',', '，', '、'])
-                    .map(keywords::clean)
-                    .collect::<Vec<_>>(),
-                Some(Value::Array(words)) => words
-                    .iter()
-                    .map(|word| {
-                        word.as_str()
-                            .map(keywords::clean)
-                            .ok_or("expected an array of keyword strings")
-                    })
-                    .collect::<Result<_, _>>()?,
-                _ => return Err("expected text or an array of keyword strings".into()),
-            },
+            Self::Json(data) => {
+                match crosswalk::scalar_at(data, path.strip_suffix("[]").unwrap_or(path)) {
+                    None | Some(Value::Null) => return Ok(None),
+                    Some(Value::String(text)) => text
+                        .split([',', '，', '、'])
+                        .map(keywords::clean)
+                        .collect::<Vec<_>>(),
+                    Some(Value::Array(words)) => words
+                        .iter()
+                        .map(|word| {
+                            word.as_str()
+                                .map(keywords::clean)
+                                .ok_or("expected an array of keyword strings")
+                        })
+                        .collect::<Result<_, _>>()?,
+                    _ => return Err("expected text or an array of keyword strings".into()),
+                }
+            }
             Self::Cff(doc, _) => {
                 let Some(node) = doc.get(path) else {
                     return Ok(None);
@@ -422,12 +424,17 @@ fn format(name: &str) -> &str {
         "pyproject.toml" => "pep621",
         "Cargo.toml" => "cargo",
         "package.json" => "npm",
+        "composer.json" => "composer",
+        "typst.toml" => "typst",
         _ => "codemeta",
     }
 }
 
 fn manifest(name: &str) -> bool {
-    matches!(name, "pyproject.toml" | "Cargo.toml" | "package.json")
+    matches!(
+        name,
+        "pyproject.toml" | "Cargo.toml" | "package.json" | "typst.toml" | "composer.json"
+    )
 }
 
 fn value(term: &str, text: &str) -> String {
@@ -620,7 +627,7 @@ pub fn plan_repo_sync<'a>(
             continue;
         }
         let edit = write
-            && target_name != "package.json"
+            && target_name != "composer.json"
             && (!manifest(target_name)
                 || rules
                     .manifest_write_terms
@@ -818,6 +825,15 @@ pub fn plan_repo_sync<'a>(
         if *term == "version" && versions::equivalent(&a, &b) {
             continue;
         }
+        let edit = if edit && *term == "version" && format(target_name) == "typst" {
+            match versions::encode_typst(&a) {
+                Ok(_) => true,
+                Err(_) if automatic => false,
+                Err(error) => return Err(error),
+            }
+        } else {
+            edit
+        };
         if edit {
             let replacement = if *term == "license" {
                 match format(target_name) {
@@ -833,6 +849,7 @@ pub fn plan_repo_sync<'a>(
                 match format(target_name) {
                     "pep621" => versions::encode_pep440(&a)?,
                     "cargo" | "npm" => versions::encode_semver(&a)?,
+                    "typst" => versions::encode_typst(&a)?,
                     _ => a.clone(),
                 }
             } else {

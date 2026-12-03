@@ -1,4 +1,4 @@
-//! Native scalar editing for PEP 621 and Cargo manifests.
+//! Native scalar editing for PEP 621, Cargo and Typst manifests.
 
 use crate::crosswalk;
 use std::ops::Range;
@@ -17,6 +17,7 @@ impl Manifest {
         let format = match format {
             "pep621" => "pep621",
             "cargo" => "cargo",
+            "typst" => "typst",
             _ => return Err(format!("{format}: unsupported TOML manifest format")),
         };
         if text.len() > crate::MAX_BYTES {

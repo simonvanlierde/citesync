@@ -44,6 +44,8 @@ def _main() -> None:
     result = {
         "citations": list(citations),
         "formats": citations | manifests | imports | datasets,
+        "manifest_files": list(manifests),
+        "default_comparable": [*manifests, *datasets],
         "comparable": [*manifests, *datasets, "composer.json", "pom.xml"],
         "manifest_tables": ast.literal_eval(config["_MANIFEST_TABLES"]),
         "lookup_formats": ast.literal_eval(_assignments(source / "surface.py")["LOOKUP_FORMATS"]),

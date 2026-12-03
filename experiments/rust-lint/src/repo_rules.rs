@@ -22,7 +22,7 @@ pub fn discover(root: &Path, config: &config::Config) -> Result<Vec<String>, Str
         }
         paths.clone()
     } else {
-        config::comparable_files()
+        config::default_comparable_files()
             .iter()
             .filter(|name| root.join(name).is_file())
             .filter(|name| is_released(root, name))
@@ -71,7 +71,9 @@ pub fn dataset_path(root: &Path, config: &config::Config) -> Result<Option<Strin
 pub fn native_readable(path: &str) -> bool {
     matches!(
         config::format_of(path),
-        Some("cff-1.2.0" | "codemeta" | "zenodo" | "pep621" | "cargo" | "npm")
+        Some(
+            "cff-1.2.0" | "codemeta" | "zenodo" | "pep621" | "cargo" | "npm" | "typst" | "composer"
+        )
     )
 }
 
@@ -176,7 +178,12 @@ pub fn select_required<'a>(
 
 /// Keep a malformed target in the report while other files remain eligible for sync.
 pub fn malformed_json_target<'a>(file: &'a str, text: &str, dataset: bool) -> Option<Report<'a>> {
-    if !dataset && !matches!(config::format_of(file), Some("codemeta" | "zenodo" | "npm")) {
+    if !dataset
+        && !matches!(
+            config::format_of(file),
+            Some("codemeta" | "zenodo" | "npm" | "composer")
+        )
+    {
         return None;
     }
     if text.starts_with('\u{feff}') {
@@ -335,7 +342,7 @@ pub fn write_advice(report: &mut Report<'_>, config: &config::Config) {
         }
         finding.message.push_str(" (edit it by hand");
         if let Some(term) = &finding.term
-            && config::comparable_files()
+            && config::manifest_files()
                 .iter()
                 .any(|name| Path::new(finding.file).ends_with(name))
             && !config.write_manifests.contains(term)
@@ -406,11 +413,11 @@ fn parse_required(fmt: &str, text: &str) -> Result<Value, String> {
             let map = doc.as_mapping().ok_or("expected a CFF mapping")?;
             Ok(Value::Object(yaml_map(map)))
         }
-        "pep621" | "cargo" => {
+        "pep621" | "cargo" | "typst" => {
             let data: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
             serde_json::to_value(data).map_err(|e| e.to_string())
         }
-        "codemeta" | "zenodo" | "npm" => {
+        "codemeta" | "zenodo" | "npm" | "composer" => {
             let data: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
             if !data.is_object() {
                 return Err("the top level is not a mapping".into());

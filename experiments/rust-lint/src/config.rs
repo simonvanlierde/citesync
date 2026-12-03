@@ -15,6 +15,10 @@ struct Catalog {
     citations: Vec<String>,
     formats: IndexMap<String, String>,
     comparable: Vec<String>,
+    #[cfg(feature = "writer")]
+    manifest_files: Vec<String>,
+    #[cfg(feature = "writer")]
+    default_comparable: Vec<String>,
     manifest_tables: Vec<(String, String, String)>,
     known_keys: Vec<String>,
     terms: Vec<String>,
@@ -97,6 +101,16 @@ pub fn format_of(path: &str) -> Option<&'static str> {
 #[cfg(feature = "writer")]
 pub(super) fn comparable_files() -> &'static [String] {
     &CATALOG.comparable
+}
+
+#[cfg(feature = "writer")]
+pub(super) fn default_comparable_files() -> &'static [String] {
+    &CATALOG.default_comparable
+}
+
+#[cfg(feature = "writer")]
+pub(super) fn manifest_files() -> &'static [String] {
+    &CATALOG.manifest_files
 }
 
 fn basename(path: &str) -> &str {
