@@ -52,6 +52,12 @@ def _cases() -> Iterator[tuple[str, str]]:
     yield "release-metadata", Path("codemeta.json").read_text(encoding="utf-8").replace(CONTEXT, CONTEXT_4)
 
     for name, body in {
+        "role-orcid-prefix": {
+            "author": {"@type": "Role", "schema:author": "HTTP\u017f://orc\u0130d.org/0000-0002-1825-0097"},
+        },
+        "role-orcid-whitespace": {
+            "contributor": [{"type": "Role", "schema:author": {"id": "\u001c0000-0002-1825-0097"}}],
+        },
         "warning-only": {"author": "Ada"},
         "order": {"licence": "MIT", "author": ["Ada", {"@type": "SoftwareSourceCode"}], "ex:note": ""},
         "nested": {"author": [{"affiliation": 5}, {"affiliation": False}, {"givenName"[:-1]: "Ada"}]},

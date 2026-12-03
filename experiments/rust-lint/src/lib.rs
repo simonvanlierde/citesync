@@ -400,19 +400,33 @@ fn ld<'a>(node: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
     node.get(&format!("@{key}")).or_else(|| node.get(key))
 }
 
+fn strip_orcid_prefix<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let mut chars = text.chars();
+    for expected in prefix.chars() {
+        // Python's Unicode regex treats these characters as ASCII I and S in case-insensitive matches.
+        let actual = match chars.next()? {
+            '\u{0130}' | '\u{0131}' => 'i',
+            '\u{017f}' => 's',
+            ch => ch.to_ascii_lowercase(),
+        };
+        if actual != expected {
+            return None;
+        }
+    }
+    Some(chars.as_str())
+}
+
 fn orcid(value: &Value) -> Option<String> {
-    let text = value.as_str()?.trim();
-    let lower = text.to_ascii_lowercase();
-    let domain = lower
-        .strip_prefix("https://")
-        .or_else(|| lower.strip_prefix("http://"))
-        .unwrap_or(&lower);
-    let domain = domain.strip_prefix("www.").unwrap_or(domain);
-    let text = domain
-        .strip_prefix("orcid.org/")
-        .map_or(text, |tail| &text[text.len() - tail.len()..]);
-    let id = text
-        .trim_matches(|c: char| c == '/' || c.is_whitespace())
+    // Python strip and regex whitespace also include the four information separators.
+    let space = |ch: char| ch.is_whitespace() || matches!(ch, '\u{001c}'..='\u{001f}');
+    let text = value.as_str()?.trim_matches(space);
+    let domain = strip_orcid_prefix(text, "https://")
+        .or_else(|| strip_orcid_prefix(text, "http://"))
+        .unwrap_or(text);
+    let domain = strip_orcid_prefix(domain, "www.").unwrap_or(domain);
+    let suffix = strip_orcid_prefix(domain, "orcid.org/").unwrap_or(text);
+    let id = suffix
+        .trim_matches(|ch| ch == '/' || space(ch))
         .to_ascii_uppercase();
     (id.len() == 19
         && id.bytes().enumerate().all(|(i, b)| match i {
