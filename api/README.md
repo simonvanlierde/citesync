@@ -12,6 +12,7 @@ Paths are relative to `/citesync/api/v1/`. The [OpenAPI description](https://sim
 | `POST /validate` | A `files` map of names to UTF-8 text. Returns a JSON lint report, or choose `format: "jsonl"` for a `jsonl` string or `format: "sarif"` for a SARIF object. |
 | `GET /lint?url=…` | Fetches and lints a public HTTPS record. URL-encode the URL. Uses the filename in the URL or defaults to CodeMeta. An optional `filename` overrides that choice. Findings name the URL. |
 | `POST /lint` | Lints a UTF-8 metadata body, defaulting to CodeMeta. Pass `?filename=` to select another format and name it in findings. |
+| `GET /source?url=…` | Returns the public record as UTF-8 text with a supported filename hint, or null if none is known. The playground checks the returned file locally. |
 | `POST /check`, `/config` | Supply repository files. Returns the findings report or effective configuration. |
 | `POST /write`, `/init` | Supply repository files. Returns the changed files, a unified diff and a report. Does not change a checkout. |
 | `POST /export` | Supply repository files and a `format`. Returns citation `text` and `notes`. |
@@ -19,6 +20,8 @@ Paths are relative to `/citesync/api/v1/`. The [OpenAPI description](https://sim
 | `GET /rules`, `POST /explain` | List rules or explain a single rule ID (`{"rule":"name-mismatch"}`). |
 | `POST /lookup` | Search terms and paths with a `query`. Returns matching fields and the mapping pin. |
 | `GET /`, `GET /openapi.json` | Read the OpenAPI 3.1 description. |
+
+The source route uses the same URL, file-size and rate limits as lint. Its response is not cached.
 
 Both `/lint` methods accept JSON, JSON-LD, YAML, TOML, XML and plain text.
 GET also accepts media types ending in `+json` or `+xml`, except XHTML.

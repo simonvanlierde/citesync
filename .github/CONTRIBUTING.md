@@ -66,7 +66,7 @@ Open the HTML files to see where time goes. For an API case, use
 ## Make a release
 
 1. Update the version in `pyproject.toml`, the release details in `CITATION.cff`, and the pins in
-   `README.md`, `docs/output.md` and both examples in `playground/index.html`. Run `uv lock` and `just citation`.
+   `README.md`, `docs/output.md` and `docs/getting-started.md`. Run `uv lock` and `just citation`.
 2. Run `just release X.Y.Z` to cut the changelog section if it doesn't exist.
 3. Review the release, run `just review-stamp` and merge the release changes to `main`.
 4. Run `just release X.Y.Z` on up-to-date `main` to sign and push the tag.

@@ -29,10 +29,10 @@ const cases = [
         "ex:Maßeinheit": "mm",
       }),
   summary: fixture.malformed
-    ? "1 error in the pasted record."
+    ? "1 error in codemeta.json."
     : fixture.version === "2.0"
-      ? "No findings in the pasted record."
-      : "1 warning in the pasted record.",
+      ? "No findings in codemeta.json."
+      : "1 warning in codemeta.json.",
   python: Boolean(fixture.malformed || fixture.denyWasm),
 }));
 const engine = { chromium, firefox, webkit }[process.env.PLAYWRIGHT_BROWSER ?? "chromium"];
@@ -129,10 +129,13 @@ const server = createServer(async (req, res) => {
 });
 await new Promise((listen, reject) => server.once("error", reject).listen(0, "127.0.0.1", listen));
 const origin = `http://127.0.0.1:${server.address().port}`;
+async function openDisclosure(section) {
+  if ((await section.getAttribute("open")) === null) await section.locator(":scope > summary").click();
+}
 let browser;
 try {
   browser = await engine.launch({ executablePath: engine === chromium ? process.env.CHROME_PATH : undefined });
-  for (const { label, input, summary, denyWasm, python, malformed } of batchOnly ? [] : cases) {
+  for (const { label, input, summary, version, denyWasm, python, malformed } of batchOnly ? [] : cases) {
     const context = await browser.newContext();
     try {
       const requests = [];
@@ -149,11 +152,11 @@ try {
       }
       const page = await context.newPage();
       await page.goto(origin);
-      await page.getByRole("tab", { name: "Validate metadata" }).click();
-      if (malformed) await page.locator("#validate-format").selectOption("codemeta.json", { force: true });
-      await page.locator("#record").fill(input);
-      await page.getByRole("button", { name: "Validate", exact: true }).click();
+      if (malformed) await page.locator("#source-format").selectOption("codemeta.json", { force: true });
+      await page.locator("#input").fill(input);
+      await page.locator("#input").press("Control+Enter");
       await expect(page.locator("#findings-summary")).toHaveText(summary, { timeout: 90000 });
+      await openDisclosure(page.locator("#findings-pane"));
       const download = page.waitForEvent("download");
       await page.getByRole("button", { name: "Download findings (.jsonl)" }).click();
       assert.equal(await readFile(await (await download).path(), "utf8"), expected.get(label), label);
@@ -188,14 +191,38 @@ try {
         );
         const requestCount = requests.length;
         await context.setOffline(true);
-        await page.locator("#validate-file-picker").setInputFiles({
+        await page.locator("#file-picker").setInputFiles({
           name: "codemeta.json",
           mimeType: "application/json",
-          buffer: Buffer.from(JSON.stringify({ "@context": "https://w3id.org/codemeta/4.0", name: privateName })),
+          buffer: Buffer.from(
+            JSON.stringify({
+              "@context": "https://w3id.org/codemeta/4.0",
+              "@type": "SoftwareSourceCode",
+              name: privateName,
+              author: [{ "@type": "Person", givenName: "Ada", familyName: "Lovelace" }],
+            }),
+          ),
         });
-        await expect(page.locator("#findings-summary")).toHaveText("No findings in the pasted record.");
+        await page.getByRole("button", { name: "Discard edits" }).click();
+        await expect(page.locator("#findings-summary")).toHaveText("No findings in codemeta.json.");
         assert.equal(requests.length, requestCount, "opening a file after Wasm loads requires no network requests");
         assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
+        if (version === "4.0") {
+          await context.setOffline(false);
+          await page.getByRole("button", { name: "Generate citation files" }).click();
+          await expect(page.locator("#output")).toContainText(privateName, { timeout: 90000 });
+          const conversion = requests.slice(requestCount);
+          assert.ok(conversion.some((request) => pythonRuntime.test(new URL(request.url()).pathname)));
+          for (const request of conversion) {
+            const url = new URL(request.url());
+            assert.equal(request.method(), "GET");
+            assert.equal(request.postData(), null);
+            assert.ok(!url.pathname.includes("/api/"));
+            assert.ok(!decodeURI(url.href).includes(privateName));
+            assert.ok(url.origin === origin || (!pyodide && url.origin === "https://cdn.jsdelivr.net"));
+          }
+          console.log("PASS: Citation generation starts Python on demand, without uploading the file");
+        }
       }
       console.log(`PASS: ${label}`);
     } finally {
@@ -212,9 +239,9 @@ try {
     );
     const page = await context.newPage();
     await page.goto(origin);
-    await page.getByRole("tab", { name: "Validate metadata" }).click();
+    await openDisclosure(page.locator("#additional-workflows"));
     const batch = page.locator("#validate-workflow");
-    await batch.locator("summary").first().click();
+    await openDisclosure(batch);
     await batch.getByText("Paste another document").click();
 
     const document = (fields) => JSON.stringify({ "@context": "https://w3id.org/codemeta/4.0", ...fields });
@@ -278,9 +305,9 @@ try {
       mixed.on("request", (request) => requests.push(request));
       const page = await mixed.newPage();
       await page.goto(origin);
-      await page.getByRole("tab", { name: "Validate metadata" }).click();
+      await openDisclosure(page.locator("#additional-workflows"));
       const batch = page.locator("#validate-workflow");
-      await batch.locator("summary").first().click();
+      await openDisclosure(batch);
       await batch.getByLabel("Metadata files").setInputFiles([
         {
           name: "CITATION.cff",

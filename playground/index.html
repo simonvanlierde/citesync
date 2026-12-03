@@ -17,8 +17,8 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="citesync converts Antonie van Leeuwenhoek into given-names: Antonie and family-names: van Leeuwenhoek. simonvanlierde.com/citesync">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#f4f1ea" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#181715" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" data-theme-color="light" content="#f3eddf" media="(prefers-color-scheme: light)">
+<meta name="theme-color" data-theme-color="dark" content="#1c2320" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <script src="theme.mjs"></script>
 <link rel="preload" href="fonts/plex-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -27,26 +27,47 @@
 <script type="module" src="main.mjs"></script>
 </head>
 <body>
-<a class="skip" href="#workspace">Skip to tools</a>
-<header><div class="header-inner"><h1><svg class="brand-mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect width="24" height="24" rx="3" fill="#0f5c43"/><path d="M9 6H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/><path d="M9.5 10h5M9.5 14h5" fill="none" stroke="#a5dbc0" stroke-width="2.1" stroke-linecap="round"/></svg>citesync</h1><p>Generate, validate and sync citation metadata.</p><nav class="site-nav" aria-label="Site"><a href="./" aria-current="page">Playground</a><a href="https://simonvanlierde.com/citesync/docs/">Documentation</a></nav></div></header>
+<a class="skip" href="#workspace">Skip to metadata workbench</a>
+<header class="masthead">
+<div class="header-inner">
+<span class="wordmark"><svg class="brand-mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect class="brand-bg" width="24" height="24" rx="3"/><path class="brand-brackets" d="M9 6H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" fill="none" stroke-width="2.1" stroke-linecap="round"/><path class="brand-bars" d="M9.5 10h5M9.5 14h5" fill="none" stroke-width="2.1" stroke-linecap="round"/></svg>citesync</span>
+<nav class="site-nav" aria-label="Site"><a href="./" aria-current="page">Playground</a><a href="https://simonvanlierde.com/citesync/docs/">Documentation</a></nav>
+</div>
+</header>
 <div class="wrap">
-<div class="workspace-bar">
-<div class="mode-tabs" id="mode-tabs" role="tablist" aria-label="Workspace mode">
-<button type="button" id="generate-tab" role="tab" aria-selected="true" aria-controls="output-pane">Generate citation files</button>
-<button type="button" id="validate-tab" role="tab" aria-selected="false" aria-controls="findings-pane" tabindex="-1">Validate metadata</button>
-</div>
-<p class="preview-note">Local files and pasted text stay in your browser.</p>
-</div>
 <main id="workspace" tabindex="-1">
+<h1 class="page-title">Check project metadata and create citation files</h1>
+<div class="workbar">
+<div class="source-actions"><div class="tabs" id="entry-tabs" role="tablist" aria-label="Edit source"><button type="button" id="file-tab" role="tab" aria-selected="true" aria-controls="file-panel">Use a file</button><button type="button" id="form-tab" role="tab" aria-selected="false" aria-controls="form-panel" tabindex="-1">Enter details</button></div><div class="file-actions" id="file-actions"><button type="button" id="open">Open a file</button><details id="source-more"><summary>More</summary><div class="source-options"><div class="more-tools"><button type="button" class="link" id="example">Try an example</button><button type="button" class="link" id="clear-input" hidden>Clear</button><input type="file" id="file-picker" hidden></div>
+<details id="fetch-source">
+<summary>Fetch from a URL</summary>
+<label for="address">Published metadata URL</label>
+<p class="hint" id="fetch-privacy">Fetch sends the URL to citesync and adds it to the page link. Use a public address without credentials.</p>
+<div class="address-row"><input id="address" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2000" placeholder="https://example.org/codemeta.json" aria-describedby="fetch-privacy"><button type="button" id="fetch">Fetch</button></div>
+<button type="button" class="link" id="cancel-fetch" hidden>Cancel fetch</button>
+</details>
+</div></details></div></div>
+<p class="privacy-note" id="privacy-note">Drafts aren’t uploaded or saved.</p>
+<a class="output-jump" href="#output-pane">Citation files</a>
+</div>
 <div class="workspace">
-<section aria-label="Your project">
-<div class="workspace-heading" id="entry-heading"><div class="tabs" id="entry-tabs" role="tablist" aria-label="How to start"><button type="button" id="file-tab" role="tab" aria-selected="true" aria-controls="file-panel">Use a file</button><button type="button" id="form-tab" role="tab" aria-selected="false" aria-controls="form-panel" tabindex="-1">Enter details</button></div></div>
+<section class="source-workspace" aria-label="Source">
 <div id="file-panel" role="tabpanel" aria-labelledby="file-tab">
-<div class="panehead"><h2><label for="input">Project metadata</label></h2><label for="source-format" class="sr-only">Input filename</label><select id="source-format"><option value="auto">Detect automatically</option><optgroup label="Citation files"><option>CITATION.cff</option><option>codemeta.json</option><option>.zenodo.json</option></optgroup><optgroup label="Java"><option>pom.xml</option></optgroup><optgroup label="JavaScript"><option>package.json</option></optgroup><optgroup label="Julia"><option>JuliaProject.toml</option><option>Project.toml</option></optgroup><optgroup label="PHP"><option>composer.json</option></optgroup><optgroup label="Python"><option>METADATA</option><option>PKG-INFO</option><option>pyproject.toml</option></optgroup><optgroup label="R"><option>DESCRIPTION</option></optgroup><optgroup label="Rust"><option>Cargo.toml</option></optgroup><optgroup label="Other metadata"><option>typst.toml</option><option>_extension.yml</option><option>_extension.yaml</option><option>ro-crate-metadata.json</option><option>croissant.json</option></optgroup></select></div>
-<div class="file-tools"><button type="button" id="open">Open a file</button><button type="button" class="link" id="example">Try an example</button><button type="button" class="link" id="clear-input" hidden>Clear</button><input type="file" id="file-picker" hidden></div>
-<textarea id="input" wrap="off" spellcheck="false" aria-describedby="input-hint message"></textarea>
-<p class="hint" id="detected-format" role="status"></p>
-<p class="hint" id="input-hint">Paste or drop a file, up to 1 MB.</p>
+<div class="panehead"><h2><label for="input">Project metadata</label></h2><p class="hint" id="input-hint"><span id="example-cue" hidden>Edit the title to see the citation update. </span>Paste or drop a file (1 MB max).</p></div>
+<p id="validate-message" role="status"></p>
+<div id="discard-confirm" class="inline-confirm" role="region" aria-label="Confirm replacing edits" hidden>
+<p id="discard-confirm-text">Discard your edits to this metadata?</p>
+<div class="inline-confirm-actions"><button type="button" class="danger-link" id="discard-proceed">Discard edits</button><button type="button" id="discard-cancel">Keep edits</button></div>
+</div>
+<div id="clear-undo" class="inline-confirm" role="status" hidden>
+<p>Draft cleared.</p>
+<div class="inline-confirm-actions"><button type="button" id="undo-clear">Undo</button></div>
+</div>
+<div class="editor-sheet">
+<div class="sheet-label"><div class="source-label"><span id="source-name">Source file</span><span class="hint" id="detected-format" role="status"></span></div><label for="source-format" class="sr-only">Input filename</label><select id="source-format"><option value="auto">Detect automatically</option><optgroup label="Citation files"><option>CITATION.cff</option><option>codemeta.json</option><option>.zenodo.json</option></optgroup><optgroup label="Java"><option>pom.xml</option></optgroup><optgroup label="JavaScript"><option>package.json</option></optgroup><optgroup label="Julia"><option>JuliaProject.toml</option><option>Project.toml</option></optgroup><optgroup label="PHP"><option>composer.json</option></optgroup><optgroup label="Python"><option>METADATA</option><option>PKG-INFO</option><option>pyproject.toml</option></optgroup><optgroup label="R"><option>DESCRIPTION</option></optgroup><optgroup label="Rust"><option>Cargo.toml</option></optgroup><optgroup label="Other metadata"><option>typst.toml</option><option>_extension.yml</option><option>_extension.yaml</option><option>ro-crate-metadata.json</option><option>croissant.json</option></optgroup></select></div>
+<div class="editor-body"><div id="line-gutter" aria-hidden="true"></div><textarea id="input" wrap="off" spellcheck="false" aria-describedby="input-hint message"></textarea></div>
+<span id="editor-status" class="sr-only" role="status"></span>
+</div>
 </div>
 <form class="form" novalidate id="form-panel" role="tabpanel" aria-labelledby="form-tab" aria-describedby="message form-hint" hidden>
 <div class="panehead"><h2>Project details</h2></div>
@@ -57,19 +78,80 @@
 <button type="button" class="link" id="add-author">Add another author</button>
 <details><summary>Version, licence and repository</summary><label for="version">Version</label><p class="hint field-hint" id="version-hint">Example: 1.4.0</p><input id="version" name="version" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="100" aria-describedby="version-hint"><details class="field-help"><summary>Which version format?</summary><p>Use your software’s release version. Python templates use <a href="https://packaging.python.org/en/latest/specifications/version-specifiers/">PEP 440</a>; Cargo and npm templates use <a href="https://semver.org/">Semantic Versioning</a>.</p></details><label for="licence">SPDX licence identifier</label><p class="hint field-hint" id="licence-hint">Examples: Apache-2.0 or MIT</p><input id="licence" name="license" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200" aria-describedby="licence-hint"><details class="field-help"><summary>Find a licence identifier</summary><p>Enter the identifier rather than the licence text. Browse the <a href="https://spdx.org/licenses/">SPDX licence list</a>.</p></details><label for="repo">Repository URL</label><p class="hint field-hint" id="repo-hint">The full address, starting with https://</p><input id="repo" name="repository" type="url" maxlength="2000" aria-describedby="repo-hint"></details>
 </form>
-<div id="validate-panel" role="tabpanel" aria-labelledby="validate-tab" hidden>
-<div class="panehead"><h2><label for="record">Metadata file</label></h2><label for="validate-format" class="sr-only">Format to check</label><select id="validate-format"><option value="auto">Detect automatically</option><optgroup label="Citation files"><option>CITATION.cff</option><option>codemeta.json</option><option>.zenodo.json</option></optgroup><optgroup label="Java"><option>pom.xml</option></optgroup><optgroup label="JavaScript"><option>package.json</option></optgroup><optgroup label="Julia"><option>JuliaProject.toml</option><option>Project.toml</option></optgroup><optgroup label="PHP"><option>composer.json</option></optgroup><optgroup label="Python"><option>METADATA</option><option>PKG-INFO</option><option>pyproject.toml</option></optgroup><optgroup label="R"><option>DESCRIPTION</option></optgroup><optgroup label="Rust"><option>Cargo.toml</option></optgroup><optgroup label="Other metadata"><option>typst.toml</option><option>_extension.yml</option><option>_extension.yaml</option><option>ro-crate-metadata.json</option><option>croissant.json</option></optgroup></select></div>
-<div class="validate-record-tools"><button type="button" id="validate-open">Open a file</button><button type="button" class="link" id="validate-example">Try an example</button><button type="button" class="link" id="clear-record" hidden>Clear</button><input type="file" id="validate-file-picker" hidden></div>
-<textarea id="record" wrap="off" spellcheck="false" placeholder='{&#10;  "@context": "https://w3id.org/codemeta/3.0",&#10;  "@type": "SoftwareSourceCode",&#10;  "name": "..."&#10;}' aria-describedby="record-hint"></textarea>
-<div class="validate-actions"><button type="button" class="primary" id="validate">Validate</button><span class="hint shortcut-hint" aria-hidden="true">Ctrl / ⌘ + Enter</span></div>
-<p class="hint" id="record-hint">Paste or drop any supported citation or package metadata file, up to 1 MB.</p>
-<div class="fetch-section">
-<label for="address">Or fetch a published record URL</label>
-<div class="address-row"><input id="address" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2000" placeholder="https://example.org/codemeta.json" aria-describedby="address-hint"><button type="button" id="fetch">Fetch</button></div>
-<button type="button" class="link" id="cancel-fetch" hidden>Cancel fetch</button>
-<p class="hint field-hint" id="address-hint">Fetch sends this address to the citesync service and adds it to this page’s link after a check. Avoid addresses that hold a token or password.</p>
+<p id="runtime" role="status">Loading the converter from cdn.jsdelivr.net… You can keep&nbsp;editing.</p>
+<div id="message" role="status" tabindex="-1"></div><button type="button" id="retry" hidden>Retry conversion</button>
+<p id="findings-stale" class="stale-banner" role="status" hidden>Previous check. These findings do not reflect your latest edit.</p>
+<details id="findings-pane">
+<summary><strong id="findings-title">Findings</strong><strong id="findings-summary" role="status" hidden></strong> <span id="findings-lead"></span></summary>
+<div id="findings-empty" class="empty-state"><h3>Check a metadata file</h3><p>Findings appear as you edit the source. Press Ctrl or ⌘ + Enter to check now.</p></div>
+<div id="findings"></div>
+<div class="findings-actions" id="findings-actions" hidden><button type="button" id="copy-findings">Copy findings</button><button type="button" id="download-findings">Download findings (.jsonl)</button><span class="hint shortcut-cue">Ctrl/⌘ + Enter checks immediately</span><span id="findings-copy-status" class="hint" role="status"></span></div>
+</details>
+</section>
+<section aria-labelledby="result-title" id="output-pane" tabindex="-1">
+<div class="workspace-heading"><h2 id="result-title">Citation files</h2><span class="ready" id="export-ready" hidden>Ready to export</span></div>
+<div id="empty-result" class="empty-state"><h3>Ready to convert</h3><p id="empty-file-hint">Your citation files will appear here when you add project metadata.</p><p id="empty-form-hint" hidden>Enter a software title and each author’s family name to see your files.</p><button type="button" class="primary" id="empty-example">Load an example</button></div>
+<div class="output-toolbar">
+<button type="button" class="primary" id="preview-generate" hidden>Generate citation files</button>
+<div class="controls" id="exports" hidden><button type="button" class="primary" id="download" disabled>Download file</button><button type="button" id="copy" disabled>Copy file</button><button type="button" class="link" id="zip" disabled>Citation ZIP</button></div>
 </div>
-<p id="validate-message" role="status" tabindex="-1"></p>
+<div id="output-panel" hidden>
+<div class="sheet-label output-sheet-label" id="output-choice" hidden>
+<div class="quick-formats" id="quick-formats" role="group" aria-label="Quick formats"><button type="button" class="quick-format" data-format="CITATION.cff" aria-pressed="true">CITATION.cff</button><button type="button" class="quick-format" data-format="citation.bib" aria-pressed="false">BibTeX</button><button type="button" class="quick-format" data-format="codemeta.json" aria-pressed="false">codemeta.json</button></div>
+<div class="output-picker"><label for="output-file" class="sr-only">Output file</label><select id="output-file"></select></div>
+</div>
+<pre tabindex="0" id="output" aria-label="Generated file"></pre>
+</div>
+<p class="status" id="status" role="status"></p>
+<p class="hint" id="filename-note" hidden>Save this file as .zenodo.json, including the first dot. Some browsers remove it; the ZIP keeps the exact filenames.</p>
+<div id="template-warning" hidden><p class="hint">Metadata only. Add build settings and dependencies before use.</p><ul id="template-notes"></ul></div>
+<details class="review" id="name-review" hidden><summary id="review-title">Author names</summary><p>Names were split automatically. You can correct them here.</p><div id="review-fields"></div><button type="button" id="names-right">Names look right</button></details>
+<details id="details-notes" hidden><summary>What changed or could not be converted</summary><ul id="notes"></ul></details>
+<details class="field-help citation-help">
+<summary>What’s in a citation file?</summary>
+<p>A citation file records how to credit a project, including its title, authors and version. Put <code>CITATION.cff</code> in your repository so the citation ships with the code. Use BibTeX for a LaTeX bibliography, or RIS to import the citation into a reference manager.</p>
+</details>
+</section>
+</div>
+
+<div class="workspace-support">
+<details id="field-lookup">
+<summary>Find a field in another format
+<span class="lookup-teaser">Looking for <code>title</code>? In <code>codemeta.json</code>, it’s called <code>name</code>.</span>
+</summary>
+<p>Search a name you know to see where the same detail goes in six file formats. A match tells you where a field goes, not whether citesync can write it.</p>
+<div class="field-query">
+<label for="field-search">Find a field</label>
+<p class="hint field-hint" id="field-search-hint">Search by CodeMeta term or field path, such as <code>title</code> or <code>doi</code>.</p>
+<input type="search" id="field-search" aria-describedby="field-search-hint" autocomplete="off" spellcheck="false" disabled>
+</div>
+<noscript><p>Field lookup needs JavaScript.</p></noscript>
+<p id="lookup-status" class="hint" role="status"></p>
+<button type="button" id="lookup-retry" hidden>Retry field lookup</button>
+<div id="lookup-matches" class="field-query" hidden>
+<label for="lookup-match">Matching term</label>
+<select id="lookup-match"></select>
+</div>
+<div id="lookup-results"></div>
+<p id="lookup-source-note" class="hint" hidden>Mapping source <a id="lookup-source"></a></p>
+</details>
+<section class="use" aria-labelledby="use-title">
+<h2 id="use-title">Use citesync in your repository</h2>
+<p>With <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a> installed, run this from a repository with a <code>CITATION.cff</code>. It reports differences without changing your files.</p>
+<div class="repo-command">
+<code id="repo-check-command">uvx citesync check</code>
+<button type="button" id="copy-command" hidden>Copy command</button>
+</div>
+<p id="command-status" class="hint" role="status"></p>
+<ul class="usage-links">
+<li><a href="https://simonvanlierde.com/citesync/docs/getting-started/">Getting started</a></li>
+<li><a href="https://simonvanlierde.com/citesync/docs/repository/#pre-commit-hook">Set up pre-commit</a></li>
+<li><a href="https://simonvanlierde.com/citesync/docs/getting-started/#run-in-github-actions">GitHub Actions</a></li>
+</ul>
+</section>
+</div>
+<details id="additional-workflows">
+<summary>More metadata tools</summary>
 <details class="workflow" id="validate-workflow">
 <summary>Validate a batch</summary>
 <p>Validate individual documents without comparing them. Local files and pasted text stay in your browser.</p>
@@ -85,37 +167,9 @@
 </form>
 <div data-workflow-result="validate"></div>
 </details>
-</div>
-<p id="runtime" role="status">Loading the converter… You can keep editing.</p>
-<div id="message" role="status" tabindex="-1"></div><button type="button" id="retry" hidden>Retry conversion</button>
-</section>
-<section aria-label="Generated citation files" id="output-pane">
-<div class="workspace-heading"><h2 id="result-title" tabindex="-1">Your files</h2><button type="button" class="link" id="validate-generated" hidden>Validate this file</button></div>
-<div id="empty-result" class="empty-state"><h3>Ready to convert</h3><p id="empty-file-hint">Your citation files will appear here when you add project metadata.</p><p id="empty-form-hint" hidden>Enter a software title and each author’s family name to see your files.</p><button type="button" class="primary" id="empty-example">Load an example</button></div>
-<div class="panehead" id="output-choice" hidden><label for="output-file">Output file</label><select id="output-file"></select></div>
-<div class="output-toolbar">
-<div class="controls" id="exports" hidden><button type="button" class="primary" id="copy" disabled>Copy file</button><button type="button" id="download" disabled>Download file</button><button type="button" class="link" id="zip" disabled>All citation files (.zip)</button></div>
-<p class="status" id="status" role="status"></p>
-
-</div>
-<div id="output-panel" hidden><pre tabindex="0" id="output" aria-label="Generated file"></pre></div>
-<p class="hint" id="filename-note" hidden>Save this file as .zenodo.json, including the first dot. Some browsers remove it; the ZIP keeps the exact filenames.</p>
-<div id="template-warning" hidden><p class="hint">Metadata only. Add build settings and dependencies before use.</p><ul id="template-notes"></ul></div>
-<details class="review" id="name-review" hidden><summary id="review-title">Author names</summary><p>Names were split automatically. You can correct them here.</p><div id="review-fields"></div><button type="button" id="names-right">Names look right</button></details>
-<details id="details-notes" hidden><summary>What changed or could not be converted</summary><ul id="notes"></ul></details>
-</section>
-<section aria-labelledby="findings-title" id="findings-pane" hidden>
-<div class="workspace-heading"><h2 id="findings-title" tabindex="-1">Findings</h2></div>
-<div id="findings-empty" class="empty-state"><h3>Check a metadata file</h3><p>Paste or drop any supported citation or package file on the left, fetch a published URL, or inspect a sample with common mistakes.</p><button type="button" id="empty-validate-example">Load a sample record</button></div>
-<p id="findings-summary" role="status" hidden></p>
-<p id="findings-stale" class="stale-banner" role="status" hidden>Input changed. Choose Validate or Fetch to check again.</p>
-<div id="findings"></div>
-<div class="findings-actions" id="findings-actions" hidden><button type="button" id="copy-findings">Copy findings</button><button type="button" id="download-findings">Download findings (.jsonl)</button><span id="findings-copy-status" class="hint" role="status"></span></div>
-</section>
-</div>
 <details class="workflow" id="repository-workflow">
 <summary>Check or update a repository</summary>
-<p>Add the files you want to check, including the project’s CiteSync config if it has one. You can add files from multiple folders. Edit paths relative to the repository root. Files stay in your browser and previews never overwrite them.</p>
+<p>Add the files you want to check, including the project’s citesync config if it has one. You can add files from multiple folders. Edit paths relative to the repository root. Files stay in your browser and previews never overwrite them.</p>
 <form id="repository-form" class="workflow-form">
 <label for="repository-files">Add repository files</label><input id="repository-files" type="file" multiple aria-describedby="repository-limit">
 <p class="hint" id="repository-limit">Up to 64 files, 1 MB per file and 16 MB in total.</p>
@@ -135,23 +189,25 @@
 </details>
 <details class="workflow" id="cite-workflow">
 <summary>Cite a public identifier</summary>
-<p>Look up a DOI, arXiv ID, OpenAlex work ID or GitHub repository through the CiteSync API. To work offline, choose a saved capture. Capture files stay in your browser.</p>
+<p>Look up a DOI, arXiv ID, OpenAlex work ID or GitHub repository. An online lookup sends the public identifier to the citesync API. To work offline, choose a saved capture. Capture files stay in your browser.</p>
 <form id="cite-form" class="workflow-form">
 <label for="cite-identifier">Public identifier</label><input id="cite-identifier" required placeholder="10.12345/example" spellcheck="false">
 <label for="cite-format">Citation format</label><select id="cite-format"><option>bibtex</option><option>ris</option><option>csl-json</option><option>cff</option><option>codemeta</option></select>
+<fieldset class="workflow-options"><legend>Optional: OpenAlex and offline capture</legend>
 <label for="cite-openalex">OpenAlex work ID (optional)</label><input id="cite-openalex" placeholder="W1234" spellcheck="false">
 <label class="workflow-check"><input id="cite-preferred" type="checkbox"> Use the preferred citation in CITATION.cff</label>
 <label for="cite-replay">Replay a capture (optional)</label><input id="cite-replay" type="file" accept=".json,application/json" aria-describedby="replay-limit">
 <p class="hint" id="replay-limit">Choose a JSON capture up to 54 MB.</p>
 <button type="button" class="link" id="cite-clear-replay" hidden>Clear capture</button>
 <label class="workflow-check"><input id="cite-capture" type="checkbox"> Include source responses in a downloadable capture</label>
+</fieldset>
 <button type="submit" class="primary">Get citation</button>
 </form>
 <div data-workflow-result="cite"></div>
 </details>
 <details class="workflow" id="rules-workflow">
 <summary>Browse rules</summary>
-<p>See what CiteSync checks and how to fix each finding.</p>
+<p>See what citesync checks and how to fix each finding.</p>
 <form id="rules-form" class="workflow-form">
 <button type="button" id="list-rules" class="primary">List rules</button>
 <label for="rule-name">Rule ID</label><input id="rule-name" placeholder="name-mismatch" spellcheck="false" required>
@@ -159,39 +215,9 @@
 </form>
 <div data-workflow-result="rules"></div>
 </details>
-<details id="field-lookup">
-<summary>Field lookup</summary>
-<p>Find where a CodeMeta term appears in six metadata formats. Paths come from the pinned mapping; they do not promise that every field can be written.</p>
-<label for="field-search">Find a field</label>
-<p class="hint field-hint" id="field-search-hint">Search a term or path, such as name, title, author or doi.</p>
-<input type="search" id="field-search" aria-describedby="field-search-hint" autocomplete="off" spellcheck="false">
-<p id="lookup-status" role="status"></p>
-<button type="button" id="lookup-retry" hidden>Retry field lookup</button>
-<div id="lookup-results"></div>
-<p><a id="lookup-source" hidden></a></p>
 </details>
-<section class="use" aria-labelledby="use-title">
-<h2 id="use-title">Use citesync in your repository</h2>
-<div class="tabs" role="tablist" aria-label="Use citesync">
-<button type="button" role="tab" id="use-cli" aria-selected="true" aria-controls="snippet-cli">Command line</button>
-<button type="button" role="tab" id="use-hook" aria-selected="false" aria-controls="snippet-hook" tabindex="-1">Pre-commit</button>
-<button type="button" role="tab" id="use-ci" aria-selected="false" aria-controls="snippet-ci" tabindex="-1">CI</button>
-</div>
-<div role="tabpanel" id="snippet-cli" aria-labelledby="use-cli"><p>Run with <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a> from a repository with a <code>CITATION.cff</code>.</p><div class="code-block"><button type="button" class="code-copy" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="1.5"/><path d="M16 8V3H3v13h5"/></svg></button><pre tabindex="0" aria-label="Shell commands">uvx citesync check</pre></div></div>
-<div role="tabpanel" id="snippet-hook" aria-labelledby="use-hook" hidden><p>Add to <code>.pre-commit-config.yaml</code>, then run <code>prek install</code> or <code>pre-commit install</code>.</p><div class="code-block"><button type="button" class="code-copy" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="1.5"/><path d="M16 8V3H3v13h5"/></svg></button><pre tabindex="0" aria-label="Pre-commit configuration">repos:
-  - repo: https://github.com/simonvanlierde/citesync
-    rev: v0.9.0
-    hooks:
-      - id: citesync</pre></div></div>
-<div role="tabpanel" id="snippet-ci" aria-labelledby="use-ci" hidden><p>Add these steps to a GitHub Actions job running on <code>ubuntu-latest</code> with your citation files committed.</p><div class="code-block"><button type="button" class="code-copy" aria-label="Copy code" title="Copy code"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="1.5"/><path d="M16 8V3H3v13h5"/></svg></button><pre tabindex="0" aria-label="GitHub Actions steps">steps:
-  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-  - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-  - run: uvx --from citesync==0.9.0 citesync check</pre></div></div>
-<span id="snippet-status" class="hint" role="status"></span>
-<a class="usage-docs" href="https://simonvanlierde.com/citesync/docs/getting-started/">Install, check and update your files</a>
-</section>
 </main>
-<footer aria-label="About citesync"><p>The converter downloads from cdn.jsdelivr.net. Your files are not uploaded or saved between visits. <strong>Fetch</strong> sends the address you enter to the CiteSync API. Online citation sends the public identifier.</p><!-- footer --></footer>
+<footer aria-label="About citesync"><!-- footer --></footer>
 <noscript>This playground needs JavaScript and WebAssembly. You can also run citesync from the command line.</noscript>
 </div>
 </body>

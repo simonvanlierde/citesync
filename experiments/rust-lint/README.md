@@ -43,12 +43,12 @@ and outcomes, and fails if lint attempts a request. To try it by hand, serve
 
 ## Try the rewrite in the playground
 
-The local preview uses the existing Validate tab with a TypeScript module worker
-around the Rust core. It tries Wasm for pasted or opened CodeMeta JSON and
-batches of CodeMeta files with JSON or JSONL output. The Rust core handles
-CodeMeta 2.0, 3.0, 3.1 and 4.0. Mixed batches, SARIF, unsupported inputs
-and Wasm startup failures use the existing Pyodide worker. Conversion, generated-file validation and Fetch keep
-their existing paths. The preview loads Pyodide only when it needs it.
+The local preview runs a TypeScript module worker in the metadata workbench.
+It tries Rust/Wasm for pasted or opened CodeMeta 2.0, 3.0, 3.1 and 4.0, and
+for CodeMeta-only batches with JSON or JSONL output. Unsupported files, mixed
+batches, SARIF and Wasm startup failures use Pyodide. In the preview, choose
+**Generate citation files** to start local conversion for file inputs. Form
+conversion and Fetch keep their existing paths.
 
 With the Rust target and wasm-bindgen version above and TypeScript's `tsc`
 (Tested with 7.0.2), build and serve the separate preview:
@@ -58,10 +58,10 @@ just playground-wasm-build
 uv run python -m http.server 8479 --bind 127.0.0.1 --directory experiments/rust-lint/target/site
 ```
 
-Open <http://127.0.0.1:8479>, choose **Validate**, and paste a CodeMeta 4.0
-record. The adjacent 3.0 example also runs in Wasm. The normal
-`just playground-build` generates browser JavaScript from the TypeScript
-detector, picker and workflows using Node 26. It does not need `tsc` or produce Wasm assets.
+Open <http://127.0.0.1:8479> and edit the example or paste a CodeMeta record.
+The normal `just playground-build` generates browser JavaScript from the
+TypeScript detector, picker and workflows using Node 26. It does not need
+`tsc` or produce Wasm assets.
 
 Run the preview's integration check from the repository root:
 

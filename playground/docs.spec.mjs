@@ -4,6 +4,21 @@ import { expect, test } from "@playwright/test";
 
 test.use({ trace: "retain-on-failure" });
 
+test("repository setup links open the hook and Actions instructions without JavaScript", async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  for (const [link, anchor] of [
+    ["Set up pre-commit", "pre-commit-hook"],
+    ["GitHub Actions", "run-in-github-actions"],
+  ]) {
+    await page.goto("/");
+    await page.getByRole("link", { name: link, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`#${anchor}$`));
+    await expect(page.locator(`#${anchor}`)).toBeVisible();
+  }
+  await context.close();
+});
+
 test("the playground and docs share one website and retain native anchors", async ({
   browser,
   browserName,
@@ -69,7 +84,9 @@ test("the playground and docs share one website and retain native anchors", asyn
 
   await page.getByText("Browse documentation", { exact: true }).click();
   await page.locator(".docs-fallback").getByRole("link", { name: "Playground", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "citesync", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Check project metadata and create citation files", exact: true }),
+  ).toBeVisible();
   expect(remote).toEqual([]);
   await context.close();
 });

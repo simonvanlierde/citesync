@@ -21,9 +21,8 @@ one template and ten outside repositories.
 
 ## Exploring
 
-- **Validate metadata in the browser.** Let people paste CodeMeta, understand a finding,
-  edit the file and recheck it without uploading it. Test the flow on a physical iPhone
-  in Safari and with a screen reader.
+- **Check the playground with assistive technology.** Test the editing and findings
+  workflow on a physical iPhone in Safari and with a screen reader.
 - **Check what survives outside citesync.** Check whether Software Heritage indexes
   [CodeMeta 4.0](decisions/0006-field-conversions-from-codemeta-drift-and-codemeta-3.md)
   and which release fields it retains.

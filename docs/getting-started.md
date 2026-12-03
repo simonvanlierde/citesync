@@ -51,6 +51,19 @@ citesync write
 [Set up the pre-commit hook](../README.md#pre-commit-hook) or
 [require fields for a release](config.md#require-values-in-selected-files).
 
+### Run in GitHub Actions
+
+Commit your citation and source files, then add these steps to a job that runs on
+`ubuntu-latest`. Pin the citesync version so that a new release does not change
+the checks until you update the workflow.
+
+```yaml
+steps:
+  - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1 # v7.0.1
+  - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+  - run: uvx --from citesync==0.9.0 citesync check
+```
+
 ## Verify a release download
 
 [Verify a wheel or signed Git tag](assurance.md#verify-a-release-download)
