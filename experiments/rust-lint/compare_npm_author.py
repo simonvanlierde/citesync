@@ -45,6 +45,12 @@ def _run(executable: Path, root: Path) -> list[list[dict]]:
         original = PACKAGE.format(author=before).encode()
         expected = PACKAGE.format(author=after).encode()
         package.write_bytes(original)
+        preview = subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+            [executable, "write", "--diff"], cwd=root, capture_output=True, check=False, timeout=30
+        )
+        assert preview.returncode == int(expected != original), (executable, before, preview)
+        assert bool(preview.stdout) == (expected != original)
+        assert package.read_bytes() == original
         for operation, status, content in (
             ("check", check_status, original),
             ("write", write_status, expected),

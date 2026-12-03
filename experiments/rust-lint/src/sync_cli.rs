@@ -369,7 +369,16 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
             );
             report["fixed"] = fixed.into();
         }
-        let status = u8::from(failed || options.diff && !changes.is_empty());
+        let status = u8::from(if options.diff {
+            !changes.is_empty()
+                || report["findings"].as_array().is_some_and(|findings| {
+                    findings
+                        .iter()
+                        .any(|finding| finding["rule"] == "unreadable")
+                })
+        } else {
+            failed
+        });
         Ok((status, report, changes))
     };
     let (status, report, changes) = match operation() {
