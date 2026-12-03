@@ -85,103 +85,7 @@ const templateLabels = {
   "typst.toml": "Typst",
   "_extension.yml": "Quarto",
 };
-const examples = {
-  "pom.xml":
-    '<project xmlns="http://maven.apache.org/POM/4.0.0">\n  <modelVersion>4.0.0</modelVersion>\n  <name>Lensgrind</name>\n  <version>1.4.0</version>\n  <developers><developer><name>Antonie van Leeuwenhoek</name></developer></developers>\n</project>\n',
-  "pyproject.toml":
-    '[project]\nname = "lensgrind"\nversion = "1.4.0"\ndescription = "Measure microscope optics."\nauthors = [{name = "Antonie van Leeuwenhoek"}]\nlicense = "Apache-2.0"\n',
-  "Cargo.toml":
-    '[package]\nname = "lensgrind"\nversion = "1.4.0"\ndescription = "Measure microscope optics."\nauthors = ["Antonie van Leeuwenhoek"]\nlicense = "Apache-2.0"\n',
-  "composer.json": JSON.stringify(
-    { name: "optics/lensgrind", authors: [{ name: "Antonie van Leeuwenhoek" }], license: "MIT" },
-    null,
-    2,
-  ),
-  "package.json": JSON.stringify(
-    {
-      name: "lensgrind",
-      version: "1.4.0",
-      description: "Measure microscope optics.",
-      author: "Antonie van Leeuwenhoek",
-      license: "Apache-2.0",
-    },
-    null,
-    2,
-  ),
-  "codemeta.json": JSON.stringify(
-    {
-      "@context": "https://w3id.org/codemeta/3.0",
-      "@type": "SoftwareSourceCode",
-      name: "lensgrind",
-      version: "1.4.0",
-      description: "Measure microscope optics.",
-      author: [{ "@type": "Person", givenName: "Antonie", familyName: "van Leeuwenhoek" }],
-      license: "https://spdx.org/licenses/Apache-2.0",
-    },
-    null,
-    2,
-  ),
-  ".zenodo.json": JSON.stringify(
-    {
-      title: "lensgrind",
-      version: "1.4.0",
-      description: "Measure microscope optics.",
-      creators: [{ name: "van Leeuwenhoek, Antonie" }],
-      license: "Apache-2.0",
-      upload_type: "software",
-    },
-    null,
-    2,
-  ),
-  "CITATION.cff":
-    'cff-version: 1.2.0\nmessage: "Please cite this software using these metadata."\ntitle: lensgrind\nversion: 1.4.0\nabstract: Measure microscope optics.\nlicense: Apache-2.0\nauthors:\n  - given-names: Antonie\n    family-names: van Leeuwenhoek\n',
-};
-examples.METADATA =
-  "Metadata-Version: 2.6\nName: lensgrind\nVersion: 1.4.0\nSummary: Measure microscope optics.\nAuthor: Marie Skłodowska-Curie\nLicense-Expression: Apache-2.0\n";
-examples["PKG-INFO"] = examples.METADATA;
-examples.DESCRIPTION = `Package: lensgrind
-Title: Measure Microscope Optics
-Version: 1.4-2
-Description: Measure microscope optics.
-Authors@R: person("Marie", "Skłodowska-Curie", role = c("aut", "cre"))
-License: GPL (>= 2)
-Encoding: UTF-8
-`;
-examples["Project.toml"] = `name = "Lensgrind"
-uuid = "00000000-0000-0000-0000-000000000001"
-version = "1.4.2"
-authors = [{given-names = "Marie", family-names = "Skłodowska-Curie"}]
-`;
-examples["JuliaProject.toml"] = examples["Project.toml"];
-examples["typst.toml"] = `[package]
-name = "lensgrind"
-version = "1.4.0"
-entrypoint = "lib.typ"
-description = "Measure microscope optics."
-authors = ["Antonie van Leeuwenhoek"]
-license = "Apache-2.0"
-`;
-examples["_extension.yml"] = "title: lensgrind\nversion: 1.4.0\nauthor: Antonie van Leeuwenhoek\n";
-examples["_extension.yaml"] = examples["_extension.yml"];
-const sampleDataset = { name: "lensgrind", description: "Microscope optics measurements.", version: "1.4.0" };
-const sampleCreator = { "@type": "Person", givenName: "Antonie", familyName: "van Leeuwenhoek" };
-examples["ro-crate-metadata.json"] = JSON.stringify(
-  {
-    "@context": "https://w3id.org/ro/crate/1.3/context",
-    "@graph": [
-      { "@id": "ro-crate-metadata.json", "@type": "CreativeWork", about: { "@id": "./" } },
-      { "@id": "./", "@type": "Dataset", ...sampleDataset, author: { "@id": "#author" } },
-      { "@id": "#author", ...sampleCreator },
-    ],
-  },
-  null,
-  2,
-);
-examples["croissant.json"] = JSON.stringify(
-  { "@context": { sc: "https://schema.org/" }, "@type": "sc:Dataset", ...sampleDataset, creator: sampleCreator },
-  null,
-  2,
-);
+const examples = JSON.parse($("#examples").content.textContent);
 
 let hasRendered = false;
 let arrivalLine;
@@ -422,7 +326,7 @@ function failedLoad(
   $("#runtime").hidden = true;
   announce(message, { error: true });
   $("#retry").hidden = false;
-  exportsEnabled(false);
+  syncExports();
 }
 function generate(archive = false) {
   progress(false);
@@ -452,10 +356,11 @@ function generate(archive = false) {
   worker.postMessage({ id: pending.id, payload: request });
 }
 function syncExports() {
-  if (!result) return;
+  if (!result) return exportsEnabled(false);
   const errors = result.findings.some((finding) => finding.severity === "error");
   const current = resultRevision === revision && !busy;
-  exportsEnabled(current && !errors && !blocked);
+  // The prebuilt archive is already complete and does not need the converter.
+  exportsEnabled(current && !errors && (!blocked || Boolean(result.zip && !namesDraft)));
   if (!current) return;
   $("#status").dataset.notice = String(errors);
   $("#status").textContent = errors ? "Resolve the conversion problems before exporting." : "";
@@ -875,8 +780,9 @@ $("#undo-clear").addEventListener("click", () => {
 });
 $("#source-format").addEventListener("change", () => {
   const filename = $("#source-format").value;
-  if (exampleText !== undefined && $("#input").value === exampleText && filename in examples) {
+  if (exampleText !== undefined && $("#input").value === exampleText && filename !== "auto" && filename in examples) {
     originalFile = undefined;
+    fileHint = filename;
     exampleText = examples[filename];
     $("#input").value = exampleText;
   }
@@ -943,7 +849,7 @@ function loadExample({ focus = false } = {}) {
   return confirmReplace(() => {
     const chosen = $("#source-format").value;
     const filename = chosen === "auto" ? "codemeta.json" : chosen;
-    const text = chosen === "auto" ? lintExample : examples[filename];
+    const text = examples[chosen];
     loadSource(text, filename, { example: true });
     if (chosen !== "auto") {
       $("#source-format").value = chosen;
@@ -1023,31 +929,6 @@ copyCommand.addEventListener("click", async () => {
   }
 });
 copyCommand.hidden = false;
-const lintExample = JSON.stringify(
-  {
-    "@context": "https://w3id.org/codemeta/3.0",
-    "@type": "SoftwareSourceCode",
-    name: "Rain Gauge Reader",
-    description: "Read tipping-bucket rain gauge logs.",
-    version: "2.1.0",
-    publisher: "Example Observatory",
-    programmingLanguage: "Python",
-    "ex:gaugeModel": "TB-4",
-    codeRepository: "https://example.org/rain-gauge-reader",
-    license: "https://spdx.org/licenses/Apache-2.0",
-    author: [
-      {
-        "@type": "Person",
-        "@id": "https://orcid.org/0000-0002-1825-0097",
-        givenName: "Josiah",
-        familyName: "Carberry",
-        affiliation: { "@type": "Organization", name: "Example University" },
-      },
-    ],
-  },
-  null,
-  2,
-);
 const severities = [
   ["error", "Error", "Errors"],
   ["warning", "Warning", "Warnings"],
@@ -1482,11 +1363,11 @@ if (!permalink) {
   fetch(new URL("./example-preview.json", import.meta.url))
     .then((response) => (response.ok ? response.json() : Promise.reject()))
     .then((preview) => {
-      if (revision !== initialRevision || mode !== "file" || blocked || preview.text !== lintExample) return;
+      if (revision !== initialRevision || mode !== "file" || preview.text !== examples.auto) return;
       result = preview.generate;
       resultRevision = revision;
       render();
-      showFindings(preview.lint, { filename: "codemeta.json", text: lintExample });
+      showFindings(preview.lint, { filename: "codemeta.json", text: examples.auto });
     })
     .catch(() => {
       if (revision === initialRevision && !result && !blocked) refresh();

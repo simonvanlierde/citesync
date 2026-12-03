@@ -10,7 +10,7 @@ from html.parser import HTMLParser
 from os.path import relpath
 from pathlib import Path
 
-LINK = re.compile(r'(<a\b[^>]*\shref=")https://simonvanlierde\.com/citesync/')
+LINK = re.compile(r'(<a\b[^>]*\shref=")https://simonvanlierde\.com/citesync/(?!api/)')
 # Zensical's pinned search interface inserts this stylesheet at runtime.
 SEARCH_STYLE = "sha256-NwSx/R2V/U4jnW0Tq5pQ53Y/rzPVJ4dqE7D6UTA/J1k="
 CHARSET = '<meta charset="utf-8">'
@@ -49,7 +49,7 @@ def script_hashes(html: str) -> set[str]:
 
 
 def secure_docs(site: Path, root: Path) -> None:
-    """Put the CSP before executable resources and keep playground links site-relative."""
+    """Put the CSP before executable resources and keep static site links site-relative."""
     metadata = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     footer = (root / "playground/footer.html").read_text(encoding="utf-8").replace("{version}", metadata["version"])
     pinned = set((root / "playground/docs-script-hashes.txt").read_text(encoding="utf-8").splitlines())

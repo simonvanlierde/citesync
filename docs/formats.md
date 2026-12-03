@@ -39,7 +39,7 @@ Unresolved person references, licence entities with a local `@id` like `#license
 citesync reads a Typst package's name, version, authors, licence, description, repository and keywords. It reads a Quarto extension's title, version and single author. An author list makes a Quarto extension manifest unreadable. List nested plugin manifests explicitly:
 
 ```toml
-manifests = ["typst/typst.toml", "quarto/_extensions/lensgrind/_extension.yml"]
+manifests = ["typst/typst.toml", "quarto/_extensions/radiumatlas/_extension.yml"]
 write-manifests = ["version"]
 ```
 
@@ -50,8 +50,8 @@ This checks both files and lets write update versions. It does not generate comp
 Use an extracted sdist PKG-INFO or wheel METADATA as an explicit source. No package build, import, archive extraction or setup.py execution runs:
 
 ```sh
-citesync init --source lensgrind.egg-info/PKG-INFO
-citesync write --source lensgrind.egg-info/PKG-INFO
+citesync init --source radiumatlas.egg-info/PKG-INFO
+citesync write --source radiumatlas.egg-info/PKG-INFO
 ```
 
 List codemeta.json and .zenodo.json in `files` when creating them. Distribution metadata is not discovered automatically or accepted as a writable manifest; its bytes stay unchanged. The browser accepts either filename, detects pasted headers as METADATA and generates the same citation outputs.

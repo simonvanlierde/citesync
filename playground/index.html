@@ -15,7 +15,7 @@
 <meta property="og:image" content="https://simonvanlierde.com/citesync/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="citesync converts Antonie van Leeuwenhoek into given-names: Antonie and family-names: van Leeuwenhoek. simonvanlierde.com/citesync">
+<meta property="og:image:alt" content="citesync converts Marie Skłodowska-Curie into given-names: Marie and family-names: Skłodowska-Curie. simonvanlierde.com/citesync">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" data-theme-color="light" content="#f3eddf" media="(prefers-color-scheme: light)">
 <meta name="theme-color" data-theme-color="dark" content="#1c2320" media="(prefers-color-scheme: dark)">
@@ -27,6 +27,7 @@
 <script type="module" src="main.mjs"></script>
 </head>
 <body>
+<template id="examples"><!-- examples --></template>
 <a class="skip" href="#workspace">Skip to metadata workbench</a>
 <header class="masthead">
 <div class="header-inner">
@@ -42,7 +43,7 @@
 <details id="fetch-source">
 <summary>Fetch from a URL</summary>
 <label for="address">Published metadata URL</label>
-<p class="hint" id="fetch-privacy">Fetch sends the URL to citesync and adds it to the page link. Use a public address without credentials.</p>
+<p class="hint" id="fetch-privacy">Fetch sends the URL to the citesync API and adds it to the page link. Use a public address without credentials.</p>
 <div class="address-row"><input id="address" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2000" placeholder="https://example.org/codemeta.json" aria-describedby="fetch-privacy"><button type="button" id="fetch">Fetch</button></div>
 <button type="button" class="link" id="cancel-fetch" hidden>Cancel fetch</button>
 </details>
@@ -53,7 +54,7 @@
 <div class="workspace">
 <section class="source-workspace" aria-label="Source">
 <div id="file-panel" role="tabpanel" aria-labelledby="file-tab">
-<div class="panehead"><h2><label for="input">Project metadata</label></h2><p class="hint" id="input-hint"><span id="example-cue" hidden>Edit the title to see the citation update. </span>Paste or drop a file (1 MB max).</p></div>
+<div class="panehead"><h2><label for="input">Project metadata</label></h2><p class="hint" id="input-hint"><span id="example-cue" hidden>Edit the Radium Atlas example to see the citation update. </span>Paste or drop a file (1 MB max).</p></div>
 <p id="validate-message" role="status"></p>
 <div id="discard-confirm" class="inline-confirm" role="region" aria-label="Confirm replacing edits" hidden>
 <p id="discard-confirm-text">Discard your edits to this metadata?</p>

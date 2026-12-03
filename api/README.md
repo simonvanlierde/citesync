@@ -37,7 +37,7 @@ curl -s -H 'content-type: application/json' --data-binary @codemeta.json \
 curl -s -H 'content-type: application/yaml' --data-binary @CITATION.cff \
   'https://simonvanlierde.com/citesync/api/v1/lint?filename=CITATION.cff'
 curl -s -H 'content-type: application/json' \
-  --data-binary '{"details":{"title":"Lensgrind","authors":[{"given":"Antonie","family":"van Leeuwenhoek"}]}}' \
+  --data-binary '{"details":{"title":"radiumatlas","authors":[{"given":"Marie","family":"Skłodowska-Curie"}]}}' \
   https://simonvanlierde.com/citesync/api/v1/generate
 ```
 
