@@ -1,4 +1,4 @@
-"""Wrap a native binary in a private, dependency-free preview wheel."""
+"""Add the native candidate to the normal citesync wheel without publishing it."""
 
 # ruff: noqa: INP001, T201
 
@@ -10,35 +10,50 @@ import sys
 import zipfile
 from pathlib import Path
 
-binary, platform_tag, output = sys.argv[1:]
-name = "citesync_native_preview-0.0.0"
-tag = f"py3-none-{platform_tag}"
-info = f"{name}.dist-info"
-suffix = ".exe" if platform_tag.startswith("win_") else ""
-script = f"{name}.data/scripts/citesync{suffix}"
-inputs = {
-    script: Path(binary).read_bytes(),
-    f"{info}/METADATA": (
-        b"Metadata-Version: 2.4\nName: citesync-native-preview\nVersion: 0.0.0\n"
-        b"Requires-Python: >=3.13\nSummary: Local native packaging experiment\n\n"
-    ),
-    f"{info}/WHEEL": (
-        f"Wheel-Version: 1.0\nGenerator: citesync-local-preview\nRoot-Is-Purelib: false\nTag: {tag}\n"
-    ).encode(),
-}
-record = io.StringIO(newline="")
-rows = csv.writer(record)
-for path, data in inputs.items():
-    digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
-    rows.writerow([path, f"sha256={digest}", len(data)])
-rows.writerow([f"{info}/RECORD", "", ""])
-inputs[f"{info}/RECORD"] = record.getvalue().encode()
-wheel = Path(output) / f"{name}-{tag}.whl"
-with zipfile.ZipFile(wheel, "x", compression=zipfile.ZIP_DEFLATED) as bundle:
+
+def main(base: Path, binary: Path, platform_tag: str, index: Path) -> None:
+    """Write the candidate and a local Simple Repository API page."""
+    tag = f"py3-none-{platform_tag}"
+    package = index / "citesync"
+    package.mkdir(parents=True)
+    name = base.name.removesuffix("-py3-none-any.whl")
+    info = f"{name}.dist-info"
+    wheel = package / f"{name}-{tag}.whl"
+    record_path = f"{info}/RECORD"
+    script = f"citesync/{binary.name}"
+    with zipfile.ZipFile(base) as bundle:
+        inputs = {
+            path: bundle.read(path) for path in bundle.namelist() if not path.endswith("/") and path != record_path
+        }
+    metadata = f"{info}/WHEEL"
+    entry_points = f"{info}/entry_points.txt"
+    inputs[metadata] = (
+        inputs[metadata]
+        .replace(b"Root-Is-Purelib: true", b"Root-Is-Purelib: false")
+        .replace(b"Tag: py3-none-any", f"Tag: {tag}".encode())
+    )
+    inputs[entry_points] = inputs[entry_points].replace(b"citesync.cli:entry", b"citesync._native_preview:entry")
+    inputs["citesync/_native_preview.py"] = Path(__file__).with_name("preview_entry.py").read_bytes()
+    inputs[script] = binary.read_bytes()
+
+    record = io.StringIO(newline="")
+    rows = csv.writer(record)
     for path, data in inputs.items():
-        member = zipfile.ZipInfo(path)
-        member.create_system = 3
-        member.external_attr = (0o100755 if path == script else 0o100644) << 16
-        bundle.writestr(member, data, compress_type=zipfile.ZIP_DEFLATED)
-print(wheel)
-print(f"Wheel SHA-256: {hashlib.sha256(wheel.read_bytes()).hexdigest()}")
+        digest = base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
+        rows.writerow([path, f"sha256={digest}", len(data)])
+    rows.writerow([record_path, "", ""])
+    inputs[record_path] = record.getvalue().encode()
+    with zipfile.ZipFile(wheel, "x", compression=zipfile.ZIP_DEFLATED) as bundle:
+        for path, data in inputs.items():
+            member = zipfile.ZipInfo(path)
+            member.create_system = 3
+            member.external_attr = (0o100755 if path == script else 0o100644) << 16
+            bundle.writestr(member, data, compress_type=zipfile.ZIP_DEFLATED)
+    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    (package / "index.html").write_text(f'<a href="{wheel.name}#sha256={digest}">{wheel.name}</a>\n', encoding="utf-8")
+    print(f"{wheel} SHA-256: {digest}")
+
+
+if __name__ == "__main__":
+    base, binary, platform_tag, index = sys.argv[1:]
+    main(Path(base), Path(binary), platform_tag, Path(index))

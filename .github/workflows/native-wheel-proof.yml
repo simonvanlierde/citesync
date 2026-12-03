@@ -98,6 +98,7 @@ jobs:
           test -n "$prek"
           prek_dir=$(dirname "$prek")
           export PATH="$prek_dir:$PATH"
-          "$python" experiments/native-wheel-proof/make_wheel.py "$binary" "$WHEEL_TAG" "$proof"
-          wheel="$proof/citesync_native_preview-0.0.0-py3-none-$WHEEL_TAG.whl"
-          "$python" experiments/native-wheel-proof/smoke.py "$GITHUB_SHA" . "$binary" "$wheel" "$proof/consumer"
+          uv build --wheel --out-dir "$proof/base"
+          "$python" experiments/native-wheel-proof/make_wheel.py "$proof"/base/citesync-*-py3-none-any.whl \
+            "$binary" "$WHEEL_TAG" "$proof/index"
+          "$python" experiments/native-wheel-proof/smoke.py "$GITHUB_SHA" . "$binary" "$proof/index" "$proof/consumer"

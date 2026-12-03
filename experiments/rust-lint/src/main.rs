@@ -1,3 +1,4 @@
+mod candidate_cli;
 mod init_cli;
 mod lookup_cli;
 mod surface_cli;
@@ -54,6 +55,9 @@ fn run() -> io::Result<u8> {
     let [cmd, operands @ ..] = args.as_slice() else {
         return Ok(usage());
     };
+    if cmd == "--candidate" {
+        return candidate_cli::run(operands, &mut stdout);
+    }
     if let Some(command @ ("rules" | "explain")) = cmd.to_str() {
         return citesync_rust::rule_commands::run(command, operands, &mut stdout);
     }

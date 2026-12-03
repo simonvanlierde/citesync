@@ -665,6 +665,29 @@ pub(super) fn read(path: &Path) -> Result<String, String> {
     Ok(text)
 }
 
+pub(super) fn replace_candidate_target(
+    root: &Path,
+    name: &str,
+    original: &str,
+    replacement: &str,
+) -> io::Result<()> {
+    let path = root.join(name);
+    if !fs::symlink_metadata(&path)?.is_file() {
+        return Err(io::Error::other("candidate target must be a regular file"));
+    }
+    replace_all(
+        &root.canonicalize()?,
+        &[Change {
+            path,
+            name: name.into(),
+            output_name: name.into(),
+            original: Some(original.into()),
+            replacement: replacement.into(),
+            export: false,
+        }],
+    )
+}
+
 fn replace_all(root: &Path, changes: &[Change]) -> io::Result<()> {
     let mut staged = Vec::new();
     for change in changes {

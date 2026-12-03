@@ -1,4 +1,4 @@
-"""Check the native preview and, if requested, the shipped Git install and hooks."""
+"""Test the candidate by name and through both exact-revision Git hooks."""
 
 # ruff: noqa: INP001, PLR2004, S101, T201
 
@@ -37,12 +37,19 @@ def _find(name: str) -> Path:
     return Path(found).absolute()
 
 
+def _verify_binary(state: Path, name: str, digest: str) -> None:
+    binaries = list(state.glob(f"**/citesync/{name}"))
+    assert len(binaries) == 1, binaries
+    assert hashlib.sha256(binaries[0].read_bytes()).hexdigest() == digest
+    print(f"Verified Rust executable SHA-256: {digest}", flush=True)
+
+
 def _main() -> None:  # noqa: C901, PLR0915
     if not __debug__:
         sys.exit("Run the smoke test without -O or PYTHONOPTIMIZE.")
     expected_head, *paths = sys.argv[1:]
-    remote = os.environ.get("CITESYNC_PROOF_REMOTE")
-    checkout, binary, wheel, run = (Path(arg).resolve() for arg in paths)
+    remote = os.environ["CITESYNC_PROOF_REMOTE"]
+    checkout, binary, index, run = (Path(arg).resolve() for arg in paths)
     run.mkdir()  # A previous success must not warm either install path.
     fixture = run / "consumer"
     fixture.mkdir()
@@ -77,7 +84,7 @@ def _main() -> None:  # noqa: C901, PLR0915
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.upper().startswith(("UV_", "PREK_", "GIT_", "PYTHON"))
+        if not key.upper().startswith(("UV_", "PREK_", "GIT_", "PYTHON", "CITESYNC_PREVIEW_"))
         and key.upper() not in {"VIRTUAL_ENV", "CONDA_PREFIX", "PATH", "CC", "CXX", "RUSTC", "CARGO"}
     } | {
         "PATH": os.pathsep.join(map(str, path)),
@@ -93,10 +100,10 @@ def _main() -> None:  # noqa: C901, PLR0915
         assert shutil.which(name, path=env["PATH"]) is None, name
     uv, prek = tools / f"uv{EXE}", tools / f"prek{EXE}"
 
-    cff = b"cff-version: 1.2.0\nmessage: Cite this.\ntitle: Clock study\n"
+    cff = b"# Source citation.\ncff-version: 1.2.0\nmessage: Cite this.\ntitle: 'Clock study'\n"
     clean = (
-        b'{\n  "@context": "https://w3id.org/codemeta/4.0",\n'
-        b'  "@type": "SoftwareSourceCode",\n  "name": "Clock study"\n}\n'
+        b'{\r\n  "@context": "https://w3id.org/codemeta/4.0",\r\n'
+        b'  "@type": "SoftwareSourceCode",\r\n  "name": "Clock study"\r\n}\r\n'
     )
     stale = clean.replace(b"Clock study", b"Old clocks")
     meta = fixture / "codemeta.json"
@@ -126,32 +133,54 @@ def _main() -> None:  # noqa: C901, PLR0915
     assert expected_bytes != dirty
 
     digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+    (wheel,) = (index / "citesync").glob("*.whl")
     print(f"Built Rust binary SHA-256: {digest}", flush=True)
+    opt_in = {
+        "CITESYNC_PREVIEW_ENGINE": "rust",
+        "CITESYNC_PREVIEW_TRACE": "1",
+    }
+    candidate = env | opt_in | {"UV_OFFLINE": "0", "UV_INDEX": index.as_uri()}
     for version, python in pythons.items():
         install = run / f"tool-{version}"
-        tool_env = env | {
+        tool_env = candidate | {
+            "UV_PYTHON": str(python),
             "UV_CACHE_DIR": str(install / "uv-cache"),
             "UV_TOOL_DIR": str(install / "state"),
             "UV_TOOL_BIN_DIR": str(install / "bin"),
         }
         assert not install.exists()
-        consume(uv, "tool", "install", "--offline", "--python", python, wheel, environment=tool_env)
+        consume(uv, "tool", "install", "citesync", environment=tool_env)
         command = install / "bin" / CLI
-        assert hashlib.sha256(command.read_bytes()).hexdigest() == digest
-        consume(command, "--version")
-        consume(command, "check", "--json")
+        _verify_binary(install / "state", binary.name, digest)
+        consume(command, "--version", environment=tool_env)
+        assert b"citesync preview: rust" in consume(command, "check", environment=tool_env).stderr
         meta.write_bytes(stale)
-        report = json.loads(consume(command, "check", "--json", code=1).stdout)
-        assert report.pop("native_scope")
-        assert report == expected_report
+        native_check = consume(command, "check", code=1, environment=tool_env)
+        assert b"citesync preview: rust" in native_check.stderr
+        assert json.loads(native_check.stdout) == expected_report
         assert snapshot() == dirty
-        consume(command, "write")
+        report = consume(command, "check", "--json", code=1, environment=tool_env)
+        assert b"citesync preview: python" in report.stderr
+        assert json.loads(report.stdout) == expected_report
+        assert b"citesync preview: rust" in consume(command, "write", environment=tool_env).stderr
         assert snapshot() == expected_bytes
-        consume(command, "write")
+        assert b"citesync preview: rust" in consume(command, "write", environment=tool_env).stderr
         assert snapshot() == expected_bytes
+        off = tool_env | {"CITESYNC_PREVIEW_ENGINE": "python"}
+        assert b"citesync preview: python" in consume(command, "check", environment=off).stderr
 
-    def check_hooks(config_repo: dict, mode: str, install_env: dict[str, str], *, native: bool) -> None:
-        config_path = fixture / f"{mode}-hooks.json"
+        # A layout the named planner refuses, but the Python writer can handle.
+        (fixture / "CITATION.cff").write_bytes(cff.replace(b"'Clock study'", b"&title 'Clock study'"))
+        meta.write_bytes(stale)
+        consume(reference, "write")
+        fallback_bytes = snapshot()
+        meta.write_bytes(stale)
+        assert b"citesync preview: python" in consume(command, "write", environment=tool_env).stderr
+        assert snapshot() == fallback_bytes
+        (fixture / "CITATION.cff").write_bytes(cff)
+
+    def check_hooks(config_repo: dict, mode: str, install_env: dict[str, str], *, native: bool) -> None:  # noqa: PLR0915
+        config_path = run / f"{mode}-hooks.json"
         config_path.write_text(json.dumps({"repos": [config_repo]}), encoding="utf-8")
         meta.write_bytes(clean)
         for hook_id in ("citesync", "citesync-write"):
@@ -169,16 +198,39 @@ def _main() -> None:  # noqa: C901, PLR0915
                 assert b"citesync write" not in result
                 assert b"skipped" in hook_run("citesync", "--files", "README.md")
                 meta.write_bytes(stale)
-                result = hook_run("--all-files", code=1)
+                result = hook_run("--all-files", "--verbose", code=1)
+                assert (b"citesync preview: rust" in result) == native
                 assert b"old clocks" in result
                 assert b"clock study" in result
                 assert snapshot() == dirty
             else:
-                manual = ("citesync-write", "--stage", "manual", "--all-files")
-                assert b"files were modified" in hook_run(*manual, code=1)
+                manual = ("citesync-write", "--stage", "manual", "--all-files", "--verbose")
+                result = hook_run(*manual, code=1)
+                assert b"files were modified" in result
+                assert (b"citesync preview: rust" in result) == native
                 assert snapshot() == expected_bytes
                 assert b"passed" in hook_run(*manual)
                 assert snapshot() == expected_bytes
+            if native:
+                # The same install must decline before it touches a BOM or an anchor.
+                source = fixture / "CITATION.cff"
+                source.write_bytes(b"\xef\xbb\xbf" + cff.replace(b"'Clock study'", b"&title 'Clock study'"))
+                meta.write_bytes(stale)
+                before = snapshot()
+                if hook_id == "citesync":
+                    declined = hook_run("citesync", "--all-files", "--verbose", code=1)
+                    assert snapshot() == before
+                else:
+                    consume(reference, "write")
+                    fallback = snapshot()
+                    meta.write_bytes(stale)
+                    declined = hook_run(*manual, code=1)
+                    assert snapshot() == fallback
+                    assert fallback["CITATION.cff"] == before["CITATION.cff"]
+                assert b"citesync preview: python" in declined
+                assert b"citesync preview: rust" not in declined
+                source.write_bytes(cff)
+                meta.write_bytes(stale if hook_id == "citesync" else clean)
             scripts = "Scripts" if EXE else "bin"
             installed = [
                 cfg.with_name(scripts) / CLI
@@ -186,43 +238,19 @@ def _main() -> None:  # noqa: C901, PLR0915
                 if (cfg.with_name(scripts) / CLI).is_file()
             ]
             assert len(installed) == 1, installed
-            assert (hashlib.sha256(installed[0].read_bytes()).hexdigest() == digest) == native
+            if native:
+                _verify_binary(state / "prek", binary.name, digest)
+            else:
+                assert not list((state / "prek").glob(f"**/citesync/{binary.name}"))
             print(f"Verified cached {mode} {hook_id} entry point: {installed[0]}", flush=True)
 
     hooks = YAML(typ="safe").load(checkout / ".pre-commit-hooks.yaml")
     assert [hook["id"] for hook in hooks] == ["citesync", "citesync-write"]
-    check_hooks(
-        {"repo": "local", "hooks": [h | {"additional_dependencies": [str(wheel)]} for h in hooks]},
-        "preview",
-        env,
-        native=True,
-    )
-    print("PASS: compiler-free offline installs, two cold hook caches, Python byte parity, and idempotence")
-    if remote:
-        # Git uses host shell utilities when it clones a remote package.
-        online = env | {"UV_OFFLINE": "0", "PATH": os.pathsep.join((env["PATH"], os.environ["PATH"]))}
-        install = run / "remote-tool"
-        assert not install.exists()
-        tool_env = online | {
-            "UV_CACHE_DIR": str(install / "uv-cache"),
-            "UV_TOOL_DIR": str(install / "state"),
-            "UV_TOOL_BIN_DIR": str(install / "bin"),
-        }
-        source = f"citesync @ git+{remote}@{expected_head}"
-        consume(uv, "tool", "install", "--python", pythons["3.14"], source, environment=tool_env)
-        command = install / "bin" / CLI
-        meta.write_bytes(stale)
-        assert json.loads(consume(command, "check", "--json", code=1).stdout) == expected_report
-        assert snapshot() == dirty
-        consume(command, "write")
-        assert snapshot() == expected_bytes
-        check_hooks(
-            {"repo": remote, "rev": expected_head, "hooks": [{"id": hook["id"]} for hook in hooks]},
-            "remote",
-            online,
-            native=False,
-        )
-        print("PASS: shipped Python entry point and both cold hooks installed from the exact remote revision")
+    config = {"repo": remote, "rev": expected_head, "hooks": [{"id": hook["id"]} for hook in hooks]}
+    online = env | {"UV_OFFLINE": "0"}
+    check_hooks(config, "remote-python", online, native=False)
+    check_hooks(config, "remote-candidate", online | opt_in | {"CITESYNC_PREVIEW_WHEEL": str(wheel)}, native=True)
+    print("PASS: named tool install and both cold remote Git hooks, with Python fallback and byte parity")
 
 
 if __name__ == "__main__":
