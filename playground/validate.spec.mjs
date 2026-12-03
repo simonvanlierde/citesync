@@ -240,10 +240,17 @@ for (const supersede of ["edit", "cancel"]) {
     const requested = page.waitForRequest(api);
     await page.getByRole("button", { name: "Fetch", exact: true }).click();
     await requested;
-    if (supersede === "cancel") await page.locator("#cancel-fetch").click();
-    else await page.locator("#input").fill(clean);
-    await expect(page.locator("#fetch")).toBeEnabled();
-    finish();
+    try {
+      if (supersede === "cancel") {
+        await page.locator("#cancel-fetch").click({ timeout: 6000 });
+        await expect(page.locator("#validate-message")).toHaveText("Fetch cancelled.");
+      } else {
+        await page.locator("#input").fill(clean);
+      }
+      await expect(page.locator("#fetch")).toBeEnabled();
+    } finally {
+      finish();
+    }
     await expect(page.locator("#input")).toHaveValue(supersede === "cancel" ? /radiumatlas/ : clean);
     expect(new URL(page.url()).hash).toBe("");
   });
