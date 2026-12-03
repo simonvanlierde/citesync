@@ -1,10 +1,10 @@
 //! Native lookup of terms and paths in the pinned mapping.
 
+use super::surface_cli::{error, write_json};
 use indexmap::{IndexMap, IndexSet};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::ffi::OsString;
-use std::fmt::Write as _;
 use std::io::{self, Write};
 
 const HELP: &str = "usage: citesync lookup [-h] [query]
@@ -88,35 +88,6 @@ fn lookup(query: &str) -> serde_json::Result<Value> {
         .map(|(key, value)| (key, value.trim_start()))
         .collect::<IndexMap<_, _>>();
     Ok(json!({ "mapping": pin, "fields": fields }))
-}
-
-fn write_json(output: &mut impl Write, value: &Value) -> io::Result<()> {
-    // Match the reference CLI's ASCII JSON, including non-ASCII diagnostics.
-    let rendered = serde_json::to_string_pretty(value)?;
-    let mut ascii = String::with_capacity(rendered.len());
-    for ch in rendered.chars() {
-        if ch < '\u{007f}' {
-            ascii.push(ch);
-        } else {
-            for unit in ch.encode_utf16(&mut [0; 2]) {
-                let _ = write!(ascii, "\\u{unit:04x}");
-            }
-        }
-    }
-    writeln!(output, "{ascii}")?;
-    output.flush()
-}
-
-fn error(output: &mut impl Write, message: &str, help: Option<&str>, code: u8) -> io::Result<u8> {
-    write_json(
-        output,
-        &json!({
-            "schema_version": env!("CITESYNC_REPORT_SCHEMA").parse::<u64>().unwrap_or(1),
-            "tool": { "name": "citesync", "version": env!("CITESYNC_REFERENCE_VERSION") },
-            "errors": [{ "message": message, "help": help }]
-        }),
-    )?;
-    Ok(code)
 }
 
 fn option(arg: &str) -> bool {

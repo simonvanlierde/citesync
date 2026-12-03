@@ -1,7 +1,9 @@
 //! Citation-file generation for an explicit, structured software CodeMeta record.
 
 use crate::{
-    CATALOG, MAX_BYTES, citation_export, crosswalk, finding, init_cff, lint,
+    CATALOG, MAX_BYTES, citation_export, crosswalk, finding,
+    generation_templates::{TemplatePerson, TemplateRecord, render},
+    init_cff, lint,
     named_repo::{dotted_version, plain_yaml},
 };
 use serde_json::{Map, Value, json};
@@ -22,8 +24,8 @@ struct Record<'a> {
     people: Vec<(&'a str, &'a str)>,
 }
 
-/// Generate the citation files, review, notes and findings without reading or writing a repository.
-/// The transport may add templates and an optional archive. `None` hands the whole request to
+/// Generate the citation files, templates, review, notes and findings without reading a repository.
+/// The caller may add a ZIP archive. `None` hands the whole request to
 /// the reference engine when the input shape or options fall outside this slice.
 pub fn generate_preview(payload: &Value) -> Option<Value> {
     let request = payload.as_object()?;
@@ -82,11 +84,27 @@ pub fn generate_preview(payload: &Value) -> Option<Value> {
             present.push(term);
         }
     }
+    let authors: Vec<_> = record
+        .people
+        .iter()
+        .map(|&(given, family)| TemplatePerson { given, family })
+        .collect();
+    let (templates, template_notes) = render(&TemplateRecord {
+        name: record.name,
+        version: record.version,
+        description: record.description,
+        license: record.license,
+        repository: record.repository,
+        keywords: &record.keywords,
+        authors: &authors,
+    })?;
     Some(json!({
         "files": files,
         "review": [],
         "notes": notes,
         "findings": absent_findings(&present)?,
+        "templates": templates,
+        "template_notes": template_notes,
     }))
 }
 

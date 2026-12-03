@@ -59,12 +59,24 @@ export type PlanReport =
   | (FindingsReport<string | null> & EditedFiles & { fixed: number })
   | (ReportEnvelope & EditedFiles & { written: string; notes: string[] });
 
+export type GenerationInput = LintInput & { archive: boolean };
+export type GenerationReport = {
+  files: Record<string, string>;
+  templates: Record<string, string>;
+  findings: FindingsReport<string | null>["findings"];
+  review: { original: string; given: string; family: string }[];
+  notes: string[];
+  template_notes: string[];
+  zip?: string;
+};
+
 export type LintOperation =
   | { kind: "single"; input: LintInput }
   | { kind: "batch"; input: LintBatchInput }
   | { kind: "plan"; input: PlanInput }
   | { kind: "rules"; input: { rule?: string } }
-  | { kind: "export"; input: ExportInput };
+  | { kind: "export"; input: ExportInput }
+  | { kind: "generate"; input: GenerationInput };
 export type LintRequest = { id: number } & LintOperation;
 export type LintReply = { id: number } & (
   | { kind: "single"; report?: LintReport }
@@ -72,4 +84,5 @@ export type LintReply = { id: number } & (
   | { kind: "plan"; report?: PlanReport }
   | { kind: "rules"; result?: RulesResult }
   | { kind: "export"; report?: ExportReport }
+  | { kind: "generate"; report?: GenerationReport }
 );

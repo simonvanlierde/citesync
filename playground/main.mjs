@@ -277,34 +277,37 @@ function startWorker() {
       else transfer.resolve(data.result);
       return;
     }
-    if (!pending || data.id !== pending.id) return;
-    clearTimeout(timeout);
-    busy = false;
-    const request = pending;
-    pending = undefined;
-    if (request.revision !== revision) {
-      if (queued) generate();
-      return;
-    }
-    progress(false);
-    if (data.type === "input-error") {
-      announce(data.error, { error: true, inputError: true });
-      return;
-    }
-    result = data.result;
-    resultRevision = request.revision;
-    render();
-    if (request.archive && result.zip)
-      download(
-        Uint8Array.from(atob(result.zip), (char) => char.charCodeAt(0)),
-        "citesync-files.zip",
-        "application/zip",
-      );
+    finishGeneration(data);
   };
   worker.onerror = (event) => {
     event.preventDefault();
     failedLoad();
   };
+}
+function finishGeneration(data) {
+  if (!pending || data.id !== pending.id) return;
+  clearTimeout(timeout);
+  busy = false;
+  const request = pending;
+  pending = undefined;
+  if (request.revision !== revision) {
+    if (queued) generate();
+    return;
+  }
+  progress(false);
+  if (data.type === "input-error") {
+    announce(data.error, { error: true, inputError: true });
+    return;
+  }
+  result = data.result;
+  resultRevision = request.revision;
+  render();
+  if (request.archive && result.zip)
+    download(
+      Uint8Array.from(atob(result.zip), (char) => char.charCodeAt(0)),
+      "citesync-files.zip",
+      "application/zip",
+    );
 }
 function failedLoad(
   message = "The converter could not load. Your input is still here. Check your connection, then retry.",
@@ -352,8 +355,25 @@ function generate(archive = false) {
   $("#retry").hidden = true;
   pending = { id: ++sequence, revision, archive };
   timeout = setTimeout(failedLoad, 90000);
+  void runGeneration(pending.id, request);
+}
+async function runGeneration(id, request) {
+  if (wasmLintPreview && request.filename === "codemeta.json" && !request.names) {
+    let report;
+    try {
+      const { generateInWasm } = await import("./rust-lint-client.mjs");
+      report = await generateInWasm(request);
+    } catch {
+      // The Python worker still handles unsupported inputs and Wasm load failures.
+    }
+    if (pending?.id !== id) return;
+    if (pending.revision !== revision || report !== undefined) {
+      finishGeneration({ id, result: report });
+      return;
+    }
+  }
   if (!worker) startWorker();
-  worker.postMessage({ id: pending.id, payload: request });
+  worker.postMessage({ id, payload: request });
 }
 function syncExports() {
   if (!result) return exportsEnabled(false);

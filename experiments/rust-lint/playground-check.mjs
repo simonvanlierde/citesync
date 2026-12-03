@@ -180,6 +180,96 @@ let browser;
 try {
   browser = await engine.launch({ executablePath: engine === chromium ? process.env.CHROME_PATH : undefined });
   if (!batchOnly) {
+    const context = await browser.newContext();
+    try {
+      const requests = [];
+      context.on("request", (request) => requests.push(request));
+      await context.route(
+        (url) => url.origin !== origin || /\/api\//.test(url.pathname),
+        (route) => route.abort(),
+      );
+      const text = JSON.stringify({
+        "@context": "https://w3id.org/codemeta/4.0",
+        "@type": "SoftwareSourceCode",
+        name: "lensgrind",
+        version: "2.1.0",
+        description: privateName,
+        author: [{ "@type": "Person", givenName: "Ada", familyName: "Lovelace" }],
+      });
+      const expected = JSON.parse(
+        execFileSync(
+          "uv",
+          [
+            "run",
+            "--frozen",
+            "--no-sync",
+            "python",
+            "-c",
+            "import json, sys; from citesync.playground import generate; print(json.dumps(generate(json.load(sys.stdin))))",
+          ],
+          { cwd: project, encoding: "utf8", input: JSON.stringify({ filename: "codemeta.json", text }) },
+        ),
+      );
+      const page = await context.newPage();
+      await page.goto(origin);
+      await page.locator("#source-format").selectOption("codemeta.json", { force: true });
+      await page.locator("#input").fill(text);
+      await expect(page.locator("#findings-summary")).toHaveText("No findings in codemeta.json.");
+      await page.getByRole("button", { name: "Generate citation files" }).click();
+      await expect(page.locator("#output")).toContainText("title: lensgrind", { timeout: 30000 });
+      assert.equal(await page.locator("#output").textContent(), expected.files["CITATION.cff"]);
+      assert.ok(!requests.some((request) => pythonRuntime.test(new URL(request.url()).pathname)));
+      // Go offline once both Wasm assets are loaded. Subsequent requests stay in the local worker.
+      await context.setOffline(true);
+      for (const [filename, body] of Object.entries({ ...expected.files, ...expected.templates })) {
+        await page.locator("#output-file").selectOption(filename, { force: true });
+        assert.equal(await page.locator("#output").textContent(), body, filename);
+      }
+      const result = await page.evaluate(async (text) => {
+        const main = document.querySelector('script[src$="/main.mjs"]').src;
+        const { generateInWasm } = await import(new URL("./rust-lint-client.mjs", main));
+        return generateInWasm({ filename: "codemeta.json", text, archive: false });
+      }, text);
+      assert.deepEqual(result, expected);
+      await page.locator("#output-file").selectOption("CITATION.cff", { force: true });
+      const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", { name: "Citation ZIP" }).click(),
+      ]);
+      assert.equal(download.suggestedFilename(), "citesync-files.zip");
+      const contents = JSON.parse(
+        execFileSync(
+          "uv",
+          [
+            "run",
+            "--frozen",
+            "--no-sync",
+            "python",
+            "-c",
+            "import json, sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); print(json.dumps([(n, z.read(n).decode()) for n in z.namelist()]))",
+            await download.path(),
+          ],
+          { cwd: project, encoding: "utf8" },
+        ),
+      );
+      assert.deepEqual(contents, Object.entries(expected.files));
+      const paths = requests.map((request) => {
+        const url = new URL(request.url());
+        assert.equal(url.origin, origin);
+        assert.equal(request.method(), "GET");
+        assert.equal(request.postData(), null);
+        assert.ok(!decodeURI(url.href).includes(privateName));
+        assert.ok(!url.pathname.includes("/api/"));
+        return url.pathname;
+      });
+      assert.ok(paths.some((path) => path.endsWith("/writer/citesync_rust_bg.wasm")));
+      assert.ok(!paths.some((path) => pythonRuntime.test(path)));
+      console.log("PASS: Wasm generation, package templates and ZIP match Python without uploads or Pyodide");
+    } finally {
+      await context.close();
+    }
+  }
+  if (!batchOnly) {
     const rulesContext = await browser.newContext();
     try {
       const expected = JSON.parse(
@@ -483,6 +573,7 @@ try {
                   "@context": "https://w3id.org/codemeta/4.0",
                   "@type": "SoftwareSourceCode",
                   name: privateName,
+                  identifier: "https://doi.org/10.12345/lens-gauge",
                   author: [{ "@type": "Person", givenName: "Ada", familyName: "Lovelace" }],
                 }),
           ),

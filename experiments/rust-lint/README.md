@@ -47,8 +47,23 @@ The local preview runs a TypeScript module worker in the metadata workbench.
 It tries Rust/Wasm for pasted or opened CodeMeta 2.0, 3.0, 3.1 and 4.0 and
 CFF 1.2.0, including batches with JSON or JSONL output. Unsupported files,
 SARIF and Wasm startup failures use Pyodide. In the preview, choose
-**Generate citation files** to start local conversion for file inputs. Form
-conversion and Fetch keep their existing paths.
+**Generate citation files** to convert a file. Wasm generates the citation
+files, seven incomplete package templates and the optional citation ZIP
+for plain CodeMeta 4.0 software records with structured personal authors.
+The preview uses Pyodide for other records, form input and reviewed name
+corrections. Fetch keeps its existing path.
+
+The same generator runs from the experimental native CLI. Pass the JSON
+request file that the Python command accepts, or use `-` for standard input.
+
+```sh
+experiments/rust-lint/target/release/citesync-rust generate request.json
+```
+
+The request supplies `filename` (`codemeta.json`), `text` (the CodeMeta JSON
+as a string), and optional `archive` (a boolean). Unsupported input exits 3
+with a JSON error. The Python `citesync generate` still supports the full
+set of input formats and options.
 
 The repository workflow can export BibTeX, CSL-JSON, APA, DataCite XML, RIS,
 EndNote and schema.org JSON-LD in Wasm when you add only `codemeta.json` and
@@ -82,9 +97,9 @@ Run the preview's integration check from the repository root:
 node experiments/rust-lint/playground-check.mjs experiments/rust-lint/target/site
 ```
 
-The check compares JSONL and citation downloads with Python, denies the Wasm
-download in one case to exercise recovery, and checks that no requests carry
-input. Set `PYODIDE_DIR` to the local runtime mirror
+The check compares JSONL, generated files, templates and ZIP entry bytes with
+Python. It tests recovery when the Wasm download fails and checks that no
+network request carries input. Set `PYODIDE_DIR` to the local runtime mirror
 described below to run the fallback cases without CDN access. Set
 `BATCH_ONLY=1` to test the Wasm batch path without starting Pyodide.
 
@@ -228,6 +243,18 @@ check. To compare in Chromium, run `just playground-build`. Mirror the five
 Pyodide assets listed in `browser-check.mjs` from the worker's pinned runtime
 URL into `experiments/rust-lint/target/pyodide/`, then run
 `node experiments/rust-lint/browser-check.mjs --python`.
+
+## Native generation timing
+
+On Linux x86-64, a small CodeMeta 4.0 software record with one structured
+author and the ZIP enabled took 2.37 ms in Rust versus 99.84 ms in Python.
+These are medians for 35 fresh-process runs per command after five warm-ups
+with `hyperfine -N`. Both wrote the full JSON response. This sample measures
+native CLI startup plus conversion. It does not measure large collections,
+the browser or the HTTP API.
+
+The uncompressed writer Wasm grew from 1.98 MB to 2.27 MB. The separate
+lint-only Wasm stayed at 368 kB, so lint does not download the generator.
 
 ## Before switching a default
 

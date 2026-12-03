@@ -30,5 +30,8 @@ rust-rewrite-check:
     PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_release_metadata.py experiments/rust-lint/target/release/citesync-rust
     PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_npm_author.py experiments/rust-lint/target/release/citesync-rust
     PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_named_repository.py experiments/rust-lint/target/release/examples/named_repository
+    cargo build --locked --release --example generation --manifest-path experiments/rust-lint/Cargo.toml --target-dir experiments/rust-lint/target
+    PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_generation.py experiments/rust-lint/target/release/examples/generation
+    PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_generate_cli.py experiments/rust-lint/target/release/citesync-rust
     PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_source_gaps.py experiments/rust-lint/target/release/citesync-rust
     PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_fields.py experiments/rust-lint/target/release/citesync-rust

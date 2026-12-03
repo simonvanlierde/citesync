@@ -1,6 +1,7 @@
 import init, { try_lint_batch, try_lint_playground } from "./citesync_rust.js";
 import type {
   ExportReport,
+  GenerationReport,
   LintBatchReport,
   LintReply,
   LintReport,
@@ -37,6 +38,11 @@ worker.onmessage = async ({ data }: MessageEvent<LintRequest>) => {
       const { try_repository_export_json } = await writer;
       const report = try_repository_export_json(JSON.stringify(input));
       if (report !== undefined) reply = { id, kind, report: JSON.parse(report) as ExportReport };
+    } else if (kind === "generate") {
+      writer ??= loadWriter();
+      const { try_generate_json } = await writer;
+      const report = try_generate_json(JSON.stringify(input));
+      if (report !== undefined) reply = { id, kind, report: JSON.parse(report) as GenerationReport };
     } else {
       const needsYaml =
         kind === "single"

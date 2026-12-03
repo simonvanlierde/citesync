@@ -1,4 +1,6 @@
 #[cfg(feature = "writer")]
+mod archive;
+#[cfg(feature = "writer")]
 mod cff_lint;
 #[cfg(feature = "writer")]
 pub mod citation_export;
@@ -14,6 +16,8 @@ mod crosswalk;
 mod dataset;
 #[cfg(feature = "writer")]
 pub mod generation;
+#[cfg(feature = "writer")]
+mod generation_templates;
 #[cfg(feature = "writer")]
 pub mod init_cff;
 #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]

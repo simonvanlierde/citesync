@@ -1,5 +1,6 @@
 mod init_cli;
 mod lookup_cli;
+mod surface_cli;
 mod sync_cli;
 
 use citesync_rust::lint_output::{CodeScan, printable, shown, summary};
@@ -14,7 +15,7 @@ use std::process::ExitCode;
 
 const HELP: &str =
     "Usage: citesync-rust lint [--format text|jsonl|json|github|sarif] [--files-from FILE|-] [PATH...]
-       citesync-rust {check|write|init|export|cite|config|rules|explain|lookup} --help
+       citesync-rust {check|write|init|export|cite|config|rules|explain|lookup|generate} --help
 Lint CodeMeta, CFF, Python distribution metadata, npm, Zenodo and Composer offline.
 Directory scans skip hidden directories, node_modules and virtual environments.
 With no paths or path list, search the current directory.
@@ -61,6 +62,9 @@ fn run() -> io::Result<u8> {
     }
     if cmd == "cite" {
         return citesync_rust::cite_replay::run(operands, &mut stdout);
+    }
+    if cmd == "generate" {
+        return surface_cli::generate(operands, &mut stdout);
     }
     if cmd == "lookup" {
         return lookup_cli::run(operands, &mut stdout);

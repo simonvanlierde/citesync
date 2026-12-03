@@ -1,6 +1,8 @@
 import type {
   ExportInput,
   ExportReport,
+  GenerationInput,
+  GenerationReport,
   LintBatchInput,
   LintBatchReport,
   LintInput,
@@ -37,6 +39,12 @@ export async function lintBatchInWasm(input: LintBatchInput): Promise<LintBatchR
     return undefined;
   const result = await send({ kind: "batch", input });
   return result?.kind === "batch" ? result.report : undefined;
+}
+
+export async function generateInWasm(input: GenerationInput): Promise<GenerationReport | undefined> {
+  if (!input.text.isWellFormed()) return undefined;
+  const result = await send({ kind: "generate", input });
+  return result?.kind === "generate" ? result.report : undefined;
 }
 
 export async function exportInWasm(input: ExportInput): Promise<ExportReport | undefined> {

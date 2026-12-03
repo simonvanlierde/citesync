@@ -35,6 +35,26 @@ pub fn try_repository_export_json(request: &str) -> Option<String> {
     try_repository_export(&serde_json::from_str(request).ok()?).map(|result| result.to_string())
 }
 
+/// Generate files for a supported software CodeMeta record without using a filesystem.
+pub fn try_generate(request: &Value) -> Option<Value> {
+    let mut result = crate::generation::generate_preview(request)?;
+    if request.get("archive").and_then(Value::as_bool) == Some(true) {
+        let files = serde_json::from_value(result.get("files")?.clone()).ok()?;
+        let zip = crate::archive::archive_base64(&files).ok()?;
+        let output = result.as_object_mut()?;
+        let position = output.keys().position(|key| key == "templates")?;
+        output.shift_insert(position, "zip".into(), Value::String(zip));
+    }
+    // Cap the result copied across the worker boundary, including the archive.
+    (serde_json::to_string(&result).ok()?.len() <= crate::MAX_BYTES).then_some(result)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn try_generate_json(request: &str) -> Option<String> {
+    try_generate(&serde_json::from_str(request).ok()?).map(|result| result.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

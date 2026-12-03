@@ -81,8 +81,7 @@ def _main(executable: Path) -> None:
     assert len(outputs) == len(accepted) + len(declined), outputs
     for request, actual in zip(accepted, outputs[: len(accepted)], strict=True):
         expected = generate(request)
-        for key in ("zip", "templates", "template_notes"):
-            expected.pop(key, None)
+        expected.pop("zip", None)
         assert actual == expected, (request, actual, expected)
         assert list(actual["files"]) == list(expected["files"]), request
     for request, actual in zip(declined, outputs[len(accepted) :], strict=True):
