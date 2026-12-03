@@ -104,6 +104,11 @@ def context_terms(version: str) -> frozenset[str] | None:
 
 def source_pin() -> dict[str, str]:
     """The codemeta-drift ``tag`` and ``commit`` the vendored mapping was copied from, per MAPPING_SOURCE."""
+    return _source_pin().copy()
+
+
+@cache
+def _source_pin() -> dict[str, str]:
     lines = Path(__file__).with_name("MAPPING_SOURCE").read_text(encoding="utf-8").splitlines()
     return dict(line.split(maxsplit=1) for line in lines if line.startswith(("tag ", "commit ")))
 

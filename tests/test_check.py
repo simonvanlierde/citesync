@@ -1002,6 +1002,9 @@ positional arguments:
     config       print the config in use and where it came from
     rules        list the rules
     explain      print a rule's documentation
+    generate     generate the Playground's files from a JSON request
+    lookup       find mapping terms and format paths
+    lint-url     ask the public CiteSync API to fetch and lint an HTTPS URL
 
 options:
   -h, --help     show this help message and exit

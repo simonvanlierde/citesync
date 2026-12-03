@@ -43,8 +43,8 @@ citesync.formats.x_codemeta_is_dataset__mutmut_69  None and False are both read 
 citesync.formats.x_codemeta_type_key__mutmut_11  the alias is only compared with "@type", which "" and None both fail
 citesync.formats.x_locate__mutmut_12  a workspace with no package gives {"package": None} or {}, and neither has a value for any Cargo term
 citesync.formats.x_locate__mutmut_14  a workspace with no package gives {"package": None} or {}, and neither has a value for any Cargo term
-citesync.formats.x_parse_data__mutmut_65  the TOML error position has both groups or neither
-citesync.formats.x_parse_data__mutmut_90  ruamel sets a problem on every error it raises, so str(err) is never the fallback
+citesync.formats.x_parse_data__mutmut_63  the TOML error position has both groups or neither
+citesync.formats.x_parse_data__mutmut_88  ruamel sets a problem on every error it raises, so str(err) is never the fallback
 citesync.formats.x_person__mutmut_98  a fallback that is no ORCID reads as None either way, since codemeta_orcid follows
 citesync.formats.x_person__mutmut_109  a fallback that is no ORCID reads as None either way, since codemeta_orcid follows
 citesync.formats.x_person__mutmut_112  a fallback that is no ORCID reads as None either way, since codemeta_orcid follows
@@ -56,7 +56,7 @@ citesync.formats.x_read_text__mutmut_16  O_NONBLOCK exists on POSIX, where mutat
 citesync.formats.x_read_text__mutmut_18  encoding=None reads the locale's encoding, UTF-8 wherever the tests run
 citesync.formats.x_read_text__mutmut_20  encoding omitted reads the locale's encoding, UTF-8 wherever the tests run
 citesync.formats.x_read_text__mutmut_22  "UTF-8" and "utf-8" name the same codec
-citesync.formats.x_read_text__mutmut_44  on POSIX a directory opens and fails the regular-file check first, so this branch only serves Windows
+citesync.formats.x_read_text__mutmut_43  on POSIX a directory opens and fails the regular-file check first, so this branch only serves Windows
 citesync.jsonsplice.x__skip__mutmut_2  _skip only runs inside a container or before a colon, so i never reaches the end of valid JSON
 citesync.jsonsplice.x__skip__mutmut_4  X never stands between two tokens of valid JSON
 citesync.jsonsplice.x__node__mutmut_8  no JSON value starts with X
@@ -121,7 +121,7 @@ citesync.write.x__new_cff__mutmut_88  the licence form is picked by an "http" pr
 citesync.write.x__new_cff__mutmut_150  mapping's default is 2
 citesync.write.x__new_cff__mutmut_153  init writes no mapping inside a mapping, the only place this indent shows
 citesync.write.x__new_cff__mutmut_5  a new file's Doc is only encoded into, and encoding never reads its path
-citesync.check.x_read_docs__mutmut_76  readable is only read as a truth value, and None is falsy like False
+citesync.check.x_read_docs__mutmut_85  readable is only read as a truth value, and None is falsy like False
 citesync.write.x__cff_license_field__mutmut_3  the CFF licence path has one separator, so partition and rpartition agree
 citesync.write.x__apply__mutmut_42  write passes only terms read_doc found, and locate finds each again in the raw data, so slot is never None
 citesync.write.x__apply__mutmut_116  ruamel.yaml 0.19 keeps a replaced scalar's quotes by itself
@@ -153,8 +153,8 @@ citesync.write.x__people__mutmut_63  matches has one entry per person, so strict
 citesync.write.x__people__mutmut_91  matches has one entry per person, so strict never fires
 citesync.write.x__people__mutmut_95  matches has one entry per person, so strict never fires
 citesync.write.x__people__mutmut_94  matches has one entry per person, so strict never fires
-citesync.write.x_write__mutmut_208  without a context, no (file, @context) error exists for done to mark fixed
-citesync.write.x_write__mutmut_147  UTF-8 and utf-8 name the same codec
+citesync.write.x_write__mutmut_222  without a context, no (file, @context) error exists for done to mark fixed
+citesync.write.x_write__mutmut_158  UTF-8 and utf-8 name the same codec
 citesync.write.x_citation_file__mutmut_54  _encode reads only the stand-in Doc's format
 citesync.write.x_citation_file__mutmut_55  _encode reads only the stand-in Doc's format
 citesync.write.x_citation_file__mutmut_78  _encode reads only the stand-in Doc's format
@@ -163,9 +163,9 @@ citesync.write.x__replace__mutmut_2  the loop sets rel before anything in it can
 citesync.write.x__replace__mutmut_3  the loop sets rel before anything in it can raise, so its start value is never read
 citesync.write.x_citation_file__mutmut_42  a new file's Doc is only encoded into, and encoding never reads its path
 citesync.write.x_citation_file__mutmut_68  a new file's Doc is only encoded into, and encoding never reads its path
-citesync.check.x_check__mutmut_54  without a dataset path, compare_term never reads dataset_doc
-citesync.write.x_write__mutmut_18  without a dataset path, neither comparison nor rewriting reads ds_source
-citesync.write.x_write__mutmut_212  without a resource type repair, no (file, @type) error exists for done to mark fixed
+citesync.check.x_check__mutmut_59  without a dataset path, compare_term never reads dataset_doc
+citesync.write.x_write__mutmut_20  without a dataset path, neither comparison nor rewriting reads ds_source
+citesync.write.x_write__mutmut_226  without a resource type repair, no (file, @type) error exists for done to mark fixed
 citesync.write.x__fill_one__mutmut_16  locate uses the format only for Cargo and the Zenodo SWHID fallback, which a CFF licence does not use
 citesync.write.x__fill_one__mutmut_17  locate branches on repository and SWHID terms only, so the CFF licence lookup is the same
 citesync.write.x__fill_one__mutmut_60  a writable first alternative in the pinned mapping has either a single unfiltered step or two steps starting with a filter
@@ -180,7 +180,7 @@ citesync.write.x__new_cff__mutmut_148  any width past the longest line keeps eve
 citesync.write.x__new_cff__mutmut_149  any width past the longest line keeps every line whole
 citesync.write.x__new_cff__mutmut_156  a new CITATION.cff has no mapping nested in a mapping, so the mapping indent is never used
 citesync.write.x__new_zenodo__mutmut_138  json.dumps reads ensure_ascii as a truth value, and None is falsy like False
-citesync.write.x_write__mutmut_289  a new file's Doc is only encoded into, and encoding never reads its path
-citesync.write.x_write__mutmut_302  a new file's Doc is only encoded into, and encoding never reads its path
+citesync.write.x_write__mutmut_303  a new file's Doc is only encoded into, and encoding never reads its path
+citesync.write.x_write__mutmut_316  a new file's Doc is only encoded into, and encoding never reads its path
 citesync.formats.x_given_family__mutmut_11  a person with no name has no words, so the given name never ends it and the family name stays empty
 citesync.formats.x_given_family__mutmut_19  with no words before the given name, joining none gives the same empty family name

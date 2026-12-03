@@ -118,24 +118,29 @@ bench-lint:
     hyperfine -N -i -w 1 -r 5 ".venv/bin/citesync lint $dir"
     hyperfine -N -i -w 3 -r 30 '.venv/bin/citesync lint codemeta.json'
 
-# Measure fresh CLI processes and warm API replies. Both benchmarks write JSON Lines.
+# Measure fresh CLI processes and API replies. Both benchmarks write JSON Lines.
 bench-suite: bench-cli bench-api
 
 bench-cli:
     @uv run --locked python scripts/bench_cli.py
 
-# Run all API cases or name one, such as cff-100.
-bench-api case='':
-    @PYTHONPATH=api/src uv run --locked python scripts/bench_api.py {{ if case == "" { "" } else { quote(case) } }}
+# Run all API cases or name one. Pass --cold to measure first requests.
+[positional-arguments]
+bench-api *args:
+    @PYTHONPATH=api/src uv run --locked python scripts/bench_api.py "$@"
 
-# Emit a benchmark record for use with a local or preview Worker.
+# Emit the request body for a local or preview Worker.
 bench-api-body case:
     @PYTHONPATH=api/src uv run --locked python scripts/bench_api.py --body {{ quote(case) }}
 
-# Sample a single warm API workload without tracing allocations.
-profile-api case='dense-authors':
+# Profile the full API suite or sample one case without tracing allocations.
+profile-api case='':
     mkdir -p profile
-    PYTHONPATH=api/src uv run --locked python scripts/bench_api.py {{ quote(case) }} --profile {{ quote("profile/api-" + case + ".html") }}
+    if [ -n {{ quote(case) }} ]; then \
+        PYTHONPATH=api/src uv run --locked python scripts/bench_api.py {{ quote(case) }} --profile {{ quote("profile/api-" + replace(case, "/", "-") + ".html") }}; \
+    else \
+        PYTHONPATH=api/src uv run --locked pyinstrument -r html -o profile/api.html scripts/bench_api.py; \
+    fi
 
 # Profile CLI startup, lint, check and write preview. Results go to profile/.
 profile:
@@ -168,7 +173,7 @@ profile:
         echo "-- peak allocated memory: $peak"
     done
     just profile-api
-    echo "HTML profiles: profile/{help,lint,check,write,api-dense-authors}.html"
+    echo "HTML profiles: profile/{help,lint,check,write,api}.html"
 
 # Fix and format every stack here, as each stack's `fmt` recipe does.
 fmt:

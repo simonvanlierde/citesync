@@ -14,6 +14,7 @@ To upgrade:
 - Help, version and rules commands start without loading the metadata readers. The lint API initializes CFF parsing before the first request. CodeMeta lint checks scalar types without iterating over a one-item list.
 - The lint API warms CodeMeta 4.0 before it starts accepting requests. Lint skips a redundant Unicode scan for ASCII JSON without Unicode escapes and avoids walking scalar values twice.
 - New [design decisions](docs/decisions/index.md) appear in the documentation menu automatically.
+- The [lint API](api/README.md) reads common `CITATION.cff` files faster without changing lint reports or how citesync writes YAML.
 - The [roadmap](docs/roadmap.md) puts checks on built Python releases and a stable v1.0 interface first. Browser validation and interoperability checks are still being explored.
 - **Breaking:** Invalid values for `--source`, `--dataset-codemeta` and `--dataset-license` now exit 2. A valid source path whose file is missing and an invalid project config still exit 3 ([exit codes](docs/check.md#findings-and-exit-codes)).
 - Each command's help has its own example. Errors about incompatible options point to that command's help.
@@ -24,7 +25,9 @@ To upgrade:
 
 ### Added
 
-- `just bench-suite` measures CLI startup and batch lint as well as API lint for CodeMeta, CFF and a Python manifest. CI saves both sets of results. `just profile-api` profiles a single workload, and `just bench-api-body` emits the same record for Worker profiling.
+- The Playground and HTTP API validate metadata batches, check repositories, preview writes and initialization, export citations, show configuration, explain rules and resolve public identifiers. Repository previews return files and patches without modifying a checkout ([interface guide](docs/parity.md)).
+- `citesync generate`, `citesync lookup` and `citesync lint-url` expose the Playground generator, pinned field lookup and public URL lint on the CLI. `POST /generate` returns the same files, notes and review as the Playground.
+- `just bench-suite` measures CLI startup and batch lint as well as API lint and the other HTTP operations. API cases include CodeMeta, CFF and a Python manifest. CI saves both sets of results. Choose a case for `just profile-api`, or emit its request body with `just bench-api-body`.
 - An HTTP API runs `citesync lint` on any supported citation or package metadata file by URL or in the request body (with optional `?filename=` override) and answers with the JSON report, for catalogues that can't install citesync. It takes files up to 100 kB, does not cache lint reports, and supports conditional GET from browsers on any site ([lint over HTTP](docs/check.md#lint-over-http)).
 - The playground has a **Validate metadata** tab. Paste, open or drop any supported citation or package metadata file to see its `citesync lint` findings by severity, or enter an address and choose **Fetch** to have the citesync service download and lint it. Findings copy as text or download as a JSON Lines line, and `#validate=url:` links fill in the address ([playground guide](playground/README.md#check-a-metadata-file)).
 - `citesync lint` reads CodeMeta-like JSON-LD with an inline schema.org `@vocab` and no CodeMeta context, such as NASA HSSI records, as CodeMeta 4.0 instead of `unreadable`. It warns with [`context-not-codemeta`](docs/rules.md#context-not-codemeta), and with [`context-prefix-mismatch`](docs/rules.md#context-prefix-mismatch) where an inline context binds `codemeta` or `schema` to the wrong IRI or disables the prefix. A null context entry clears the earlier vocabulary and prefix definitions. A `foreign-term` message says when a key resolves under schema.org, and a JSON-LD `{"@value": ...}` is checked as its value.

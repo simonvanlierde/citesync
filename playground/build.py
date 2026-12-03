@@ -95,6 +95,7 @@ def _site(manifest: dict[str, object]) -> None:
         "detect.mjs",
         "picker.mjs",
         "lookup.mjs",
+        "workflows.mjs",
         "lookup.json",
         "worker.mjs",
         "runtime.json",
