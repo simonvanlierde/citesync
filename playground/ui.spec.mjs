@@ -431,7 +431,19 @@ test("search metadata and project information are present without JavaScript", a
     "content",
     /CITATION.cff, CodeMeta, BibTeX, CSL-JSON, APA, JSON-LD, DataCite XML, RIS and EndNote/,
   );
-  await expect(page.getByRole("heading", { name: "citesync", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Check project metadata and create citation files", exact: true }),
+  ).toBeVisible();
+  const citationHelp = page.locator(".citation-help");
+  const help = citationHelp.locator("summary");
+  await expect(help).toHaveText("What’s in a citation file?");
+  await expect(citationHelp.locator("p")).toBeHidden();
+  await help.focus();
+  await page.keyboard.press("Enter");
+  await expect(citationHelp.locator("p")).toContainText("so the citation ships with the code");
+  await expect(citationHelp.locator("p")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(citationHelp.locator("p")).toBeHidden();
   await expect(page.getByRole("heading", { name: "Use citesync in your repository" })).toBeVisible();
   const repository = page.getByRole("region", { name: "Use citesync in your repository" });
   await expect(repository.getByText("uvx citesync check", { exact: true })).toBeVisible();

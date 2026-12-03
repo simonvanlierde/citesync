@@ -254,13 +254,21 @@ stale, show an explicit notice and disable the old line controls and findings
 exports until a new check completes. Findings refresh automatically after a short
 pause in editing.
 
+### First visit
+
+Name the two outcomes above the workbench. Use the editable example to show how
+the citation changes when the source changes. Keep paste and drop instructions
+visible. Put format explanations in disclosures at the point of use, not in a
+walkthrough.
+
 ### Field lookup and repository setup
 
 Use one supporting row below the workbench. On desktop, align lookup under the
 editor and repository setup under citation files. On phones, stack lookup then
 setup. Use rules to separate the supporting content from the workbench.
 
-Keep lookup in a disclosure. Show one table of filenames and paths. Open a single
+Name lookup by its purpose and show a real field-name example in the closed
+summary. Show one table of filenames and paths. Open a single
 match directly and offer a term selector when there are several matches. Wrap long
 paths and credit the pinned mapping below the table. Lookup runs without the converter.
 

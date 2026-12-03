@@ -8,7 +8,10 @@ const source = fs.readFileSync(new URL("../src/citesync/MAPPING_SOURCE", import.
 test("field lookup uses the pinned mapping without waiting for Python", async ({ page }, testInfo) => {
   await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
   await page.goto("/");
-  await page.getByText("Field lookup", { exact: true }).focus();
+  const disclosure = page.locator("#field-lookup > summary");
+  await expect(disclosure).toContainText("Find a field in another format");
+  await expect(disclosure).toContainText("it’s called name");
+  await disclosure.focus();
   await page.keyboard.press("Enter");
   const results = page.locator("#lookup-results");
   const table = results.getByRole("table", { name: "name", exact: true });
@@ -122,7 +125,7 @@ test("field lookup retains a typed search when loading fails and retries", async
     return attempts === 1 ? route.fulfill({ status: 503, body: "unavailable" }) : route.continue();
   });
   await page.goto("/");
-  await page.getByText("Field lookup", { exact: true }).click();
+  await page.locator("#field-lookup > summary").click();
   await page.getByRole("searchbox", { name: "Find a field" }).fill("license");
   await expect(page.locator("#lookup-status")).toContainText("could not load");
   await page.getByRole("button", { name: "Retry field lookup" }).click();

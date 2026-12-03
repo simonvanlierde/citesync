@@ -678,6 +678,7 @@ $("#clear-input").addEventListener("click", () => {
   if (!canReplaceSource()) return;
   sourceEdited = false;
   $("#source-name").textContent = "Source file";
+  $("#example-cue").hidden = true;
   originalFile = undefined;
   exampleText = undefined;
   fileHint = undefined;
@@ -745,6 +746,7 @@ function loadSource(text, filename, { example = false, address, edited = false }
   originalFile = { text, value: input.value };
   exampleText = example ? input.value : undefined;
   $("#source-name").textContent = example ? "Fictional example" : "Source file";
+  $("#example-cue").hidden = !example;
   fileHint = filenames.includes(filename) ? filename : undefined;
   sourceAddress = address;
   $("#source-format").value = "auto";

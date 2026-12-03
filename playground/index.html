@@ -30,12 +30,13 @@
 <a class="skip" href="#workspace">Skip to metadata workbench</a>
 <header class="masthead">
 <div class="header-inner">
-<h1><svg class="brand-mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect width="24" height="24" rx="3" fill="#0f5c43"/><path d="M9 6H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/><path d="M9.5 10h5M9.5 14h5" fill="none" stroke="#a5dbc0" stroke-width="2.1" stroke-linecap="round"/></svg>citesync</h1>
+<span class="wordmark"><svg class="brand-mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect width="24" height="24" rx="3" fill="#0f5c43"/><path d="M9 6H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/><path d="M9.5 10h5M9.5 14h5" fill="none" stroke="#a5dbc0" stroke-width="2.1" stroke-linecap="round"/></svg>citesync</span>
 <nav class="site-nav" aria-label="Site"><a href="./" aria-current="page">Playground</a><a href="https://simonvanlierde.com/citesync/docs/">Documentation</a></nav>
 </div>
 </header>
 <div class="wrap">
 <main id="workspace" tabindex="-1">
+<h1 class="page-title">Check project metadata and create citation files</h1>
 <div class="workbar">
 <div class="source-actions"><div class="tabs" id="entry-tabs" role="tablist" aria-label="Edit source"><button type="button" id="file-tab" role="tab" aria-selected="true" aria-controls="file-panel">Use a file</button><button type="button" id="form-tab" role="tab" aria-selected="false" aria-controls="form-panel" tabindex="-1">Enter details</button></div><div class="file-actions" id="file-actions"><button type="button" id="open">Open a file</button><details id="source-more"><summary>More</summary><div class="source-options"><div class="more-tools"><button type="button" class="link" id="example">Try an example</button><button type="button" class="link" id="clear-input" hidden>Clear</button><input type="file" id="file-picker" hidden></div>
 <details id="fetch-source">
@@ -52,7 +53,7 @@
 <div class="workspace">
 <section class="source-workspace" aria-label="Source">
 <div id="file-panel" role="tabpanel" aria-labelledby="file-tab">
-<div class="panehead"><h2><label for="input">Project metadata</label></h2><p class="hint" id="input-hint">Paste or drop a file (1 MB max).</p></div>
+<div class="panehead"><h2><label for="input">Project metadata</label></h2><p class="hint" id="input-hint"><span id="example-cue" hidden>Edit the title to see the citation update. </span>Paste or drop a file (1 MB max).</p></div>
 <p id="validate-message" role="status"></p>
 <div class="editor-sheet">
 <div class="sheet-label"><div class="source-label"><span id="source-name">Source file</span><span class="hint" id="detected-format" role="status"></span></div><label for="source-format" class="sr-only">Input filename</label><select id="source-format"><option value="auto">Detect automatically</option><optgroup label="Citation files"><option>CITATION.cff</option><option>codemeta.json</option><option>.zenodo.json</option></optgroup><optgroup label="Java"><option>pom.xml</option></optgroup><optgroup label="JavaScript"><option>package.json</option></optgroup><optgroup label="Julia"><option>JuliaProject.toml</option><option>Project.toml</option></optgroup><optgroup label="PHP"><option>composer.json</option></optgroup><optgroup label="Python"><option>METADATA</option><option>PKG-INFO</option><option>pyproject.toml</option></optgroup><optgroup label="R"><option>DESCRIPTION</option></optgroup><optgroup label="Rust"><option>Cargo.toml</option></optgroup></select></div>
@@ -92,13 +93,19 @@
 <div id="template-warning" hidden><p class="hint">Metadata only. Add build settings and dependencies before use.</p><ul id="template-notes"></ul></div>
 <details class="review" id="name-review" hidden><summary id="review-title">Author names</summary><p>Names were split automatically. You can correct them here.</p><div id="review-fields"></div><button type="button" id="names-right">Names look right</button></details>
 <details id="details-notes" hidden><summary>What changed or could not be converted</summary><ul id="notes"></ul></details>
+<details class="field-help citation-help">
+<summary>What’s in a citation file?</summary>
+<p>A citation file records how to credit a project, including its title, authors and version. Put <code>CITATION.cff</code> in your repository so the citation ships with the code. Use BibTeX for a LaTeX bibliography, or RIS to import the citation into a reference manager.</p>
+</details>
 </section>
 </div>
 
 <div class="workspace-support">
 <details id="field-lookup">
-<summary>Field lookup</summary>
-<p>Compare field paths across six metadata formats. A mapped path does not mean citesync can write it.</p>
+<summary>Find a field in another format
+<span class="lookup-teaser">Looking for <code>title</code>? In <code>codemeta.json</code>, it’s called <code>name</code>.</span>
+</summary>
+<p>Search a name you know to see where the same detail goes in six file formats. A match tells you where a field goes, not whether citesync can write it.</p>
 <div class="field-query">
 <label for="field-search">Find a field</label>
 <p class="hint field-hint" id="field-search-hint">Search by CodeMeta term or field path, such as <code>title</code> or <code>doi</code>.</p>

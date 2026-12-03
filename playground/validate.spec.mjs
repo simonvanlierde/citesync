@@ -41,6 +41,8 @@ test("the editable example opens in one workspace, and findings select their sou
   const input = page.locator("#input");
   await expect(page.locator("textarea")).toHaveCount(1);
   await expect(input).toHaveValue(/Rain Gauge Reader/);
+  await expect(page.locator("#example-cue")).toBeVisible();
+  await expect(page.locator("#input-hint")).toContainText("Paste or drop a file (1 MB max).");
   await expect(page.locator("#findings-summary")).toHaveText("2 warnings in codemeta.json.", {
     timeout: 90000,
   });
@@ -95,6 +97,7 @@ test("one edit invalidates both downloads and refreshes both results without mov
   const findings = page.locator("#findings-summary");
   await expect(findings).toContainText("2 warnings", { timeout: 90000 });
   await input.fill(clean);
+  await expect(page.locator("#example-cue")).toBeVisible();
   await expect(page.locator("#download-findings")).toBeDisabled();
   await expect(page.locator("#download")).toBeDisabled();
   await expect(page.locator("#findings-stale")).toBeVisible();
@@ -106,6 +109,7 @@ test("one edit invalidates both downloads and refreshes both results without mov
   await expect(input).toBeFocused();
   page.once("dialog", (dialog) => dialog.accept());
   await sourceAction(page, "#clear-input");
+  await expect(page.locator("#example-cue")).toBeHidden();
   await expect(page.locator("#findings")).toBeEmpty();
   await expect(page.locator("#download")).toBeDisabled();
 });

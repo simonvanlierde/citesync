@@ -211,7 +211,7 @@ p {
   gap: 8px 16px;
   padding: 10px 32px;
 }
-.masthead h1 {
+.masthead .wordmark {
   margin: 0;
   display: inline-flex;
   align-items: center;
@@ -318,6 +318,11 @@ p {
   min-height: 44px;
   align-items: center;
   font-size: 14px;
+}
+.page-title {
+  margin: 0 0 12px;
+  font: 400 32px / 1.15 var(--font-display);
+  letter-spacing: -0.015em;
 }
 .workspace,
 .workspace-support {
@@ -750,6 +755,19 @@ details p {
   letter-spacing: -0.015em;
   line-height: 1.35;
 }
+.lookup-teaser {
+  display: block;
+  margin: 4px 0 10px 24px;
+  color: var(--muted);
+  font: 400 14px / 1.45 var(--font-body);
+  letter-spacing: normal;
+}
+.citation-help {
+  margin: 0;
+}
+.citation-help p {
+  margin: 0 0 8px;
+}
 #field-lookup > p:not(.hint),
 .use > p:not(.hint) {
   max-width: 64ch;
@@ -987,7 +1005,7 @@ footer a {
     gap: 0 16px;
     padding: 8px 18px;
   }
-  .masthead h1 {
+  .masthead .wordmark {
     font-size: 22px;
     gap: 8px;
   }
@@ -1005,8 +1023,18 @@ footer a {
     padding: 8px;
     font-size: 13px;
   }
+  .page-title {
+    margin-bottom: 6px;
+    font-size: 24px;
+  }
+  #file-panel > .panehead {
+    gap: 4px 12px;
+  }
+  #input-hint {
+    line-height: 1.4;
+  }
   .workbar {
-    margin-bottom: 10px;
+    margin-bottom: 8px;
   }
   .file-actions {
     position: static;
@@ -1040,7 +1068,7 @@ footer a {
     width: 186px;
   }
   textarea {
-    height: 224px;
+    height: 212px;
   }
   textarea,
   #line-gutter {
@@ -1069,7 +1097,7 @@ footer a {
     gap: 4px;
     padding: 8px 12px;
   }
-  .masthead h1 {
+  .masthead .wordmark {
     font-size: 21px;
   }
   .site-nav {
@@ -1092,7 +1120,7 @@ footer a {
     display: grid;
     grid-template-columns: 1fr auto;
   }
-  .masthead h1 {
+  .masthead .wordmark {
     grid-column: 1 / -1;
   }
   .masthead .site-nav {

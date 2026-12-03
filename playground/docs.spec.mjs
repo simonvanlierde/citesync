@@ -84,7 +84,9 @@ test("the playground and docs share one website and retain native anchors", asyn
 
   await page.getByText("Browse documentation", { exact: true }).click();
   await page.locator(".docs-fallback").getByRole("link", { name: "Playground", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "citesync", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Check project metadata and create citation files", exact: true }),
+  ).toBeVisible();
   expect(remote).toEqual([]);
   await context.close();
 });
