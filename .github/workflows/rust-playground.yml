@@ -1,0 +1,61 @@
+name: Rust Playground proof
+
+on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "Cargo.*"
+      - "rust-toolchain.toml"
+      - "playground/**"
+      - "src/citesync/mapping*"
+      - "src/citesync/MAPPING_SOURCE"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "playwright.rust.config.mjs"
+      - ".github/workflows/rust-playground.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          runtime: node@26
+          install: false
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
+      - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: Build the Playground without Python
+        run: |
+          set -euo pipefail
+          rustup show active-toolchain
+          binder=$(node -p 'require("node:fs").readFileSync("Cargo.lock", "utf8").match(/^name = "wasm-bindgen"\nversion = "([^"]+)"/m)[1]')
+          cargo install wasm-bindgen-cli --version "=$binder" --locked
+          cargo build --locked --release --bin citesync
+          cargo build --locked --release --target wasm32-unknown-unknown -p citesync-wasm
+          pnpm run build:app
+          if find site -type f \( -name '*.whl' -o -name 'runtime.json' \) | grep -q .; then
+            echo "The Rust Playground must not ship Python runtime assets." >&2
+            exit 1
+          fi
+      - run: pnpm run test:browser:rust
+        env:
+          PLAYWRIGHT_OUTPUT_DIR: test-results
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rust-playground-browser-results
+          path: test-results/
+          if-no-files-found: ignore

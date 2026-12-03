@@ -4,7 +4,6 @@ const json = (data) => `${JSON.stringify(data, null, 2)}\n`;
 const MAX_FILE_BYTES = 1_000_000;
 const MAX_BATCH_BYTES = 16_000_000;
 const MAX_FILES = 64;
-const MAX_CAPTURE_BYTES = 54_000_000;
 const workflowNames = { validate: "Batch validation", repository: "Repository", cite: "Citation", rules: "Rules" };
 const citationNames = {
   bibtex: "citation.bib",
@@ -38,7 +37,7 @@ async function citeOnline(payload) {
       signal.aborted || error.name === "TimeoutError"
         ? "The citation lookup timed out."
         : "Could not read the citation from the CiteSync API.";
-    throw new Error(`${reason} Check your connection and try again, or replay a saved capture.`, { cause: error });
+    throw new Error(`${reason} Check your connection and try again.`, { cause: error });
   }
   if (!data) {
     throw new Error("The CiteSync API is unavailable. Try again later.");
@@ -47,35 +46,34 @@ async function citeOnline(payload) {
   return data;
 }
 
-async function readFiles(files, { paths, pasted, allowEmpty = false, binary = false } = {}) {
+async function readFiles(files, { paths, pasted } = {}) {
   const inputs = [...files];
   const names = inputs.map((file, index) => paths?.[index] ?? file.name);
   if (pasted) names.push(pasted[0]);
   if (names.length > MAX_FILES) throw new Error(`Choose at most ${MAX_FILES} files.`);
-  if (!allowEmpty && !names.length) throw new Error("Choose at least one file.");
+  if (!names.length) throw new Error("Choose at least one file.");
   if (new Set(names).size !== names.length) throw new Error("Give each file a different name or path.");
   const pastedText = pasted?.[1] ?? "";
-  const pastedBytes =
-    pastedText.length > MAX_FILE_BYTES ? pastedText.length : new TextEncoder().encode(pastedText).byteLength;
+  if (!pastedText.isWellFormed()) throw new Error("The document contains invalid Unicode.");
+  const pastedBytes = new TextEncoder().encode(pastedText);
   const large = inputs.findIndex((file) => file.size > MAX_FILE_BYTES);
-  if (large !== -1 || pastedBytes > MAX_FILE_BYTES) {
+  if (large !== -1 || pastedBytes.byteLength > MAX_FILE_BYTES) {
     const name = large === -1 ? pasted[0] : names[large];
     throw new Error(`${name} is larger than 1 MB. Choose a smaller file.`);
   }
-  if (inputs.reduce((total, file) => total + file.size, pastedBytes) > MAX_BATCH_BYTES) {
+  if (inputs.reduce((total, file) => total + file.size, pastedBytes.byteLength) > MAX_BATCH_BYTES) {
     throw new Error("Choose files totalling no more than 16 MB.");
   }
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   const entries = [];
   for (const [index, file] of inputs.entries()) {
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      entries.push([names[index], binary ? bytes : decoder.decode(bytes)]);
+      entries.push([names[index], bytes]);
     } catch {
-      throw new Error(`Could not read ${file.name} as UTF-8.`);
+      throw new Error(`Could not read ${file.name}.`);
     }
   }
-  if (pasted) entries.push(pasted);
+  if (pasted) entries.push([pasted[0], pastedBytes]);
   return Object.fromEntries(entries);
 }
 
@@ -83,6 +81,7 @@ function outputFiles(kind, data, format) {
   const files = [];
   if (kind === "validate") {
     if (format === "jsonl") return [["validation.jsonl", data.jsonl]];
+    if (format === "sarif") return [["validation.sarif", () => json(data)]];
     return [[`validation.${format}`, () => json(data)]];
   }
   if (data.citation) files.push([citationNames[data.citation.format], data.citation.text]);
@@ -218,49 +217,27 @@ export function installWorkflows(local, download) {
   $("#repository-operation").addEventListener("change", () => {
     const operation = value("repository-operation");
     $("#repository-export").hidden = operation !== "export";
-    $("#repository-report").hidden = !["check", "write"].includes(operation);
+    $("#repository-migration").hidden = operation !== "write";
   });
   $("#repository-form").addEventListener("submit", (event) => {
     repository(event, async () => {
       const operation = value("repository-operation");
       const files = await readFiles(selected.values(), {
         paths: [...selected.keys()].map((path) => path.value),
-        allowEmpty: operation === "config",
-        binary: operation === "check" || operation === "write",
       });
       const source = value("repository-source");
-      const dataset_codemeta = value("repository-dataset-codemeta");
-      const dataset_license = value("repository-dataset-license");
+      const cargo_workspace = value("repository-cargo-workspace");
       return local(operation, {
         files,
-        tags: value("repository-tags")
-          .split(/\r?\n/)
-          .map((tag) => tag.trim())
-          .filter(Boolean),
         ...(source && { source }),
-        ...(dataset_codemeta && { dataset_codemeta }),
-        ...(dataset_license && { dataset_license }),
+        ...(cargo_workspace && { cargo_workspace }),
         ...(operation === "export" && { format: value("repository-format") }),
-        ...(["check", "write"].includes(operation) && { report_format: value("repository-report-format") }),
+        ...(operation === "write" && { migrate_codemeta: $("#repository-migrate-codemeta").checked }),
       });
     });
   });
 
   const cite = resultView("cite", download);
-  const replayPicker = $("#cite-replay");
-  const clearReplay = $("#cite-clear-replay");
-  function syncReplay() {
-    const replay = replayPicker.files.length > 0;
-    clearReplay.hidden = !replay;
-    $("#cite-capture").disabled = replay;
-    if (replay) $("#cite-capture").checked = false;
-  }
-  replayPicker.addEventListener("change", syncReplay);
-  clearReplay.addEventListener("click", () => {
-    replayPicker.value = "";
-    syncReplay();
-    replayPicker.focus();
-  });
   $("#cite-form").addEventListener("submit", (event) => {
     cite(event, async () => {
       const openalex = value("cite-openalex");
@@ -270,18 +247,6 @@ export function installWorkflows(local, download) {
         preferred: $("#cite-preferred").checked,
         ...(openalex && { openalex }),
       };
-      const [capture] = replayPicker.files;
-      if (capture) {
-        if (capture.size > MAX_CAPTURE_BYTES) throw new Error("Choose a capture smaller than 54 MB.");
-        let replay;
-        try {
-          const data = JSON.parse(await capture.text());
-          replay = data?.capture ?? data;
-        } catch {
-          throw new Error("Choose a citation capture saved as JSON.");
-        }
-        return local("cite", { ...payload, replay });
-      }
       return citeOnline({ ...payload, capture: $("#cite-capture").checked });
     });
   });

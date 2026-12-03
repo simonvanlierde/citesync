@@ -42,26 +42,7 @@ let lintRun = 0;
 let lintLine; // the last run as a `citesync lint --format jsonl` line
 let lintFetch; // { controller, timer } of the running Fetch
 const transfers = new Map();
-const filenames = [
-  "CITATION.cff",
-  "codemeta.json",
-  ".zenodo.json",
-  "pyproject.toml",
-  "Cargo.toml",
-  "package.json",
-  "composer.json",
-  "pom.xml",
-  "PKG-INFO",
-  "METADATA",
-  "DESCRIPTION",
-  "Project.toml",
-  "JuliaProject.toml",
-  "typst.toml",
-  "_extension.yml",
-  "_extension.yaml",
-  "ro-crate-metadata.json",
-  "croissant.json",
-];
+const filenames = [...$("#source-format").options].map(({ value }) => value).filter((value) => value !== "auto");
 const outputLabels = {
   "CITATION.cff": "CITATION.cff — GitHub citation",
   "codemeta.json": "codemeta.json — Software metadata",
@@ -212,7 +193,7 @@ function payload({ check = false } = {}) {
     }
     let filename = $("#source-format").value;
     if (filename === "auto") {
-      const candidates = fileHint ? [fileHint] : detectFormats(text);
+      const candidates = fileHint ? [fileHint] : detectFormats(text).filter((name) => filenames.includes(name));
       if (check) {
         if (candidates.length > 1) return;
         return { filename: candidates[0] || "codemeta.json", text };
@@ -253,7 +234,7 @@ function syncRuntime() {
   $("#runtime").hidden = ready || blocked;
 }
 function startWorker() {
-  $("#runtime").textContent = "Loading the converter from cdn.jsdelivr.net… You can keep\u00a0editing.";
+  $("#runtime").textContent = "Loading the local converter… You can keep\u00a0editing.";
   syncRuntime();
   startupTimeout = setTimeout(failedLoad, 90000);
   worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
@@ -266,7 +247,7 @@ function startWorker() {
       clearTimeout(startupTimeout);
       ready = true;
       syncRuntime();
-      $("#version-label").textContent = data.version;
+      if (data.version) $("#version-label").textContent = data.version;
       return;
     }
     if (data.type === "load-error") return failedLoad();
@@ -597,11 +578,8 @@ function transferRequest(payload, operation = "generate") {
   });
 }
 installWorkflows((operation, payload) => {
-  if (operation === "check" || operation === "write") {
-    return import("./project-wasm.mjs").then(({ planProject }) => planProject(operation, payload));
-  }
   if (blocked) blocked = false;
-  return transferRequest(payload, operation);
+  return transferRequest({ ...payload, version: $("#version-label").textContent }, operation);
 }, download);
 function showMode(entry, resetNames = true) {
   mode = entry;
@@ -947,18 +925,6 @@ function externalIcon() {
   svg.append(path);
   return svg;
 }
-function pythonJSON(value) {
-  // json.dumps defaults, so a download matches `citesync lint --format jsonl` byte for byte
-  if (Array.isArray(value)) return `[${value.map(pythonJSON).join(", ")}]`;
-  if (value && typeof value === "object")
-    return `{${Object.entries(value)
-      .map(([key, item]) => `${pythonJSON(key)}: ${pythonJSON(item)}`)
-      .join(", ")}}`;
-  return JSON.stringify(value).replace(
-    /[\u007f-\uffff]/g,
-    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  );
-}
 function findingsExportsEnabled(enabled) {
   $("#copy-findings").disabled = !enabled;
   $("#download-findings").disabled = !enabled;
@@ -1064,7 +1030,7 @@ function showFindings(line, { filename, text }) {
     clean.className = "findings-scope";
     clean.textContent =
       filename === "codemeta.json"
-        ? "citesync lint checked property names, value types and Role references. It doesn’t check required fields or validate the full JSON-LD. It skips term checks for CodeMeta 2.0."
+        ? "CiteSync found no problems in its CodeMeta checks. It doesn’t check required fields or validate the full JSON-LD schema."
         : filename
           ? "citesync lint found no parse or import problems. It doesn’t validate the full schema."
           : "citesync lint uses the checks for the file’s format. It doesn’t validate the full schema.";
@@ -1290,7 +1256,7 @@ $("#copy-findings").addEventListener("click", async () => {
   }
 });
 $("#download-findings").addEventListener("click", () =>
-  download(`${pythonJSON(lintLine)}\n`, "citesync-lint.jsonl", "application/jsonl"),
+  download(`${JSON.stringify(lintLine)}\n`, "citesync-lint.jsonl", "application/jsonl"),
 );
 const permalink = /^#validate=url:(.*)$/.exec(location.hash);
 if (permalink) {

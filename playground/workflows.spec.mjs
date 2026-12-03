@@ -41,7 +41,7 @@ function workflow(page, name) {
   };
 }
 
-test("local batch validation, repository patch, replay, and rules do not call the API", async ({ page }) => {
+test("local batch validation, repository previews, and rules do not call the API", async ({ page }) => {
   const calls = [];
   page.on("request", (request) => {
     if (request.url().includes("/api/v1/")) calls.push(request.url());
@@ -55,20 +55,16 @@ test("local batch validation, repository patch, replay, and rules do not call th
     .setInputFiles([file("CITATION.cff", cff), file("codemeta.json", codemeta)]);
   await validate.section.getByLabel("Report format").selectOption("jsonl");
   await validate.section.getByRole("button", { name: "Validate local files" }).click();
-  await expect(validate.preview).toContainText('"file": "CITATION.cff"', { timeout: 90000 });
-  await expect(validate.preview).toContainText('"file": "codemeta.json"');
+  await expect(validate.preview).toContainText('"file":"CITATION.cff"', { timeout: 90000 });
+  await expect(validate.preview).toContainText('"file":"codemeta.json"');
 
   const repository = workflow(page, "repository");
   await repository.section.locator("summary").first().click();
-  await repository.section.getByLabel("Operation").selectOption("config");
-  await repository.section.getByRole("button", { name: "Run repository operation" }).click();
-  await repository.output.selectOption("repository-report.json");
-  await expect(repository.preview).toContainText('"origin": "defaults"');
   await repository.section
     .getByLabel("Add repository files")
     .setInputFiles([
       file("CITATION.cff", cff),
-      file("citesync.toml", 'files = ["nested/codemeta.json"]\n'),
+      file("citesync.toml", 'source = "CITATION.cff"\n'),
       file("unused.txt", "unused"),
     ]);
   await repository.section.getByLabel("Add repository files").setInputFiles(file("codemeta.json", codemeta));
@@ -83,42 +79,31 @@ test("local batch validation, repository patch, replay, and rules do not call th
   const run = repository.section.getByRole("button", { name: "Run repository operation" });
   await repository.section.getByLabel("Operation").selectOption("check");
   await run.click();
-  await expect(repository.preview).toContainText('"rule": "name-mismatch"');
+  await expect(repository.preview).toContainText('"rule": "authored-mismatch"');
   await repository.section.getByLabel("Operation").selectOption("init");
   await run.click();
   await expect(repository.alert).toContainText("CITATION.cff already exists");
-  await expect(repository.preview).toContainText('"rule": "name-mismatch"');
+  await expect(repository.preview).toContainText('"rule": "authored-mismatch"');
   await repository.section.getByLabel("Operation").selectOption("export");
-  await repository.section.getByLabel("Export format").selectOption("datacite");
+  await repository.section.getByLabel("Export format").selectOption("ris");
   await run.click();
-  await expect(repository.output).toHaveValue("citation.datacite.xml");
+  await expect(repository.output).toHaveValue("citation.ris");
   await expect(repository.preview).toContainText("Lens Toolkit");
   await repository.section.getByLabel("Operation").selectOption("write");
   await run.click();
-  await repository.output.selectOption("citesync.patch");
-  await expect(repository.preview).toContainText("+++ b/nested/codemeta.json");
+  await expect(repository.alert).toContainText("explicit [managed]");
+  await repository.section.getByRole("button", { name: /Remove citesync\.toml/ }).click();
+  await repository.section
+    .getByLabel("Add repository files")
+    .setInputFiles(
+      file("citesync.toml", 'source = "CITATION.cff"\n[managed]\n"nested/codemeta.json" = "codemeta-3.0"\n'),
+    );
+  await run.click();
+  await repository.output.selectOption("nested/codemeta.json");
   await expect(repository.preview).toContainText("Lens Toolkit");
   const download = page.waitForEvent("download");
   await repository.section.getByRole("button", { name: "Download output" }).click();
-  expect((await download).suggestedFilename()).toBe("citesync.patch");
-  await repository.section.getByRole("button", { name: /Remove CITATION\.cff/ }).click();
-  await repository.section.getByLabel("Operation").selectOption("init");
-  await run.click();
-  await repository.output.selectOption("CITATION.cff");
-  await expect(repository.preview).toContainText("title: Old Toolkit");
-
-  const cite = workflow(page, "cite");
-  await cite.section.locator("summary").first().click();
-  await cite.section.getByLabel("Public identifier").fill(identifier);
-  await cite.section
-    .getByLabel("Replay a capture")
-    .setInputFiles(file("citation-report.json", JSON.stringify({ citation: { format: "bibtex" }, capture })));
-  await expect(cite.section.getByLabel("Include source responses")).toBeDisabled();
-  await cite.section.getByRole("button", { name: "Get citation" }).click();
-  await expect(cite.preview).toContainText("Lens calibration");
-  await cite.section.getByRole("button", { name: "Clear capture" }).click();
-  await expect(cite.section.getByLabel("Include source responses")).toBeEnabled();
-  await expect(cite.section.getByLabel("Replay a capture")).toBeFocused();
+  expect((await download).suggestedFilename()).toBe("codemeta.json");
 
   const rules = workflow(page, "rules");
   await rules.section.locator("summary").first().click();
@@ -130,7 +115,7 @@ test("local batch validation, repository patch, replay, and rules do not call th
   await expect(rules.preview).not.toContainText('"rules": [');
   await rules.section.getByLabel("Rule ID").fill("not-a-rule");
   await rules.section.getByLabel("Rule ID").press("Enter");
-  await expect(rules.alert).toContainText("unknown rule");
+  await expect(rules.alert).toContainText("Unknown rule");
   await expect(rules.preview).toContainText('"rule": "name-mismatch"');
   expect(calls).toEqual([]);
   await page.setViewportSize({ width: 320, height: 900 });
@@ -147,7 +132,7 @@ test("only explicit public inputs go to the corresponding API endpoints", async 
       return stringify(value, replacer, space);
     };
   });
-  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.route("**/citesync_wasm_bg.wasm", (route) => route.abort());
   await page.route("**/api/v1/source?*", (route) => {
     const request = route.request();
     expect(request.method()).toBe("GET");
@@ -208,7 +193,7 @@ test("batch alerts repeat and keep the previous report on invalid input", async 
 });
 
 test("local workflows check file sizes before reading and report citation network failures", async ({ page }) => {
-  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.route("**/citesync_wasm_bg.wasm", (route) => route.abort());
   await page.route("**/api/v1/cite", (route) => route.abort());
   await page.addInitScript(() => {
     const size = Object.getOwnPropertyDescriptor(Blob.prototype, "size").get;
@@ -216,7 +201,6 @@ test("local workflows check file sizes before reading and report citation networ
       get() {
         if (this.name.startsWith("big-file")) return 1_000_001;
         if (this.name.startsWith("full-file")) return 1_000_000;
-        if (this.name === "large-capture.json") return 54_000_001;
         return size.call(this);
       },
     });
@@ -239,12 +223,7 @@ test("local workflows check file sizes before reading and report citation networ
   const cite = workflow(page, "cite");
   await cite.section.locator("summary").first().click();
   await cite.section.getByLabel("Public identifier").fill(identifier);
-  await cite.section.getByLabel("Replay a capture").setInputFiles(file("large-capture.json", ""));
-  const getCitation = cite.section.getByRole("button", { name: "Get citation" });
-  await getCitation.click();
-  await expect(cite.alert).toContainText("smaller than 54 MB");
-  await cite.section.getByRole("button", { name: "Clear capture" }).click();
-  await getCitation.click();
+  await cite.section.getByRole("button", { name: "Get citation" }).click();
   await expect(cite.alert).toHaveText(/CiteSync API.*try again/);
 });
 
@@ -306,7 +285,7 @@ test("citation checkboxes and long repository paths fit on mobile", async ({ pag
     .getByLabel("Add repository files")
     .setInputFiles([
       file("CITATION.cff", cff),
-      file("citesync.toml", `files = ["${long}"]\n`),
+      file("citesync.toml", `source = "CITATION.cff"\n[managed]\n"${long}" = "codemeta-3.0"\n`),
       file("codemeta.json", codemeta),
     ]);
   await repository.section.getByLabel("Path for codemeta.json").fill(long);

@@ -5,7 +5,7 @@ import { expect, test } from "@playwright/test";
 const pinned = JSON.parse(fs.readFileSync(new URL("../src/citesync/mapping-local.json", import.meta.url)));
 const source = fs.readFileSync(new URL("../src/citesync/MAPPING_SOURCE", import.meta.url), "utf8");
 
-test("field lookup uses the pinned mapping without waiting for Python", async ({ page }, testInfo) => {
+test("field lookup uses the pinned mapping without waiting for Wasm", async ({ page }, testInfo) => {
   await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
   await page.goto("/");
   const disclosure = page.locator("#field-lookup > summary");

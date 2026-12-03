@@ -41,8 +41,60 @@ impl Repository {
     }
 }
 
+fn json(value: &serde_json::Value) -> Result<String, JsError> {
+    serde_json::to_string(value).map_err(|error| JsError::new(&error.to_string()))
+}
+
 #[wasm_bindgen]
 pub fn lint(path: &str, bytes: &[u8]) -> Result<String, JsError> {
-    serde_json::to_string(&citesync_core::lint(path, bytes))
-        .map_err(|e| JsError::new(&e.to_string()))
+    let report = citesync_core::hosted_lint_report(path, Some(path), bytes, "");
+    json(&report["findings"])
+}
+
+#[wasm_bindgen]
+pub fn lint_report(
+    label: &str,
+    filename: Option<String>,
+    bytes: &[u8],
+    version: &str,
+) -> Result<String, JsError> {
+    json(&citesync_core::hosted_lint_report(
+        label,
+        filename.as_deref(),
+        bytes,
+        version,
+    ))
+}
+
+#[wasm_bindgen]
+pub fn generate(path: &str, bytes: &[u8], archive: bool) -> Result<String, JsError> {
+    json(&citesync_core::generate(path, bytes, archive).map_err(|error| JsError::new(&error))?)
+}
+
+#[wasm_bindgen]
+pub fn details(path: &str, bytes: &[u8]) -> Result<String, JsError> {
+    json(&citesync_core::details(path, bytes).map_err(|error| JsError::new(&error))?)
+}
+
+#[wasm_bindgen]
+pub fn draft(details: &str) -> Result<Vec<u8>, JsError> {
+    let payload =
+        serde_json::from_str(details).map_err(|error| JsError::new(&error.to_string()))?;
+    citesync_core::draft(&payload).map_err(|error| JsError::new(&error))
+}
+
+#[wasm_bindgen]
+pub fn render_export(
+    path: &str,
+    bytes: &[u8],
+    format: &str,
+    workspace: Option<Vec<u8>>,
+) -> Result<String, JsError> {
+    citesync_core::export_with_workspace(path, bytes, format, workspace.as_deref())
+        .map_err(|error| JsError::new(&error))
+}
+
+#[wasm_bindgen]
+pub fn rules(version: &str) -> Result<String, JsError> {
+    json(&citesync_core::hosted_rules(version))
 }

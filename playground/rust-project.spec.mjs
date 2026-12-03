@@ -3,14 +3,15 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { blockUploads } from "./offline-test.mjs";
 
 const fixtures = "crates/core/tests/fixtures";
 const names = ["CITATION.cff", "Cargo.toml", "citesync.toml"];
 const contents = (name) => readFileSync(join(fixtures, name));
-const native = process.env.CITESYNC_BINARY ?? "target/debug/citesync";
+const native = process.env.CITESYNC_BINARY ?? "target/release/citesync";
 
 for (const existing of [false, true]) {
-  test(`native and Playground agree for ${existing ? "existing" : "missing"} CodeMeta`, async ({ page }) => {
+  test(`native and Playground agree for ${existing ? "existing" : "missing"} CodeMeta`, async ({ page, baseURL }) => {
     const dir = mkdtempSync(join(tmpdir(), "citesync-parity-"));
     const inputs = existing ? [...names, "codemeta.json"] : names;
     try {
@@ -23,11 +24,7 @@ for (const existing of [false, true]) {
         expect(error.status).toBe(1);
         cli = JSON.parse(error.stdout);
       }
-      await page.route("**/*", (route) => {
-        const url = new URL(route.request().url());
-        if (url.port !== "8476" || /\/(?:api|wheels)\/|runtime\.json$/.test(url.pathname)) return route.abort();
-        return route.continue();
-      });
+      const rejected = await blockUploads(page, baseURL);
       await page.goto("/");
       await page.locator("#additional-workflows > summary").click();
       await page.locator("#repository-workflow > summary").click();
@@ -46,6 +43,7 @@ for (const existing of [false, true]) {
       await page.getByRole("button", { name: "Download output" }).click();
       const result = await download;
       expect(readFileSync(await result.path())).toEqual(Buffer.from(cli.edits[0].bytes));
+      expect(rejected).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
