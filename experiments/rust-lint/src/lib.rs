@@ -1,3 +1,5 @@
+#[cfg(feature = "writer")]
+pub mod citation_export;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod cite_replay;
 #[cfg(not(target_arch = "wasm32"))]
@@ -5,13 +7,25 @@ pub mod config;
 #[cfg(feature = "writer")]
 mod crosswalk;
 #[cfg(feature = "writer")]
+mod dataset;
+#[cfg(feature = "writer")]
 pub mod init_cff;
+#[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+mod manifest_edit;
+#[cfg(feature = "writer")]
+pub mod new_dataset;
+#[cfg(feature = "writer")]
+mod people;
+#[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+pub mod repo_rules;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod rule_commands;
 #[cfg(feature = "writer")]
 pub mod sync;
 mod syntax;
 mod terms;
+#[cfg(feature = "writer")]
+mod versions;
 #[cfg(feature = "writer")]
 pub mod writer;
 
@@ -60,6 +74,13 @@ pub struct Report<'a> {
 }
 
 impl Report<'_> {
+    pub fn error_count(&self) -> usize {
+        self.findings
+            .iter()
+            .filter(|finding| finding.severity == "error")
+            .count()
+    }
+
     pub fn exit_code(&self) -> u8 {
         u8::from(self.findings.iter().any(|f| f.severity == "error"))
     }
@@ -73,6 +94,7 @@ pub fn json_report(reports: Vec<Report<'_>>) -> Value {
         .flat_map(|report| report.findings)
         .collect();
     findings.sort_by(|a, b| (a.file, a.rule, &a.term).cmp(&(b.file, b.rule, &b.term)));
+    findings.dedup_by(|a, b| (a.file, a.rule, &a.term) == (b.file, b.rule, &b.term));
     let count = |severity| findings.iter().filter(|f| f.severity == severity).count();
     serde_json::json!({
         "schema_version": env!("CITESYNC_REPORT_SCHEMA").parse::<u64>().unwrap_or(1),

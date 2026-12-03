@@ -93,52 +93,133 @@ pub fn reorder_cff_sequence(
     path: &[CffStep<'_>],
     permutation: &[usize],
 ) -> Result<String, CffSpliceError> {
+    let order: Vec<_> = permutation
+        .iter()
+        .copied()
+        .map(CffListItem::Existing)
+        .collect();
+    edit_cff_sequence(source, path, &order)
+}
+
+pub(crate) enum CffListItem {
+    Existing(usize),
+    Insert(Vec<(&'static str, String)>),
+}
+
+/// Rearrange source blocks and insert new mapped scalars, without reserializing any existing item.
+pub(crate) fn edit_cff_sequence(
+    source: &str,
+    path: &[CffStep<'_>],
+    order: &[CffListItem],
+) -> Result<String, CffSpliceError> {
     let (bom, text) = split_bom(source);
     let list = find_sequence(&parse_one(text)?, path)?;
     let len = list.len();
     let mut seen = vec![false; len];
-    if permutation.len() != len
-        || permutation.iter().any(|&item| {
-            seen.get_mut(item)
+    for item in order {
+        if let CffListItem::Existing(index) = item
+            && seen
+                .get_mut(*index)
                 .is_none_or(|found| std::mem::replace(found, true))
-        })
-    {
+        {
+            return Err("the order must include each YAML sequence index once".into());
+        }
+    }
+    if seen.contains(&false) {
         return Err("the order must include each YAML sequence index once".into());
     }
-    let blocks = sequence_blocks(text, &list)?;
+    let (blocks, indent) = sequence_blocks(text, &list)?;
     let first = blocks.first().ok_or("expected a nonempty YAML sequence")?;
     let last = blocks.last().ok_or("expected a nonempty YAML sequence")?;
+    let first_block = text
+        .get(first.clone())
+        .ok_or("cannot locate the YAML template")?;
+    let newline = if first_block.ends_with("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let template = list.get(0);
     let mut edited = String::new();
     edited.push_str(
         text.get(..first.start)
             .ok_or("cannot locate the YAML sequence")?,
     );
-    for &item in permutation {
-        let span = blocks
-            .get(item)
-            .ok_or("cannot locate a YAML sequence item")?;
-        edited.push_str(
-            text.get(span.clone())
-                .ok_or("cannot locate a YAML sequence item")?,
-        );
+    for item in order {
+        match item {
+            CffListItem::Existing(index) => {
+                let span = blocks
+                    .get(*index)
+                    .ok_or("cannot locate a YAML sequence item")?;
+                edited.push_str(
+                    text.get(span.clone())
+                        .ok_or("cannot locate a YAML sequence item")?,
+                );
+            }
+            CffListItem::Insert(fields) => {
+                if fields.is_empty() {
+                    return Err("cannot insert an empty YAML mapping".into());
+                }
+                for (i, (key, value)) in fields.iter().enumerate() {
+                    let old = template
+                        .as_ref()
+                        .and_then(YamlNode::as_mapping)
+                        .and_then(|map| map.get(*key));
+                    let style = old
+                        .as_ref()
+                        .and_then(YamlNode::as_scalar)
+                        .map(ScalarValue::from_scalar)
+                        .map(|value| value.style());
+                    let scalar = match style {
+                        Some(style @ (ScalarStyle::SingleQuoted | ScalarStyle::DoubleQuoted)) => {
+                            ScalarValue::with_style(value, style)
+                        }
+                        _ => ScalarValue::string(value),
+                    }
+                    .to_yaml_string();
+                    if scalar.contains(['\n', '\r']) {
+                        return Err("cannot insert a multiline YAML scalar".into());
+                    }
+                    edited.push_str(indent);
+                    edited.push_str(if i == 0 { "- " } else { "  " });
+                    edited.push_str(&format!("{}: {scalar}{newline}", ScalarValue::string(*key)));
+                }
+            }
+        }
     }
     edited.push_str(
         text.get(last.end..)
             .ok_or("cannot locate the YAML sequence")?,
     );
     let reordered = find_sequence(&parse_one(&edited)?, path)?;
-    if reordered.len() != len
+    if reordered.len() != order.len()
         || reordered
             .values()
-            .zip(permutation)
-            .any(|(new, &before)| list.get(before).is_none_or(|old| !old.yaml_eq(&new)))
+            .zip(order)
+            .any(|(node, item)| match item {
+                CffListItem::Existing(index) => {
+                    list.get(*index).is_none_or(|old| !old.yaml_eq(&node))
+                }
+                CffListItem::Insert(fields) => node.as_mapping().is_none_or(|map| {
+                    map.len() != fields.len()
+                        || fields.iter().any(|(key, value)| {
+                            map.get(*key)
+                                .and_then(|value| value.as_scalar().map(Scalar::as_string))
+                                .as_ref()
+                                != Some(value)
+                        })
+                }),
+            })
     {
-        return Err("moving the YAML sequence items would change their values".into());
+        return Err("editing the YAML sequence would change values outside the plan".into());
     }
     Ok(format!("{bom}{edited}"))
 }
 
-fn sequence_blocks(text: &str, list: &Sequence) -> Result<Vec<Range<usize>>, CffSpliceError> {
+fn sequence_blocks<'a>(
+    text: &'a str,
+    list: &Sequence,
+) -> Result<(Vec<Range<usize>>, &'a str), CffSpliceError> {
     let tree = list.as_node().ok_or("cannot locate the YAML sequence")?;
     let mut blocks: Vec<Range<usize>> = Vec::new();
     let mut common = None;
@@ -175,7 +256,8 @@ fn sequence_blocks(text: &str, list: &Sequence) -> Result<Vec<Range<usize>>, Cff
     if blocks.len() != list.len() {
         return Err("cannot locate every YAML sequence item".into());
     }
-    Ok(blocks)
+    let indent = common.ok_or("expected a nonempty YAML sequence")?;
+    Ok((blocks, indent))
 }
 
 fn leading_comments(text: &str, mut start: usize, indentation: &str) -> usize {

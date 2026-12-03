@@ -11,3 +11,14 @@ playground-wasm-build:
 wasm-writer-build:
     cargo build --locked --release --target wasm32-unknown-unknown --lib --manifest-path experiments/rust-lint/Cargo.toml --target-dir experiments/rust-lint/target
     wasm-bindgen --target web --out-dir experiments/rust-lint/target/writer-wasm experiments/rust-lint/target/wasm32-unknown-unknown/release/citesync_rust.wasm
+
+# Check the rewrite independently of the shipped Python CLI.
+rust-rewrite-check:
+    cargo fmt --check --manifest-path experiments/rust-lint/Cargo.toml
+    cargo clippy --locked --all-targets --manifest-path experiments/rust-lint/Cargo.toml -- -D warnings
+    cargo test --locked --manifest-path experiments/rust-lint/Cargo.toml
+    cargo build --locked --release --manifest-path experiments/rust-lint/Cargo.toml --target-dir experiments/rust-lint/target
+    PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare.py experiments/rust-lint/target/release/citesync-rust experiments/rust-lint/target/browser-cases.json
+    PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_rules.py experiments/rust-lint/target/release/citesync-rust
+    PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_config.py experiments/rust-lint/target/release/citesync-rust
+    PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_project.py experiments/rust-lint/target/release/citesync-rust

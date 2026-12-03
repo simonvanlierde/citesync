@@ -1,0 +1,315 @@
+use crate::{Report, config, crosswalk, finding, lint, unreadable};
+use serde_json::{Map, Value};
+use std::path::Path;
+use yaml_edit::YamlNode;
+
+const CITATIONS: &[&str] = &["CITATION.cff", "codemeta.json", ".zenodo.json"];
+
+/// Only check files with a native reader. A caller reports skipped formats in its scope.
+pub fn discover(root: &Path, config: &config::Config) -> Result<Vec<String>, String> {
+    let mut paths = config.files.clone().unwrap_or_else(|| {
+        CITATIONS
+            .iter()
+            .filter(|name| root.join(name).is_file())
+            .map(|name| (*name).into())
+            .collect()
+    });
+    let manifests = if let Some(paths) = &config.manifests {
+        for name in paths {
+            if !root.join(name).is_file() {
+                return Err(format!("{name}: listed under manifests but missing"));
+            }
+        }
+        paths.clone()
+    } else {
+        config::comparable_files()
+            .iter()
+            .filter(|name| root.join(name).is_file())
+            .filter(|name| is_released(root, name))
+            .cloned()
+            .collect()
+    };
+    paths.extend(manifests);
+    if let Some(dataset) = dataset_path(root, config)? {
+        paths.push(dataset);
+    }
+    let mut seen = std::collections::HashSet::new();
+    paths.retain(|name| name != &config.source && seen.insert(name.clone()));
+    Ok(paths)
+}
+
+pub fn dataset_path(root: &Path, config: &config::Config) -> Result<Option<String>, String> {
+    let path = config.dataset_codemeta.clone().or_else(|| {
+        root.join("dataset.codemeta.json")
+            .is_file()
+            .then(|| "dataset.codemeta.json".into())
+    });
+    if let Some(path) = &path {
+        if !config::inside(root, path) {
+            return Err(format!(
+                "dataset-codemeta {path:?} resolves outside the repository"
+            ));
+        }
+        let target = root.join(path).canonicalize().ok();
+        for other in std::iter::once(config.source.as_str())
+            .chain(CITATIONS.iter().copied())
+            .chain(config::comparable_files().iter().map(String::as_str))
+            .chain(config.files.iter().flatten().map(String::as_str))
+            .chain(config.manifests.iter().flatten().map(String::as_str))
+            .chain(config.exports.iter().map(String::as_str))
+        {
+            if path == other || target.is_some() && root.join(other).canonicalize().ok() == target {
+                return Err(format!(
+                    "dataset-codemeta {path:?} and {other:?} resolve to the same file"
+                ));
+            }
+        }
+    }
+    Ok(path)
+}
+
+pub fn native_readable(path: &str) -> bool {
+    matches!(
+        config::format_of(path),
+        Some("cff-1.2.0" | "codemeta" | "zenodo" | "pep621" | "cargo" | "npm")
+    )
+}
+
+pub fn missing_configured<'a>(path: &'a str, dataset: bool, ignore: &[String]) -> Report<'a> {
+    report(
+        path,
+        "file-missing",
+        None,
+        if dataset {
+            "set by dataset-codemeta"
+        } else {
+            "listed under files"
+        },
+        ignore,
+    )
+}
+
+pub fn skipped<'a>(path: &'a str, message: &str, ignore: &[String]) -> Report<'a> {
+    report(path, "not-checked", None, message, ignore)
+}
+
+pub fn skipped_term<'a>(
+    path: &'a str,
+    term: String,
+    message: &str,
+    ignore: &[String],
+) -> Report<'a> {
+    report(path, "not-checked", Some(term), message, ignore)
+}
+
+fn report<'a>(
+    file: &'a str,
+    rule: &'static str,
+    term: Option<String>,
+    message: &str,
+    ignore: &[String],
+) -> Report<'a> {
+    let findings = if ignore.iter().any(|value| value == rule) {
+        vec![]
+    } else {
+        vec![finding(file, term, rule, message.into())]
+    };
+    Report { file, findings }
+}
+
+pub fn select_required<'a>(
+    file: &'a str,
+    text: Option<&str>,
+    codemeta: bool,
+    terms: &[String],
+    ignore: &[String],
+) -> Report<'a> {
+    let mut report = Report {
+        file,
+        findings: vec![],
+    };
+    if ignore.iter().any(|name| name == "required-field-missing") {
+        return report;
+    }
+    let fmt = if codemeta {
+        Some("codemeta")
+    } else {
+        config::format_of(file)
+    };
+    let data = if let Some(text) = text {
+        let Some(fmt) = fmt else {
+            return unreadable(file, "no native metadata reader for the required fields");
+        };
+        match parse_required(fmt, text) {
+            Ok(data) => Some(data),
+            Err(message) => return unreadable(file, message),
+        }
+    } else {
+        None
+    };
+    for term in terms {
+        let message = if let Some(data) = &data {
+            let Some(fmt) = fmt else { continue };
+            let Ok(path) = crosswalk::path(fmt, term) else {
+                continue;
+            };
+            let values = match crosswalk::resolve(data, path) {
+                Ok(values) => values,
+                Err(message) => return unreadable(file, message),
+            };
+            if values.iter().any(|value| present(term, value)) {
+                continue;
+            }
+            "required value is missing or empty"
+        } else {
+            "required file is missing"
+        };
+        report.findings.push(finding(
+            file,
+            Some(term.clone()),
+            "required-field-missing",
+            message.into(),
+        ));
+    }
+    report
+}
+
+pub fn codemeta_findings<'a>(file: &'a str, text: &str, ignore: &[String]) -> Report<'a> {
+    // Configured datasets can use any JSON filename. Use the same lint core and
+    // reattach the actual repository path to each finding.
+    let mut report = lint("codemeta.json", text.as_bytes());
+    report.file = file;
+    for finding in &mut report.findings {
+        finding.file = file;
+    }
+    report
+        .findings
+        .retain(|finding| !ignore.iter().any(|rule| rule == finding.rule));
+    report
+}
+
+fn read_small(path: &Path) -> Option<String> {
+    use std::io::Read as _;
+    let mut text = String::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(crate::MAX_BYTES as u64 + 1)
+        .read_to_string(&mut text)
+        .ok()?;
+    (text.len() <= crate::MAX_BYTES).then_some(text)
+}
+
+fn is_released(root: &Path, name: &str) -> bool {
+    let Some(fmt) = config::format_of(name) else {
+        return true;
+    };
+    if !matches!(fmt, "pep621" | "npm") {
+        return true;
+    }
+    if !config::inside(root, name) {
+        return true;
+    }
+    let Some(data) = read_small(&root.join(name)).and_then(|text| parse_required(fmt, &text).ok())
+    else {
+        // Keep malformed manifests so they can be reported.
+        return true;
+    };
+    match fmt {
+        "pep621" => data.get("build-system").is_some(),
+        "npm" => data.get("private").and_then(Value::as_bool) != Some(true),
+        _ => true,
+    }
+}
+
+fn parse_required(fmt: &str, text: &str) -> Result<Value, String> {
+    match fmt {
+        "cff-1.2.0" => {
+            let doc = crate::writer::parse_cff(text.strip_prefix('\u{feff}').unwrap_or(text))
+                .map_err(|e| e.to_string())?;
+            if doc.get_string("cff-version").as_deref() != Some("1.2.0") {
+                return Err("expected CFF 1.2.0".into());
+            }
+            let map = doc.as_mapping().ok_or("expected a CFF mapping")?;
+            Ok(Value::Object(yaml_map(map)))
+        }
+        "pep621" | "cargo" => {
+            let data: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
+            serde_json::to_value(data).map_err(|e| e.to_string())
+        }
+        "codemeta" | "zenodo" | "npm" => {
+            let data: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+            if !data.is_object() {
+                return Err("the top level is not a mapping".into());
+            }
+            if fmt == "codemeta" && data.as_object().and_then(crate::dataset::version).is_none() {
+                return Err("expected a CodeMeta context".into());
+            }
+            Ok(data)
+        }
+        _ => Err("no native metadata reader for the required fields".into()),
+    }
+}
+
+fn yaml_map(map: yaml_edit::Mapping) -> Map<String, Value> {
+    map.iter()
+        .filter_map(|(key, value)| Some((key.as_scalar()?.as_string(), yaml_value(value))))
+        .collect()
+}
+
+fn yaml_value(node: YamlNode) -> Value {
+    // Preserve strings such as 0.1.0 rather than treating them as numbers.
+    if let Some(value) = node.as_scalar() {
+        return if value.is_null() || value.as_bool().is_some() && !value.is_quoted() {
+            Value::Null
+        } else {
+            Value::String(value.as_string())
+        };
+    }
+    if let Some(sequence) = node.as_sequence() {
+        return Value::Array(sequence.values().map(yaml_value).collect());
+    }
+    node.as_mapping()
+        .cloned()
+        .map(yaml_map)
+        .map_or(Value::Null, Value::Object)
+}
+
+fn present(term: &str, value: &Value) -> bool {
+    match value {
+        Value::Array(values) => values.iter().any(|value| present(term, value)),
+        Value::Object(values) if term == "identifier" => ["value", "@id", "id"]
+            .iter()
+            .any(|key| values.get(*key).is_some_and(|value| present(term, value))),
+        Value::Object(values) if term == "license" => {
+            values.get("text").is_some_and(|value| present(term, value))
+        }
+        Value::Object(values) => !values.is_empty(),
+        Value::String(value) if term == "identifier" => {
+            let lower = value.trim().to_ascii_lowercase();
+            let doi = [
+                "https://doi.org/",
+                "http://doi.org/",
+                "https://dx.doi.org/",
+                "http://dx.doi.org/",
+                "doi:",
+            ]
+            .iter()
+            .find_map(|prefix| lower.strip_prefix(prefix))
+            .unwrap_or(&lower)
+            .trim();
+            doi.strip_prefix("10.")
+                .and_then(|rest| rest.split_once('/'))
+                .is_some_and(|(prefix, suffix)| {
+                    !prefix.is_empty()
+                        && prefix.bytes().all(|ch| ch.is_ascii_digit())
+                        && !suffix.is_empty()
+                        && !suffix.chars().any(char::is_whitespace)
+                })
+        }
+        Value::String(value) => {
+            !value.trim().is_empty() && (term != "license" || !value.trim_start().starts_with('#'))
+        }
+        Value::Number(_) => term == "version",
+        _ => false,
+    }
+}

@@ -94,6 +94,11 @@ pub fn format_of(path: &str) -> Option<&'static str> {
     CATALOG.formats.get(basename(path)).map(String::as_str)
 }
 
+#[cfg(feature = "writer")]
+pub(super) fn comparable_files() -> &'static [String] {
+    &CATALOG.comparable
+}
+
 fn basename(path: &str) -> &str {
     path.rsplit('/')
         .find(|part| !matches!(*part, "" | "."))

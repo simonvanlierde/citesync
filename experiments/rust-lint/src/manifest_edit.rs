@@ -1,0 +1,304 @@
+//! Native scalar editing for PEP 621 and Cargo manifests.
+
+use crate::crosswalk;
+use std::ops::Range;
+use toml_edit::{Document, Item, TableLike, Value};
+
+const TERMS: [&str; 2] = ["version", "license"];
+
+pub(super) struct Manifest {
+    document: Document<String>,
+    format: &'static str,
+    edits: Vec<(Range<usize>, String)>,
+}
+
+impl Manifest {
+    pub(super) fn parse(format: &str, text: &str) -> Result<Self, String> {
+        let format = match format {
+            "pep621" => "pep621",
+            "cargo" => "cargo",
+            _ => return Err(format!("{format}: unsupported TOML manifest format")),
+        };
+        if text.len() > crate::MAX_BYTES {
+            return Err("use a metadata file smaller than 1 MB".into());
+        }
+        let document = Document::parse(text.to_owned()).map_err(|error| error.to_string())?;
+        Ok(Self {
+            document,
+            format,
+            edits: Vec::new(),
+        })
+    }
+
+    fn scalar_item<'a>(&'a self, path: &str) -> Result<Option<&'a Value>, String> {
+        let (parent, key) = path
+            .rsplit_once('.')
+            .ok_or_else(|| format!("{path:?}: expected a nested manifest scalar"))?;
+        if parent.split('.').chain([key]).any(|part| {
+            part.is_empty()
+                || !part
+                    .bytes()
+                    .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'_' | b'-'))
+        }) {
+            return Err(format!("{path:?}: expected a simple mapped manifest path"));
+        }
+        let root = self.document.as_table();
+        let table = parent
+            .split('.')
+            .try_fold(root as &dyn TableLike, |table, name| {
+                table.get(name)?.as_table_like()
+            });
+        let Some(table) = table else {
+            if self.format == "cargo" && root.contains_key("workspace") {
+                return Err(
+                    "Cargo virtual workspace fields are not editable package values".into(),
+                );
+            }
+            return Ok(None);
+        };
+
+        if self.format == "pep621"
+            && let Some(dynamic) = table.get("dynamic")
+        {
+            let fields = dynamic
+                .as_array()
+                .ok_or("PEP 621 dynamic must be a list of field names")?;
+            for field in fields {
+                let field = field
+                    .as_str()
+                    .ok_or("PEP 621 dynamic must contain only field names")?;
+                if field == key {
+                    return Err(format!("PEP 621 field {key:?} is dynamic"));
+                }
+            }
+        }
+
+        let Some(item) = table.get(key) else {
+            return Ok(None);
+        };
+        if self.format == "cargo"
+            && item
+                .as_table_like()
+                .and_then(|table| table.get("workspace"))
+                .and_then(Item::as_bool)
+                == Some(true)
+        {
+            return Err(format!(
+                "Cargo field {key:?} is inherited from [workspace.package]"
+            ));
+        }
+        let value = item
+            .as_value()
+            .filter(|value| value.is_str())
+            .ok_or_else(|| format!("manifest field {path:?} must be a string"))?;
+        Ok(Some(value))
+    }
+
+    pub(super) fn scalar(
+        &self,
+        path: &'static str,
+    ) -> Result<Option<(&'static str, String)>, String> {
+        let mapped = TERMS
+            .into_iter()
+            .any(|term| crosswalk::path(self.format, term) == Ok(path));
+        if !mapped {
+            return Err(
+                "native TOML manifest sync handles only mapped version and licence fields".into(),
+            );
+        }
+        for slot in path.split(" | ") {
+            if let Some(value) = self.scalar_item(slot)? {
+                return Ok(value.as_str().map(|text| (slot, text.to_owned())));
+            }
+        }
+        Ok(None)
+    }
+
+    pub(super) fn replace(&mut self, slot: &str, value: &str) -> Result<(), String> {
+        let term = TERMS
+            .into_iter()
+            .find(|term| {
+                crosswalk::path(self.format, term)
+                    .is_ok_and(|path| path.split(" | ").any(|part| part == slot))
+            })
+            .ok_or("native TOML manifest sync handles only mapped version and licence fields")?;
+        if value.is_empty() || value.chars().any(char::is_control) {
+            return Err("manifest scalar replacement must be non-empty printable text".into());
+        }
+        if term == "license"
+            && !value
+                .bytes()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'-' | b'.' | b'+'))
+        {
+            return Err("native TOML manifest sync needs a single SPDX licence identifier".into());
+        }
+        let item = self
+            .scalar_item(slot)?
+            .ok_or("no existing manifest scalar to replace")?;
+        if item.as_str() == Some(value) {
+            return Ok(());
+        }
+        let span = item
+            .span()
+            .ok_or("missing source span for manifest scalar")?;
+        let original = self
+            .document
+            .raw()
+            .get(span.clone())
+            .ok_or("invalid manifest scalar span")?;
+        let replacement = if original.starts_with("\"\"\"") || original.starts_with("'''") {
+            return Err("native TOML manifest sync does not rewrite multiline strings".into());
+        } else if original.starts_with('"') {
+            serde_json::to_string(value).map_err(|error| error.to_string())?
+        } else if original.starts_with('\'') && !value.contains('\'') {
+            format!("'{value}'")
+        } else {
+            return Err("replacement cannot retain the manifest string's quoting".into());
+        };
+        self.edits.push((span, replacement));
+        Ok(())
+    }
+
+    pub(super) fn render(mut self) -> Result<String, String> {
+        self.edits.sort_unstable_by_key(|(span, _)| span.start);
+        let text = self.document.raw();
+        let mut output = String::with_capacity(text.len());
+        let mut previous = 0;
+        for (span, value) in self.edits {
+            let before = text
+                .get(previous..span.start)
+                .ok_or("overlapping or invalid manifest edits")?;
+            output.push_str(before);
+            output.push_str(&value);
+            previous = span.end;
+        }
+        output.push_str(text.get(previous..).ok_or("invalid final manifest edit")?);
+        Ok(output)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sync_compares_and_writes_the_existing_manifest_slots() -> Result<(), String> {
+        let source = r#"{"@context":"https://w3id.org/codemeta/3.0","version":"2.0","license":"https://spdx.org/licenses/Apache-2.0"}"#;
+        for (name, table) in [("pyproject.toml", "project"), ("Cargo.toml", "package")] {
+            let target = format!("[{table}]\r\nversion = '1.0' # pin\r\nlicense = \"MIT\"\r\n");
+            let run = |held, write| {
+                crate::sync::plan_sync("codemeta.json", source, name, held, &TERMS, write)
+            };
+            let check = run(&target, false)?;
+            assert_eq!(check.report.exit_code(), 1);
+            assert_eq!(check.report.findings.len(), 2);
+            assert!(check.replacement.is_none());
+            let version = if name == "Cargo.toml" { "2.0.0" } else { "2.0" };
+            let write = run(&target, true)?
+                .replacement
+                .ok_or("missing manifest replacement")?;
+            assert_eq!(
+                write,
+                format!("[{table}]\r\nversion = '{version}' # pin\r\nlicense = \"Apache-2.0\"\r\n")
+            );
+            let repeat = run(&write, true)?;
+            assert_eq!(repeat.report.exit_code(), 0);
+            assert!(repeat.replacement.is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn splices_only_the_mapped_strings() -> Result<(), String> {
+        for (format, table) in [("pep621", "project"), ("cargo", "package")] {
+            let input = format!(
+                "# keep this header\r\n[{table}]\r\nname = \"example\"\r\n\"version\"  = '1.0' # pin\r\nlicense = \"MIT\" # metadata\r\n\r\n[other]\r\nversion = \"1.0\"\r\n"
+            );
+            let mut manifest = Manifest::parse(format, &input)?;
+            for (term, expected, updated) in
+                [("version", "1.0", "2.0"), ("license", "MIT", "Apache-2.0")]
+            {
+                let (slot, current) = manifest
+                    .scalar(crosswalk::path(format, term)?)?
+                    .ok_or("missing scalar")?;
+                assert_eq!(current, expected);
+                manifest.replace(slot, updated)?;
+            }
+            let output = manifest.render()?;
+            assert_eq!(
+                output,
+                input
+                    .replace("'1.0' # pin", "'2.0' # pin")
+                    .replace("\"MIT\" # metadata", "\"Apache-2.0\" # metadata")
+            );
+            let mut parsed = Manifest::parse(format, &output)?;
+            parsed.replace(crosswalk::path(format, "version")?, "2.0")?;
+            assert_eq!(parsed.render()?, output);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn refuses_dynamic_or_inherited_selected_fields() -> Result<(), String> {
+        for (format, text, reason) in [
+            (
+                "pep621",
+                "[project]\ndynamic = ['version']\nversion = '1.0'\n",
+                "dynamic",
+            ),
+            ("pep621", "[project]\ndynamic = ['version']\n", "dynamic"),
+            (
+                "cargo",
+                "[package]\nversion.workspace = true\n",
+                "inherited",
+            ),
+            (
+                "cargo",
+                "[package]\nversion = { workspace = true }\n",
+                "inherited",
+            ),
+            (
+                "cargo",
+                "[workspace.package]\nversion = '1.0'\n",
+                "virtual workspace",
+            ),
+        ] {
+            let mut manifest = Manifest::parse(format, text)?;
+            let slot = crosswalk::path(format, "version")?;
+            for result in [
+                manifest.scalar(slot).map(|_| ()),
+                manifest.replace(slot, "2.0"),
+            ] {
+                assert!(
+                    matches!(result, Err(error) if error.contains(reason)),
+                    "{text}"
+                );
+            }
+            assert_eq!(manifest.render()?, text);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn refuses_missing_multiline_or_non_single_licence_replacements() -> Result<(), String> {
+        let input = "[project]\nlicense = \"MIT\"\nversion = '''1.0'''\n";
+        let mut manifest = Manifest::parse("pep621", input)?;
+        assert!(
+            manifest
+                .replace(crosswalk::path("pep621", "name")?, "other")
+                .is_err()
+        );
+        assert!(
+            manifest
+                .replace(crosswalk::path("pep621", "version")?, "2.0")
+                .is_err()
+        );
+        assert!(
+            manifest
+                .replace(crosswalk::path("pep621", "license")?, "MIT OR Apache-2.0")
+                .is_err()
+        );
+        assert_eq!(manifest.render()?, input);
+        Ok(())
+    }
+}

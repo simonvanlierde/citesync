@@ -1,0 +1,14 @@
+TY  - COMP
+TI  - synthagree
+ET  - 1.2.3
+AU  - Lovelace, Ada
+AU  - Turing, Alan
+DO  - 10.5281/zenodo.1234567
+UR  - https://github.com/example/synthagree
+AB  - A made-up package whose metadata files all agree.
+KW  - alpha
+KW  - beta
+KW  - gamma
+KW  - delta
+PY  - 2026
+ER  -

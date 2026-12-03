@@ -1,0 +1,21 @@
+[
+  {
+    "id": "mountaintop-records",
+    "type": "dataset",
+    "title": "Mountaintop records",
+    "author": [
+      {
+        "literal": "Marie"
+      }
+    ],
+    "publisher": "Example Archive",
+    "issued": {
+      "date-parts": [
+        [
+          2024,
+          2
+        ]
+      ]
+    }
+  }
+]

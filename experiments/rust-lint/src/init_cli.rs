@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 pub(super) fn run(args: &[OsString], export: bool, stdout: &mut impl Write) -> io::Result<u8> {
     let help = if export {
-        "Usage: citesync-rust export --format cff [--root DIR] [--source FILE]"
+        "Usage: citesync-rust export --format cff|bibtex|ris|csl-json|apa [--root DIR] [--source FILE]"
     } else {
         "Usage: citesync-rust init [--root DIR] [--source FILE] [--diff] [--json]"
     };
@@ -20,6 +20,34 @@ pub(super) fn run(args: &[OsString], export: bool, stdout: &mut impl Write) -> i
         let _ = writeln!(io::stderr(), "{help}");
         return Ok(2);
     };
+    if let Some(format @ ("bibtex" | "ris" | "csl-json" | "apa")) = options.format.as_deref() {
+        let operation = || -> Result<_, String> {
+            let root = options
+                .root
+                .canonicalize()
+                .map_err(|e| format!("cannot open root: {e}"))?;
+            let source = local_file(&root, &options.source)?;
+            citesync_rust::citation_export::render_metadata(
+                &options.source,
+                &read(&source)?,
+                format,
+            )
+        };
+        return match operation() {
+            Ok(exported) => {
+                write!(stdout, "{}", exported.text)?;
+                stdout.flush()?;
+                for note in exported.notes {
+                    let _ = writeln!(io::stderr(), "{note}");
+                }
+                Ok(0)
+            }
+            Err(message) => {
+                let _ = writeln!(io::stderr(), "citesync-rust: {message}");
+                Ok(3)
+            }
+        };
+    }
     let operation = || -> Result<_, String> {
         let root = options
             .root
@@ -119,6 +147,7 @@ struct Options {
     source: String,
     diff: bool,
     json: bool,
+    format: Option<String>,
 }
 
 impl Options {
@@ -128,19 +157,25 @@ impl Options {
             source: "codemeta.json".into(),
             diff: false,
             json: false,
+            format: None,
         };
         let mut args = args.iter();
-        let mut cff = false;
         while let Some(flag) = args.next() {
             match flag.to_str()? {
                 "--root" => options.root = PathBuf::from(args.next()?),
                 "--source" => options.source = args.next()?.to_str()?.into(),
-                "--format" if export && args.next()? == "cff" => cff = true,
+                "--format" if export => {
+                    let value = args.next()?.to_str()?;
+                    if !matches!(value, "cff" | "bibtex" | "ris" | "csl-json" | "apa") {
+                        return None;
+                    }
+                    options.format = Some(value.into());
+                }
                 "--diff" if !export => options.diff = true,
                 "--json" if !export => options.json = true,
                 _ => return None,
             }
         }
-        (!export || cff).then_some(options)
+        (!export || options.format.is_some()).then_some(options)
     }
 }

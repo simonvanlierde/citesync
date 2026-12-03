@@ -1,7 +1,9 @@
-use crate::writer::{CffStep, parse_cff, reorder_cff_sequence, splice_cff_scalar};
-use crate::{Report, crosswalk, finding};
+use crate::people::{self, Author, AuthorEdit, AuthorSlots, YamlAuthorEdit};
+use crate::writer::{CffStep, parse_cff, splice_cff_scalar};
+use crate::{Report, crosswalk, dataset, finding, versions};
 use serde::Serialize;
 use serde_json::Value;
+use unicode_normalization::UnicodeNormalization;
 use yaml_edit::Document as YamlDocument;
 
 const TERMS: &[&str] = &[
@@ -12,6 +14,10 @@ const TERMS: &[&str] = &[
     "description",
     "datePublished",
 ];
+
+pub fn supported_terms() -> &'static [&'static str] {
+    TERMS
+}
 
 pub fn supports_term(term: &str) -> bool {
     TERMS.contains(&term)
@@ -30,16 +36,38 @@ fn mismatch_rule(term: &str) -> Result<&'static str, String> {
 pub struct SyncPlan<'a> {
     pub report: Report<'a>,
     pub replacement: Option<String>,
+    #[serde(skip)]
+    pub fixed: usize,
+}
+
+/// Additional policy for a repository-managed pair. The browser's explicit writer
+/// does not discover files or read config.
+#[derive(Default)]
+pub struct SyncRules<'a> {
+    pub ignore: &'a [String],
+    pub fill: &'a [String],
+    pub dataset: bool,
+    pub dataset_license: Option<&'a str>,
+    pub codemeta_version: Option<&'a str>,
+    pub manifest_write_terms: Option<&'a [String]>,
+}
+
+impl SyncRules<'_> {
+    fn ignores(&self, rule: &str) -> bool {
+        self.ignore.iter().any(|held| held == rule)
+    }
 }
 
 enum Document {
     Json(Value),
     Cff(YamlDocument, Vec<CffEdit>),
+    #[cfg(not(target_arch = "wasm32"))]
+    Manifest(crate::manifest_edit::Manifest),
 }
 
 enum CffEdit {
     Scalar(&'static str, String),
-    Reorder(&'static str, Vec<usize>),
+    Authors(YamlAuthorEdit),
 }
 
 impl Document {
@@ -53,9 +81,11 @@ impl Document {
                 if let Some(problem) = report.findings.iter().find(|f| f.rule == "unreadable") {
                     return Err(format!("{name}: {}", problem.message));
                 }
-                Ok(Self::Json(
-                    serde_json::from_str(text).map_err(|e| format!("{name}: {e}"))?,
-                ))
+                let data: Value = serde_json::from_str(text).map_err(|e| format!("{name}: {e}"))?;
+                if data.as_object().and_then(dataset::version).is_none() {
+                    return Err(format!("{name}: expected a CodeMeta context"));
+                }
+                Ok(Self::Json(data))
             }
             ".zenodo.json" => {
                 let data: Value = serde_json::from_str(text).map_err(|e| format!("{name}: {e}"))?;
@@ -66,11 +96,9 @@ impl Document {
             }
             #[cfg(not(target_arch = "wasm32"))]
             "pyproject.toml" | "Cargo.toml" => {
-                let table: toml::Table =
-                    toml::from_str(text).map_err(|e| format!("{name}: {e}"))?;
-                Ok(Self::Json(
-                    serde_json::to_value(table).map_err(|e| format!("{name}: {e}"))?,
-                ))
+                crate::manifest_edit::Manifest::parse(format(name), text)
+                    .map(Self::Manifest)
+                    .map_err(|e| format!("{name}: {e}"))
             }
             #[cfg(not(target_arch = "wasm32"))]
             "package.json" => {
@@ -98,6 +126,8 @@ impl Document {
 
     fn scalar(&self, path: &'static str) -> Result<Option<(&'static str, String)>, String> {
         match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Manifest(doc) => doc.scalar(path),
             Self::Json(data) => {
                 let Some(slot) = crosswalk::scalar_slot(data, path)? else {
                     return Ok(None);
@@ -126,6 +156,8 @@ impl Document {
 
     fn replace(&mut self, slot: &'static str, value: &str) -> Result<(), String> {
         match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Manifest(doc) => doc.replace(slot, value)?,
             Self::Json(data) => {
                 let target =
                     crosswalk::scalar_at_mut(data, slot).ok_or("the JSON slot disappeared")?;
@@ -136,86 +168,71 @@ impl Document {
         Ok(())
     }
 
-    fn authors(&self, format: &str) -> Result<(&'static str, Vec<Author>), String> {
-        let path = crosswalk::path(format, "author")?;
-        let root = path
-            .strip_suffix("[]")
-            .filter(|root| !root.contains(['.', ' ', '[', ']']))
-            .ok_or("expected an author sequence at a single mapped key")?;
-        let leaf = |term| {
-            crosswalk::path(format, term)?
-                .strip_prefix(path)
-                .and_then(|path| path.strip_prefix('.'))
-                .filter(|key| !key.contains(['.', ' ', '[', ']']))
-                .ok_or_else(|| format!("{format}: unsupported author mapping path for {term}"))
-        };
-        let fields = [
-            leaf("author.givenName")?,
-            leaf("author.familyName")?,
-            leaf("author.@id")?,
-        ];
+    fn authors(&self, format: &str) -> Result<(AuthorSlots, Vec<Author>), String> {
+        let slots = AuthorSlots::load(format)?;
         let authors = match self {
-            Self::Json(data) => {
-                data.get(root)
-                    .and_then(Value::as_array)
-                    .ok_or("expected an author array")?
-                    .iter()
-                    .map(|author| {
-                        Author::from_fields(fields.map(|field| {
-                            author.get(field).and_then(Value::as_str).map(str::to_owned)
-                        }))
-                    })
-                    .collect::<Result<Vec<_>, _>>()?
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Manifest(_) => {
+                return Err("native TOML manifest sync does not read authors".into());
             }
-            Self::Cff(doc, _) => doc
-                .get_sequence(root)
-                .ok_or("expected an author sequence")?
-                .values()
-                .map(|author| {
-                    let person = author.as_mapping().ok_or("expected an author mapping")?;
-                    Author::from_fields(fields.map(|field| {
-                        person.get(field).and_then(|value| {
-                            value
-                                .as_scalar()
-                                .filter(|value| !value.is_null())
-                                .map(yaml_edit::Scalar::as_string)
-                        })
-                    }))
-                })
-                .collect::<Result<Vec<_>, _>>()?,
+            Self::Json(data) => slots.read_json(data)?,
+            Self::Cff(doc, _) => slots.read_cff(doc)?,
         };
-        if authors.is_empty() {
-            return Err("expected at least one author".into());
-        }
-        Ok((root, authors))
+        Ok((slots, authors))
     }
 
-    fn reorder(&mut self, slot: &'static str, permutation: Vec<usize>) -> Result<(), String> {
+    fn sync_authors(
+        &mut self,
+        slots: AuthorSlots,
+        previous: &[Author],
+        edits: Vec<AuthorEdit>,
+    ) -> Result<(), String> {
         match self {
-            Self::Json(data) => {
-                let array = data
-                    .get_mut(slot)
-                    .and_then(Value::as_array_mut)
-                    .ok_or("the JSON author array disappeared")?;
-                let mut old = std::mem::take(array)
-                    .into_iter()
-                    .map(Some)
-                    .collect::<Vec<_>>();
-                for index in permutation {
-                    array.push(
-                        old.get_mut(index)
-                            .and_then(Option::take)
-                            .ok_or("invalid author permutation")?,
-                    );
-                }
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Manifest(_) => Err("native TOML manifest sync does not edit authors".into()),
+            Self::Json(data) => people::apply_json(data, slots, edits),
+            Self::Cff(_, queue) => {
+                queue.push(CffEdit::Authors(YamlAuthorEdit::new(
+                    slots, previous, edits,
+                )?));
+                Ok(())
             }
-            Self::Cff(_, edits) => edits.push(CffEdit::Reorder(slot, permutation)),
         }
-        Ok(())
+    }
+
+    fn has_authors(&self, fmt: &str) -> bool {
+        let Some(key) = crosswalk::path(fmt, "author")
+            .ok()
+            .and_then(|path| path.strip_suffix("[]"))
+        else {
+            return false;
+        };
+        match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Manifest(_) => false,
+            Self::Json(data) => data.get(key).is_some_and(|value| {
+                !value.is_null() && !value.as_array().is_some_and(Vec::is_empty)
+            }),
+            Self::Cff(data, _) => data.get(key).is_some(),
+        }
+    }
+
+    fn fill_scalar(&mut self, key: &str, text: String) -> Result<(), String> {
+        if key.contains(['.', ' ', '[', ']']) || text.is_empty() {
+            return Err("cannot add an empty or nested field".into());
+        }
+        if let Self::Json(Value::Object(data)) = self {
+            data.insert(key.into(), Value::String(text));
+            Ok(())
+        } else {
+            Err("filling a missing scalar is only supported in JSON citation files".into())
+        }
     }
 
     fn render(self, original: &str) -> Result<String, String> {
         match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Manifest(doc) => doc.render(),
             Self::Json(data) => {
                 crate::writer::splice_json(original, &data).map_err(|e| e.to_string())
             }
@@ -225,87 +242,15 @@ impl Document {
                     text = match edit {
                         CffEdit::Scalar(slot, value) => {
                             splice_cff_scalar(&text, &[CffStep::Key(slot)], &value)
+                                .map_err(|error| error.to_string())?
                         }
-                        CffEdit::Reorder(slot, order) => {
-                            reorder_cff_sequence(&text, &[CffStep::Key(slot)], &order)
-                        }
-                    }
-                    .map_err(|e| e.to_string())?;
+                        CffEdit::Authors(authors) => authors.render(text)?,
+                    };
                 }
                 Ok(text)
             }
         }
     }
-}
-
-struct Author {
-    given: String,
-    family: String,
-    id: Option<String>,
-}
-
-impl Author {
-    fn from_fields([given, family, id]: [Option<String>; 3]) -> Result<Self, String> {
-        let given = value("name", &given.unwrap_or_default());
-        let family = value(
-            "name",
-            &family.ok_or("expected a mapped author family name")?,
-        );
-        if family.is_empty() {
-            return Err("expected a non-empty author family name".into());
-        }
-        let id = id
-            .map(|id| crate::orcid(&Value::String(id)).ok_or("invalid author ORCID"))
-            .transpose()?;
-        Ok(Self { given, family, id })
-    }
-
-    fn matches(&self, other: &Self) -> bool {
-        self.given == other.given
-            && self.family == other.family
-            && self
-                .id
-                .as_ref()
-                .zip(other.id.as_ref())
-                .is_none_or(|(a, b)| a == b)
-    }
-
-    fn shown(&self) -> String {
-        let name = if self.given.is_empty() {
-            self.family.clone()
-        } else {
-            format!("{} {}", self.given, self.family)
-        };
-        self.id
-            .as_ref()
-            .map_or_else(|| name.clone(), |id| format!("{name} ({id})"))
-    }
-}
-
-fn author_order(source: &[Author], target: &[Author]) -> Result<Vec<usize>, String> {
-    if source.len() != target.len() {
-        return Err(
-            "native author sync can reorder existing people but cannot add or remove them".into(),
-        );
-    }
-    if source.iter().zip(target).all(|(a, b)| a.matches(b)) {
-        return Ok((0..source.len()).collect());
-    }
-    let mut order = Vec::new();
-    for author in source {
-        let mut candidates = target
-            .iter()
-            .enumerate()
-            .filter(|(_, other)| author.matches(other));
-        let (index, _) = candidates
-            .next()
-            .ok_or("native author sync cannot change names or ORCIDs")?;
-        if candidates.next().is_some() || order.contains(&index) {
-            return Err("ambiguous author identity; cannot reorder safely".into());
-        }
-        order.push(index);
-    }
-    Ok(order)
 }
 
 fn filename(path: &str) -> &str {
@@ -327,26 +272,24 @@ fn manifest(name: &str) -> bool {
     matches!(name, "pyproject.toml" | "Cargo.toml" | "package.json")
 }
 
-fn numeric_version(text: &str) -> Option<Vec<&str>> {
-    let body = text.strip_prefix(['v', 'V']).unwrap_or(text);
-    let mut parts = Vec::new();
-    for part in body.split('.') {
-        if part.is_empty() || !part.bytes().all(|ch| ch.is_ascii_digit()) {
-            return None;
-        }
-        parts.push(part.trim_start_matches('0'));
-    }
-    while parts.last() == Some(&"") {
-        parts.pop();
-    }
-    Some(parts)
-}
-
 fn value(term: &str, text: &str) -> String {
     if term == "version" {
         text.trim().into()
     } else {
-        text.split_whitespace().collect::<Vec<_>>().join(" ")
+        let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        collapsed.nfc().collect()
+    }
+}
+
+fn normalize(term: &str, text: &str) -> Result<String, String> {
+    match term {
+        "license" => licence_id(text.trim())
+            .map(str::to_owned)
+            .ok_or_else(|| "native sync needs a single SPDX licence identifier".into()),
+        "datePublished" => release_date(text.trim())
+            .map(str::to_owned)
+            .ok_or_else(|| "native sync needs an ISO release date".into()),
+        _ => Ok(value(term, text)),
     }
 }
 
@@ -424,11 +367,38 @@ pub fn plan_sync<'a>(
             "select one or more supported terms: name, version, author, license, description, datePublished".into(),
         );
     }
-    let (source_name, target_name) = (filename(source_path), filename(target_path));
-    if manifest(target_name) {
-        return Err("native sync reads package manifests as sources but does not edit them".into());
-    }
-    if manifest(source_name)
+    plan_repo_sync(
+        source_path,
+        source_text,
+        target_path,
+        target_text,
+        terms,
+        write,
+        &SyncRules::default(),
+    )
+}
+
+/// Plan a project comparison. An empty selection uses all mapped terms this
+/// engine can compare, without requiring every file to hold every field.
+pub fn plan_repo_sync<'a>(
+    source_path: &str,
+    source_text: &str,
+    target_path: &'a str,
+    target_text: &str,
+    terms: &[&str],
+    write: bool,
+    rules: &SyncRules<'_>,
+) -> Result<SyncPlan<'a>, String> {
+    let automatic = terms.is_empty();
+    let terms = if automatic { TERMS } else { terms };
+    let source_name = filename(source_path);
+    let target_name = if rules.dataset {
+        "dataset.codemeta.json"
+    } else {
+        filename(target_path)
+    };
+    if !automatic
+        && (manifest(source_name) || manifest(target_name))
         && terms
             .iter()
             .any(|term| !matches!(*term, "version" | "license"))
@@ -438,16 +408,70 @@ pub fn plan_sync<'a>(
     let source = Document::parse(source_name, source_text)?;
     let mut target = Document::parse(target_name, target_text)?;
     let mut findings = Vec::new();
-    for term in TERMS.iter().filter(|term| terms.contains(term)) {
+    let mut fixed = 0;
+    if matches!(target_name, "codemeta.json" | "dataset.codemeta.json")
+        && let Document::Json(Value::Object(data)) = &mut target
+    {
+        if let Some(expected) = rules.codemeta_version
+            && let Some(actual) = dataset::version(data)
+            && actual != expected
+            && !rules.ignores("context-mismatch")
+        {
+            findings.push(finding(
+                target_path,
+                Some("@context".into()),
+                "context-mismatch",
+                format!("{actual}, configured {expected}"),
+            ));
+            if write {
+                dataset::update_context(data, expected);
+                fixed += 1;
+            }
+        }
+        if rules.dataset && !dataset::is_dataset(data) && !rules.ignores("dataset-type-mismatch") {
+            findings.push(finding(
+                target_path,
+                Some("@type".into()),
+                "dataset-type-mismatch",
+                "expected Dataset".into(),
+            ));
+            if write {
+                dataset::mark_dataset(data);
+                fixed += 1;
+            }
+        }
+    }
+    for term in TERMS.iter().filter(|term| {
+        terms.contains(term) || (write && rules.fill.iter().any(|fill| fill == **term))
+    }) {
+        if (manifest(source_name) || manifest(target_name))
+            && !matches!(*term, "version" | "license")
+        {
+            continue;
+        }
+        let rule = mismatch_rule(term)?;
+        if rules.ignores(rule) {
+            continue;
+        }
+        let edit = write
+            && target_name != "package.json"
+            && (!manifest(target_name)
+                || rules
+                    .manifest_write_terms
+                    .is_none_or(|names| names.iter().any(|name| name == *term)));
         if *term == "author" {
-            let (_, a) = source.authors(format(source_name))?;
-            let (slot, b) = target.authors(format(target_name))?;
-            let order = author_order(&a, &b)?;
-            if order.iter().copied().eq(0..order.len()) {
+            let left = source.authors(format(source_name));
+            let right = target.authors(format(target_name));
+            if automatic
+                && (!source.has_authors(format(source_name))
+                    || !target.has_authors(format(target_name)))
+            {
                 continue;
             }
-            if write {
-                target.reorder(slot, order)?;
+            let (_, a) = left?;
+            let (slot, b) = right?;
+            if people::agree(&a, &b) {
+                continue;
             }
             let shown = |people: &[Author]| {
                 people
@@ -461,49 +485,81 @@ pub fn plan_sync<'a>(
                 preview_repr(&shown(&b)),
                 preview_repr(&shown(&a))
             );
-            findings.push(finding(
-                target_path,
-                Some("author".into()),
-                mismatch_rule("author")?,
-                message,
-            ));
+            if edit {
+                target.sync_authors(slot, &b, people::plan(a, &b)?)?;
+                fixed += 1;
+            }
+            findings.push(finding(target_path, Some("author".into()), rule, message));
             continue;
         }
-        let source_key = crosswalk::path(format(source_name), term)?;
-        let target_key = crosswalk::path(format(target_name), term)?;
-        let Some((_, a)) = source.scalar(source_key)? else {
+        let source_key = crosswalk::path(format(source_name), term);
+        let target_key = crosswalk::path(format(target_name), term);
+        let fill = write && rules.fill.iter().any(|held| held == *term);
+        let target_key = match target_key {
+            Ok(path) => path,
+            Err(_) if automatic && !fill => continue,
+            Err(error) => return Err(error),
+        };
+        let override_value = if rules.dataset && *term == "license" {
+            rules.dataset_license
+        } else {
+            None
+        };
+        let a = if let Some(text) = override_value {
+            Some(text.to_owned())
+        } else {
+            match source_key {
+                Ok(path) => source.scalar(path)?.map(|(_, text)| text),
+                Err(_) if automatic => None,
+                Err(error) => return Err(error),
+            }
+        };
+        let Some(a) = a else {
+            if automatic && !fill {
+                continue;
+            }
             return Err(format!("{source_path}: no text for {term}"));
         };
-        let Some((target_slot, b)) = target.scalar(target_key)? else {
-            return Err(format!("{target_path}: no existing text for {term}"));
+        let old = target.scalar(target_key)?;
+        let existing_slot = old.as_ref().map(|(slot, _)| *slot);
+        let Some((target_slot, b)) = old.filter(|(_, text)| !text.trim().is_empty()) else {
+            if fill {
+                let key = existing_slot
+                    .unwrap_or_else(|| target_key.split(" | ").next().unwrap_or(target_key));
+                let text = normalize(term, &a)?;
+                let text = if *term == "license" && target_name == ".zenodo.json" {
+                    if text.eq_ignore_ascii_case("proprietary") {
+                        return Err("Zenodo needs a specific licence identifier".into());
+                    }
+                    text.to_ascii_lowercase()
+                } else {
+                    text
+                };
+                target.fill_scalar(key, text)?;
+                findings.push(finding(
+                    target_path,
+                    Some((*term).into()),
+                    "required-field-missing",
+                    "selected field was missing".into(),
+                ));
+                fixed += 1;
+            } else if !automatic {
+                return Err(format!("{target_path}: no existing text for {term}"));
+            }
+            continue;
         };
         let original_target = b.trim().to_owned();
-        let normalise = |text: &str| match *term {
-            "license" => licence_id(text.trim())
-                .map(str::to_owned)
-                .ok_or("native sync needs a single SPDX licence identifier"),
-            "datePublished" => release_date(text.trim())
-                .map(str::to_owned)
-                .ok_or("native sync needs an ISO release date"),
-            _ => Ok(value(term, text)),
-        };
-        let (a, b) = (normalise(&a)?, normalise(&b)?);
+        let (a, b) = (normalize(term, &a)?, normalize(term, &b)?);
         if a.is_empty() || b.is_empty() || a.chars().chain(b.chars()).any(char::is_control) {
             return Err(format!("{term}: expected non-empty printable text"));
         }
         if a == b || *term == "license" && a.eq_ignore_ascii_case(&b) {
             continue;
         }
-        if *term == "version" {
-            let (left, right) = (numeric_version(&a), numeric_version(&b));
-            if left.is_none() || right.is_none() {
-                return Err("the native sync path compares dotted numeric versions only".into());
-            }
-            if left == right {
-                continue;
-            }
+        if *term == "version" && versions::equivalent(&a, &b) {
+            continue;
         }
-        if write {
+        if edit {
             let replacement = if *term == "license" {
                 match format(target_name) {
                     "zenodo" if !a.eq_ignore_ascii_case("proprietary") => a.to_ascii_lowercase(),
@@ -514,12 +570,18 @@ pub fn plan_sync<'a>(
                         && !a.eq_ignore_ascii_case("proprietary") => format!("https://spdx.org/licenses/{a}"),
                     _ => a.clone(),
                 }
+            } else if *term == "version" {
+                match format(target_name) {
+                    "pep621" => versions::encode_pep440(&a)?,
+                    "cargo" | "npm" => versions::encode_semver(&a)?,
+                    _ => a.clone(),
+                }
             } else {
                 a.clone()
             };
             target.replace(target_slot, &replacement)?;
+            fixed += 1;
         }
-        let rule = mismatch_rule(term)?;
         let message = format!(
             "{}, {source_path} has {}",
             preview_repr(&b),
@@ -527,7 +589,7 @@ pub fn plan_sync<'a>(
         );
         findings.push(finding(target_path, Some((*term).into()), rule, message));
     }
-    let replacement = if write && !findings.is_empty() {
+    let replacement = if fixed > 0 {
         Some(target.render(target_text)?)
     } else {
         None
@@ -538,6 +600,7 @@ pub fn plan_sync<'a>(
             findings,
         },
         replacement,
+        fixed,
     })
 }
 

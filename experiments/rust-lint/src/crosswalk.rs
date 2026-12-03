@@ -76,7 +76,6 @@ pub(super) fn scalar_at_mut<'a>(doc: &'a mut Value, path: &str) -> Option<&'a mu
 
 /// Resolve a crosswalk path with first-present alternatives, concatenated
 /// paths, array expansion and string filters. Dots in filter values stay literal.
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn resolve<'a>(root: &'a Value, path: &str) -> Result<Vec<&'a Value>, String> {
     fn segments(part: &str) -> Result<Vec<&str>, String> {
         let mut start = 0;

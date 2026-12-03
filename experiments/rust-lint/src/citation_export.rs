@@ -1,0 +1,714 @@
+//! Render citations directly from a single CodeMeta record.
+
+use crate::crosswalk::{path, resolve};
+use indexmap::IndexMap;
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::fmt::Write as _;
+use unicode_normalization::UnicodeNormalization;
+
+const DATE_NOTE: &str = "BibTeX, CSL-JSON, APA, DataCite, RIS and EndNote: release date omitted because it is not a YYYY, YYYY-MM or YYYY-MM-DD date.";
+const ROLE_NOTE: &str = "leaving out roles: no citation export has a field for CodeMeta contribution roles; codemeta.json keeps them";
+
+#[derive(Debug, Serialize)]
+pub struct CitationExport {
+    pub text: String,
+    pub notes: Vec<String>,
+}
+
+/// Render existing metadata only. The caller owns any files or downloads.
+pub fn render_metadata(
+    filename: &str,
+    input: &str,
+    format: &str,
+) -> Result<CitationExport, String> {
+    let name = filename.rsplit(['/', '\\']).next().unwrap_or(filename);
+    if !matches!(name, "codemeta.json" | "dataset.codemeta.json") {
+        return Err("citation export requires a CodeMeta JSON file".into());
+    }
+    let render: fn(&Record, bool) -> Result<String, String> = match format {
+        "bibtex" => bibtex,
+        "ris" => ris,
+        "csl-json" => csl,
+        "apa" => apa,
+        _ => return Err("citation export supports bibtex, ris, csl-json and apa".into()),
+    };
+    if input.len() > crate::MAX_BYTES {
+        return Err("use a metadata file smaller than 1 MB".into());
+    }
+    let raw: Value = serde_json::from_str(input).map_err(|error| error.to_string())?;
+    let object = raw.as_object().ok_or("CodeMeta requires a JSON object")?;
+    if !matches!(
+        crate::dataset::version(object),
+        Some("2.0" | "3.0" | "3.1" | "4.0")
+    ) {
+        return Err("expected a supported CodeMeta context".into());
+    }
+    let dataset = crate::dataset::is_dataset(object);
+    let record = Record::read(&raw)?;
+    let mut notes = Vec::new();
+    if record.invalid_date {
+        notes.push(DATE_NOTE.into());
+    }
+    if record.roles {
+        notes.push(ROLE_NOTE.into());
+    }
+    let text = render(&record, dataset)?;
+    Ok(CitationExport { text, notes })
+}
+
+fn mapped<'a>(record: &'a Value, term: &str) -> Result<Option<&'a Value>, String> {
+    Ok(resolve(record, path("codemeta", term)?)?
+        .into_iter()
+        .find(|value| {
+            !value.is_null()
+                && value.as_str() != Some("")
+                && !value.as_array().is_some_and(Vec::is_empty)
+        }))
+}
+
+struct Person {
+    name: String,
+    given: String,
+    family: String,
+    organization: bool,
+}
+
+struct Record {
+    title: String,
+    version: String,
+    authors: Vec<Person>,
+    doi: String,
+    swhid: String,
+    repo: String,
+    license: String,
+    description: String,
+    keywords: Vec<String>,
+    date: Option<Vec<u32>>,
+    invalid_date: bool,
+    publisher: String,
+    roles: bool,
+}
+
+impl Record {
+    fn read(value: &Value) -> Result<Self, String> {
+        let title = ordinary(mapped(value, "name")?);
+        if title.is_empty() {
+            return Err("no file gives a title, which a citation needs".into());
+        }
+        let date = string_or_number(mapped(value, "datePublished")?);
+        let parsed = date_parts(&date);
+        let invalid_date = !date.is_empty() && parsed.is_none();
+        let (authors, roles) = people(value)?;
+        Ok(Self {
+            title,
+            version: string_or_number(mapped(value, "version")?),
+            authors,
+            doi: identifier(mapped(value, "identifier")?, doi).unwrap_or_default(),
+            swhid: identifier(mapped(value, "swhid")?, swhid).unwrap_or_default(),
+            repo: repo(mapped(value, "codeRepository")?),
+            license: license(mapped(value, "license")?),
+            description: ordinary(mapped(value, "description")?),
+            keywords: keywords(mapped(value, "keywords")?),
+            date: parsed,
+            invalid_date,
+            publisher: publisher(mapped(value, "publisher")?),
+            roles,
+        })
+    }
+
+    fn year(&self) -> String {
+        self.date
+            .as_deref()
+            .and_then(|date| date.first())
+            .map(u32::to_string)
+            .unwrap_or_default()
+    }
+}
+
+// CodeMeta exports use the mapped author subrows and keep unsplit organizations whole.
+fn people(value: &Value) -> Result<(Vec<Person>, bool), String> {
+    let parent = path("codemeta", "author")?;
+    let relative = |term| {
+        path("codemeta", term)?
+            .strip_prefix(parent)
+            .and_then(|tail| tail.strip_prefix('.'))
+            .ok_or_else(|| format!("unpaired CodeMeta author path for {term}"))
+    };
+    let (given, family, name, kind) = (
+        relative("author.givenName")?,
+        relative("author.familyName")?,
+        relative("author.name")?,
+        relative("author.resourceType")?,
+    );
+    let mut authors = Vec::new();
+    let mut roles = false;
+    for list in [path("codemeta", "contributor")?, parent] {
+        let term = list
+            .strip_suffix("[]")
+            .ok_or("expected a mapped people list")?;
+        roles |= resolve(value, term)?
+            .into_iter()
+            .flat_map(crate::items)
+            .any(|person| person_type(person, kind) == Some("Role"));
+    }
+    for node in resolve(value, parent)? {
+        let kind = person_type(node, kind);
+        if kind == Some("Role") {
+            continue;
+        }
+        let mut given_name = ordinary(resolve(node, given)?.first().copied());
+        let mut family_name = ordinary(resolve(node, family)?.first().copied());
+        let whole = ordinary(resolve(node, name)?.first().copied());
+        let prefer_whole = given_name.is_empty() != family_name.is_empty() && !whole.is_empty();
+        if given_name.is_empty() && family_name.is_empty() {
+            family_name = whole.clone();
+        } else if prefer_whole
+            && family_name.is_empty()
+            && let Some(part) = remove_name_part(&whole, &given_name, false)
+        {
+            family_name = part.into();
+        } else if prefer_whole
+            && given_name.is_empty()
+            && let Some(part) = remove_name_part(&whole, &family_name, true)
+                .or_else(|| remove_name_part(&whole, &family_name, false))
+        {
+            given_name = part.into();
+        }
+        let name = if prefer_whole {
+            whole
+        } else {
+            clean(&format!("{given_name} {family_name}"))
+        };
+        if !name.is_empty() {
+            authors.push(Person {
+                name,
+                family: family_name,
+                given: given_name,
+                organization: kind == Some("Organization"),
+            });
+        }
+    }
+    Ok((authors, roles))
+}
+
+fn person_type<'a>(person: &'a Value, path: &str) -> Option<&'a str> {
+    person
+        .get(path)
+        .or_else(|| {
+            person
+                .as_object()
+                .and_then(|object| crate::ld(object, "type"))
+        })
+        .and_then(Value::as_str)
+}
+
+fn remove_name_part<'a>(name: &'a str, part: &str, at_end: bool) -> Option<&'a str> {
+    if at_end {
+        name.strip_suffix(part)?.strip_suffix(' ')
+    } else {
+        name.strip_prefix(part)?.strip_prefix(' ')
+    }
+}
+
+fn unsafe_character(ch: char) -> bool {
+    ch.is_control() || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+fn clean(text: &str) -> String {
+    text.split(|c: char| c.is_whitespace() || unsafe_character(c))
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn ordinary(value: Option<&Value>) -> String {
+    let text = value.and_then(Value::as_str).unwrap_or_default();
+    clean(text).nfc().collect()
+}
+
+fn string_or_number(value: Option<&Value>) -> String {
+    let number = value.and_then(Value::as_number);
+    number.map_or_else(|| ordinary(value), ToString::to_string)
+}
+
+fn license(value: Option<&Value>) -> String {
+    fn one(text: &str) -> Option<String> {
+        let text = text.trim();
+        if text.is_empty() || text.starts_with('#') {
+            return None;
+        }
+        let lower = text.to_ascii_lowercase();
+        for prefix in ["https://spdx.org/licenses/", "http://spdx.org/licenses/"] {
+            if let Some(tail) = lower.strip_prefix(prefix) {
+                let name = tail.trim_end_matches('/');
+                if !name.is_empty() && !name.contains('/') {
+                    let id = name
+                        .strip_suffix(".json")
+                        .or_else(|| name.strip_suffix(".html"))
+                        .unwrap_or(name);
+                    return text.get(prefix.len()..prefix.len() + id.len()).map(clean);
+                }
+            }
+        }
+        Some(clean(text))
+    }
+    match value {
+        Some(Value::Array(values)) => values
+            .iter()
+            .filter_map(Value::as_str)
+            .filter_map(one)
+            .collect::<Vec<_>>()
+            .join(" OR "),
+        Some(Value::Object(value)) => value
+            .get("text")
+            .and_then(Value::as_str)
+            .and_then(one)
+            .unwrap_or_default(),
+        Some(Value::String(value)) => one(value).unwrap_or_default(),
+        _ => String::new(),
+    }
+}
+
+fn identifier(value: Option<&Value>, read: fn(&str) -> Option<String>) -> Option<String> {
+    let value = value?;
+    let first = |item: &Value| {
+        if let Some(object) = item.as_object() {
+            ["value", "url"]
+                .iter()
+                .filter_map(|key| object.get(*key)?.as_str())
+                .find_map(read)
+        } else {
+            item.as_str().and_then(read)
+        }
+    };
+    crate::items(value).iter().find_map(first)
+}
+
+fn doi(value: &str) -> Option<String> {
+    let mut value = value.trim();
+    let lower = value.to_ascii_lowercase();
+    let prefixes = [
+        "https://doi.org/",
+        "http://doi.org/",
+        "https://dx.doi.org/",
+        "http://dx.doi.org/",
+    ];
+    let decoded;
+    if let Some(prefix) = prefixes.iter().find(|prefix| lower.starts_with(*prefix)) {
+        decoded = decode_url(value.get(prefix.len()..)?.split(['#', '?']).next()?);
+        value = &decoded;
+    } else if lower.starts_with("doi:") {
+        value = value.get(4..)?.trim_start();
+    }
+    let (registrant, suffix) = value.strip_prefix("10.")?.split_once('/')?;
+    (!registrant.is_empty()
+        && registrant.bytes().all(|c| c.is_ascii_digit())
+        && !suffix.is_empty()
+        && !suffix
+            .chars()
+            .any(|c| c.is_whitespace() || unsafe_character(c)))
+    .then(|| value.into())
+}
+
+fn decode_url(input: &str) -> String {
+    let mut bytes = input.as_bytes().iter().copied().peekable();
+    let mut result = Vec::new();
+    while let Some(byte) = bytes.next() {
+        let mut look = bytes.clone();
+        let digit = |byte: u8| char::from(byte).to_digit(16).map(|d| d as u8);
+        if byte == b'%'
+            && let Some(a) = look.next().and_then(digit)
+            && let Some(b) = look.next().and_then(digit)
+        {
+            bytes = look;
+            result.push(a * 16 + b);
+        } else {
+            result.push(byte);
+        }
+    }
+    String::from_utf8_lossy(&result).into_owned()
+}
+
+fn swhid(value: &str) -> Option<String> {
+    let value = value.trim();
+    let mut bits = value.strip_prefix("swh:1:")?.splitn(2, ':');
+    let kind = bits.next()?;
+    let mut parts = bits.next()?.split(';');
+    let hash = parts.next()?;
+    (matches!(kind, "cnt" | "dir" | "rev" | "rel" | "snp")
+        && hash.len() == 40
+        && hash.bytes().all(|c| c.is_ascii_hexdigit())
+        && parts.all(|part| {
+            !part.is_empty()
+                && !part
+                    .chars()
+                    .any(|c| c.is_whitespace() || unsafe_character(c))
+        }))
+    .then(|| value.into())
+}
+
+fn repo(value: Option<&Value>) -> String {
+    let raw = value.and_then(Value::as_str).unwrap_or_default().trim();
+    let mut result = raw.strip_prefix("git+").unwrap_or(raw).to_owned();
+    if let Some((host, path)) = result.split_once(':') {
+        let target = match host {
+            "github" => Some("github.com"),
+            "gitlab" => Some("gitlab.com"),
+            "bitbucket" => Some("bitbucket.org"),
+            _ => None,
+        };
+        if let Some(host) = target.filter(|_| path.split_once('/').is_some()) {
+            result = format!("https://{host}/{path}");
+        }
+    }
+    while result.ends_with('/') || result.ends_with(".git") {
+        let trimmed = result.trim_end_matches('/');
+        result.truncate(
+            trimmed
+                .strip_suffix(".git")
+                .unwrap_or(trimmed)
+                .trim_end()
+                .len(),
+        );
+    }
+    clean(&result)
+}
+
+fn keywords(value: Option<&Value>) -> Vec<String> {
+    match value {
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(clean)
+            .filter(|word| !word.is_empty())
+            .collect(),
+        Some(Value::String(text)) => text
+            .split([',', '\u{ff0c}', '\u{3001}'])
+            .map(clean)
+            .filter(|word| !word.is_empty())
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn publisher(value: Option<&Value>) -> String {
+    if let Some(items) = value.and_then(Value::as_array) {
+        let names = items
+            .iter()
+            .map(|item| string_or_number(item.get("name")))
+            .collect::<Vec<_>>();
+        if names.iter().all(|name| !name.is_empty()) {
+            return names.into_iter().next().unwrap_or_default();
+        }
+        return String::new();
+    }
+    string_or_number(value)
+}
+
+fn date_parts(text: &str) -> Option<Vec<u32>> {
+    let date = text
+        .get(..10)
+        .filter(|_| text.as_bytes().get(10) == Some(&b'T'))
+        .unwrap_or(text);
+    let mut parts = Vec::new();
+    for (index, part) in date.split('-').enumerate() {
+        if index > 2
+            || part.len() != if index == 0 { 4 } else { 2 }
+            || !part.bytes().all(|ch| ch.is_ascii_digit())
+        {
+            return None;
+        }
+        parts.push(part.parse::<u32>().ok()?);
+    }
+    let year = *parts.first()?;
+    let month = parts.get(1).copied().unwrap_or(1);
+    let day = parts.get(2).copied().unwrap_or(1);
+    let max = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)) => {
+            29
+        }
+        2 => 28,
+        _ => return None,
+    };
+    (year != 0 && (1..=max).contains(&day)).then_some(parts)
+}
+
+fn tex(text: &str) -> String {
+    let mut escaped = String::new();
+    for ch in clean(text).chars() {
+        match ch {
+            '\\' => escaped.push_str("\\textbackslash{}"),
+            '~' => escaped.push_str("\\textasciitilde{}"),
+            '^' => escaped.push_str("\\textasciicircum{}"),
+            '{' | '}' | '&' | '%' | '$' | '#' | '_' => {
+                escaped.push('\\');
+                escaped.push(ch);
+            }
+            _ => escaped.push(ch),
+        }
+    }
+    escaped
+}
+
+fn citation_key(title: &str) -> String {
+    let mut truncated = title.split(':').next().unwrap_or(title);
+    for marker in [" - ", " \u{2013} ", " \u{2014} "] {
+        truncated = truncated.split(marker).next().unwrap_or(truncated);
+    }
+    // NFKD does not split these letters, so retain their ASCII approximations.
+    let mut ascii = String::new();
+    for ch in truncated.to_lowercase().chars() {
+        ascii.push_str(match ch {
+            'ł' => "l",
+            'ø' => "o",
+            'đ' => "d",
+            'ħ' => "h",
+            '\u{0131}' => "i",
+            'ß' => "ss",
+            'æ' => "ae",
+            'œ' => "oe",
+            'þ' => "th",
+            _ => {
+                ascii.push(ch);
+                continue;
+            }
+        });
+    }
+    let ascii: String = ascii.nfkd().filter(char::is_ascii).collect();
+    let words = ascii
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>();
+    if words.is_empty() {
+        "software".into()
+    } else {
+        words.join("-")
+    }
+}
+
+fn brace_safe(value: &str) -> String {
+    value.replace('{', "%7B").replace('}', "%7D")
+}
+
+fn bibtex(record: &Record, dataset: bool) -> Result<String, String> {
+    let authors = record
+        .authors
+        .iter()
+        .map(|person| {
+            if person.organization || person.family.is_empty() {
+                format!("{{{}}}", tex(&person.name))
+            } else if person.given.is_empty() {
+                format!("{{{}}}", tex(&person.family))
+            } else {
+                format!("{{{}}}, {{{}}}", tex(&person.family), tex(&person.given))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" and ");
+    let date = record
+        .date
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .map(|part| format!("{part:02}"))
+        .collect::<Vec<_>>()
+        .join("-");
+    let year = record.year();
+    let mut fields = IndexMap::new();
+    for (term, value) in [
+        ("name", format!("{{{}}}", tex(&record.title))),
+        ("author", authors),
+        ("version", tex(&record.version)),
+        ("datePublished", date),
+        ("identifier", brace_safe(&record.doi)),
+        ("swhid", brace_safe(&record.swhid)),
+        ("codeRepository", brace_safe(&record.repo)),
+        ("license", tex(&record.license)),
+        ("description", tex(&record.description)),
+        ("keywords", tex(&record.keywords.join(", "))),
+        (
+            "publisher",
+            if dataset {
+                tex(&record.publisher)
+            } else {
+                String::new()
+            },
+        ),
+    ] {
+        if !value.is_empty() {
+            for field in path("bibtex", term)?.split(" | ") {
+                fields.entry(field).or_insert_with(|| {
+                    if field == "year" {
+                        year.clone()
+                    } else {
+                        value.clone()
+                    }
+                });
+            }
+        }
+    }
+    let kind = if dataset { "dataset" } else { "software" };
+    let mut output = format!("@{kind}{{{},\n", citation_key(&record.title));
+    for (field, value) in fields {
+        let _ = writeln!(output, "  {field} = {{{value}}},");
+    }
+    output.push_str("}\n");
+    Ok(output)
+}
+
+fn ris(record: &Record, dataset: bool) -> Result<String, String> {
+    let mut output = String::new();
+    let mut add = |term, value: &str| -> Result<(), String> {
+        let value = clean(value);
+        if !value.is_empty() {
+            let path = path("ris", term)?;
+            let tag = path
+                .split(" | ")
+                .next()
+                .unwrap_or(path)
+                .split(" + ")
+                .next()
+                .unwrap_or(path);
+            let tag = tag.strip_suffix("[]").unwrap_or(tag);
+            let _ = writeln!(output, "{tag}  - {value}");
+        }
+        Ok(())
+    };
+    add("resourceType", if dataset { "DATA" } else { "COMP" })?;
+    add("name", &record.title)?;
+    add("version", &record.version)?;
+    for author in &record.authors {
+        if author.organization || author.given.is_empty() || author.family.is_empty() {
+            add("author", &author.name)?;
+        } else {
+            add("author", &format!("{}, {}", author.family, author.given))?;
+        }
+    }
+    add("identifier", &record.doi)?;
+    add("codeRepository", &record.repo)?;
+    add("description", &record.description)?;
+    for keyword in &record.keywords {
+        add("keywords", keyword)?;
+    }
+    add("datePublished", &record.year())?;
+    add("publisher", &record.publisher)?;
+    output.push_str("ER  -\n");
+    Ok(output)
+}
+
+fn csl(record: &Record, dataset: bool) -> Result<String, String> {
+    let authors: Vec<_> = record
+        .authors
+        .iter()
+        .map(|author| {
+            if author.organization || author.family.is_empty() {
+                json!({ "literal": author.name })
+            } else if author.given.is_empty() {
+                json!({ "family": author.family })
+            } else {
+                json!({ "family": author.family, "given": author.given })
+            }
+        })
+        .collect();
+    let mut citation = json!({
+        "id": citation_key(&record.title),
+        "type": if dataset { "dataset" } else { "software" },
+        "title": record.title,
+        "author": authors,
+    });
+    for (field, value) in [
+        ("DOI", &record.doi),
+        ("URL", &record.repo),
+        ("version", &record.version),
+    ] {
+        if !value.is_empty() {
+            citation[field] = json!(value);
+        }
+    }
+    if dataset && !record.publisher.is_empty() {
+        citation["publisher"] = json!(record.publisher);
+    }
+    if let Some(date) = &record.date {
+        citation["issued"] = json!({ "date-parts": [date] });
+    }
+    serde_json::to_string_pretty(&[citation])
+        .map(|text| text + "\n")
+        .map_err(|error| error.to_string())
+}
+
+fn apa(record: &Record, dataset: bool) -> Result<String, String> {
+    if dataset {
+        return Err("apa does not support citation kind 'dataset'".into());
+    }
+    let names = record
+        .authors
+        .iter()
+        .map(|author| {
+            if author.organization || author.family.is_empty() {
+                return author.name.clone();
+            }
+            let initials = author
+                .given
+                .split_whitespace()
+                .map(|word| {
+                    word.split('-')
+                        .filter_map(|part| part.chars().next())
+                        .map(|first| format!("{}.", first.to_uppercase()))
+                        .collect::<Vec<_>>()
+                        .join("-")
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            if initials.is_empty() {
+                author.family.clone()
+            } else {
+                format!("{}, {initials}", author.family)
+            }
+        })
+        .collect::<Vec<_>>();
+    let authors = match names.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [others @ .., last] if names.len() > 20 => {
+            format!("{}, . . . {last}", others[..19].join(", "))
+        }
+        [others @ .., last] => format!("{}, & {last}", others.join(", ")),
+    };
+    let year = record.year();
+    let year = if year.is_empty() { "n.d." } else { &year };
+    let version = if record.version.is_empty() {
+        String::new()
+    } else {
+        format!(" (Version {})", record.version)
+    };
+    let work = format!("{}{version} [Computer software].", record.title);
+    let mut text = if authors.is_empty() {
+        format!("{work} ({year}).")
+    } else {
+        let period = if authors.ends_with('.') { "" } else { "." };
+        format!("{authors}{period} ({year}). {work}")
+    };
+    if !record.doi.is_empty() {
+        let _ = write!(text, " https://doi.org/{}", record.doi);
+    } else if !record.repo.is_empty() {
+        let _ = write!(text, " {}", record.repo);
+    }
+    text.push('\n');
+    Ok(text)
+}
+
+/// Export a CodeMeta citation in Wasm without opening files or making requests.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn render_metadata_json(
+    filename: &str,
+    input: &str,
+    format: &str,
+) -> Result<String, wasm_bindgen::JsError> {
+    let exported = render_metadata(filename, input, format)
+        .map_err(|message| wasm_bindgen::JsError::new(&message))?;
+    serde_json::to_string(&exported).map_err(Into::into)
+}

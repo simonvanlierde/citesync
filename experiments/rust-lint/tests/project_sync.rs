@@ -1,0 +1,229 @@
+use serde_json::{Value, json};
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Output};
+
+fn cli(root: &Path, args: &[&str]) -> std::io::Result<Output> {
+    Command::new(env!("CARGO_BIN_EXE_citesync-rust"))
+        .current_dir(root)
+        .args(args)
+        .output()
+}
+
+fn report(output: &Output, code: i32) -> Result<Value, serde_json::Error> {
+    assert_eq!(
+        output.status.code(),
+        Some(code),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout)
+}
+
+const SOURCE: &str = "cff-version: 1.2.0\ntitle: Rain gauge\nversion: '1.2.3'\nlicense: MIT\n";
+
+#[test]
+fn uses_project_terms_and_checks_selected_required_fields_after_a_fill()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    fs::write(root.path().join("CITATION.cff"), SOURCE)?;
+    fs::write(
+        root.path().join("citesync.toml"),
+        r#"
+files = ["codemeta.json"]
+ignore = ["name-mismatch"]
+[required-fields]
+"codemeta.json" = ["license"]
+".zenodo.json" = ["identifier"]
+[fill-missing]
+"codemeta.json" = ["license"]
+"#,
+    )?;
+    let target = root.path().join("codemeta.json");
+    fs::write(
+        &target,
+        r#"{"@context":"https://w3id.org/codemeta/4.0","name":"Locally named","version":"1.0.0"}"#,
+    )?;
+
+    let before = report(&cli(root.path(), &["check", "--format", "json"])?, 1)?;
+    assert_eq!(before["summary"]["errors"], 3);
+    assert!(before["native_scope"].is_object());
+    let after = report(&cli(root.path(), &["write", "--json"])?, 1)?;
+    assert_eq!(after["fixed"], 2);
+    assert_eq!(after["written_files"], json!(["codemeta.json"]));
+    assert_eq!(after["summary"]["errors"], 1);
+    assert_eq!(after["findings"][0]["message"], "required file is missing");
+    let changed: Value = serde_json::from_slice(&fs::read(&target)?)?;
+    assert_eq!(changed["license"], "MIT");
+    assert_eq!(changed["version"], "1.2.3");
+    assert_eq!(changed["name"], "Locally named");
+    let repeat = report(&cli(root.path(), &["write"])?, 1)?;
+    assert_eq!(repeat["fixed"], 0);
+    assert_eq!(repeat["written_files"], json!([]));
+    Ok(())
+}
+
+#[test]
+fn dataset_context_type_and_licence_are_repaired_without_changing_software()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    fs::write(root.path().join("CITATION.cff"), SOURCE)?;
+    fs::write(
+        root.path().join("citesync.toml"),
+        r#"
+codemeta-version = "4.0"
+dataset-codemeta = "measurements.json"
+dataset-license = "CC-BY-4.0"
+"#,
+    )?;
+    let dataset = root.path().join("measurements.json");
+    fs::write(
+        &dataset,
+        r#"{"@context":["https://w3id.org/codemeta/3.0",{"example":"https://example.org/"}],"type":["SoftwareSourceCode"],"license":"https://spdx.org/licenses/MIT","example:held":true}"#,
+    )?;
+    let software = root.path().join("codemeta.json");
+    let unchanged = r#"{"@context":"https://w3id.org/codemeta/4.0","@type":"SoftwareSourceCode","license":"MIT"}"#;
+    fs::write(&software, unchanged)?;
+    let before = report(&cli(root.path(), &["check"])?, 1)?;
+    assert_eq!(before["summary"]["errors"], 3);
+    let after = report(&cli(root.path(), &["write"])?, 0)?;
+    assert_eq!(after["fixed"], 3);
+    assert_eq!(after["written_files"], json!(["measurements.json"]));
+    let found: Value = serde_json::from_slice(&fs::read(dataset)?)?;
+    assert_eq!(
+        found["type"],
+        json!(["SoftwareSourceCode", "https://schema.org/Dataset"])
+    );
+    assert_eq!(found["@context"][0], "https://w3id.org/codemeta/4.0");
+    assert_eq!(
+        found["@context"][1],
+        json!({"example":"https://example.org/"})
+    );
+    assert_eq!(found["license"], "https://spdx.org/licenses/CC-BY-4.0");
+    assert_eq!(found["example:held"], true);
+    assert_eq!(fs::read_to_string(software)?, unchanged);
+    assert_eq!(
+        fs::read_to_string(root.path().join("CITATION.cff"))?,
+        SOURCE
+    );
+    Ok(())
+}
+
+#[test]
+fn writes_only_manifest_terms_enabled_in_the_configuration()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    fs::write(root.path().join("CITATION.cff"), SOURCE)?;
+    fs::write(
+        root.path().join("citesync.toml"),
+        r#"
+manifests = ["pyproject.toml", "Cargo.toml"]
+write-manifests = ["version"]
+"#,
+    )?;
+    let pyproject = root.path().join("pyproject.toml");
+    let cargo = root.path().join("Cargo.toml");
+    let first = "[project]\r\nname = 'lensgrind'\r\nversion = '0.1.0' # Python pin\r\nlicense = 'Apache-2.0'\r\n";
+    let second =
+        "[package]\nname = \"lensgrind\"\nversion = \"0.1.0\" # Rust pin\nlicense = \"MIT\"\n";
+    fs::write(&pyproject, first)?;
+    fs::write(&cargo, second)?;
+    let before = report(&cli(root.path(), &["check"])?, 1)?;
+    assert_eq!(before["summary"]["errors"], 3);
+    let after = report(&cli(root.path(), &["write"])?, 1)?;
+    assert_eq!(after["fixed"], 2);
+    assert_eq!(after["summary"]["errors"], 1);
+    assert_eq!(after["findings"][0]["rule"], "license-mismatch");
+    assert_eq!(
+        fs::read_to_string(&pyproject)?,
+        first.replace("0.1.0", "1.2.3")
+    );
+    assert_eq!(
+        fs::read_to_string(&cargo)?,
+        second.replace("0.1.0", "1.2.3")
+    );
+    Ok(())
+}
+
+#[test]
+fn creates_a_configured_dataset_without_replacing_existing_files()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let software = r#"{"@context":"https://w3id.org/codemeta/4.0","@type":"SoftwareSourceCode","name":"Rain gauge","version":"1.0.0","license":"MIT"}"#;
+    let dataset = root.path().join("data/measurements.json");
+    fs::write(root.path().join("codemeta.json"), software)?;
+    fs::write(
+        root.path().join("citesync.toml"),
+        r#"
+source = "codemeta.json"
+codemeta-version = "4.0"
+dataset-codemeta = "data/measurements.json"
+dataset-license = "CC-BY-4.0"
+"#,
+    )?;
+    assert_eq!(
+        report(&cli(root.path(), &["check"])?, 1)?["findings"][0]["rule"],
+        "file-missing"
+    );
+    let diff = cli(root.path(), &["write", "--diff"])?;
+    assert_eq!(
+        diff.status.code(),
+        Some(1),
+        "{}",
+        String::from_utf8_lossy(&diff.stderr)
+    );
+    assert!(
+        std::str::from_utf8(&diff.stdout)?
+            .starts_with("--- /dev/null\n+++ b/data/measurements.json")
+    );
+    assert!(!root.path().join("data").exists());
+    let write = report(&cli(root.path(), &["write"])?, 0)?;
+    assert_eq!(write["fixed"], 1);
+    let first = fs::read(&dataset)?;
+    let data: Value = serde_json::from_slice(&first)?;
+    assert_eq!(data["@context"], "https://w3id.org/codemeta/4.0");
+    assert_eq!(data["@type"], "https://schema.org/Dataset");
+    assert_eq!(data["license"], "https://spdx.org/licenses/CC-BY-4.0");
+    assert_eq!(report(&cli(root.path(), &["write"])?, 0)?["fixed"], 0);
+    assert_eq!(fs::read(dataset)?, first);
+    assert_eq!(
+        fs::read_to_string(root.path().join("codemeta.json"))?,
+        software
+    );
+    Ok(())
+}
+
+#[test]
+fn encodes_pep440_source_version_for_cargo_and_pep621_targets()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    fs::write(
+        root.path().join("CITATION.cff"),
+        SOURCE.replace("1.2.3", "v2.1-rc.2"),
+    )?;
+    fs::write(
+        root.path().join("citesync.toml"),
+        r#"
+manifests = ["pyproject.toml", "Cargo.toml"]
+write-manifests = ["version"]
+"#,
+    )?;
+    let cargo = root.path().join("Cargo.toml");
+    let pyproject = root.path().join("pyproject.toml");
+    fs::write(&cargo, "[package]\nversion = \"0.1.0\" # Cargo\n")?;
+    fs::write(&pyproject, "[project]\nversion = '0.1.0' # Python\n")?;
+    assert_eq!(report(&cli(root.path(), &["write"])?, 0)?["fixed"], 2);
+    assert_eq!(
+        fs::read_to_string(cargo)?,
+        "[package]\nversion = \"2.1.0-rc.2\" # Cargo\n"
+    );
+    assert_eq!(
+        fs::read_to_string(pyproject)?,
+        "[project]\nversion = '2.1rc2' # Python\n"
+    );
+    assert_eq!(
+        report(&cli(root.path(), &["check"])?, 0)?["summary"]["errors"],
+        0
+    );
+    Ok(())
+}
