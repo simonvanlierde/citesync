@@ -16,19 +16,18 @@ def _main() -> None:
     # Read the literal filename maps without importing the Python runtime dependencies.
     formats = ast.parse((source / "formats.py").read_text(encoding="utf-8"))
     codecs = ast.parse((source / "codecs.py").read_text(encoding="utf-8"))
-    unsupported = sorted(
-        name
+    filenames = {
+        name: fmt
         for node in formats.body
         if isinstance(node, ast.Assign)
         and isinstance(target := node.targets[0], ast.Name)
         and target.id in {"CITATION_FILES", "MANIFESTS", "IMPORTS", "DATASET_FILES"}
         for name, fmt in ast.literal_eval(node.value).items()
-        if fmt != "codemeta"
-    )
+    }
     catalog = {
         "vocab_3": _vocabulary(source / "mapping-local.json"),
         "vocab_4": _vocabulary(source / "mapping-4.0.json"),
-        "unsupported": unsupported,
+        "formats": filenames,
         "group_words": sorted(
             next(
                 ast.literal_eval(node.value)

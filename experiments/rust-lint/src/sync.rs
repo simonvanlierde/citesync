@@ -129,6 +129,10 @@ impl Document {
                 Ok(Self::Json(data))
             }
             #[cfg(not(target_arch = "wasm32"))]
+            "Project.toml" | "JuliaProject.toml" => crate::julia::parse(text)
+                .map(Self::Json)
+                .map_err(|error| format!("{name}: {error}")),
+            #[cfg(not(target_arch = "wasm32"))]
             "METADATA" | "PKG-INFO" => crate::core_metadata::parse(text)
                 .map(Self::Json)
                 .map_err(|error| format!("{name}: {error}")),
@@ -483,6 +487,7 @@ fn format(name: &str) -> &str {
         "composer.json" => "composer",
         "typst.toml" => "typst",
         "METADATA" | "PKG-INFO" => "pkg-info",
+        "Project.toml" | "JuliaProject.toml" => "julia",
         _ => "codemeta",
     }
 }
@@ -497,6 +502,8 @@ fn manifest(name: &str) -> bool {
             | "composer.json"
             | "METADATA"
             | "PKG-INFO"
+            | "Project.toml"
+            | "JuliaProject.toml"
     )
 }
 
@@ -654,15 +661,18 @@ pub fn plan_repo_sync<'a>(
     } else {
         filename(target_path)
     };
-    // Imported headers are read-only even when a write-manifests selection or fill rule names them.
-    let write = write && format(target_name) != "pkg-info";
+    // Package imports are read-only even when a write-manifests selection or fill rule names them.
+    let write = write && !matches!(format(target_name), "pkg-info" | "julia");
     let npm_author =
         target_name == "package.json" && people::supports_author_format(format(source_name));
+    let toml_author = cfg!(not(target_arch = "wasm32"))
+        && matches!(target_name, "pyproject.toml" | "Cargo.toml" | "typst.toml")
+        && people::supports_author_format(format(source_name));
     if !automatic
         && (manifest(source_name) || manifest(target_name))
         && terms.iter().any(|term| {
             !matches!(*term, "version" | "license" | "codeRepository" | "keywords")
-                && !(*term == "author" && npm_author)
+                && !(*term == "author" && (npm_author || toml_author))
         })
     {
         return Err(
@@ -711,7 +721,7 @@ pub fn plan_repo_sync<'a>(
     }) {
         if (manifest(source_name) || manifest(target_name))
             && !matches!(*term, "version" | "license" | "codeRepository" | "keywords")
-            && !(*term == "author" && npm_author)
+            && !(*term == "author" && (npm_author || toml_author))
         {
             continue;
         }
@@ -741,6 +751,24 @@ pub fn plan_repo_sync<'a>(
                 if let Some((message, changed)) =
                     plan_npm_author(source_path, &source, source_format, data, edit && enabled)?
                 {
+                    findings.push(finding(target_path, Some("author".into()), rule, message));
+                    fixed += usize::from(changed);
+                }
+                continue;
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if toml_author && let Document::Manifest(doc) = &mut target {
+                let enabled = rules
+                    .manifest_write_terms
+                    .is_some_and(|terms| terms.iter().any(|term| term == "author"));
+                if let Some((message, changed)) = plan_toml_authors(
+                    source_path,
+                    &source,
+                    source_format,
+                    doc,
+                    target_format,
+                    edit && enabled,
+                )? {
                     findings.push(finding(target_path, Some("author".into()), rule, message));
                     fixed += usize::from(changed);
                 }
@@ -785,6 +813,13 @@ pub fn plan_repo_sync<'a>(
             }
             let source_format = format(source_name);
             let target_format = format(target_name);
+            if automatic
+                && [source_format, target_format]
+                    .iter()
+                    .any(|format| crosswalk::path(format, term).is_err())
+            {
+                continue;
+            }
             let Some(left) = source.keywords(source_format)? else {
                 if automatic {
                     continue;
@@ -990,6 +1025,88 @@ pub fn plan_repo_sync<'a>(
         replacement,
         fixed,
     })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn manifest_author_leaf(kind: &str, path: &str) -> Result<Option<&'static str>, String> {
+    let name = crosswalk::path(kind, "author.givenName")?;
+    if crosswalk::path(kind, "author.familyName")? != name {
+        return Err("expected a manifest author to have a single mapped name".into());
+    }
+    let relative = name
+        .strip_prefix(path)
+        .ok_or("expected the manifest name to be mapped relative to its author")?;
+    if relative.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(
+            relative
+                .strip_prefix('.')
+                .ok_or("expected a mapped author name key")?,
+        ))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn plan_toml_authors(
+    source_path: &str,
+    source: &Document,
+    source_format: &str,
+    target: &mut crate::manifest_edit::Manifest,
+    target_format: &str,
+    edit: bool,
+) -> Result<Option<(String, bool)>, String> {
+    let path = crosswalk::path(target_format, "author")?;
+    let leaf = manifest_author_leaf(target_format, path)?;
+    let path = path
+        .strip_suffix("[]")
+        .ok_or("expected a manifest author array")?;
+    let previous: Vec<_> = target
+        .author_names(path, leaf)?
+        .into_iter()
+        .filter_map(|text| people::manifest_author(text, target_format))
+        .collect();
+    let Ok((_, authors)) = source.authors(source_format) else {
+        return Ok(None);
+    };
+    if previous.is_empty()
+        || authors.is_empty()
+        || people::manifest_names_agree(&authors, &previous, (false, true), false)
+    {
+        return Ok(None);
+    }
+    let changed = edit && previous.len() == authors.len() && {
+        let agrees = |a: &Author, b: &Author| {
+            people::manifest_names_agree(
+                std::slice::from_ref(a),
+                std::slice::from_ref(b),
+                (false, true),
+                false,
+            )
+        };
+        let mut differences = authors
+            .iter()
+            .zip(&previous)
+            .enumerate()
+            .filter(|(_, (a, b))| !agrees(a, b));
+        // A single replacement cannot move another author's name away from its comments.
+        match (differences.next(), differences.next()) {
+            (Some((index, (author, old))), None)
+                if !authors
+                    .iter()
+                    .zip(&previous)
+                    .enumerate()
+                    .any(|(i, (a, b))| i != index && (agrees(author, b) || agrees(a, old))) =>
+            {
+                target.replace_author(path, leaf, previous.len(), index, &author.plain_name())
+            }
+            _ => false,
+        }
+    };
+    Ok(Some((
+        author_disagreement(source_path, &authors, &previous),
+        changed,
+    )))
 }
 
 #[cfg(not(target_arch = "wasm32"))]

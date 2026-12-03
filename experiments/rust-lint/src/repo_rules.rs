@@ -16,8 +16,16 @@ pub fn is_default_citation_pair(root: &Path, config: &config::Config, targets: &
             .any(|name| root.join(name).is_file())
 }
 
-/// Only check files with a native reader. A caller reports skipped formats in its scope.
 pub fn discover(root: &Path, config: &config::Config) -> Result<Vec<String>, String> {
+    discover_with_skips(root, config).map(|(paths, _)| paths)
+}
+
+/// Discover configured inputs and record root manifests that aren't released.
+pub fn discover_with_skips(
+    root: &Path,
+    config: &config::Config,
+) -> Result<(Vec<String>, Vec<Report<'static>>), String> {
+    let mut skipped = Vec::new();
     let mut paths = config.files.clone().unwrap_or_else(|| {
         CITATIONS
             .iter()
@@ -36,7 +44,22 @@ pub fn discover(root: &Path, config: &config::Config) -> Result<Vec<String>, Str
         config::default_comparable_files()
             .iter()
             .filter(|name| root.join(name).is_file())
-            .filter(|name| is_released(root, name))
+            .filter(|name| {
+                if name.as_str() != config.source
+                    && let Some(message) = unreleased_reason(root, name)
+                {
+                    skipped.push(report(
+                        name,
+                        "manifest-skipped",
+                        None,
+                        message,
+                        &config.ignore,
+                    ));
+                    false
+                } else {
+                    true
+                }
+            })
             .cloned()
             .collect()
     };
@@ -46,7 +69,7 @@ pub fn discover(root: &Path, config: &config::Config) -> Result<Vec<String>, Str
     }
     let mut seen = std::collections::HashSet::new();
     paths.retain(|name| name != &config.source && seen.insert(name.clone()));
-    Ok(paths)
+    Ok((paths, skipped))
 }
 
 pub fn dataset_path(root: &Path, config: &config::Config) -> Result<Option<String>, String> {
@@ -92,6 +115,7 @@ pub fn native_readable(path: &str) -> bool {
                 | "typst"
                 | "composer"
                 | "pkg-info"
+                | "julia"
         )
     )
 }
@@ -126,8 +150,7 @@ type ExportDocument<'a> = (&'a str, &'static str, Value);
 
 pub struct ExportInputs<'a>(Result<Vec<ExportDocument<'a>>, &'a str>);
 
-const EXPORT_INPUTS: &str =
-    "native export requires supported software CodeMeta or CFF records with printable metadata";
+const EXPORT_INPUTS: &str = "native export requires supported software CodeMeta, CFF or Zenodo records with printable metadata";
 
 impl<'a> ExportInputs<'a> {
     pub fn new(path: &'a str, text: &str) -> Self {
@@ -169,7 +192,7 @@ impl<'a> ExportInputs<'a> {
 
 fn export_input<'a>(path: &'a str, text: &str) -> Option<(&'a str, &'static str, Value)> {
     let format = config::format_of(path)?;
-    if !matches!(format, "codemeta" | "cff-1.2.0") || text.len() > crate::MAX_BYTES {
+    if !matches!(format, "codemeta" | "cff-1.2.0" | "zenodo") || text.len() > crate::MAX_BYTES {
         return None;
     }
     let data = parse_required(format, text).ok()?;
@@ -308,6 +331,7 @@ fn report<'a>(
 }
 
 pub fn select_required<'a>(
+    root: &Path,
     file: &'a str,
     text: Option<&str>,
     codemeta: bool,
@@ -332,16 +356,23 @@ pub fn select_required<'a>(
         let Some(fmt) = fmt else {
             return unreadable(file, "no native metadata reader for the required fields");
         };
-        match parse_required(fmt, text) {
+        let parsed = if fmt == "cff-1.2.0" {
+            parse_cff_data(text, true)
+        } else {
+            parse_required(fmt, text)
+        };
+        match parsed {
             Ok(data) => {
                 if check_codemeta
                     && let Err(message) = crate::sync::validate_repo_source("codemeta.json", text)
                 {
                     return unreadable(file, message);
                 }
-                Some(data)
+                Some(required_data(data, fmt, root, file))
             }
-            Err(message) => return unreadable(file, message),
+            Err(message) => {
+                return julia_problem(file, text).unwrap_or_else(|| unreadable(file, message));
+            }
         }
     } else {
         None
@@ -352,22 +383,8 @@ pub fn select_required<'a>(
             let Ok(path) = crosswalk::path(fmt, term) else {
                 continue;
             };
-            let held = if check_codemeta && term == "version" {
-                crosswalk::populated_scalar_slot(data, path).map(|slot| {
-                    slot.and_then(|slot| crosswalk::scalar_at(data, slot))
-                        .is_some_and(|value| {
-                            matches!(value, Value::String(_) | Value::Number(_))
-                                && present(term, value)
-                        })
-                })
-            } else {
-                crosswalk::resolve(data, path)
-                    .map(|values| values.iter().any(|value| present(term, value)))
-            };
-            match held {
-                Ok(true) => continue,
-                Ok(false) => {}
-                Err(message) => return unreadable(file, message),
+            if required_present(data, fmt, term, path) {
+                continue;
             }
             "required value is missing or empty"
         } else {
@@ -381,6 +398,16 @@ pub fn select_required<'a>(
         ));
     }
     report
+}
+
+pub fn julia_problem<'a>(file: &'a str, text: &str) -> Option<Report<'a>> {
+    (config::format_of(file) == Some("julia"))
+        .then(|| {
+            crate::julia::parse(text)
+                .err()
+                .map(|error| error.report(file, text))
+        })
+        .flatten()
 }
 
 /// Keep a malformed target in the report while other files remain eligible for sync.
@@ -518,20 +545,34 @@ pub fn place_cff<'a>(mut report: Report<'a>, text: &str) -> Report<'a> {
 
 /// Place native check findings on mapped target keys without changing write previews.
 pub fn place_check_target<'a>(report: Report<'a>, text: &str, dataset: bool) -> Report<'a> {
-    if !dataset && config::format_of(report.file) != Some("codemeta") {
-        return place_cff(report, text);
+    let Some(format) = (if dataset {
+        Some("codemeta")
+    } else {
+        config::format_of(report.file)
+    }) else {
+        return report;
+    };
+    match format {
+        "cff-1.2.0" => place_cff(report, text),
+        "codemeta" | "zenodo" | "npm" | "composer" => place_json_check(report, text, format, false),
+        "pep621" | "cargo" | "typst" | "julia" => place_toml_check(report, text, format),
+        _ => report,
     }
-    place_codemeta_check(report, text, false)
 }
 
-fn place_codemeta_check<'a>(mut report: Report<'a>, text: &str, lint_terms: bool) -> Report<'a> {
+fn place_json_check<'a>(
+    mut report: Report<'a>,
+    text: &str,
+    format: &str,
+    lint_terms: bool,
+) -> Report<'a> {
     let candidate = |finding: &crate::Finding<'_>| {
         finding.line.is_none()
             && finding.file == report.file
             && finding.term.as_deref().is_some_and(|term| {
                 !term.is_empty()
                     && (lint_terms
-                        || crate::sync::supports_term(term)
+                        || crate::CATALOG.mismatch.contains_key(term)
                         || finding.rule == "required-field-missing")
             })
     };
@@ -554,33 +595,81 @@ fn place_codemeta_check<'a>(mut report: Report<'a>, text: &str, lint_terms: bool
         let Some(term) = finding.term.as_deref() else {
             continue;
         };
-        let path = if crate::CATALOG.mismatch.contains_key(term) {
-            let Ok(path) = crosswalk::path("codemeta", term) else {
-                continue;
-            };
-            path
-        } else {
-            // Lint terms name the JSON key or a dotted path into a person record.
-            term
-        };
-        let paths: Vec<_> = path.split(" | ").map(codemeta_key_path).collect();
-        let offset = paths
-            .iter()
-            .find_map(|path| offsets.get_path(path))
-            .or_else(|| {
-                paths.iter().find_map(|path| {
-                    (1..path.len())
-                        .rev()
-                        .find_map(|depth| offsets.get_path(&path[..depth]))
-                })
-            });
-        let Some(prefix) = offset.and_then(|offset| text.get(..*offset)) else {
+        let paths = key_paths(format, term);
+        let offset = find_key(&paths, |path| offsets.get_path(path).copied());
+        place_offset(finding, text, offset);
+    }
+    report
+}
+
+fn place_toml_check<'a>(mut report: Report<'a>, text: &str, format: &str) -> Report<'a> {
+    if !report
+        .findings
+        .iter()
+        .any(|f| f.term.is_some() && f.line.is_none())
+    {
+        return report;
+    }
+    let Ok(document) = toml_edit::Document::parse(text) else {
+        return report;
+    };
+    for finding in report.findings.iter_mut().filter(|f| f.line.is_none()) {
+        let Some(term) = finding.term.as_deref() else {
             continue;
         };
+        let paths = key_paths(format, term);
+        let offset = find_key(&paths, |path| {
+            let (key, parent) = path.split_last()?;
+            let parent = parent
+                .iter()
+                .try_fold(document.as_table(), |table, key| table.get(key)?.as_table())?;
+            let entry = parent.get(key).map(|item| (*key, item)).or_else(|| {
+                parent
+                    .iter()
+                    .find(|(label, _)| url_label(label) == Some(*key))
+            })?;
+            parent.key(entry.0)?.span().map(|range| range.start)
+        });
+        place_offset(finding, text, offset);
+    }
+    report
+}
+
+fn key_paths<'a>(format: &str, term: &'a str) -> Vec<Vec<&'a str>> {
+    let path = if crate::CATALOG.mismatch.contains_key(term) {
+        let Ok(path) = crosswalk::path(format, term) else {
+            return Vec::new();
+        };
+        path
+    } else {
+        // Lint terms name the JSON key or a dotted path into a person record.
+        term
+    };
+    let mut paths: Vec<_> = path.split(" | ").map(codemeta_key_path).collect();
+    if format == "cargo" {
+        paths.extend(paths.clone().into_iter().map(|mut path| {
+            path.insert(0, "workspace");
+            path
+        }));
+    }
+    paths
+}
+
+fn find_key(paths: &[Vec<&str>], offset: impl Fn(&[&str]) -> Option<usize>) -> Option<usize> {
+    paths.iter().find_map(|path| offset(path)).or_else(|| {
+        paths.iter().find_map(|path| {
+            (1..path.len())
+                .rev()
+                .find_map(|depth| offset(&path[..depth]))
+        })
+    })
+}
+
+fn place_offset(finding: &mut crate::Finding<'_>, text: &str, offset: Option<usize>) {
+    if let Some(prefix) = offset.and_then(|offset| text.get(..offset)) {
         finding.line = Some(prefix.bytes().filter(|byte| *byte == b'\n').count() + 1);
         finding.column = Some(prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1);
     }
-    report
 }
 
 fn codemeta_key_path(path: &str) -> Vec<&str> {
@@ -679,7 +768,7 @@ pub fn codemeta_findings<'a>(
         .findings
         .retain(|finding| !ignore.iter().any(|rule| rule == finding.rule));
     if checking {
-        place_codemeta_check(report, text, true)
+        place_json_check(report, text, "codemeta", true)
     } else {
         report
     }
@@ -696,40 +785,28 @@ fn read_small(path: &Path) -> Option<String> {
     (text.len() <= crate::MAX_BYTES).then_some(text)
 }
 
-fn is_released(root: &Path, name: &str) -> bool {
-    let Some(fmt) = config::format_of(name) else {
-        return true;
-    };
-    if !matches!(fmt, "pep621" | "npm") {
-        return true;
+fn unreleased_reason(root: &Path, name: &str) -> Option<&'static str> {
+    let format = config::format_of(name)?;
+    if !matches!(format, "pep621" | "npm") || !config::inside(root, name) {
+        return None;
     }
-    if !config::inside(root, name) {
-        return true;
-    }
-    let Some(data) = read_small(&root.join(name)).and_then(|text| parse_required(fmt, &text).ok())
-    else {
-        // Keep malformed manifests so they can be reported.
-        return true;
-    };
-    match fmt {
-        "pep621" => data.get("build-system").is_some(),
-        "npm" => data.get("private").and_then(Value::as_bool) != Some(true),
-        _ => true,
+    let data = parse_required(format, &read_small(&root.join(name))?).ok()?;
+    match format {
+        "pep621" if data.get("build-system").is_none() => {
+            Some("no [build-system], so it isn't a package")
+        }
+        "npm" if data.get("private").and_then(Value::as_bool) == Some(true) => {
+            Some(r#""private": true, so it is never published"#)
+        }
+        _ => None,
     }
 }
 
 fn parse_required(fmt: &str, text: &str) -> Result<Value, String> {
     match fmt {
         "pkg-info" => crate::core_metadata::parse(text),
-        "cff-1.2.0" => {
-            let doc = crate::writer::parse_cff(text.strip_prefix('\u{feff}').unwrap_or(text))
-                .map_err(|e| e.to_string())?;
-            if doc.get_string("cff-version").as_deref() != Some("1.2.0") {
-                return Err("expected CFF 1.2.0".into());
-            }
-            let map = doc.as_mapping().ok_or("expected a CFF mapping")?;
-            Ok(Value::Object(yaml_map(map)))
-        }
+        "julia" => crate::julia::parse(text).map_err(|error| error.to_string()),
+        "cff-1.2.0" => parse_cff_data(text, false),
         "pep621" | "cargo" | "typst" => {
             let data: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
             serde_json::to_value(data).map_err(|e| e.to_string())
@@ -748,18 +825,28 @@ fn parse_required(fmt: &str, text: &str) -> Result<Value, String> {
     }
 }
 
-fn yaml_map(map: yaml_edit::Mapping) -> Map<String, Value> {
+fn parse_cff_data(text: &str, lexical: bool) -> Result<Value, String> {
+    let doc = crate::writer::parse_cff(text.strip_prefix('\u{feff}').unwrap_or(text))
+        .map_err(|e| e.to_string())?;
+    if doc.get_string("cff-version").as_deref() != Some("1.2.0") {
+        return Err("expected CFF 1.2.0".into());
+    }
+    let map = doc.as_mapping().ok_or("expected a CFF mapping")?;
+    Ok(Value::Object(yaml_map(map, lexical)))
+}
+
+fn yaml_map(map: yaml_edit::Mapping, lexical: bool) -> Map<String, Value> {
     map.iter()
-        .filter_map(|(key, value)| Some((key.as_scalar()?.as_string(), yaml_value(value))))
+        .filter_map(|(key, value)| Some((key.as_scalar()?.as_string(), yaml_value(value, lexical))))
         .collect()
 }
 
-fn yaml_value(node: YamlNode) -> Value {
+fn yaml_value(node: YamlNode, lexical: bool) -> Value {
     if let Some(value) = node.as_scalar() {
         if value.is_null() {
             return Value::Null;
         }
-        if !value.is_quoted() && !value.is_block() {
+        if !lexical && !value.is_quoted() && !value.is_block() {
             if let Some(flag) = value.as_bool() {
                 return Value::Bool(flag);
             }
@@ -773,50 +860,246 @@ fn yaml_value(node: YamlNode) -> Value {
         return Value::String(value.as_string());
     }
     if let Some(sequence) = node.as_sequence() {
-        return Value::Array(sequence.values().map(yaml_value).collect());
+        return Value::Array(
+            sequence
+                .values()
+                .map(|value| yaml_value(value, lexical))
+                .collect(),
+        );
     }
     node.as_mapping()
         .cloned()
-        .map(yaml_map)
+        .map(|map| yaml_map(map, lexical))
         .map_or(Value::Null, Value::Object)
 }
 
-fn present(term: &str, value: &Value) -> bool {
-    match value {
-        Value::Array(values) => values.iter().any(|value| present(term, value)),
-        Value::Object(values) if term == "identifier" => ["value", "@id", "id"]
-            .iter()
-            .any(|key| values.get(*key).is_some_and(|value| present(term, value))),
-        Value::Object(values) if term == "license" => {
-            values.get("text").is_some_and(|value| present(term, value))
+fn required_data(mut data: Value, format: &str, root: &Path, file: &str) -> Value {
+    match format {
+        "pep621" => {
+            if let Some(project) = data.get_mut("project").and_then(Value::as_object_mut) {
+                let dynamic = project.get("dynamic").and_then(Value::as_array).cloned();
+                for term in dynamic.iter().flatten().filter_map(Value::as_str) {
+                    project.shift_remove(term);
+                }
+            }
         }
-        Value::Object(values) => !values.is_empty(),
-        Value::String(value) if term == "identifier" => {
-            let lower = value.trim().to_ascii_lowercase();
-            let doi = [
-                "https://doi.org/",
-                "http://doi.org/",
-                "https://dx.doi.org/",
-                "http://dx.doi.org/",
-                "doi:",
-            ]
-            .iter()
-            .find_map(|prefix| lower.strip_prefix(prefix))
-            .unwrap_or(&lower)
-            .trim();
-            doi.strip_prefix("10.")
-                .and_then(|rest| rest.split_once('/'))
-                .is_some_and(|(prefix, suffix)| {
-                    !prefix.is_empty()
-                        && prefix.bytes().all(|ch| ch.is_ascii_digit())
-                        && !suffix.is_empty()
-                        && !suffix.chars().any(char::is_whitespace)
+        "cargo" => {
+            let workspace = if let Some(local) = data.get("workspace") {
+                Some(local.clone())
+            } else {
+                Path::new(file).ancestors().skip(2).find_map(|dir| {
+                    let path = dir.join("Cargo.toml");
+                    let name = path.to_str()?;
+                    if !config::inside(root, name) {
+                        return None;
+                    }
+                    parse_required("cargo", &read_small(&root.join(path))?)
+                        .ok()?
+                        .get("workspace")
+                        .cloned()
                 })
+            };
+            let inherited = workspace
+                .as_ref()
+                .and_then(|workspace| workspace.get("package"));
+            if let Some(data) = data.as_object_mut() {
+                if let Some(package) = data.get_mut("package").and_then(Value::as_object_mut) {
+                    package.retain(|name, value| {
+                        if value.get("workspace").and_then(Value::as_bool) != Some(true) {
+                            return true;
+                        }
+                        if let Some(shared) = inherited.and_then(|table| table.get(name)) {
+                            *value = shared.clone();
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                } else if let Some(inherited) = inherited {
+                    data.insert("package".into(), inherited.clone());
+                }
+            }
         }
-        Value::String(value) => {
-            !value.trim().is_empty() && (term != "license" || !value.trim_start().starts_with('#'))
+        "npm" => {
+            if let Some(repository) = crosswalk::path(format, "codeRepository")
+                .ok()
+                .and_then(|path| crosswalk::scalar_at_mut(&mut data, path))
+                .filter(|value| value.is_object())
+            {
+                *repository = repository.get("url").cloned().unwrap_or(Value::Null);
+            }
         }
-        Value::Number(_) => term == "version",
-        _ => false,
+        _ => {}
     }
+    data
+}
+
+fn required_present(data: &Value, format: &str, term: &str, path: &str) -> bool {
+    use crate::citation_export::{doi, identifier, swhid};
+
+    if matches!(term, "author" | "contributor") {
+        return if format == "julia" && term == "author" {
+            !crate::julia::authors(data).is_empty()
+        } else {
+            person_present(data, format, term, path)
+        };
+    }
+    let decoded = |value: &Value| match term {
+        "identifier" => identifier(Some(value), doi).is_some(),
+        "swhid" => identifier(Some(value), swhid).is_some(),
+        "codeRepository" => value
+            .as_str()
+            .is_some_and(|text| !crate::sync::repository_decode(text, format).is_empty()),
+        "license" => {
+            let text = |raw: &Value| {
+                raw.as_str().is_some_and(|s| {
+                    let s = s.trim();
+                    !s.is_empty() && !s.starts_with('#')
+                })
+            };
+            if let Some(values) = value.as_array() {
+                values.iter().any(text)
+            } else {
+                text(value.get("text").unwrap_or(value))
+            }
+        }
+        "keywords" if format == "codemeta" && value.is_string() => {
+            value.as_str().is_some_and(|text| {
+                text.split([',', '，', '、'])
+                    .any(|word| !word.trim().is_empty())
+            })
+        }
+        "keywords" => crate::items(value)
+            .iter()
+            .any(|value| value.as_str().is_some_and(|s| !s.trim().is_empty())),
+        "datePublished" | "version" if value.is_number() => true,
+        _ => value.as_str().is_some_and(|s| !s.trim().is_empty()),
+    };
+    if path.contains(" + ") && !matches!(term, "name" | "description" | "keywords") {
+        return crosswalk::resolve(data, path).is_ok_and(|values| values.into_iter().any(decoded));
+    }
+    let raw = path.split(" | ").find_map(|alternative| {
+        let alternative = alternative.strip_suffix("[]").unwrap_or(alternative);
+        let (parent, key) = alternative.rsplit_once('.').unwrap_or(("", alternative));
+        let nodes = if parent.is_empty() {
+            vec![data]
+        } else {
+            crosswalk::resolve(data, parent).unwrap_or_default()
+        };
+        nodes.into_iter().find_map(|node| {
+            let val = node.get(key).or_else(|| {
+                node.as_object()?
+                    .iter()
+                    .find_map(|(label, value)| (url_label(label) == Some(key)).then_some(value))
+            })?;
+            (!val.is_null()
+                && val.as_str() != Some("")
+                && !val.as_array().is_some_and(Vec::is_empty)
+                && !(term == "codeRepository"
+                    && (identifier(Some(val), doi).is_some()
+                        || identifier(Some(val), swhid).is_some())))
+            .then_some(val)
+        })
+    });
+    raw.map_or_else(
+        || term == "swhid" && format == "zenodo" && zenodo_scheme_free_swhid(data, path),
+        decoded,
+    )
+}
+
+fn zenodo_scheme_free_swhid(data: &Value, path: &str) -> bool {
+    let Some((list, tail)) = path.split_once('[') else {
+        return false;
+    };
+    let Some((scheme, leaf)) = tail.split_once("].") else {
+        return false;
+    };
+    let Some((scheme, _)) = scheme.split_once('=') else {
+        return false;
+    };
+    data.get(list)
+        .and_then(Value::as_array)
+        .is_some_and(|items| {
+            items.iter().any(|entry| {
+                let has_scheme = entry
+                    .get(scheme)
+                    .is_some_and(|s| !s.is_null() && s.as_str() != Some(""));
+                !has_scheme
+                    && crate::citation_export::identifier(
+                        entry.get(leaf),
+                        crate::citation_export::swhid,
+                    )
+                    .is_some()
+            })
+        })
+}
+
+fn url_label(label: &str) -> Option<&'static str> {
+    match label
+        .to_lowercase()
+        .chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .collect::<String>()
+        .as_str()
+    {
+        "source" | "sourcecode" => Some("Source"),
+        "repository" => Some("Repository"),
+        "homepage" => Some("Homepage"),
+        _ => None,
+    }
+}
+
+fn person_present(data: &Value, format: &str, term: &str, path: &str) -> bool {
+    let entry = |alternative: usize, parent: &str, person: &Value| {
+        let field = |suffix: &str| {
+            let path = crosswalk::path(format, &format!("{term}.{suffix}")).ok()?;
+            let relative = path.split(" | ").nth(alternative)?.strip_prefix(parent)?;
+            if relative.is_empty() {
+                Some(person)
+            } else {
+                crosswalk::scalar_at(person, relative.strip_prefix('.')?)
+            }
+        };
+        let text = |value: &Value| value.as_str().is_some_and(|s| !s.trim().is_empty());
+        let given = field("givenName");
+        let has_id = if format == "codemeta" {
+            field("@id").and_then(crate::orcid).is_some()
+                || person.get("id").and_then(crate::orcid).is_some()
+        } else {
+            field("@id").and_then(Value::as_str).is_some_and(|s| {
+                !s.trim_matches(|c: char| c == '/' || c.is_whitespace())
+                    .is_empty()
+            })
+        };
+        has_id
+            || given.is_some_and(text)
+            || field("familyName").is_some_and(text)
+            || field("name").is_some_and(text)
+            || (format == "cff-1.2.0"
+                && (given.is_none() && person.get("name").is_some_and(text)
+                    || ["name-particle", "name-suffix"]
+                        .iter()
+                        .any(|key| person.get(key).is_some_and(text))))
+            || (format == "npm"
+                && person
+                    .as_str()
+                    .is_some_and(|raw| crate::people::manifest_author(raw, format).is_some()))
+    };
+    for (alternative, parent) in path.split(" | ").enumerate() {
+        // CodeMeta's list of people may be a bare JSON-LD node.
+        if format == "codemeta"
+            && let Some(key) = parent.strip_suffix("[]")
+            && let Some(person) = data.get(key).filter(|value| value.is_object())
+        {
+            return entry(alternative, parent, person);
+        }
+        if let Ok(people) = crosswalk::resolve(data, parent)
+            && !people.is_empty()
+        {
+            return people
+                .into_iter()
+                .any(|person| entry(alternative, parent, person));
+        }
+    }
+    false
 }

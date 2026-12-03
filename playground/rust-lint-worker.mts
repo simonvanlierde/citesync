@@ -44,18 +44,18 @@ worker.onmessage = async ({ data }: MessageEvent<LintRequest>) => {
       const report = try_generate_json(JSON.stringify(input));
       if (report !== undefined) reply = { id, kind, report: JSON.parse(report) as GenerationReport };
     } else {
-      const needsYaml =
-        kind === "single"
-          ? input.filename === "CITATION.cff"
-          : Object.keys(input.files).some((name) => name.split("/").at(-1) === "CITATION.cff");
-      if (needsYaml) writer ??= loadWriter();
+      const codeMeta = (file: string) => /(?:^|\/)(?:dataset\.)?codemeta\.json$/.test(file);
+      const needsWriter = kind === "single" ? !codeMeta(input.filename) : !Object.keys(input.files).every(codeMeta);
+      if (needsWriter) writer ??= loadWriter();
       else runtime ??= init();
-      const api = needsYaml ? await writer : undefined;
-      if (!needsYaml) await runtime;
+      const api = needsWriter ? await writer : undefined;
+      if (!needsWriter) await runtime;
       // The Rust boundary declines inputs whose Python diagnostics it cannot preserve.
       if (kind === "single") {
-        const report = (api?.try_lint_playground ?? try_lint_playground)(input.filename, input.text);
-        if (report !== undefined) reply = { id, kind, report: JSON.parse(report) as LintReport };
+        if (input.filename.isWellFormed() && input.text.isWellFormed()) {
+          const report = (api?.try_lint_playground ?? try_lint_playground)(input.filename, input.text);
+          if (report !== undefined) reply = { id, kind, report: JSON.parse(report) as LintReport };
+        }
       } else {
         const report = (api?.try_lint_batch ?? try_lint_batch)(JSON.stringify(input.files), input.format);
         if (report !== undefined) reply = { id, kind, report: JSON.parse(report) as LintBatchReport };

@@ -5,7 +5,12 @@ use yaml_edit::{
     AnchorRegistry, AsYaml, Document, ParseErrorKind, Scalar, SyntaxKind, YamlFile, YamlNode,
 };
 
-pub(super) fn lint<'a>(file: &'a str, text: &str, versions: &[&str]) -> Report<'a> {
+pub(super) fn lint<'a>(
+    file: &'a str,
+    text: &str,
+    versions: &[&str],
+    scalar_keys_only: bool,
+) -> Report<'a> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let normal;
     let text = if text.contains('\r') {
@@ -79,6 +84,19 @@ pub(super) fn lint<'a>(file: &'a str, text: &str, versions: &[&str]) -> Report<'
     let Some(map) = doc.as_mapping() else {
         return unreadable(file, "the top level is not a mapping");
     };
+    // yaml-edit accepts collection keys that the Python loader can reject as unhashable.
+    if scalar_keys_only
+        && doc.as_node().is_some_and(|node| {
+            node.descendants()
+                .filter(|node| node.kind() == SyntaxKind::KEY)
+                .any(|key| {
+                    key.children()
+                        .any(|value| value.kind() != SyntaxKind::SCALAR)
+                })
+        })
+    {
+        return unreadable(file, "non-scalar YAML key");
+    }
     let version = map.get("cff-version");
     let version = match version {
         Some(YamlNode::Alias(alias)) => {
@@ -257,7 +275,10 @@ mod tests {
             "[".repeat(1_024),
             "]".repeat(1_024)
         );
-        assert_eq!(lint("CITATION.cff", &nested, &["1.2.0"]).exit_code(), 1);
+        assert_eq!(
+            lint("CITATION.cff", &nested, &["1.2.0"], false).exit_code(),
+            1
+        );
     }
 
     #[test]
@@ -276,7 +297,7 @@ mod tests {
             (r"'\uD800\U00110000'", None),
         ] {
             let input = format!("cff-version: 1.2.0\nversion: 1.0.0\ntitle: {title}\n");
-            let report = lint("CITATION.cff", &input, &["1.2.0"]);
+            let report = lint("CITATION.cff", &input, &["1.2.0"], false);
             let actual = report.findings.first();
             assert_eq!(actual.map(|item| item.message.as_str()), expected);
             assert!(actual.is_none_or(|item| item.line.is_none() && item.column.is_none()));

@@ -11,10 +11,12 @@ pub(crate) struct Author {
     family: String,
     id: Option<String>,
     has_family_parts: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    imported_entity: bool,
 }
 
 impl Author {
-    fn new(
+    pub(crate) fn new(
         given: Option<String>,
         family: Option<String>,
         id: Option<String>,
@@ -35,7 +37,15 @@ impl Author {
             family,
             id,
             has_family_parts: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            imported_entity: false,
         })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn with_entity_kind(mut self, is_entity: bool) -> Self {
+        self.imported_entity = is_entity;
+        self
     }
 
     fn name_key(&self) -> (String, String) {
@@ -46,6 +56,9 @@ impl Author {
     }
 
     pub(crate) fn plain_name(&self) -> String {
+        if self.family.is_empty() {
+            return self.given.clone().unwrap_or_default();
+        }
         self.given.as_ref().map_or_else(
             || self.family.clone(),
             |given| format!("{given} {}", self.family),
@@ -58,6 +71,21 @@ impl Author {
             .as_ref()
             .map_or_else(|| name.clone(), |id| format!("{name} ({id})"))
     }
+}
+
+pub(super) fn given_only(given: Option<String>, id: Option<String>) -> Result<Author, String> {
+    let given = given
+        .as_deref()
+        .and_then(clean)
+        .ok_or("expected an author name")?;
+    Ok(Author {
+        given: Some(given),
+        family: String::new(),
+        id,
+        has_family_parts: false,
+        #[cfg(not(target_arch = "wasm32"))]
+        imported_entity: false,
+    })
 }
 
 fn clean(text: &str) -> Option<String> {
@@ -134,6 +162,41 @@ pub(crate) fn manifest_names_agree(
     })
 }
 
+/// Compare imports that can hold either a whole name or citation-style parts.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn imported_names_agree(left: &[Author], right: &[Author], one_author: bool) -> bool {
+    let count = |authors: &[Author]| {
+        if one_author {
+            authors.len().min(1)
+        } else {
+            authors.len()
+        }
+    };
+    count(left) == count(right)
+        && left.iter().zip(right).take(count(left)).all(|(a, b)| {
+            if conflicting_ids(a, b) {
+                return false;
+            }
+            match (&a.given, &b.given) {
+                (Some(a_given), Some(b_given)) => {
+                    name_key(a_given) == name_key(b_given)
+                        && name_key(&a.family) == name_key(&b.family)
+                }
+                (None, None) => name_key(&a.family) == name_key(&b.family),
+                _ if a.imported_entity || b.imported_entity => false,
+                _ if a.family.is_empty() || b.family.is_empty() => {
+                    name_key(&a.plain_name()) == name_key(&b.plain_name())
+                }
+                _ => manifest_names_agree(
+                    std::slice::from_ref(a),
+                    std::slice::from_ref(b),
+                    (a.given.is_none(), b.given.is_none()),
+                    false,
+                ),
+            }
+        })
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct AuthorSlots {
     pub(crate) list: &'static str,
@@ -182,6 +245,20 @@ impl AuthorSlots {
     }
 
     pub(crate) fn read_json(self, doc: &Value, first_only: bool) -> Result<Vec<Author>, String> {
+        self.json_people(doc, first_only, false)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn compare_json(self, doc: &Value) -> Result<Vec<Author>, String> {
+        self.json_people(doc, false, true)
+    }
+
+    fn json_people(
+        self,
+        doc: &Value,
+        first_only: bool,
+        comparison: bool,
+    ) -> Result<Vec<Author>, String> {
         let node = doc.get(self.list).ok_or("expected a mapped author")?;
         let list = node
             .as_array()
@@ -219,6 +296,13 @@ impl AuthorSlots {
                         "native author sync requires person entries, not roles or organizations"
                             .into(),
                     );
+                }
+                if comparison
+                    && family
+                        .as_deref()
+                        .is_none_or(|value| value.trim().is_empty())
+                {
+                    return given_only(given, id);
                 }
                 Author::new(given, family, id)
             })

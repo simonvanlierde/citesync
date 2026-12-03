@@ -1,4 +1,4 @@
-//! Native scalar editing for PEP 621, Cargo and Typst manifests.
+//! Native source-span editing for PEP 621, Cargo and Typst manifests.
 
 use crate::crosswalk;
 use std::ops::Range;
@@ -31,7 +31,7 @@ impl Manifest {
         })
     }
 
-    fn field_item(&self, path: &str) -> Result<Option<&Value>, String> {
+    fn field_item(&self, path: &str, read: bool) -> Result<Option<&Item>, String> {
         let (parent, key) = path
             .rsplit_once('.')
             .ok_or_else(|| format!("{path:?}: expected a nested manifest scalar"))?;
@@ -44,19 +44,25 @@ impl Manifest {
             return Err(format!("{path:?}: expected a simple mapped manifest path"));
         }
         let root = self.document.as_table();
-        let table = parent
-            .split('.')
-            .try_fold(root as &dyn TableLike, |table, name| {
-                table.get(name)?.as_table_like()
-            });
-        let Some(table) = table else {
-            if self.format == "cargo" && root.contains_key("workspace") {
+        let virtual_workspace = self.format == "cargo"
+            && parent.split('.').next() == Some("package")
+            && !root.contains_key("package")
+            && root.contains_key("workspace");
+        let start = if virtual_workspace {
+            if !read {
                 return Err(
                     "Cargo virtual workspace fields are not editable package values".into(),
                 );
             }
-            return Ok(None);
+            root.get("workspace").and_then(Item::as_table_like)
+        } else {
+            Some(root as &dyn TableLike)
         };
+        let Some(start) = start else { return Ok(None) };
+        let table = parent
+            .split('.')
+            .try_fold(start, |table, name| table.get(name)?.as_table_like());
+        let Some(table) = table else { return Ok(None) };
 
         if self.format == "pep621"
             && let Some(dynamic) = table.get("dynamic")
@@ -94,22 +100,21 @@ impl Manifest {
                 "Cargo field {key:?} is inherited from [workspace.package]"
             ));
         }
-        let value = item
-            .as_value()
-            .ok_or_else(|| format!("manifest field {path:?} must be a value"))?;
-        Ok(Some(value))
+        Ok(Some(item))
     }
 
-    fn scalar_item(&self, path: &str) -> Result<Option<&Value>, String> {
-        let item = self.field_item(path)?;
-        if item.is_some_and(|value| !value.is_str()) {
+    fn scalar_item(&self, path: &str, read: bool) -> Result<Option<&Value>, String> {
+        let Some(item) = self.field_item(path, read)? else {
+            return Ok(None);
+        };
+        if !item.is_str() {
             return Err(format!("manifest field {path:?} must be a string"));
         }
-        Ok(item)
+        Ok(item.as_value())
     }
 
     pub(super) fn keywords(&self, path: &str) -> Result<Option<Vec<String>>, String> {
-        let Some(item) = self.field_item(path)? else {
+        let Some(item) = self.field_item(path, true)? else {
             return Ok(None);
         };
         let array = item
@@ -186,7 +191,7 @@ impl Manifest {
             );
         }
         for slot in path.split(" | ") {
-            if let Some(value) = self.scalar_item(slot)?
+            if let Some(value) = self.scalar_item(slot, true)?
                 && let Some(text) = value.as_str()
                 && (crosswalk::path(self.format, "codeRepository") != Ok(path)
                     || crate::sync::is_repository(text))
@@ -216,11 +221,71 @@ impl Manifest {
             return Err("native TOML manifest sync needs a single SPDX licence identifier".into());
         }
         let item = self
-            .scalar_item(slot)?
+            .scalar_item(slot, false)?
             .ok_or("no existing manifest scalar to replace")?;
         if item.as_str() == Some(value) {
             return Ok(());
         }
+        let edit = self.string_edit(item, value)?;
+        self.edits.push(edit);
+        Ok(())
+    }
+
+    pub(super) fn replace_author(
+        &mut self,
+        path: &str,
+        leaf: Option<&str>,
+        length: usize,
+        index: usize,
+        name: &str,
+    ) -> bool {
+        fn entry<'a>(
+            item: &'a Item,
+            leaf: Option<&str>,
+            length: usize,
+            index: usize,
+        ) -> Option<&'a Value> {
+            if let Some(array) = item.as_array().filter(|array| array.len() == length) {
+                let value = array.get(index)?;
+                return if let Some(key) = leaf {
+                    let person = value.as_inline_table().filter(|person| person.len() == 1)?;
+                    person.get(key)
+                } else {
+                    Some(value)
+                };
+            }
+            let key = leaf?;
+            let tables = item
+                .as_array_of_tables()
+                .filter(|tables| tables.len() == length)?;
+            let person = tables.get(index).filter(|table| table.len() == 1)?;
+            person.get(key)?.as_value()
+        }
+
+        let delimiters = ['<', '>', '(', ')'];
+        if name.contains(delimiters) || name.chars().any(char::is_control) {
+            return false;
+        }
+        let edit = self
+            .field_item(path, false)
+            .ok()
+            .flatten()
+            .and_then(|item| entry(item, leaf, length, index))
+            .filter(|value| {
+                value
+                    .as_str()
+                    .is_some_and(|name| !name.contains(delimiters))
+            })
+            .and_then(|value| self.string_edit(value, name).ok());
+        if let Some(edit) = edit {
+            self.edits.push(edit);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn string_edit(&self, item: &Value, value: &str) -> Result<(Range<usize>, String), String> {
         let span = item
             .span()
             .ok_or("missing source span for manifest scalar")?;
@@ -238,8 +303,7 @@ impl Manifest {
         } else {
             return Err("replacement cannot retain the manifest string's quoting".into());
         };
-        self.edits.push((span, replacement));
-        Ok(())
+        Ok((span, replacement))
     }
 
     pub(super) fn render(mut self) -> Result<String, String> {
@@ -361,11 +425,6 @@ mod tests {
                 "[package]\nversion = { workspace = true }\n",
                 "inherited",
             ),
-            (
-                "cargo",
-                "[workspace.package]\nversion = '1.0'\n",
-                "virtual workspace",
-            ),
         ] {
             let mut manifest = Manifest::parse(format, text)?;
             let slot = crosswalk::path(format, "version")?;
@@ -380,6 +439,17 @@ mod tests {
             }
             assert_eq!(manifest.render()?, text);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn reads_virtual_workspace_fields_without_allowing_edits() -> Result<(), String> {
+        let original = "[workspace.package]\nversion = '1.0'\n";
+        let mut manifest = Manifest::parse("cargo", original)?;
+        let path = crosswalk::path("cargo", "version")?;
+        assert_eq!(manifest.scalar(path)?, Some((path, "1.0".into())));
+        assert!(manifest.replace(path, "2.0").is_err());
+        assert_eq!(manifest.render()?, original);
         Ok(())
     }
 

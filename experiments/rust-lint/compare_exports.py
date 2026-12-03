@@ -11,6 +11,7 @@ from pathlib import Path
 from citesync.repository import run as browser_repository
 
 FIXTURE = Path(__file__).parent / "tests/fixtures/citation-export/datacite.codemeta.json"
+ZENODO = FIXTURE.with_name("zenodo.json")
 EXPORTS = (
     "citation.bib",
     "docs/citation.datacite.xml",
@@ -22,7 +23,9 @@ EXPORTS = (
 )
 
 
-def _run(executable: Path, root: Path, *, merged: bool = False) -> tuple[list[dict], str, list[dict], dict[str, bytes]]:
+def _run(
+    executable: Path, root: Path, *, merged: bool = False, zenodo: str | None = None
+) -> tuple[list[dict], str, list[dict], dict[str, bytes]]:
     root.mkdir()
     source = FIXTURE.read_text(encoding="utf-8").replace(r"\u0000", "")
     metadata_file = "codemeta.json"
@@ -43,6 +46,22 @@ authors:
         data.update({"name": "Old title", "version": "1.0.0"})
         data.pop("author")
         source = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    if zenodo:
+        source = json.dumps(
+            {
+                "@context": "https://w3id.org/codemeta/4.0",
+                "name": "Lens gauge",
+                "publisher": {"@type": "Organization", "name": "Example University"},
+            }
+        )
+        zenodo_source = json.loads(ZENODO.read_bytes())
+        if zenodo == "malformed-first-repository":
+            zenodo_source["related_identifiers"] = [
+                {"identifier": {"name": "not a URL"}, "relation": "isSupplementTo"},
+                {"identifier": "https://github.com/example/lens", "scheme": "url", "relation": "isSupplementTo"},
+            ]
+        zenodo_bytes = json.dumps(zenodo_source).encode()
+        (root / ".zenodo.json").write_bytes(zenodo_bytes)
     (root / "codemeta.json").write_text(source, encoding="utf-8")
     (root / "citesync.toml").write_text(
         f'source = "{metadata_file}"\nexports = {json.dumps(EXPORTS)}\n', encoding="utf-8"
@@ -66,7 +85,7 @@ authors:
     assert written["written_files"] == sorted((*EXPORTS, "codemeta.json") if merged else EXPORTS)
     assert written["fixed"] == len(EXPORTS) + (2 if merged else 0)
     exported = {name: (root / name).read_bytes() for name in EXPORTS}
-    if not merged:
+    if not merged and not zenodo:
         explicit = invoke("export", "--source", "codemeta.json", "--format", "jsonld", expected=0)
         assert explicit.stdout.encode() == exported["schema.jsonld"]
         browser = browser_repository(
@@ -74,6 +93,8 @@ authors:
         )
         assert explicit.stdout == browser["text"]
         assert explicit.stderr.splitlines() == browser["notes"]
+    if zenodo:
+        assert (root / ".zenodo.json").read_bytes() == zenodo_bytes
     if merged:
         updated = json.loads((root / "codemeta.json").read_text(encoding="utf-8"))
         assert updated["name"] == "Orbit gauge"
@@ -110,7 +131,7 @@ def _repository_export(
     if configured:
         files["citesync.toml"] = 'source = "codemeta.json"\n'
     if unsupported:
-        files[".zenodo.json"] = '{"title": "Field compass", "doi": "10.5555/software"}'
+        files["package.json"] = '{"name": "field-compass", "license": "MIT"}'
     for path, content in files.items():
         (root / path).write_text(content, encoding="utf-8")
     nested = root / "notes"
@@ -137,6 +158,11 @@ def _main() -> None:
             actual = _run(native, Path(temp) / f"rust-{merged}", merged=merged)
             assert actual[:3] == expected[:3], (actual[:3], expected[:3])
             assert actual[3] == expected[3], [name for name in actual[3] if actual[3][name] != expected[3][name]]
+        for variant in ("software", "malformed-first-repository"):
+            expected = _run(reference, Path(temp) / f"python-zenodo-{variant}", zenodo=variant)
+            actual = _run(native, Path(temp) / f"rust-zenodo-{variant}", zenodo=variant)
+            assert actual[:2] == expected[:2], (actual[:2], expected[:2])
+            assert actual[3] == expected[3], [name for name in actual[3] if actual[3][name] != expected[3][name]]
         for configured in (False, True):
             expected = _repository_export(
                 reference, Path(temp) / f"python-discovery-{configured}", configured=configured
@@ -156,14 +182,14 @@ def _main() -> None:
         expected = _repository_export(reference, Path(temp) / "python-unsupported", unsupported=True)
         actual = _repository_export(native, Path(temp) / "rust-unsupported", unsupported=True)
         assert expected.returncode == 0
-        assert json.loads(expected.stdout)["identifier"] == "https://doi.org/10.5555/software"
+        assert json.loads(expected.stdout)["license"] == "https://spdx.org/licenses/MIT"
         assert actual.returncode == 3
         assert actual.stdout == ""
         assert "native export" in actual.stderr
-        assert ".zenodo.json" in actual.stderr
+        assert "package.json" in actual.stderr
         _export_spellings(native, Path(temp) / "rust-spellings")
     print(  # noqa: T201
-        f"{len(EXPORTS) * 2} configured exports and 9 repository exports match Python; "
+        f"{len(EXPORTS) * 4} configured exports and 9 repository exports match Python; "
         "1 unsupported peer refuses an incomplete export"
     )
 

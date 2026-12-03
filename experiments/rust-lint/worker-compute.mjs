@@ -1,4 +1,10 @@
-import { initSync, try_generate_json, try_lint_batch, try_lint_playground } from "./citesync_rust.js";
+import {
+  initSync,
+  supports_adapter_lint,
+  try_generate_json,
+  try_lint_batch,
+  try_lint_playground,
+} from "./citesync_rust.js";
 import module from "./citesync_rust_bg.wasm";
 
 initSync({ module });
@@ -15,7 +21,7 @@ function scalarContext(text) {
 
 function lint({ filename, text }) {
   if (
-    filename !== "codemeta.json" ||
+    typeof filename !== "string" ||
     typeof text !== "string" ||
     !text.isWellFormed() ||
     text.startsWith("\uFEFF") ||
@@ -23,7 +29,7 @@ function lint({ filename, text }) {
   ) {
     return undefined;
   }
-  if (scalarContext(text) !== "https://w3id.org/codemeta/4.0") {
+  if (!supports_adapter_lint(filename) && (filename !== "codemeta.json" || scalarContext(text) === undefined)) {
     return undefined;
   }
   return try_lint_playground(filename, text);
@@ -35,14 +41,13 @@ function batchFile(entry) {
   // The CFF parser can accept YAML that Python reports as unreadable.
   if (
     typeof file !== "string" ||
-    !file.endsWith(".json") ||
     !file.isWellFormed() ||
     typeof text !== "string" ||
     !text.isWellFormed()
   ) {
     return false;
   }
-  return scalarContext(text) !== undefined;
+  return supports_adapter_lint(file) || scalarContext(text) !== undefined;
 }
 
 function validate({ files, format }) {

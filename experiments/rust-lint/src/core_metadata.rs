@@ -7,7 +7,7 @@ use std::str::FromStr;
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
 
-use crate::{Report, config::quote, finding, unreadable};
+use crate::{Report, finding, syntax::quote, unreadable};
 
 const FORMAT: &str = "pkg-info";
 type Headers = IndexMap<String, Vec<String>>;
@@ -17,6 +17,90 @@ pub(super) fn lint<'a>(file: &'a str, text: &str) -> Report<'a> {
         Ok(record) => record,
         Err(error) => return unreadable(file, error),
     };
+    report(file, notice)
+}
+
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(super) fn playground_lint<'a>(file: &'a str, text: &str) -> Option<Report<'a>> {
+    let headers = read_headers(text).ok()?;
+    let (author, contact) = author_slots().ok()?;
+    // Complex CSV and email syntax needs Python's import diagnostics.
+    if headers
+        .get(&author.to_ascii_lowercase())
+        .is_some_and(|values| values.iter().any(|value| value.contains(['"', '\n'])))
+        || headers
+            .get(&contact.to_ascii_lowercase())
+            .is_some_and(|values| {
+                values.len() != 1 || !values.first().is_some_and(|value| simple_contact(value))
+            })
+    {
+        return None;
+    }
+    let (expression, legacy) = licence_slots().ok()?;
+    // The pinned parsers agree on simple IDs and legacy prose, but can disagree on expression syntax.
+    if one(&headers, expression, false)
+        .ok()?
+        .or(one(&headers, legacy, false).ok()?)
+        .is_some_and(|value| !simple_licence(value))
+    {
+        return None;
+    }
+    let (_, notice) = parse_headers(&headers).ok()?;
+    Some(report(file, notice))
+}
+
+#[cfg(any(test, target_arch = "wasm32"))]
+fn simple_contact(value: &str) -> bool {
+    let value = value.trim();
+    let address = match value.split_once('<') {
+        Some((name, address))
+            if name
+                .bytes()
+                .all(|b| b.is_ascii_alphabetic() || b" .-'".contains(&b)) =>
+        {
+            let Some(address) = address.strip_suffix('>') else {
+                return false;
+            };
+            address
+        }
+        Some(_) => return false,
+        None => value,
+    };
+    address.split_once('@').is_some_and(|(local, domain)| {
+        local.split('.').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-+".contains(&b))
+        }) && domain.split('.').all(|label| {
+            !label.is_empty()
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+    })
+}
+
+#[cfg(any(test, target_arch = "wasm32"))]
+fn simple_licence(value: &str) -> bool {
+    let mut words = value.split_ascii_whitespace();
+    let Some(first) = words.next() else {
+        return false;
+    };
+    if words.clone().next().is_none() {
+        return first
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b));
+    }
+    std::iter::once(first).chain(words).all(|word| {
+        word.bytes().all(|b| b.is_ascii_alphabetic())
+            && !["AND", "OR", "WITH"]
+                .iter()
+                .any(|op| word.eq_ignore_ascii_case(op))
+    })
+}
+
+fn report<'a>(file: &'a str, notice: Option<&str>) -> Report<'a> {
     Report {
         file,
         findings: notice
@@ -33,13 +117,30 @@ pub(super) fn lint<'a>(file: &'a str, text: &str) -> Report<'a> {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn parse(text: &str) -> Result<Value, String> {
     parse_record(text).map(|(record, _)| record)
 }
 
+fn author_slots() -> Result<(&'static str, &'static str), String> {
+    crate::crosswalk::path(FORMAT, "author")?
+        .split_once(" + ")
+        .and_then(|(a, b)| Some((a.strip_suffix("[]")?, b.strip_suffix("[]")?)))
+        .ok_or_else(|| "expected two mapped author header lists".into())
+}
+
+fn licence_slots() -> Result<(&'static str, &'static str), String> {
+    crate::crosswalk::path(FORMAT, "license")?
+        .split_once(" | ")
+        .ok_or_else(|| "expected mapped modern and legacy licence headers".into())
+}
+
 fn parse_record(text: &str) -> Result<(Value, Option<&'static str>), String> {
-    let headers = read_headers(text)?;
-    let version = one(&headers, "Metadata-Version", true)?.unwrap_or_default();
+    parse_headers(&read_headers(text)?)
+}
+
+fn parse_headers(headers: &Headers) -> Result<(Value, Option<&'static str>), String> {
+    let version = one(headers, "Metadata-Version", true)?.unwrap_or_default();
     if !matches!(
         version,
         "1.0" | "1.1" | "1.2" | "2.1" | "2.2" | "2.3" | "2.4" | "2.5" | "2.6"
@@ -54,8 +155,8 @@ fn parse_record(text: &str) -> Result<(Value, Option<&'static str>), String> {
     let mut record = Map::new();
     let name = slot("name")?;
     let package_version = slot("version")?;
-    let name_value = one(&headers, name, true)?.unwrap_or_default();
-    let version_value = one(&headers, package_version, true)?.unwrap_or_default();
+    let name_value = one(headers, name, true)?.unwrap_or_default();
+    let version_value = one(headers, package_version, true)?.unwrap_or_default();
     if !package_name(name_value) {
         return Err(format!(
             "invalid Name or Version: name is invalid: {}",
@@ -71,11 +172,11 @@ fn parse_record(text: &str) -> Result<(Value, Option<&'static str>), String> {
     record.insert(name.into(), name_value.into());
     record.insert(package_version.into(), version_value.into());
     let description = slot("description")?;
-    if let Some(summary) = one(&headers, description, false)? {
+    if let Some(summary) = one(headers, description, false)? {
         record.insert(description.into(), summary.into());
     }
     let keywords = slot("keywords")?;
-    if let Some(words) = one(&headers, keywords, false)? {
+    if let Some(words) = one(headers, keywords, false)? {
         let words = words
             .split(',')
             .map(str::trim)
@@ -84,12 +185,8 @@ fn parse_record(text: &str) -> Result<(Value, Option<&'static str>), String> {
         record.insert(keywords.into(), json!(words));
     }
 
-    let author_path = slot("author")?;
-    let (author, contact) = author_path
-        .split_once(" + ")
-        .and_then(|(a, b)| Some((a.strip_suffix("[]")?, b.strip_suffix("[]")?)))
-        .ok_or("expected two mapped author header lists")?;
-    for (header, names) in authors(&headers, author, contact)? {
+    let (author, contact) = author_slots()?;
+    for (header, names) in authors(headers, author, contact)? {
         if !names.is_empty() {
             record.insert(header.into(), json!(names));
         }
@@ -103,17 +200,12 @@ fn parse_record(text: &str) -> Result<(Value, Option<&'static str>), String> {
     if let Some(urls) = headers.get(&links.to_ascii_lowercase()) {
         record.insert(links.into(), project_urls(urls)?);
     }
-    if let Some(url) = one(&headers, home, false)? {
+    if let Some(url) = one(headers, home, false)? {
         record.insert(home.into(), url.into());
     }
 
-    let (current, legacy) = slot("license")?
-        .split_once(" | ")
-        .ok_or("expected mapped modern and legacy licence headers")?;
-    let (expression, fallback) = (
-        one(&headers, current, false)?,
-        one(&headers, legacy, false)?,
-    );
+    let (current, legacy) = licence_slots()?;
+    let (expression, fallback) = (one(headers, current, false)?, one(headers, legacy, false)?);
     let notice = if let Some((header, text)) = expression
         .map(|text| (current, text))
         .or_else(|| fallback.map(|text| (legacy, text)))
@@ -453,6 +545,32 @@ mod tests {
     use super::*;
 
     const RELEASE: &str = "Metadata-Version: 2.6\nName: lensgrind\nVersion: 1.4.0\n";
+
+    #[test]
+    fn playground_leaves_ambiguous_spdx_syntax_to_python() {
+        for header in [
+            "License: GPL-2.0++",
+            "License: LGPL-2.0+",
+            "License: MIT OR Apache-2.0",
+            "License-Expression: \u{85}MIT",
+            "License-Expression: GPL-2.0++",
+        ] {
+            assert!(
+                playground_lint("METADATA", &format!("{RELEASE}{header}\n")).is_none(),
+                "{header}"
+            );
+        }
+        for header in [
+            "License-Expression: MIT",
+            "License: Ask the author",
+            "License-Expression: LicenseRef-Lab",
+        ] {
+            assert!(
+                playground_lint("METADATA", &format!("{RELEASE}{header}\n")).is_some(),
+                "{header}"
+            );
+        }
+    }
 
     #[test]
     fn lint_warns_when_a_licence_cannot_be_imported() {

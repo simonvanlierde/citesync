@@ -28,15 +28,7 @@ export async function lintInWasm(input: LintInput): Promise<LintReport | undefin
 export async function lintBatchInWasm(input: LintBatchInput): Promise<LintBatchReport | undefined> {
   const files = Object.entries(input.files);
   if (!["json", "jsonl"].includes(input.format) || !files.length || files.length > 64) return undefined;
-  if (
-    files.some(
-      ([name, text]) =>
-        !/(?:^|\/)(?:(?:dataset\.)?codemeta\.json|CITATION\.cff)$/.test(name) ||
-        !name.isWellFormed() ||
-        !text.isWellFormed(),
-    )
-  )
-    return undefined;
+  if (files.some(([name, text]) => !name.isWellFormed() || !text.isWellFormed())) return undefined;
   const result = await send({ kind: "batch", input });
   return result?.kind === "batch" ? result.report : undefined;
 }

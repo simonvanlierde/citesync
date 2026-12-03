@@ -260,6 +260,18 @@ def _known_json_lint(native: Path, reference: Path, root: Path) -> int:
             "invalid-json": '{"version": NaN}',
             "surrogate": r'{"title": "\ud800"}',
         },
+        "croissant.json": {
+            "dataset": '{"@type":"sc:Dataset", "creator":{"name":"Optics Lab"}}',
+            "unusable-values": '{"creator":[null,[]],"keywords":false}',
+            "invalid-root": "[]",
+        },
+        "ro-crate-metadata.json": {
+            "dataset": '{"@graph":[{"@id":"./","author":{"@id":"#a"}},{"@id":"#a","name":"Optics Lab"}]}',
+            "root-without-name": '{"@graph":[{"@id":"./"}]}',
+            "no-root": '{"@graph":[null,{},{"@id":["./"]}]}',
+            "missing-graph": "{}",
+            "invalid-graph": '{"@graph": 1}',
+        },
         "composer.json": {
             "manifest": '{"name":"example/lensgrind","authors":[{"name":"Josiah Carberry"}]}',
             "unexpected-author-shape": '{"authors":{"name":"Lensgrind"}}',
@@ -363,7 +375,7 @@ def _main() -> None:
                 json.dumps({"@context": [CONTEXT.replace("3.0", "5.0"), CONTEXT_4, {"@vocab": "https://schema.org/"}]}),
                 "only CodeMeta 2.0, 3.0, 3.1 and 4.0 are supported",
             ),
-            ("ro-crate-metadata.json", "{}", "cannot lint this metadata format"),
+            ("pom.xml", "<project/>", "cannot lint this metadata format"),
         ):
             (root / name).write_text(content, encoding="utf-8")
             code, reports = _run(native, [name], root)
@@ -376,7 +388,7 @@ def _main() -> None:
     print(f"{len(browser) - 2} Python parity cases, batch ordering, and 2 scope refusals passed")  # noqa: T201 - test summary
     print(f"{len(cff_cases)} native CFF lint cases match Python")  # noqa: T201 - test summary
     print(f"{metadata_count} native distribution metadata lint cases match Python")  # noqa: T201 - test summary
-    print(f"{json_count} native npm, Zenodo and Composer lint cases match Python")  # noqa: T201 - test summary
+    print(f"{json_count} native package and dataset JSON lint cases match Python")  # noqa: T201 - test summary
     print("Default text, quiet, color and directory discovery match Python")  # noqa: T201 - test summary
     print("GitHub annotations and SARIF reports match Python")  # noqa: T201 - test summary
 

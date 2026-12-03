@@ -59,10 +59,10 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         let source_readable = source_problem.is_none();
         let dataset = repo_rules::dataset_path(&root, &config)?;
         let all_targets = options.targets.is_empty();
-        let mut targets = if all_targets {
-            repo_rules::discover(&root, &config)?
+        let (mut targets, skipped_manifests) = if all_targets {
+            repo_rules::discover_with_skips(&root, &config)?
         } else {
-            options.targets
+            (options.targets, Vec::new())
         };
         let add_absence_notes = !write
             && automatic
@@ -89,6 +89,9 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         };
         let mut seen = std::collections::HashSet::new();
         let mut reports: Vec<_> = source_problem.into_iter().collect();
+        if automatic && !write {
+            reports.extend(skipped_manifests);
+        }
         let mut changes = Vec::new();
         let mut export_inputs =
             (automatic && source_readable && all_targets && !config.exports.is_empty())
@@ -187,7 +190,9 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 }
                 Err(message) => return Err(message),
             };
-            if source == path || !seen.insert(path.clone()) {
+            if (write || !automatic || !all_targets)
+                && (source == path || !seen.insert(path.clone()))
+            {
                 return Err(format!(
                     "{name}: each target must be separate from the source and other targets"
                 ));
@@ -314,11 +319,10 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         for (name, terms) in &config.required_fields {
             let is_dataset = dataset.as_deref() == Some(name);
             // Python only places findings on files it discovered for the check.
-            let place = !write
-                && (name == source_name || targets.contains(name))
-                && (is_dataset || config::format_of(name) == Some("codemeta"));
+            let place = !write && (name == source_name || targets.contains(name));
             let selection = |text| {
                 let report = repo_rules::select_required(
+                    &root,
                     name,
                     text,
                     is_dataset,
@@ -403,9 +407,9 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         if automatic {
             report["native_scope"] = serde_json::json!({
                 "comparison_terms": citesync_rust::sync::supported_terms(),
-                "export_freshness": "supported citation formats from software CodeMeta and CFF records with printable metadata",
+                "export_freshness": "supported citation formats from software CodeMeta, CFF and Zenodo records with printable metadata",
                 "fallback_comparison_terms": GAP_TERMS,
-                "not_covered": ["other metadata readers", "export freshness from other metadata formats", "manifest author writes", "other author and dataset fields"]
+                "not_covered": ["other metadata readers", "export freshness from other metadata formats", "other manifest author writes", "other author and dataset fields"]
             });
         }
         if write && !options.diff {
@@ -432,6 +436,9 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
     };
     let (status, report, changes) = match operation() {
         Ok(value) => value,
+        Err(message) if options.json && !options.diff => {
+            return super::surface_cli::error(stdout, &message, None, 3);
+        }
         Err(message) => {
             let _ = writeln!(io::stderr(), "citesync-rust: {message}");
             return Ok(3);
@@ -508,6 +515,7 @@ fn metadata_problem<'a>(
     }
     Some(
         repo_rules::malformed_json_target(file, text, dataset)
+            .or_else(|| repo_rules::julia_problem(file, text))
             .unwrap_or_else(|| unreadable(file, error)),
     )
 }
@@ -556,6 +564,7 @@ struct Options<'a> {
     targets: Vec<String>,
     terms: Vec<&'a str>,
     diff: bool,
+    json: bool,
     dataset: Option<String>,
     dataset_license: Option<String>,
 }
@@ -567,7 +576,7 @@ impl<'a> Options<'a> {
         let mut source = None;
         let mut targets = Vec::new();
         let mut terms = Vec::new();
-        let mut diff = false;
+        let (mut diff, mut json) = (false, false);
         let (mut dataset, mut dataset_license) = (None, None);
         while let Some(flag) = args.next() {
             match flag.to_str()? {
@@ -583,8 +592,8 @@ impl<'a> Options<'a> {
                     }
                     terms.push(term);
                 }
-                "--format" if args.next()? == "json" => {}
-                "--json" => {}
+                "--format" if args.next()? == "json" => json = true,
+                "--json" => json = true,
                 "--diff" if write => diff = true,
                 _ => return None,
             }
@@ -595,6 +604,7 @@ impl<'a> Options<'a> {
             targets,
             terms,
             diff,
+            json,
             dataset,
             dataset_license,
         })

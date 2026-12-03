@@ -58,9 +58,37 @@ const cases = [
   { label: "CodeMeta 2.0 uses Wasm without Pyodide or uploads", version: "2.0" },
   { label: "malformed JSON uses Python's diagnostic", version: "4.0", malformed: true },
   { label: "a failed Wasm load falls back to the existing Python checker", version: "4.0", denyWasm: true },
+  {
+    label: "npm manifest lint uses Wasm without Pyodide",
+    filename: "package.json",
+    input: '{"name":"lensgrind","author":"A. Example"}',
+    next: '{"name":"lensgrind","author":{"name":"A. Example"}}',
+    summary: "No findings in package.json.",
+  },
+  {
+    label: "RO-Crate lint uses Wasm without Pyodide",
+    filename: "ro-crate-metadata.json",
+    input: '{"@graph":[{"@id":"./","name":"Lens layouts"}]}',
+    next: '{"@graph":[{"@id":"./","name":"Revised lens layouts"}]}',
+    summary: "No findings in ro-crate-metadata.json.",
+  },
+  {
+    label: "unusable dataset uses Python's diagnostic",
+    filename: "ro-crate-metadata.json",
+    input: '{"@graph":[]}',
+    summary: "1 error in ro-crate-metadata.json.",
+    malformed: true,
+  },
+  {
+    label: "distribution licence omission uses Wasm without Pyodide",
+    filename: "METADATA",
+    input: "Metadata-Version: 2.6\nName: lensgrind\nVersion: 1.0\nLicense: Ask the author\n",
+    next: "Metadata-Version: 2.6\nName: lensgrind\nVersion: 1.0\nLicense-Expression: MIT\n",
+    summary: "1 warning in METADATA.",
+  },
 ].map((fixture) => ({
   ...fixture,
-  filename: fixture.cff ? "CITATION.cff" : "codemeta.json",
+  filename: fixture.filename ?? (fixture.cff ? "CITATION.cff" : "codemeta.json"),
   input:
     fixture.input ??
     (fixture.cff && fixture.malformed
@@ -74,8 +102,8 @@ const cases = [
               name: privateName,
               "ex:Maßeinheit": "mm",
             })),
-  summary:
-    fixture.cff && fixture.malformed
+  summary: fixture.summary ??
+    (fixture.cff && fixture.malformed
       ? "1 error in CITATION.cff."
       : fixture.cff
         ? "No findings in CITATION.cff."
@@ -83,7 +111,8 @@ const cases = [
           ? "1 error in codemeta.json."
           : fixture.version === "2.0"
             ? "No findings in codemeta.json."
-            : "1 warning in codemeta.json.",
+            : "1 warning in codemeta.json."),
+  selectFilename: Boolean(fixture.filename || fixture.malformed),
   python: Boolean(fixture.malformed || fixture.denyWasm),
 }));
 const engine = { chromium, firefox, webkit }[process.env.PLAYWRIGHT_BROWSER ?? "chromium"];
@@ -585,7 +614,7 @@ try {
       await context.close();
     }
   }
-  for (const { label, input, summary, filename, cff, version, denyWasm, python, malformed } of batchOnly ? [] : cases) {
+  for (const { label, input, summary, filename, cff, version, denyWasm, python, selectFilename, next } of batchOnly ? [] : cases) {
     const context = await browser.newContext();
     try {
       const requests = [];
@@ -602,7 +631,7 @@ try {
       }
       const page = await context.newPage();
       await page.goto(origin);
-      if (malformed) await page.locator("#source-format").selectOption(filename, { force: true });
+      if (selectFilename) await page.locator("#source-format").selectOption(filename, { force: true });
       await page.locator("#input").fill(input);
       await page.locator("#input").press("Control+Enter");
       await expect(page.locator("#findings-summary")).toHaveText(summary, { timeout: 90000 });
@@ -637,8 +666,8 @@ try {
       if (!usedPython) {
         assert.equal(
           paths.some((path) => path.includes("/writer/")),
-          Boolean(cff),
-          "only CFF needs the writer build",
+          filename !== "codemeta.json",
+          "CodeMeta does not need the writer build",
         );
         assert.ok(
           paths.every((path) => path === "/" || (!path.startsWith(mirrorPrefix) && extname(path) in mime)),
@@ -650,7 +679,7 @@ try {
           name: filename,
           mimeType: cff ? "text/plain" : "application/json",
           buffer: Buffer.from(
-            cff
+            next ?? (cff
               ? input.replace(privateName, "Revised local title")
               : JSON.stringify({
                   "@context": "https://w3id.org/codemeta/4.0",
@@ -658,7 +687,7 @@ try {
                   name: privateName,
                   identifier: "https://doi.org/10.12345/lens-gauge",
                   author: [{ "@type": "Person", givenName: "Ada", familyName: "Lovelace" }],
-                }),
+                })),
           ),
         });
         await page.getByRole("button", { name: "Discard edits" }).click();
@@ -687,7 +716,18 @@ try {
       await context.close();
     }
   }
-  for (const addCff of [false, true]) {
+  for (const [label, extras] of [
+    ["CodeMeta", {}],
+    ["CFF and CodeMeta", { "CITATION.cff": `cff-version: 1.2.0\ntitle: ${privateName}\n` }],
+    [
+      "CodeMeta, package, dataset and distribution metadata",
+      {
+        "package.json": '{"name":"lens-gauge"}',
+        "ro-crate-metadata.json": '{"@graph":[{"@id":"./"}]}',
+        METADATA: "Metadata-Version: 2.6\nName: lens-gauge\nVersion: 1.0\nLicense: Ask the author\n",
+      },
+    ],
+  ]) {
     const context = await browser.newContext();
     try {
       const requests = [];
@@ -704,24 +744,18 @@ try {
       await batch.getByText("Paste another document").click();
 
       const document = (fields) => JSON.stringify({ "@context": "https://w3id.org/codemeta/4.0", ...fields });
-      const cffFile = {
-        name: "CITATION.cff",
-        mimeType: "text/plain",
-        buffer: Buffer.from(`cff-version: 1.2.0\ntitle: ${privateName}\n`),
-      };
-      const reportFiles = {
+      const files = {
         "dataset.codemeta.json": document({ "@type": "Dataset", name: privateName, "ex:Maßeinheit": "mm" }),
-        ...(addCff && { "CITATION.cff": cffFile.buffer.toString("utf8") }),
-        "nested/codemeta.json": document({ author: 1 }),
+        ...extras,
       };
-      await batch.getByLabel("Metadata files").setInputFiles([
-        {
-          name: "dataset.codemeta.json",
-          mimeType: "application/json",
-          buffer: Buffer.from(reportFiles["dataset.codemeta.json"]),
-        },
-        ...(addCff ? [cffFile] : []),
-      ]);
+      const reportFiles = { ...files, "nested/codemeta.json": document({ author: 1 }) };
+      await batch.getByLabel("Metadata files").setInputFiles(
+        Object.entries(files).map(([name, text]) => ({
+          name,
+          mimeType: name.endsWith(".json") ? "application/json" : "text/plain",
+          buffer: Buffer.from(text),
+        })),
+      );
       await batch.getByLabel("Filename").fill("nested/codemeta.json");
       await batch.getByLabel("Metadata text").fill(reportFiles["nested/codemeta.json"]);
       const preview = batch.getByRole("region", { name: "Batch validation output preview" });
@@ -764,10 +798,10 @@ try {
       assert.ok(!paths.some((path) => pythonRuntime.test(path)));
       assert.equal(
         paths.some((path) => path.includes("/writer/")),
-        addCff,
+        Object.keys(extras).length > 0,
       );
       console.log(
-        `PASS: Batch ${addCff ? "CFF and " : ""}CodeMeta JSON/JSONL matches Python and runs offline after Wasm loads`,
+        `PASS: Batch ${label} JSON/JSONL matches Python and runs offline after Wasm loads`,
       );
     } finally {
       await context.close();
@@ -794,7 +828,7 @@ try {
           mimeType: "application/json",
           buffer: Buffer.from(JSON.stringify({ "@context": "https://w3id.org/codemeta/4.0", name: privateName })),
         },
-        { name: "package.json", mimeType: "application/json", buffer: Buffer.from('{"name":"lens-gauge"}') },
+        { name: "package.json", mimeType: "application/json", buffer: Buffer.from('{"author":[]}') },
       ]);
       await batch.getByLabel("Report format").selectOption("jsonl");
       await batch.getByRole("button", { name: "Validate local files" }).click();
@@ -809,8 +843,9 @@ try {
         return url.pathname;
       });
       assert.ok(paths.some((path) => pythonRuntime.test(path)));
-      assert.ok(!paths.some((path) => rustWorker.test(path)));
-      console.log("PASS: A mixed batch stays on the offline Python path");
+      assert.ok(paths.some((path) => rustWorker.test(path)));
+      assert.match(await preview.textContent(), /"term": null, "message": "unexpected shape \(author holds a list/);
+      console.log("PASS: An unreadable member sends the whole batch to offline Python");
     } finally {
       await mixed.close();
     }

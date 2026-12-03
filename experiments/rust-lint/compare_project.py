@@ -284,6 +284,228 @@ dataset-codemeta = "archive/data.json"
     assert findings(native) == findings(reference) == expected
 
 
+def _check_required_decoding(native: Path, reference: Path, root: Path) -> None:
+    root.mkdir()
+    citation = "cff-version: 1.2.0\nmessage: Cite this.\ntitle: Clock study\n"
+    context = {"@context": "https://w3id.org/codemeta/4.0", "name": "Clock study"}
+    valid_orcid = "https://orcid.org/0000-0002-1825-0097"
+    codemeta_cases = (
+        ("author", {"author": {"name": "Timing Lab"}}, False),
+        ("author", {"author": [{"@type": "Person"}]}, True),
+        ("author", {"author": [{"givenName": "Avery"}]}, False),
+        ("author", {"author": [{"@id": "#local-person"}]}, True),
+        ("author", {"author": [{"@id": "#local-person", "id": valid_orcid}]}, False),
+        ("contributor", {"contributor": {"@type": "Role", "schema:author": valid_orcid}}, True),
+        ("identifier", {"identifier": {"@id": "10.1234/only-a-link"}}, True),
+        ("identifier", {"identifier": {"url": "10.1234/work"}}, False),
+        ("identifier", {"identifier": [{"value": "a label", "url": "https://doi.org/10.1234%2Fwork"}]}, False),
+        ("version", {"version": {}, "softwareVersion": "2.0"}, True),
+        ("version", {"version": None, "softwareVersion": "2.0"}, False),
+        ("keywords", {"keywords": ",\uff0c\u3001"}, True),
+    )
+    cases = [
+        ("codemeta.json", json.dumps(context | record, indent=2), term, absent)
+        for term, record, absent in codemeta_cases
+    ]
+    cases.extend(
+        (
+            ("CITATION.cff", citation + "authors:\n  - affiliation: Timing Lab\n", "author", True),
+            ("CITATION.cff", citation + "authors:\n  - name: Timing Lab\n", "author", False),
+            ("CITATION.cff", citation + "authors:\n  - family-names: true\n", "author", False),
+            ("CITATION.cff", citation + "authors:\n  - family-names: null\n", "author", True),
+            (
+                "CITATION.cff",
+                citation + 'doi: ""\nidentifiers:\n  - type: doi\n    value: 10.1234/work\n',
+                "identifier",
+                False,
+            ),
+            (
+                ".zenodo.json",
+                '{"related_identifiers":[{"relation":"isSupplementTo","identifier":"10.1234/work"}]}',
+                "codeRepository",
+                True,
+            ),
+            (
+                "package.json",
+                '{"name":"clock-study","repository":{"url":"example/clock-study"}}',
+                "codeRepository",
+                False,
+            ),
+            ("package.json", '{"name":"clock-study","author":{"email":"timing@example.org"}}', "author", True),
+            ("package.json", '{"name":"clock-study","author":"Avery Example <avery@example.org>"}', "author", False),
+            ("pyproject.toml", '[build-system]\n[project]\nversion="1"\ndynamic=["version"]\n', "version", True),
+            (
+                "pyproject.toml",
+                '[build-system]\n[project.urls]\n"Source Code"="https://example.org/study"\n',
+                "codeRepository",
+                False,
+            ),
+            ("Cargo.toml", '[workspace.package]\nversion="1"\n[package]\nversion.workspace=true\n', "version", False),
+            ("Cargo.toml", '[workspace.package]\nlicense="MIT"\n', "version", True),
+            ("Cargo.toml", '[workspace.package]\nversion="1"\n', "version", False),
+            (
+                "composer.json",
+                '{"source":{"url":{"unrelated":"ignored"}},"support":{"source":"example/clock-study"}}',
+                "codeRepository",
+                True,
+            ),
+        )
+    )
+    manifests = {"package.json", "pyproject.toml", "Cargo.toml", "composer.json"}
+    for index, (filename, content, term, absent) in enumerate(cases):
+        sample = root / str(index)
+        sample.mkdir()
+        (sample / "CITATION.cff").write_text(citation, encoding="utf-8")
+        (sample / filename).write_text(content, encoding="utf-8")
+        config = f'[required-fields]\n"{filename}" = ["{term}"]\n'
+        if filename in manifests:
+            config = f'manifests = ["{filename}"]\n' + config
+        (sample / "citesync.toml").write_text(config, encoding="utf-8")
+
+        def required(executable: Path, cwd: Path = sample, file: str = filename) -> list[dict]:
+            result = subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+                [executable, "check", "--json"], cwd=cwd, capture_output=True, check=False, timeout=30
+            )
+            assert result.returncode in (0, 1), (executable, cwd, result)
+            return [
+                f
+                for f in json.loads(result.stdout)["findings"]
+                if f["file"] == file and f["rule"] in {"required-field-missing", "role-dangling"}
+            ]
+
+        expected = required(reference)
+        assert any(f["rule"] == "required-field-missing" for f in expected) == absent, (index, expected)
+        assert required(native) == expected, (index, filename, content, required(native), expected)
+
+
+def _check_discovery_reports(native: Path, reference: Path, root: Path) -> None:
+    root.mkdir()
+    citation = "cff-version: 1.2.0\nmessage: Cite this.\ntitle: Clock study\nversion: 2.0.0\n"
+    (root / "CITATION.cff").write_text(citation, encoding="utf-8")
+    (root / "codemeta.json").write_text(
+        '{"@context":"https://w3id.org/codemeta/4.0","name":"Clock study","version":"2.0.0"}',
+        encoding="utf-8",
+    )
+    (root / "pyproject.toml").write_text('[project]\nname="clock-study"\nversion="1.0.0"\n', encoding="utf-8")
+    (root / "package.json").write_text('{"name":"clock-study","version":"1.0.0","private":true}', encoding="utf-8")
+    config_path = root / "citesync.toml"
+
+    def report(executable: Path, status: int) -> dict:
+        run = subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+            [executable, "check", "--json"], cwd=root, capture_output=True, check=False, timeout=30
+        )
+        assert run.returncode == status, (executable, run)
+        assert not run.stderr, (executable, run)
+        decoded = json.loads(run.stdout)
+        if "findings" in decoded:
+            decoded.pop("native_scope", None)
+            # Absence notes require every configured reader to supply all mapped values.
+            decoded["findings"] = [f for f in decoded["findings"] if f["file"] is not None]
+            decoded["summary"]["info"] = sum(f["severity"] == "info" for f in decoded["findings"])
+        return decoded
+
+    default = report(reference, 0)
+    assert default["summary"]["files"] == 2
+    assert [f["rule"] for f in default["findings"]] == ["manifest-skipped", "manifest-skipped"]
+    assert report(native, 0) == default
+    config_path.write_text('manifests = ["pyproject.toml", "package.json"]\n', encoding="utf-8")
+    configured = report(reference, 1)
+    assert configured["summary"]["files"] == 4
+    assert [f["rule"] for f in configured["findings"]] == ["version-mismatch", "version-mismatch"]
+    assert report(native, 1) == configured
+    config_path.write_text('manifests = ["other/package.json"]\n', encoding="utf-8")
+    assert report(native, 3) == report(reference, 3)
+
+    # Repeated underlying files are harmless in check. Write keeps its single-destination rule.
+    (root / "archive").mkdir()
+    try:
+        (root / "archive" / "codemeta.json").symlink_to(root / "codemeta.json")
+    except (NotImplementedError, OSError):
+        return
+    config_path.write_text('files = ["codemeta.json", "archive/codemeta.json"]\nmanifests = []\n', encoding="utf-8")
+    aliased = report(reference, 0)
+    assert aliased["summary"]["files"] == 3
+    assert report(native, 0) == aliased
+
+
+def _check_julia_source(native: Path, reference: Path, root: Path) -> None:
+    root.mkdir()
+    citation = (
+        "cff-version: 1.2.0\nmessage: Cite this.\ntitle: Clock study\nversion: 1.0.0\n"
+        "authors:\n  - given-names: Riley\n    family-names: Example\n"
+    )
+    target = root / "CITATION.cff"
+    target.write_text(citation, encoding="utf-8")
+    config_path = root / "citesync.toml"
+
+    def report(executable: Path, status: int) -> list:
+        run = subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+            [executable, "check", "--json"], cwd=root, capture_output=True, check=False, timeout=30
+        )
+        assert run.returncode == status, (executable, run)
+        decoded = json.loads(run.stdout)
+        return [f for f in decoded["findings"] if f["file"] is not None]
+
+    cases = (
+        ('version = "1.0.0"\nauthors = ["Riley Example <riley@example.org>"]\n', 0, ()),
+        ('version = "1.0.0"\nauthors = ["Example, Riley"]\n', 0, ()),
+        ('version = "1.0.0"\nauthors = [{name = "Example, Riley"}]\n', 1, ("author-mismatch",)),
+        (
+            'version = "2.0.0"\nauthors = [{given-names = "Riley", family-names = "Example"}]\n',
+            1,
+            ("version-mismatch",),
+        ),
+        (
+            'version = "1.0.0"\nauthors = [{given-names = "Gracey", family-names = "Example"}]\n',
+            1,
+            ("author-mismatch",),
+        ),
+        ('uuid = "bad"\n', 1, ("unreadable",)),
+    )
+    for filename in ("Project.toml", "JuliaProject.toml"):
+        source = root / filename
+        config_path.write_text(
+            f'source = "{filename}"\n[required-fields]\n"{filename}" = ["author"]\n', encoding="utf-8"
+        )
+        for text, status, rules in cases:
+            source.write_text(text, encoding="utf-8")
+            expected = [f for f in report(reference, status) if f["rule"] != "not-checked"]
+            reference_rules = tuple(f["rule"] for f in expected)
+            assert reference_rules == rules
+            assert [f for f in report(native, status) if f["rule"] != "not-checked"] == expected
+            assert target.read_text(encoding="utf-8") == citation
+
+        for text in ('authors = ["<nobody@example.org>"]', "authors = [{given-names = 42}]", "version = 1"):
+            source.write_text(text, encoding="utf-8")
+            results = []
+            for executable in (reference, native):
+                linted = subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+                    [executable, "lint", "--json", filename], cwd=root, capture_output=True, check=False, timeout=30
+                )
+                assert linted.returncode == 1, (executable, linted)
+                results.append(json.loads(linted.stdout))
+            assert results[0] == results[1], (text, results)
+
+        config_path.write_text(f'source = "{filename}"\nfiles = ["codemeta.json"]\n', encoding="utf-8")
+        source.write_text('authors = [{given-names = "Ada", orcid = "0000-0002-1825-0097"}]\n', encoding="utf-8")
+        for orcid, status in (("0000-0002-1825-0097", 0), ("0000-0002-1825-0098", 1)):
+            (root / "codemeta.json").write_text(
+                json.dumps(
+                    {
+                        "@context": "https://w3id.org/codemeta/4.0",
+                        "author": [{"@type": "Person", "givenName": "Ada", "@id": f"https://orcid.org/{orcid}"}],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            expected = report(reference, status)
+            assert tuple(f["rule"] for f in expected) == (("author-mismatch",) if status else ())
+            assert report(native, status) == expected
+
+        # The next basename must not pick up this fixture's peer.
+        (root / "codemeta.json").unlink()
+
+
 def _check_lint_positions(native: Path, reference: Path, root: Path) -> None:
     root.mkdir()
     (root / "CITATION.cff").write_text(
@@ -342,6 +564,9 @@ def _main() -> None:
         _check_position_reports(native, reference, Path(temp) / "positions")
         _check_missing_terms(native, reference, Path(temp) / "absence")
         _check_required_positions(native, reference, Path(temp) / "required")
+        _check_required_decoding(native, reference, Path(temp) / "required-decoding")
+        _check_discovery_reports(native, reference, Path(temp) / "discovery")
+        _check_julia_source(native, reference, Path(temp) / "julia")
         _check_lint_positions(native, reference, Path(temp) / "lint")
         expected = _run(reference, Path(temp) / "python")
         actual = _run(native, Path(temp) / "rust")

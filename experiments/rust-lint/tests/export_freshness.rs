@@ -88,10 +88,7 @@ fn handles_refusals_and_leaves_unsupported_metadata_exports_alone()
     assert_eq!(checked["findings"][2]["rule"], "export-stale");
     assert_eq!(checked["findings"][2]["message"], "missing");
 
-    fs::write(
-        root.path().join(".zenodo.json"),
-        r#"{"title":"synthagree"}"#,
-    )?;
+    fs::write(root.path().join("package.json"), r#"{"name":"synthagree"}"#)?;
     let written = report(root.path(), "write", 0)?;
     assert_eq!(written["written_files"], json!([]));
     assert!(written["findings"].as_array().is_some_and(|findings| {
@@ -250,5 +247,52 @@ fn rejects_outputs_that_would_have_to_be_both_files_and_directories()
     assert_eq!(written["summary"]["errors"], 2);
     assert_eq!(written["written_files"], json!([]));
     assert!(!root.path().join("out.bib").exists());
+    Ok(())
+}
+
+#[test]
+fn refreshes_exports_from_a_zenodo_peer() -> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let path = root.path();
+    fs::write(
+        path.join("citesync.toml"),
+        "source = \"codemeta.json\"\nexports = [\"citation.bib\", \"citation.csl.json\", \"citation.jsonld\"]\n",
+    )?;
+    fs::write(
+        path.join("codemeta.json"),
+        r#"{"@context":"https://w3id.org/codemeta/4.0","name":"Lens gauge"}"#,
+    )?;
+    let zenodo = include_str!("fixtures/citation-export/zenodo.json");
+    fs::write(path.join(".zenodo.json"), zenodo)?;
+    let checked = report(path, "check", 1)?;
+    assert_eq!(checked["findings"][0]["rule"], "export-stale");
+    assert_eq!(checked["findings"][1]["rule"], "export-stale");
+    let write = report(path, "write", 0)?;
+    assert_eq!(checked["findings"][2]["rule"], "export-stale");
+    assert_eq!(write["fixed"], 3);
+    assert!(
+        fs::read_to_string(path.join("citation.bib"))?
+            .contains("swhid = {swh:1:rev:0123456789abcdef0123456789abcdef01234567}")
+    );
+    let csl: Value = serde_json::from_slice(&fs::read(path.join("citation.csl.json"))?)?;
+    assert_eq!(csl[0]["version"], "2.0.0");
+    assert_eq!(csl[0]["DOI"], "10.5555/software");
+    assert_eq!(
+        csl[0]["author"][0],
+        json!({"family": "Carberry", "given": "Josiah"})
+    );
+    assert_eq!(
+        csl[0]["author"][1],
+        json!({"family": "Ames Jr.", "given": "Alix"})
+    );
+    let jsonld: Value = serde_json::from_slice(&fs::read(path.join("citation.jsonld"))?)?;
+    assert_eq!(jsonld["codeRepository"], "https://example.org/lens-gauge");
+    assert_eq!(jsonld["contributor"][0]["name"], "Example University");
+    assert_eq!(
+        jsonld["author"][0]["@id"],
+        "https://orcid.org/0000-0002-1825-0097"
+    );
+    assert_eq!(fs::read_to_string(path.join(".zenodo.json"))?, zenodo);
+    assert_eq!(report(path, "write", 0)?["written_files"], json!([]));
     Ok(())
 }

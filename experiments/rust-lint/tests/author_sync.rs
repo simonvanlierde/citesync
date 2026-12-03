@@ -115,6 +115,24 @@ fn reordered_source() -> Result<String, Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn given_only_author_does_not_drive_an_edit() {
+    let source = r#"{"@context":"https://w3id.org/codemeta/4.0","author":[{"givenName":"Ada","@id":"0000-0002-1825-0097"}]}"#;
+    let target =
+        "cff-version: 1.2.0\nauthors:\n  - given-names: Ada\n    family-names: Lovelace # keep\n";
+    assert!(
+        plan_sync(
+            "codemeta.json",
+            source,
+            "CITATION.cff",
+            target,
+            &["author"],
+            true
+        )
+        .is_err_and(|error| error.contains("explicit author family name"))
+    );
+}
+
+#[test]
 fn same_name_does_not_pick_an_identity_when_source_has_homonyms() -> Result<(), String> {
     let source = json!({
         "@context": "https://w3id.org/codemeta/4.0",

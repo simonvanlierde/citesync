@@ -155,13 +155,12 @@ fn author_lists_agree(
     right: &[Author],
 ) -> bool {
     let manifests = (manifest(left_name), manifest(right_name));
-    if manifests.0 || manifests.1 {
-        people::manifest_names_agree(
-            left,
-            right,
-            manifests,
-            [left_name, right_name].contains(&"package.json"),
-        )
+    let names = [left_name, right_name];
+    let one_author = names.contains(&"package.json");
+    if names.iter().any(|name| format(name) == "julia") {
+        people::imported_names_agree(left, right, one_author)
+    } else if manifests.0 || manifests.1 {
+        people::manifest_names_agree(left, right, manifests, one_author)
     } else {
         people::agree(left, right)
     }
@@ -219,11 +218,24 @@ fn read(document: &Document, name: &str, term: &str) -> Result<Option<Held>, Str
             .map(|values| values.map(Held::Keywords));
     }
     if term == "author" {
+        if kind == "julia"
+            && let Document::Json(data) = document
+        {
+            let authors = crate::julia::authors(data);
+            return Ok((!authors.is_empty()).then_some(Held::Authors(authors)));
+        }
         if manifest(name) {
             return manifest_authors(document, kind, path);
         }
         if !document.has_authors(kind) {
             return Ok(None);
+        }
+        if kind == "codemeta"
+            && let Document::Json(data) = document
+        {
+            return people::AuthorSlots::load(kind)?
+                .compare_json(data)
+                .map(|values| (!values.is_empty()).then_some(Held::Authors(values)));
         }
         return document
             .authors(kind)
@@ -247,22 +259,7 @@ fn read(document: &Document, name: &str, term: &str) -> Result<Option<Held>, Str
 }
 
 fn manifest_authors(document: &Document, kind: &str, path: &str) -> Result<Option<Held>, String> {
-    let name = crosswalk::path(kind, "author.givenName")?;
-    if crosswalk::path(kind, "author.familyName")? != name {
-        return Err("expected a manifest author to have a single mapped name".into());
-    }
-    let relative = name
-        .strip_prefix(path)
-        .ok_or("expected the manifest name to be mapped relative to its author")?;
-    let leaf = if relative.is_empty() {
-        None
-    } else {
-        Some(
-            relative
-                .strip_prefix('.')
-                .ok_or("expected a mapped author name key")?,
-        )
-    };
+    let leaf = super::manifest_author_leaf(kind, path)?;
     let names = match document {
         #[cfg(not(target_arch = "wasm32"))]
         Document::Manifest(manifest) => manifest.author_names(

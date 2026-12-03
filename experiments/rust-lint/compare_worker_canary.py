@@ -34,6 +34,7 @@ _GENERATED_FIELDS = {"files", "templates", "template_notes", "notes", "findings"
 _CITATION_FILES = {"CITATION.cff", _INPUT_NAME, ".zenodo.json"} | {
     name for format_, name in DEFAULT_NAMES.items() if format_ != "datacite"
 }
+_UNSTABLE_SPDX = "Metadata-Version: 2.6\nName: lenses\nVersion: 1.0\nLicense: GPL-2.0++\n"
 _TEMPLATE_FILES = {
     "pyproject.toml",
     "Cargo.toml",
@@ -315,8 +316,38 @@ def _cases() -> list[_Case]:
         _Case("malformed metadata JSON", b'{"@context":', trace=("declined",)),
         _Case("raw CR diagnostics", b'{\r"oops":\r}', trace=("declined",)),
         _Case("named CR diagnostics", b'{\r"oops":\r}', path=lint_file, trace=("declined",)),
+        _Case("npm with a name-only author", b'{"author":"A. Example"}', path="/lint?filename=package.json"),
+        _Case(
+            "malformed npm author stays on Python",
+            b'{"author":[]}',
+            path="/lint?filename=package.json",
+            trace=("declined",),
+            rule="unreadable",
+        ),
+        _Case(
+            "distribution metadata omission",
+            b"Metadata-Version: 2.6\nName: clock-study\nVersion: 1.0\nLicense: Ask the author\n",
+            path="/lint?filename=METADATA",
+            rule="metadata-omitted",
+            headers={"content-type": "text/plain"},
+        ),
+        _Case(
+            "malformed distribution contact stays on Python",
+            b"Metadata-Version: 2.6\nName: clock-study\nVersion: 1.0\nAuthor-email: Test <a@x:y>\n",
+            path="/lint?filename=METADATA",
+            trace=("declined",),
+            rule="unreadable",
+            headers={"content-type": "text/plain"},
+        ),
+        _Case(
+            "ambiguous SPDX syntax stays on Python",
+            _UNSTABLE_SPDX.encode(),
+            path="/lint?filename=METADATA",
+            trace=("declined",),
+            headers={"content-type": "text/plain"},
+        ),
         _Case("CFF stays on Python", cff, path="/lint?filename=CITATION.cff", trace=("declined",)),
-        _Case("older CodeMeta", _document(**{"@context": "https://w3id.org/codemeta/3.0"}), trace=("declined",)),
+        _Case("older CodeMeta", _document(**{"@context": "https://w3id.org/codemeta/3.0"})),
         _Case("context array", _document(**{"@context": [_CONTEXT]}), trace=("declined",)),
         _Case("UTF-8 BOM", b"\xef\xbb\xbf" + clean, trace=("declined",)),
         _Case("invalid UTF-8 bytes", b"\xff", trace=()),
@@ -392,8 +423,45 @@ def _validate_cases() -> list[_Case]:
         ),
         _Case("validate SARIF", _validate(files, format="sarif"), trace=(), path="/validate"),
         _Case(
+            "validate mixed JSON metadata",
+            _validate(
+                files
+                | {
+                    "package.json": '{"name":"clock-study"}',
+                    "data/ro-crate-metadata.json": '{"@graph":[{"@id":"./"}]}',
+                    "croissant.json": '{"@type":"sc:Dataset"}',
+                    "composer.json": '{"name":"example/clock-study"}',
+                    ".zenodo.json": '{"title":"Clock study"}',
+                    "PKG-INFO": "Metadata-Version: 2.6\nName: clock-study\nVersion: 1.0\n",
+                },
+                format="jsonl",
+            ),
+            path="/validate",
+        ),
+        _Case(
+            "validate unreadable npm file declines the whole batch",
+            _validate(files | {"package.json": '{"author": []}'}, format="jsonl"),
+            trace=("declined",),
+            path="/validate",
+        ),
+        *(
+            _Case(
+                f"validate ambiguous SPDX syntax declines the {format_} batch",
+                _validate(files | {"METADATA": _UNSTABLE_SPDX}, format=format_),
+                trace=("declined",),
+                path="/validate",
+            )
+            for format_ in ("json", "jsonl")
+        ),
+        _Case(
+            "validate detached dataset declines the whole batch",
+            _validate(files | {"ro-crate-metadata.json": '{"@graph":[]}'}, format="jsonl"),
+            trace=("declined",),
+            path="/validate",
+        ),
+        _Case(
             "validate mixed unsupported batch",
-            _validate(files | {"package.json": '{"name":"clock-study"}'}, format="jsonl"),
+            _validate(files | {"pom.xml": "<project/>"}, format="jsonl"),
             trace=("declined",),
             path="/validate",
         ),
@@ -495,25 +563,37 @@ async def _run(backend: _Backend) -> None:
     reference = os.environ.get("CITESYNC_CANARY_PYTHON_URL")
     reference_port = _loopback_port(reference) if reference else None
     checked = 0
-    live_validate = {
+    # Keep one run within the real Worker's per-client rate limit.
+    live_cases = {
+        "clean CodeMeta",
+        "named CodeMeta with an accepted charset",
+        "unicode typo with named binary body",
+        "ambiguous SPDX syntax stays on Python",
+        "older CodeMeta",
+        "npm with a name-only author",
+        "malformed npm author stays on Python",
+        "distribution metadata omission",
+        "raw CR diagnostics",
+        "named CR diagnostics",
+        "CFF stays on Python",
+        "generate default filename",
+        "generate named CodeMeta with canonical ORCID",
         "validate default JSON findings order",
         "validate JSONL submission and finding order",
         "validate SARIF",
-        "validate mixed unsupported batch",
+        "validate mixed JSON metadata",
+        "validate ambiguous SPDX syntax declines the json batch",
+        "validate ambiguous SPDX syntax declines the jsonl batch",
         "validate malformed record",
-        "validate one too many files",
     }
     for case in _cases() + _validate_cases():
         baseline, event = await _compare(case, backend)
         counts[event] += 1
-        if reference_port is not None and (
-            (event == "hit" and case.path != "/validate")
-            or case.label in live_validate
-            or case.label
-            in {"raw CR diagnostics", "named CR diagnostics", "invalid generation option", "CFF stays on Python"}
-        ):
+        if reference_port is not None and case.label in live_cases:
             _check_reference(reference_port, case, baseline)
             checked += 1
+    if reference_port is not None:
+        assert checked == len(live_cases)
     upstream = lint_api.Upstream(200, content_type="application/json", body=_document(na_me="Clock study"))
     fetch = _Case(
         "conditional GET baseline",

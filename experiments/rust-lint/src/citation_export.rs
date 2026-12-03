@@ -156,9 +156,10 @@ impl Record {
         let ordinary = |value| decode_text(value, xml);
         let number = |value| decode_number(value, xml);
         let cff = format == "cff-1.2.0";
+        let zenodo = format == "zenodo";
         let field = |term| match path(format, term) {
             Ok(slot) => mapped_in(value, slot),
-            Err(_) if cff && term == "publisher" => Ok(None),
+            Err(_) if (cff || zenodo) && term == "publisher" => Ok(None),
             Err(error) => Err(error),
         };
         let title = ordinary(field("name")?);
@@ -174,11 +175,23 @@ impl Record {
         let invalid_date = !date.is_empty() && parsed.is_none();
         let (authors, author_roles) = if cff {
             (cff_people(value, render_format)?, false)
+        } else if zenodo {
+            (zenodo_people(value, "author", render_format)?, false)
         } else {
             people(value, "author", render_format)?
         };
         let (contributors, contributor_roles) = if cff {
             (Vec::new(), false)
+        } else if zenodo {
+            let needed = xml || jsonld;
+            (
+                if needed {
+                    zenodo_people(value, "contributor", render_format)?
+                } else {
+                    Vec::new()
+                },
+                false,
+            )
         } else if xml || jsonld {
             people(value, "contributor", render_format)?
         } else {
@@ -210,8 +223,26 @@ impl Record {
             authors,
             contributors,
             doi: identifier(field("identifier")?, doi).unwrap_or_default(),
-            swhid: identifier(field("swhid")?, swhid).unwrap_or_default(),
-            repo: repo(field("codeRepository")?, format),
+            swhid: if zenodo {
+                zenodo_swhid(value, field("swhid")?)?
+            } else {
+                identifier(field("swhid")?, swhid)
+            }
+            .unwrap_or_default(),
+            repo: if zenodo {
+                resolve(value, path(format, "codeRepository")?)?
+                    .into_iter()
+                    .find(|value| {
+                        !value.is_null()
+                            && value.as_str() != Some("")
+                            && !value.as_array().is_some_and(Vec::is_empty)
+                            && identifier(Some(value), doi).is_none()
+                            && identifier(Some(value), swhid).is_none()
+                    })
+                    .map_or_else(String::new, |value| repo(Some(value), format))
+            } else {
+                repo(field("codeRepository")?, format)
+            },
             license: license(field("license")?, xml),
             description: ordinary(field("description")?),
             keywords: match (cff, field("keywords")?) {
@@ -293,6 +324,94 @@ fn cff_people(value: &Value, render_format: &str) -> Result<Vec<Person>, String>
         }
     }
     Ok(authors)
+}
+
+fn zenodo_swhid(value: &Value, mapped: Option<&Value>) -> Result<Option<String>, String> {
+    if mapped.is_some() {
+        return Ok(identifier(mapped, swhid));
+    }
+    let slot = path("zenodo", "swhid")?;
+    let (parent, rest) = slot
+        .split_once('[')
+        .ok_or("expected a filtered Zenodo SWHID path")?;
+    let (filter, leaf) = rest
+        .split_once("].")
+        .ok_or("expected a Zenodo SWHID field")?;
+    let (scheme, _) = filter
+        .split_once('=')
+        .ok_or("expected a Zenodo SWHID scheme filter")?;
+    // Zenodo also recognizes a SWHID when an entry does not declare its scheme.
+    Ok(resolve(value, &format!("{parent}[]"))?
+        .into_iter()
+        .filter(|entry| {
+            entry
+                .get(scheme)
+                .is_none_or(|value| value.is_null() || value.as_str() == Some(""))
+        })
+        .find_map(|entry| entry.get(leaf)?.as_str().and_then(swhid)))
+}
+
+pub(super) fn family_comma_given(full: &str) -> (String, String) {
+    static SUFFIXES: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!("../../../src/citesync/shared-names.json"))
+            .unwrap_or(Value::Null)
+    });
+    let (family, given) = full.split_once(',').unwrap_or((full, ""));
+    let (mut family, mut given) = (family.trim().to_owned(), given.trim().to_owned());
+    if let Some((first, suffix)) = given.split_once(',') {
+        let suffix = suffix.trim();
+        let key: String = suffix
+            .nfd()
+            .filter(|ch| !unicode_normalization::char::is_combining_mark(*ch))
+            .flat_map(char::to_lowercase)
+            .collect();
+        if !family.is_empty()
+            && !first.trim().is_empty()
+            && SUFFIXES["name_parts"]["suffixes"]
+                .as_array()
+                .is_some_and(|suffixes| {
+                    suffixes
+                        .iter()
+                        .any(|known| known.as_str() == Some(key.trim_end_matches('.')))
+                })
+        {
+            family.push(' ');
+            family.push_str(suffix);
+            given = first.trim().to_owned();
+        }
+    }
+    (family, given)
+}
+
+fn zenodo_people(value: &Value, term: &str, render_format: &str) -> Result<Vec<Person>, String> {
+    let parent = path("zenodo", term)?;
+    let relative = |field| {
+        path("zenodo", &format!("{term}.{field}"))?
+            .strip_prefix(parent)
+            .and_then(|tail| tail.strip_prefix('.'))
+            .ok_or_else(|| format!("unpaired Zenodo {term} path for {field}"))
+    };
+    let whole = relative("givenName")?;
+    if relative("familyName")? != whole {
+        return Err("expected one mapped Zenodo person name".into());
+    }
+    let id = relative("@id")?;
+    let mut people = Vec::new();
+    for entry in resolve(value, parent)? {
+        let full = person_text(entry.get(whole), render_format);
+        let (family, given) = family_comma_given(&full);
+        let name = format!("{given} {family}").trim().to_owned();
+        if !name.is_empty() {
+            people.push(Person {
+                name,
+                family,
+                given,
+                organization: false,
+                orcid: entry.get(id).and_then(crate::orcid),
+            });
+        }
+    }
+    Ok(people)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -594,7 +713,10 @@ fn license(value: Option<&Value>, xml: bool) -> String {
     }
 }
 
-fn identifier(value: Option<&Value>, read: fn(&str) -> Option<String>) -> Option<String> {
+pub(super) fn identifier(
+    value: Option<&Value>,
+    read: fn(&str) -> Option<String>,
+) -> Option<String> {
     let value = value?;
     let first = |item: &Value| {
         if let Some(object) = item.as_object() {
@@ -609,7 +731,7 @@ fn identifier(value: Option<&Value>, read: fn(&str) -> Option<String>) -> Option
     crate::items(value).iter().find_map(first)
 }
 
-fn doi(value: &str) -> Option<String> {
+pub(super) fn doi(value: &str) -> Option<String> {
     let mut value = value.trim();
     let lower = value.to_ascii_lowercase();
     let prefixes = [
@@ -654,7 +776,7 @@ fn decode_url(input: &str) -> String {
     String::from_utf8_lossy(&result).into_owned()
 }
 
-fn swhid(value: &str) -> Option<String> {
+pub(super) fn swhid(value: &str) -> Option<String> {
     let value = value.trim();
     let mut bits = value.strip_prefix("swh:1:")?.splitn(2, ':');
     let kind = bits.next()?;
@@ -715,7 +837,7 @@ fn publisher(value: Option<&Value>, xml: bool) -> String {
     decode_number(value, xml)
 }
 
-fn date_parts(text: &str) -> Option<Vec<u32>> {
+pub(super) fn date_parts(text: &str) -> Option<Vec<u32>> {
     let date = text
         .get(..10)
         .filter(|_| text.as_bytes().get(10) == Some(&b'T'))
@@ -762,7 +884,7 @@ fn tex(text: &str) -> String {
     escaped
 }
 
-fn citation_key(title: &str) -> String {
+pub(super) fn citation_key(title: &str) -> String {
     let mut truncated = title.split(':').next().unwrap_or(title);
     for marker in [" - ", " \u{2013} ", " \u{2014} "] {
         truncated = truncated.split(marker).next().unwrap_or(truncated);

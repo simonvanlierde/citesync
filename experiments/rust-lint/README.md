@@ -45,8 +45,10 @@ and outcomes, and fails if lint attempts a request. To try it by hand, serve
 
 The local preview runs a TypeScript module worker in the metadata workbench.
 It tries Rust/Wasm for pasted or opened CodeMeta 2.0, 3.0, 3.1 and 4.0 and
-CFF 1.2.0, including batches with JSON or JSONL output. Unsupported files,
-SARIF and Wasm startup failures use Pyodide. In the preview, choose
+CFF 1.2.0. It also checks npm, Composer, Zenodo, RO-Crate, Croissant, and
+supported wheel `METADATA` and sdist `PKG-INFO`. Batches can return JSON or
+JSONL. One unsupported or unreadable file sends the whole batch to Pyodide.
+SARIF and Wasm startup failures also use Pyodide. In the preview, choose
 **Generate citation files** to convert a file. Wasm generates the citation
 files, seven incomplete package templates and the optional citation ZIP
 for plain CodeMeta 4.0 software records with structured personal authors.
@@ -143,6 +145,10 @@ existing string quotes and comments in TOML. Composer checks are read-only
 and need an explicit `manifests` entry. With `write-manifests = ["author"]`,
 npm can take the first citation author when its existing entry is a plain
 name or a name-only object. An entry with contact details stays unchanged.
+Cargo, Typst, and PEP 621 can replace one unambiguous name in place. They
+leave the list alone if it needs reordering or a changed entry has contact
+details. The preview writer preserves a TOML BOM if present. The shipped
+Python reader still refuses it.
 Keyword comparisons use the
 configured case and separator rules. The writer edits JSON keyword arrays and
 CFF block sequences but refuses edits that would remove comments. It refuses to overwrite
@@ -156,7 +162,8 @@ holders in the Python format and path order. This covers the supported
 scalar fields, keywords, and CFF and CodeMeta person lists, including dataset
 CodeMeta. Dataset licences still compare only with the source or the configured
 dataset licence. PEP 621, Cargo, npm, Composer and Typst author names also
-participate. If the source format has no ORCID field, paired names in other
+participate. The Julia reader accepts `Project.toml` and `JuliaProject.toml`
+as read-only inputs. If the source format has no ORCID field, paired names in other
 files still have their ORCIDs checked. `write` never uses peer values to
 choose an edit.
 
@@ -173,15 +180,17 @@ With both citation files present, the v0.9.0 artifacts pass, detect a stale
 CFF version, and pass again when it is restored. The production guide still
 uses the installed Python CLI.
 
-With software CodeMeta and CFF metadata, `check` reports missing or stale
+With software CodeMeta, CFF, and Zenodo metadata, `check` reports missing or stale
 configured exports and `write` regenerates them. Each field comes from the
 first file that holds it, starting with the configured source. Dataset files do
 not supply fields for software exports. Preview with `write --diff`. Unsupported
 metadata inputs leave exports untouched, as do links to export destinations.
 
 The native binary also has `rules`, `explain`, `lookup`, `config --json`, CFF `init`
-from explicit CodeMeta, and `cite --replay --format csl-json` for one
-successful recorded Crossref journal response. CodeMeta exports support
+from explicit CodeMeta, and `cite --replay --format csl-json` for a recorded
+Crossref journal response or a supported DataCite response after a recorded
+Crossref 404. Live providers, other capture shapes, and other citation
+formats still need Python. CodeMeta exports support
 BibTeX, RIS and CSL-JSON for software and datasets, and APA, EndNote, DataCite XML
 and schema.org JSON-LD for software.
 The bibliographic `export` command uses the same repository inputs as `check`.
@@ -208,11 +217,12 @@ node experiments/rust-lint/write-browser-check.mjs experiments/rust-lint/target/
   finding order. JSON sorts by file, rule and term. Comparisons cover decoded JSON, including messages, locations, severity,
   help, URLs and summary counts, and exits 0 and 1.
 - The browser Validate path matches Python's JSONL for all four CodeMeta versions.
-  CFF and CodeMeta batches match Python JSON and JSONL, including ordering.
-  Other formats, malformed input and failed Wasm downloads use Python. A schema.org
-  `@vocab` can still select CodeMeta 4.0. Remote contexts are never fetched.
+  The offline suite compares mixed JSON and JSONL batches against Python,
+  including ordering and whole-batch fallback. A schema.org `@vocab` can
+  still select CodeMeta 4.0. Remote contexts are never fetched.
 - The native CLI lints CodeMeta, CFF, wheel `METADATA`, sdist `PKG-INFO`,
-  npm, Zenodo and Composer documents. It discovers metadata in directories.
+  npm, Zenodo, Composer, RO-Crate, Croissant, and Julia project documents.
+  It discovers metadata in directories.
   Pass `--files-from FILE` for one path per line or
   `--files-from -` for stdin. Output defaults to text, with JSON, streaming
   JSONL, GitHub annotations and SARIF also available.
@@ -285,9 +295,9 @@ just worker-canary-check
 
 The check compares status, headers, body bytes and ETags with the
 unmodified Python router. It verifies which requests reached Wasm and which
-fell back. For CodeMeta records with supported named inputs and a single
-context URL, the validate canary uses the browser batch core's per-file
-findings and renders JSON and JSONL in Python. JSON sorts the findings. JSONL
+fell back. The validate canary uses the browser batch core for supported
+CodeMeta contexts and named JSON and distribution metadata files. Python
+renders JSON and JSONL. JSON sorts the findings. JSONL
 preserves both file submission order and finding order. Malformed records,
 unsupported filenames or contexts, and a bad backend response send the
 whole batch to Python. CFF still uses Python because the Wasm parser can

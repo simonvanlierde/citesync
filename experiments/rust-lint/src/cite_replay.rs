@@ -1,6 +1,7 @@
-//! Offline Crossref journal citation replay.
+//! Offline DOI citation replay.
 
-use crate::crosswalk::resolve;
+use crate::citation_export::{citation_key, date_parts, family_comma_given};
+use crate::crosswalk::{path, resolve};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -10,9 +11,10 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::Path;
 
-const HELP: &str = "Usage: citesync-rust cite DOI --replay DIR --format csl-json\nReplay one saved Crossref journal article response without the network.";
+const HELP: &str = "Usage: citesync-rust cite DOI --replay DIR --format csl-json\nReplay saved Crossref or DataCite DOI responses without the network.";
 const LIMIT: usize = 4_000_000;
 const CROSSREF: &str = "https://api.crossref.org/works/";
+const DATACITE: &str = "https://api.datacite.org/dois/";
 
 /// Render one verified record from a local Python-compatible capture.
 pub fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
@@ -28,7 +30,7 @@ pub fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
             Some("--format") if format.is_none() => format = args.next().and_then(|s| s.to_str()),
             Some(text) if !text.starts_with('-') && doi.is_none() => {
                 let Some(value) = normalise_doi(text) else {
-                    return error(2, "cite replay only supports a Crossref DOI");
+                    return error(2, "cite replay only supports a DOI");
                 };
                 doi = Some(value);
             }
@@ -39,13 +41,19 @@ pub fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
     let (Some(directory), Some(doi), Some("csl-json")) = (replay, doi, format) else {
         return error(2, HELP);
     };
-    let citation = match replay_crossref(directory, &doi) {
+    let (citation, invalid_date) = match replay_doi(directory, &doi) {
         Ok(citation) => citation,
         Err(message) => return error(3, &message),
     };
     serde_json::to_writer_pretty(&mut *out, &[citation])?;
     writeln!(out)?;
     out.flush()?;
+    if invalid_date {
+        let _ = writeln!(
+            io::stderr(),
+            "BibTeX, CSL-JSON, APA, DataCite, RIS and EndNote: release date omitted because it is not a YYYY, YYYY-MM or YYYY-MM-DD date."
+        );
+    }
     Ok(0)
 }
 
@@ -116,37 +124,92 @@ fn read(directory: &Path, name: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-fn replay_crossref(directory: &Path, doi: &str) -> Result<Value, String> {
+fn replay_doi(directory: &Path, doi: &str) -> Result<(Value, bool), String> {
     let manifest: Capture = serde_json::from_slice(&read(directory, "responses.json")?)
         .map_err(|_| "cannot read citation capture")?;
     let mapping = include_bytes!("../../../src/citesync/mapping-local.json");
     if manifest.schema_version != 1 || manifest.mapping_sha256 != sha256(mapping) {
         return Err("citation capture uses a different schema or mapping".into());
     }
-    let [held] = manifest.responses.as_slice() else {
-        return Err("cite replay requires one recorded Crossref response".into());
+    let quoted = quote(doi);
+    let response = |held: &Response, provider, url, file| {
+        let timestamp = held
+            .retrieved_at
+            .parse::<toml::value::Datetime>()
+            .map_err(|_| "cannot read citation capture")?;
+        if timestamp.date.is_none_or(|date| date.year == 0)
+            || timestamp.time.is_none_or(|time| time.second == Some(60))
+            || held.retrieved_at.ends_with('z')
+        {
+            return Err("cannot read citation capture".to_owned());
+        }
+        if !matches!(
+            timestamp.offset,
+            Some(toml::value::Offset::Z | toml::value::Offset::Custom { minutes: 0 })
+        ) {
+            let position = if provider == "crossref" { 1 } else { 2 };
+            return Err(format!(
+                "citation capture has an invalid response at position {position}"
+            ));
+        }
+        if held.provider != provider || held.file != file || !matches!(held.status, 200 | 404) {
+            return Err(format!(
+                "citation capture has an invalid {provider} response"
+            ));
+        }
+        if held.url != url {
+            return Err(format!("citation capture lacks a response for {provider}"));
+        }
+        let body = read(directory, file)?;
+        if sha256(&body) != held.sha256 {
+            return Err(format!("citation capture checksum differs for {file}"));
+        }
+        Ok(body)
     };
-    if held.provider != "crossref"
-        || held.file != "response-1.bin"
-        || held.status != 200
-        || !(held.retrieved_at.ends_with('Z') || held.retrieved_at.ends_with("+00:00"))
-    {
-        return Err("cite replay requires one successful Crossref response".into());
-    }
-    if held.url != format!("{CROSSREF}{}", quote(doi)) {
-        return Err("citation capture lacks a response for crossref".into());
-    }
-    let body = read(directory, "response-1.bin")?;
-    if sha256(&body) != held.sha256 {
-        return Err("citation capture checksum differs for response-1.bin".into());
-    }
+    let (provider, body) = match manifest.responses.as_slice() {
+        [first] if first.status == 200 => (
+            "crossref",
+            response(
+                first,
+                "crossref",
+                format!("{CROSSREF}{quoted}"),
+                "response-1.bin",
+            )?,
+        ),
+        [first, second] if first.status == 404 => {
+            response(
+                first,
+                "crossref",
+                format!("{CROSSREF}{quoted}"),
+                "response-1.bin",
+            )?;
+            let body = response(
+                second,
+                "datacite",
+                format!("{DATACITE}{quoted}"),
+                "response-2.bin",
+            )?;
+            if second.status == 404 {
+                return Err("no record at Crossref or DataCite".into());
+            }
+            ("datacite", body)
+        }
+        _ => {
+            return Err(
+                "expected a Crossref response, followed by DataCite only on HTTP 404".into(),
+            );
+        }
+    };
     let body: Value =
-        serde_json::from_slice(&body).map_err(|_| "crossref: invalid JSON metadata")?;
-    let data = body
-        .get("message")
-        .filter(|item| item.is_object())
-        .ok_or("crossref: expected a metadata object")?;
-    render(data, doi)
+        serde_json::from_slice(&body).map_err(|_| format!("{provider}: invalid JSON metadata"))?;
+    let data = if provider == "crossref" {
+        body.get("message")
+    } else {
+        body.get("data").and_then(|data| data.get("attributes"))
+    }
+    .filter(|item| item.is_object())
+    .ok_or_else(|| format!("{provider}: expected a metadata object"))?;
+    render(provider, data, doi)
 }
 
 fn normalise_doi(text: &str) -> Option<String> {
@@ -198,8 +261,11 @@ fn first<'a>(root: &'a Value, path: &str) -> Result<Option<&'a Value>, String> {
     }))
 }
 
-fn mapped<'a>(root: &'a Value, term: &str) -> Result<Option<&'a Value>, String> {
-    first(root, crate::crosswalk::path("crossref", term)?)
+fn mapped<'a>(provider: &str, root: &'a Value, term: &str) -> Result<Option<&'a Value>, String> {
+    let Ok(slots) = path(provider, term) else {
+        return Ok(None);
+    };
+    first(root, slots)
 }
 
 fn cleaned(value: &str) -> String {
@@ -221,106 +287,169 @@ fn text(value: Option<&Value>) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-fn authors(data: &Value) -> Result<Vec<Value>, String> {
-    let parent = crate::crosswalk::path("crossref", "author")?;
+fn authors(provider: &str, data: &Value) -> Result<Vec<Value>, String> {
+    let parent = path(provider, "author")?;
     let relative = |term| {
-        crate::crosswalk::path("crossref", term)?
+        path(provider, term)?
             .strip_prefix(parent)
             .and_then(|tail| tail.strip_prefix('.'))
-            .ok_or_else(|| format!("unpaired Crossref mapping for {term}"))
+            .ok_or_else(|| format!("unpaired {provider} mapping for {term}"))
     };
-    let (family, given, name) = (
+    let (family_slot, given_slot, name_slot) = (
         relative("author.familyName")?,
         relative("author.givenName")?,
         relative("author.name")?,
     );
+    let kind = (provider == "datacite")
+        .then(|| relative("author.resourceType"))
+        .transpose()?;
     let mut authors = Vec::new();
     for person in resolve(data, parent)? {
-        let family = text(first(person, family)?);
-        let given = text(first(person, given)?);
-        if let Some(family) = family {
+        let mut family = text(first(person, family_slot)?);
+        let mut given = text(first(person, given_slot)?);
+        let name = text(first(person, name_slot)?);
+        let kind = kind
+            .map(|slot| first(person, slot))
+            .transpose()?
+            .flatten()
+            .and_then(Value::as_str);
+        if kind == Some("Personal")
+            && given.is_none()
+            && family.is_none()
+            && let Some(name) = name.as_deref()
+            && name.contains(',')
+        {
+            let (last, first) = family_comma_given(name);
+            if !first.is_empty() {
+                given = Some(first);
+                family = (!last.is_empty()).then_some(last);
+            }
+        }
+        if kind == Some("Organizational") {
+            let literal = [given, family]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !literal.is_empty() || name.is_some() {
+                authors.push(json!({"literal": if literal.is_empty() { name.unwrap_or_default() } else { literal }}));
+            }
+        } else if let Some(family) = family {
             let mut field = Map::from_iter([("family".to_owned(), json!(family))]);
             if let Some(given) = given {
                 field.insert("given".into(), json!(given));
             }
             authors.push(Value::Object(field));
-        } else if let Some(name) = given.or(text(first(person, name)?)) {
+        } else if let Some(name) = given.or(name) {
             authors.push(json!({ "literal": name }));
         }
     }
     Ok(authors)
 }
 
-fn citation_key(title: &str) -> Result<String, String> {
-    let plain = title.split(':').next().unwrap_or(title);
-    let plain = plain.split(" - ").next().unwrap_or(plain);
-    if !plain.is_ascii() {
-        return Err("cite replay only supports an ASCII citation key title".into());
-    }
-    let slug = plain
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .collect::<Vec<_>>()
-        .join("-")
-        .to_ascii_lowercase();
-    Ok(if slug.is_empty() {
-        "software".into()
-    } else {
-        slug
-    })
+fn scalar_text(value: Option<&Value>) -> Option<String> {
+    text(value).or_else(|| value.and_then(Value::as_number).map(ToString::to_string))
 }
 
-fn render(data: &Value, requested: &str) -> Result<Value, String> {
-    if mapped(data, "resourceType")?.and_then(Value::as_str) != Some("journal-article") {
-        return Err("cite replay only supports a Crossref journal article".into());
+fn citation_type(raw: Option<&Value>) -> Option<&'static str> {
+    fn kind(raw: &Value) -> Option<&'static str> {
+        match raw.as_str()?.rsplit('/').next()? {
+            "Software" | "SoftwareSourceCode" | "software" => Some("software"),
+            "Dataset" | "dataset" => Some("dataset"),
+            "JournalArticle" | "ScholarlyArticle" | "journal-article" | "article" => {
+                Some("article-journal")
+            }
+            "ConferencePaper" | "proceedings-article" | "conference-paper" => {
+                Some("paper-conference")
+            }
+            "Preprint" | "posted-content" | "preprint" => Some("manuscript"),
+            _ => None,
+        }
     }
-    let doi = mapped(data, "identifier")?
+    let raw = raw?;
+    if let Some(items) = raw.as_array() {
+        let mut found = items.iter().filter_map(kind);
+        let expected = found.next()?;
+        found.all(|held| held == expected).then_some(expected)
+    } else {
+        kind(raw)
+    }
+}
+
+fn publication_date(raw: &Value) -> Option<String> {
+    if let Some(parts) = raw
+        .get(0)
+        .and_then(Value::as_array)
+        .filter(|parts| (1..=3).contains(&parts.len()))
+    {
+        let values = parts
+            .iter()
+            .take_while(|part| !part.is_null())
+            .enumerate()
+            .map(|(i, part)| {
+                let part = part.as_u64().filter(|n| (1..10_000).contains(n))?;
+                Some(if i == 0 {
+                    format!("{part:04}")
+                } else {
+                    format!("{part:02}")
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        return (!values.is_empty()).then(|| values.join("-"));
+    }
+    scalar_text(Some(raw))
+}
+
+fn render(provider: &str, data: &Value, requested: &str) -> Result<(Value, bool), String> {
+    let field = |term| mapped(provider, data, term);
+    let doi = field("identifier")?
         .and_then(Value::as_str)
         .and_then(normalise_doi)
         .filter(|doi| doi.eq_ignore_ascii_case(requested))
-        .ok_or("crossref: returned DOI does not match the request")?;
-    let title = text(mapped(data, "name")?).ok_or("crossref: citation metadata has no title")?;
+        .ok_or_else(|| format!("{provider}: returned DOI does not match the request"))?;
+    let title = text(field("name")?)
+        .ok_or_else(|| format!("{provider}: citation metadata has no title"))?;
+    let kind = citation_type(field("resourceType")?).ok_or_else(|| {
+        format!("{provider}: citation metadata does not identify a supported resource type")
+    })?;
     let mut citation = json!({
-        "id": citation_key(&title)?,
-        "type": "article-journal",
+        "id": citation_key(&title),
+        "type": kind,
         "title": title,
-        "author": authors(data)?,
+        "author": authors(provider, data)?,
         "DOI": doi,
     });
     for (term, key) in [
         ("url", "URL"),
+        ("version", "version"),
         ("containerTitle", "container-title"),
         ("volume", "volume"),
         ("issue", "issue"),
         ("pagination", "page"),
-        ("publisher", "publisher"),
     ] {
-        let raw = mapped(data, term)?;
-        let number = raw
-            .and_then(Value::as_number)
-            .filter(|_| matches!(term, "volume" | "issue"));
-        if let Some(value) = text(raw).or_else(|| number.map(ToString::to_string)) {
+        let raw = field(term)?;
+        let value = if matches!(term, "version" | "volume" | "issue") {
+            scalar_text(raw)
+        } else {
+            text(raw)
+        };
+        if let Some(value) = value {
             citation[key] = json!(value);
         }
     }
-    if let Some(raw) = mapped(data, "datePublished")? {
-        let parts = raw
-            .get(0)
-            .and_then(Value::as_array)
-            .filter(|parts| (1..=3).contains(&parts.len()));
-        let date = parts
-            .into_iter()
-            .flatten()
-            .take_while(|part| !part.is_null())
-            .enumerate()
-            .map(|(i, part)| {
-                part.as_u64()
-                    .filter(|n| (1..if i == 0 { 10_000 } else { 100 }).contains(n))
-            })
-            .collect::<Option<Vec<_>>>()
-            .filter(|date| !date.is_empty())
-            .ok_or("cite replay only supports Crossref date-parts")?;
+    if kind != "software"
+        && let Some(publisher) = scalar_text(field("publisher")?)
+    {
+        citation["publisher"] = json!(publisher);
+    }
+    if kind == "manuscript" {
+        citation["genre"] = json!("Preprint");
+    }
+    let date = field("datePublished")?.and_then(publication_date);
+    let parts = date.as_deref().and_then(date_parts);
+    let invalid_date = date.is_some() && parts.is_none();
+    if let Some(date) = parts {
         citation["issued"] = json!({ "date-parts": [date] });
     }
-    Ok(citation)
+    Ok((citation, invalid_date))
 }

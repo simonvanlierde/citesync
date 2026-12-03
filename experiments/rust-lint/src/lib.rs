@@ -8,7 +8,7 @@ pub mod citation_export;
 pub mod cite_replay;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod config;
-#[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+#[cfg(feature = "writer")]
 mod core_metadata;
 #[cfg(feature = "writer")]
 mod crosswalk;
@@ -20,6 +20,8 @@ pub mod generation;
 mod generation_templates;
 #[cfg(feature = "writer")]
 pub mod init_cff;
+#[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+mod julia;
 #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
 pub mod lint_output;
 #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
@@ -72,7 +74,7 @@ struct Catalog<'a> {
     #[serde(borrow)]
     vocab_4: Vocabulary<'a>,
     #[serde(borrow)]
-    unsupported: HashSet<&'a str>,
+    formats: HashMap<&'a str, &'a str>,
     #[cfg(feature = "writer")]
     #[serde(borrow)]
     group_words: HashSet<&'a str>,
@@ -170,19 +172,37 @@ fn finding<'a>(
 
 pub const MAX_BYTES: usize = 1_000_000;
 
+fn basename(file: &str) -> &str {
+    file.rsplit('/')
+        .find(|part| !matches!(*part, "" | "."))
+        .unwrap_or("")
+}
+
+fn lint_format(file: &str) -> Option<&'static str> {
+    CATALOG.formats.get(basename(file)).copied()
+}
+
+fn mapped_json(format: Option<&str>) -> bool {
+    cfg!(feature = "writer")
+        && matches!(
+            format,
+            Some("npm" | "zenodo" | "composer" | "ro-crate" | "croissant")
+        )
+}
+
 pub fn supported_filename(file: &str) -> bool {
-    let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
-    if cfg!(feature = "writer") && name == "CITATION.cff" {
+    let name = basename(file);
+    let format = lint_format(file);
+    if mapped_json(format) || (cfg!(feature = "writer") && format == Some("cff-1.2.0")) {
         return true;
     }
-    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
-    if matches!(
-        config::format_of(name),
-        Some("pkg-info" | "npm" | "zenodo" | "composer")
-    ) {
+    if cfg!(feature = "writer") && format == Some("pkg-info") {
         return true;
     }
-    name.ends_with(".json") && !CATALOG.unsupported.contains(name)
+    if cfg!(all(feature = "writer", not(target_arch = "wasm32"))) && format == Some("julia") {
+        return true;
+    }
+    name.ends_with(".json") && matches!(format, None | Some("codemeta"))
 }
 
 pub fn unreadable(file: &str, message: impl Into<String>) -> Report<'_> {
@@ -215,14 +235,24 @@ pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
         Err(err) => return unreadable(file, format!("not UTF-8 at byte {}", err.valid_up_to())),
     };
     #[cfg(feature = "writer")]
-    if file.rsplit(['/', '\\']).next() == Some("CITATION.cff") {
-        return cff_lint::lint(file, input, &CATALOG.cff_versions);
+    let format = lint_format(file);
+    #[cfg(feature = "writer")]
+    if format == Some("cff-1.2.0") {
+        return cff_lint::lint(file, input, &CATALOG.cff_versions, false);
     }
-    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
-    let format = config::format_of(file);
-    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+    #[cfg(feature = "writer")]
     if format == Some("pkg-info") {
         return core_metadata::lint(file, input);
+    }
+    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+    if format == Some("julia") {
+        return match julia::parse(input) {
+            Ok(_) => Report {
+                file,
+                findings: Vec::new(),
+            },
+            Err(error) => error.report(file, input),
+        };
     }
     if input.starts_with('\u{feff}') {
         return unreadable(
@@ -245,8 +275,8 @@ pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
     let Some(data) = value.as_object() else {
         return unreadable(file, "the top level is not a mapping");
     };
-    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
-    if let Some(format @ ("npm" | "zenodo" | "composer")) = format {
+    #[cfg(feature = "writer")]
+    if let Some(format) = format.filter(|f| mapped_json(Some(f))) {
         return lint_mapped_json(file, format, &value);
     }
     let Some(context) = data.get("@context") else {
@@ -341,32 +371,62 @@ pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
     Report { file, findings }
 }
 
-#[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+#[cfg(feature = "writer")]
 fn lint_mapped_json<'a>(file: &'a str, format: &str, data: &Value) -> Report<'a> {
-    // Apart from npm's single-person shapes, the Python reader omits
-    // unusable values in these files without requiring particular fields.
-    if format == "npm" {
-        for term in ["author", "contributor"] {
-            let values = match crosswalk::path(format, term)
-                .and_then(|path| crosswalk::resolve(data, path))
+    // Standalone lint checks readability, not the format's required fields.
+    let result = match format {
+        "npm" => ["author", "contributor"].into_iter().try_for_each(|term| {
+            if crosswalk::resolve(data, crosswalk::path(format, term)?)?
+                .into_iter()
+                .any(Value::is_array)
             {
-                Ok(values) => values,
-                Err(error) => return unreadable(file, error),
-            };
-            if values.into_iter().any(Value::is_array) {
-                return unreadable(
-                    file,
-                    format!(
-                        "unexpected shape ({term} holds a list, but this file takes one {term})"
-                    ),
-                );
+                return Err(format!(
+                    "unexpected shape ({term} holds a list, but this file takes one {term})"
+                ));
             }
-        }
+            Ok(())
+        }),
+        "ro-crate" => lint_ro_crate(data),
+        _ => Ok(()),
+    };
+    if let Err(message) = result {
+        return unreadable(file, message);
     }
     Report {
         file,
         findings: Vec::new(),
     }
+}
+
+#[cfg(feature = "writer")]
+fn lint_ro_crate(data: &Value) -> Result<(), String> {
+    let (graph, selector) = crosswalk::path("ro-crate", "name")?
+        .split_once('[')
+        .and_then(|(graph, suffix)| Some((graph, suffix.split_once(']')?.0.split_once('=')?)))
+        .ok_or("expected the mapped root data entity selector")?;
+    let (id, root) = selector;
+    match data.get(graph) {
+        Some(Value::Array(entries))
+            if entries
+                .iter()
+                .any(|entry| entry.get(id).and_then(Value::as_str) == Some(root)) =>
+        {
+            return Ok(());
+        }
+        Some(Value::Number(number)) if number.as_f64() != Some(0.0) => {
+            let kind = if number.is_f64() { "float" } else { "int" };
+            return Err(format!(
+                "unexpected shape ('{kind}' object is not iterable)"
+            ));
+        }
+        Some(Value::Bool(true)) => {
+            return Err("unexpected shape ('bool' object is not iterable)".into());
+        }
+        _ => {}
+    }
+    Err(format!(
+        "no root data entity (an {graph} entry with {id} {root}), so citesync can't read it"
+    ))
 }
 
 fn items(value: &Value) -> &[Value] {
@@ -497,13 +557,41 @@ pub fn lint_json(file: &str, input: &str) -> Result<String, wasm_bindgen::JsErro
 
 #[cfg(any(test, target_arch = "wasm32"))]
 fn playground_report<'a>(file: &'a str, input: &str) -> Option<Report<'a>> {
-    if file != "codemeta.json" && !(cfg!(feature = "writer") && file == "CITATION.cff") {
+    (file == basename(file))
+        .then(|| playground_file(file, input))
+        .flatten()
+}
+
+#[cfg(any(test, target_arch = "wasm32"))]
+fn playground_file<'a>(file: &'a str, input: &str) -> Option<Report<'a>> {
+    if input.len() > MAX_BYTES {
         return None;
     }
-
-    let report = lint(file, input.as_bytes());
+    let format = lint_format(file);
+    if !matches!(basename(file), "codemeta.json" | "dataset.codemeta.json")
+        && !mapped_json(format)
+        && !(cfg!(feature = "writer") && matches!(format, Some("cff-1.2.0" | "pkg-info")))
+    {
+        return None;
+    }
+    #[cfg(feature = "writer")]
+    if format == Some("pkg-info") {
+        return core_metadata::playground_lint(file, input);
+    }
+    let report = match format {
+        #[cfg(feature = "writer")]
+        Some("cff-1.2.0") => cff_lint::lint(file, input, &CATALOG.cff_versions, true),
+        _ => lint(file, input.as_bytes()),
+    };
     // Let Python diagnose parse and scope errors where the preview is not yet equivalent.
     (!report.findings.iter().any(|f| f.rule == "unreadable")).then_some(report)
+}
+
+#[cfg(all(feature = "writer", target_arch = "wasm32"))]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn supports_adapter_lint(file: &str) -> bool {
+    let format = lint_format(file);
+    mapped_json(format) || format == Some("pkg-info")
 }
 
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -520,14 +608,10 @@ fn playground_batch(files: &indexmap::IndexMap<String, String>, format: &str) ->
     let reports = files
         .iter()
         .map(|(file, text)| {
-            let name = file.rsplit('/').next()?;
-            let supported = matches!(name, "codemeta.json" | "dataset.codemeta.json")
-                || cfg!(feature = "writer") && name == "CITATION.cff";
-            if !supported || file.contains('\0') {
+            if file.contains('\0') {
                 return None;
             }
-            let report = lint(file, text.as_bytes());
-            (!report.findings.iter().any(|f| f.rule == "unreadable")).then_some(report)
+            playground_file(file, text)
         })
         .collect::<Option<Vec<_>>>()?;
     if format == "json" {
@@ -622,9 +706,9 @@ mod playground_tests {
     fn unsupported_inputs_use_the_existing_engine() {
         for file in [
             "CITATION.cff",
-            "package.json",
             "other.json",
             "docs/codemeta.json",
+            "pom.xml",
         ] {
             assert!(playground_report(file, VALID).is_none());
         }
@@ -650,6 +734,73 @@ mod playground_tests {
             let input = VALID.replace("4.0", version);
             assert!(playground_report(FILE, &input).is_some(), "{version}");
         }
+    }
+
+    #[cfg(feature = "writer")]
+    #[test]
+    fn mapped_json_uses_python_only_for_unreadable_inputs() {
+        let cases = [
+            (
+                "package.json",
+                r#"{"author":"A. Example"}"#,
+                r#"{"contributors":[[]]}"#,
+            ),
+            (".zenodo.json", r#"{"title":"Optics Lab"}"#, "{"),
+            ("composer.json", r#"{"name":"example/lensgrind"}"#, "[]"),
+            ("croissant.json", r#"{"@type":"sc:Dataset"}"#, "null"),
+            (
+                "ro-crate-metadata.json",
+                r#"{"@graph":[{"@id":"./"}]}"#,
+                r#"{"@graph":[]}"#,
+            ),
+        ];
+        for (file, good, bad) in cases {
+            assert!(playground_report(file, good).is_some(), "{file}");
+            assert!(playground_report(file, bad).is_none(), "{file}");
+            let batch = |record: &str| {
+                indexmap::IndexMap::from([
+                    (FILE.into(), VALID.into()),
+                    (format!("data/{file}"), record.into()),
+                ])
+            };
+            assert!(playground_batch(&batch(good), "jsonl").is_some(), "{file}");
+            assert!(playground_batch(&batch(bad), "json").is_none(), "{file}");
+        }
+    }
+
+    #[cfg(feature = "writer")]
+    #[test]
+    fn distribution_metadata_defers_to_pythons_email_and_csv_parsers() {
+        let header = "Metadata-Version: 2.6\nName: lenses\nVersion: 1.0\n";
+        for bad in [
+            "Author-email: Person <ex@invalid:domain>",
+            "Author-email: Straße <s@a>, STRASSE <l@a>",
+            "Author: \"Quoted\"suffix",
+        ] {
+            assert!(playground_report("METADATA", &format!("{header}{bad}\n")).is_none());
+        }
+        let good = "Author: Ada Example\nAuthor-email: Ada Example <ada@example.org>\n";
+        assert!(playground_report("METADATA", &format!("{header}{good}")).is_some());
+    }
+
+    #[cfg(feature = "writer")]
+    #[test]
+    fn playground_falls_back_when_a_yaml_key_is_not_a_scalar() {
+        for input in [
+            "cff-version: 1.2.0\n? [a, b]\n: thing\n",
+            "cff-version: 1.2.0\ncustom:\n  ? {a: b}\n  : thing\n",
+        ] {
+            assert!(playground_report("CITATION.cff", input).is_none());
+            let batch = indexmap::IndexMap::from([
+                (FILE.into(), VALID.into()),
+                ("nested/CITATION.cff".into(), input.into()),
+            ]);
+            for format in ["json", "jsonl"] {
+                assert!(playground_batch(&batch, format).is_none());
+            }
+        }
+        let plain = "cff-version: 1.2.0\n? simple\n: [a, b]\n";
+        assert!(playground_report("CITATION.cff", plain).is_some());
     }
 
     #[cfg(feature = "writer")]
