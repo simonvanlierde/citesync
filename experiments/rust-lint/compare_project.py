@@ -178,11 +178,63 @@ def _check_position_reports(native: Path, reference: Path, root: Path) -> None:
     assert _positioned_mismatches(native, root) == expected
 
 
+def _check_missing_terms(native: Path, reference: Path, root: Path) -> None:
+    root.mkdir()
+    (root / "CITATION.cff").write_text(
+        "cff-version: 1.2.0\nmessage: Cite this.\ntitle: Clock study\n"
+        "authors:\n  - given-names: Ada\n    family-names: Lovelace\n",
+        encoding="utf-8",
+    )
+    (root / "codemeta.json").write_text(
+        '{"@context":"https://w3id.org/codemeta/4.0","name":"Old clocks","softwareVersion":"1.0.0"}\n',
+        encoding="utf-8",
+    )
+
+    def run(executable: Path, *args: str) -> dict:
+        result = subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+            [executable, "check", "--json", *args], cwd=root, capture_output=True, check=False, timeout=30
+        )
+        assert result.returncode == 1, (executable, result)
+        return json.loads(result.stdout)
+
+    expected = run(reference)
+    notes = [f for f in expected["findings"] if f["rule"] == "not-checked"]
+    assert notes
+    assert not {"version", "author"} & {f["term"] for f in notes}
+    native_report = run(native)
+    assert native_report.pop("native_scope"), native_report
+    assert native_report == expected, (native_report, expected)
+
+    cff = root / "CITATION.cff"
+    cff.write_text(cff.read_text(encoding="utf-8") + "version: 1.0.0\n", encoding="utf-8")
+    (root / ".git").mkdir()
+    (root / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (root / ".git" / "packed-refs").write_text("a refs/tags/v2.0.0\n", encoding="utf-8")
+    native_with_tag = run(native)
+    assert native_with_tag.pop("native_scope"), native_with_tag
+    assert native_with_tag == run(reference), native_with_tag
+    assert any(f["rule"] == "version-behind-tag" for f in native_with_tag["findings"])
+
+    for option, value in (("--target", "codemeta.json"), ("--source", "CITATION.cff"), ("--dataset-license", "MIT")):
+        explicit = run(native, option, value)
+        assert not any(f["rule"] == "not-checked" for f in explicit["findings"]), option
+
+    manifest = root / "package.json"
+    manifest.write_text('{"name":"clock-study","private":true}\n', encoding="utf-8")
+    assert not any(f["rule"] == "not-checked" for f in run(native)["findings"])
+    manifest.unlink()
+
+    # A configured collection can contain terms outside the strict two-file classifier.
+    (root / "citesync.toml").write_text('files = ["codemeta.json"]\n', encoding="utf-8")
+    assert not any(f["rule"] == "not-checked" for f in run(native)["findings"])
+
+
 def _main() -> None:
     native = Path(sys.argv[1]).resolve()
     reference = Path(sys.executable).absolute().with_name("citesync")
     with tempfile.TemporaryDirectory() as temp:
         _check_position_reports(native, reference, Path(temp) / "positions")
+        _check_missing_terms(native, reference, Path(temp) / "absence")
         expected = _run(reference, Path(temp) / "python")
         actual = _run(native, Path(temp) / "rust")
         tagged_rust = _tagged_project(native, Path(temp) / "tagged-rust")

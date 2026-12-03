@@ -15,6 +15,8 @@ const TARGET: &str = "codemeta.json";
 const CFF: &str = "cff-1.2.0";
 const CODEMETA: &str = "codemeta";
 const SCALARS: &[&str] = &["name", "version", "description"];
+type CffFields = HashSet<&'static str>;
+type JsonFields = BTreeMap<&'static str, usize>;
 
 /// Check a CFF/CodeMeta pair or preview a write or initial CFF file without accessing a filesystem.
 /// `None` means the request needs features that this boundary does not yet support.
@@ -48,17 +50,8 @@ pub fn try_repository_plan(operation: &str, request: &Value) -> Option<Value> {
         return None;
     }
     let source = files.get(SOURCE)?.as_str()?;
-    if [source, target].iter().any(|text| {
-        let crlf = text.matches("\r\n").count();
-        text.len() > crate::MAX_BYTES
-            || crlf != text.matches('\r').count()
-            || (crlf != 0 && crlf != text.matches('\n').count())
-    }) {
-        return None;
-    }
     let checking = operation == "check";
-    let left = cff_fields(source, checking)?;
-    let right = json_fields(target, checking)?;
+    let (left, right) = pair_fields(source, target, checking)?;
     let terms = SCALARS
         .iter()
         .copied()
@@ -247,29 +240,61 @@ fn bounded_report(result: Value) -> Option<Value> {
 }
 
 fn report(plan: Report<'_>, is_present: impl Fn(&str) -> bool) -> Option<Value> {
+    let mut report = json_report(vec![plan]);
+    report["summary"]["files"] = json!(2);
+    append_absent_notes(&mut report, is_present)?;
+    Some(report)
+}
+
+/// Add absence notes only when the named check can account for both documents' fields.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn add_check_absence_notes(report: &mut Value, source: &str, target: &str) -> Option<()> {
+    let (left, right) = pair_fields(source, target, true)?;
+    append_absent_notes(report, |term| {
+        left.contains(term) || right.contains_key(term)
+    })
+}
+
+fn pair_fields(source: &str, target: &str, check_authors: bool) -> Option<(CffFields, JsonFields)> {
+    if [source, target].iter().any(|text| {
+        let crlf = text.matches("\r\n").count();
+        text.len() > crate::MAX_BYTES
+            || crlf != text.matches('\r').count()
+            || (crlf != 0 && crlf != text.matches('\n').count())
+    }) {
+        return None;
+    }
+    Some((
+        cff_fields(source, check_authors)?,
+        json_fields(target, check_authors)?,
+    ))
+}
+
+fn append_absent_notes(report: &mut Value, is_present: impl Fn(&str) -> bool) -> Option<()> {
     let mut terms: Vec<_> = CATALOG
         .mismatch
         .keys()
         .filter(|term| !is_present(term))
         .collect();
     terms.sort_unstable();
-    let count = terms.len();
-    let mut report = json_report(vec![plan]);
-    report["summary"]["files"] = json!(2);
+    let notes = terms
+        .into_iter()
+        .map(|term| {
+            let mut item = serde_json::to_value(finding(
+                "",
+                Some(term.clone()),
+                "not-checked",
+                "no file holds a value".into(),
+            ))
+            .ok()?;
+            item["file"] = Value::Null;
+            Some(item)
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let count = report["summary"]["info"].as_u64()? + notes.len() as u64;
+    report["findings"].as_array_mut()?.extend(notes);
     report["summary"]["info"] = json!(count);
-    let findings = report["findings"].as_array_mut()?;
-    for term in terms {
-        let mut item = serde_json::to_value(finding(
-            "",
-            Some(term.clone()),
-            "not-checked",
-            "no file holds a value".into(),
-        ))
-        .ok()?;
-        item["file"] = Value::Null;
-        findings.push(item);
-    }
-    Some(report)
+    Some(())
 }
 
 fn mapped_term(format: &str, key: &str) -> Option<&'static str> {
@@ -338,7 +363,7 @@ fn check_cff_authors(slots: AuthorSlots, node: &yaml_edit::YamlNode) -> Option<(
     Some(())
 }
 
-fn cff_fields(text: &str, check_authors: bool) -> Option<HashSet<&'static str>> {
+fn cff_fields(text: &str, check_authors: bool) -> Option<CffFields> {
     // yaml-edit and ruamel can disagree on what ends a comment or starts a token.
     if text.chars().any(|ch| match ch {
         '\r' | '\n' => false,
@@ -397,7 +422,7 @@ fn cff_fields(text: &str, check_authors: bool) -> Option<HashSet<&'static str>> 
     keys.contains("cff-version").then_some(fields)
 }
 
-fn json_fields(text: &str, check_authors: bool) -> Option<BTreeMap<&'static str, usize>> {
+fn json_fields(text: &str, check_authors: bool) -> Option<JsonFields> {
     // The token reader preserves the original key offsets, including the author list's key.
     let mut rest = ws(text).strip_prefix('{')?;
     let authors = check_authors

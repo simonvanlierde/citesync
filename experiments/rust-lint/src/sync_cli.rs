@@ -30,6 +30,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
             .canonicalize()
             .map_err(|e| format!("cannot open root: {e}"))?;
         let automatic = options.terms.is_empty();
+        let default_source = options.source.is_none();
         let config = config::load(
             &root,
             &config::Overrides {
@@ -63,6 +64,14 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         } else {
             options.targets
         };
+        let add_absence_notes = !write
+            && automatic
+            && all_targets
+            && default_source
+            && source_readable
+            && dataset.is_none()
+            && repo_rules::is_default_citation_pair(&root, &config, &targets);
+        let mut absence_target = None;
         let mut gaps = if automatic && all_targets && !options.diff {
             targets.sort_by(|left, right| {
                 let order = |path: &str| {
@@ -295,6 +304,9 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 });
             } else {
                 reports.push(place_target(plan.report, &original));
+                if add_absence_notes {
+                    absence_target = Some(original);
+                }
             }
         }
         for (name, terms) in &config.required_fields {
@@ -368,6 +380,13 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         let failed = reports.iter().any(|report| report.exit_code() != 0);
         let mut report = json_report(reports);
         report["summary"]["files"] = checked_files.into();
+        if let Some(target) = absence_target {
+            let _ = citesync_rust::named_repo::add_check_absence_notes(
+                &mut report,
+                &source_text,
+                &target,
+            );
+        }
         if automatic {
             report["native_scope"] = serde_json::json!({
                 "comparison_terms": citesync_rust::sync::supported_terms(),

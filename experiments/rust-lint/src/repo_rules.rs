@@ -5,6 +5,17 @@ use yaml_edit::YamlNode;
 
 const CITATIONS: &[&str] = &["CITATION.cff", "codemeta.json", ".zenodo.json"];
 
+/// No other input should affect terms present in the default CFF/CodeMeta check.
+pub fn is_default_citation_pair(root: &Path, config: &config::Config, targets: &[String]) -> bool {
+    config.origin == "defaults"
+        && config.source == "CITATION.cff"
+        && targets == ["codemeta.json"]
+        // Native discovery may already have skipped an unreleased manifest.
+        && !config::default_comparable_files()
+            .iter()
+            .any(|name| root.join(name).is_file())
+}
+
 /// Only check files with a native reader. A caller reports skipped formats in its scope.
 pub fn discover(root: &Path, config: &config::Config) -> Result<Vec<String>, String> {
     let mut paths = config.files.clone().unwrap_or_else(|| {

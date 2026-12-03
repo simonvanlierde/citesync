@@ -160,6 +160,12 @@ participate. If the source format has no ORCID field, paired names in other
 files still have their ORCIDs checked. `write` never uses peer values to
 choose an edit.
 
+Native repository checks place supported CodeMeta comparison findings on
+the target JSON key, including an escaped key or a mapped alias. When the
+default input is just a supported root CFF and CodeMeta pair, the report also
+lists terms that neither file holds. The experimental scope marker stays in
+native reports.
+
 The native checker can use extracted wheel `METADATA` and sdist `PKG-INFO`
 as read-only inputs for the [release metadata pilot](../../docs/release-metadata.md).
 With both citation files present, the v0.9.0 artifacts pass, detect a stale
