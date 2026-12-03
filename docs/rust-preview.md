@@ -67,37 +67,28 @@ file landed, the CLI does not roll back the file it already wrote.
 
 ## Hosted API cutover
 
-No v1 route is approved for retirement. The existing Worker remains the live
-implementation until a separate cutover. The [API guide](../api/README.md)
-documents the current wire contract.
+The Rust Worker serves the routes used by the Playground and CLI. Keep
+`GET /source` and `POST /cite` for Fetch and Cite, and `GET /lint` for
+`lint-url`. The Worker also supports raw lint, batch validation, rules,
+and OpenAPI. Its OpenAPI document lists the supported endpoints.
 
-| Route | Consumer evidence | Cutover requirement |
-| --- | --- | --- |
-| `GET /lint`, `POST /lint` | Released `lint-url` clients use GET. The API guide shows both methods. | Keep URL and raw-body lint without changing response semantics. |
-| `GET /source`, `POST /cite` | The Playground Fetch and public citation forms call these routes. The CLI uses the citation contract. | Keep both routes and test the shipped forms against them. |
-| `POST /validate`, `GET /rules`, `GET /`, `GET /openapi.json` | The API guide documents batch validation and the rule catalog. The API root and OpenAPI describe the published routes. | Keep these operations and check the advertised schemas against actual replies. |
-| `POST /generate`, `POST /export` | The API guide documents both and includes a direct example for generation. The Rust Playground generates and exports locally. | Keep both hosted routes until their wire behavior has a replacement or retirement is approved. |
-| `POST /check`, `POST /config`, `POST /write`, `POST /init`, `POST /explain`, `POST /lookup` | The API guide and [live OpenAPI](https://simonvanlierde.com/citesync/api/v1/openapi.json) publish these routes. External usage is unknown. | Keep all six hosted routes. The preview planner's explicit ownership rules do not replace the legacy v1 repository contract. |
+The switch does not require ports of the Python-only endpoints
+(`/check`, `/config`, `/explain`, `/export`, `/generate`, `/init`,
+`/lookup`, and `/write`) or exact legacy format parity. Generate and
+export run locally in the Rust Playground and CLI. The existing Worker
+continues to answer its current routes until the production switch.
 
-The [Rust Worker candidate](../api/rust/README.md) tests its supported
-operations with mocked upstreams in workerd. It does not advertise the
-eight remaining operations. The existing Worker still answers them. Its lint
-and validation also accept named inputs such as `DESCRIPTION`, `pom.xml`,
-`_extension.yml` and `Project.toml`, which the candidate does not parse.
-A route can still have external consumers when nothing in this
-repository calls it. If route-level aggregates become available, use counts by
-operation only. Do not collect URLs or query strings.
-
-Run the public wire checks with synthetic file bodies and a pinned public
-CFF. They exercise the existing service and check the published route list.
+Run the public smoke tests with synthetic citation data and a pinned
+public CFF:
 
 ```sh
 node --test api/public-wire.test.mjs
 ```
 
-Set `CITESYNC_WIRE_API` to an approved preview's v1 base URL to check the
-same contract. This command is expected to fail on a candidate that omits
-published operations.
+Set `CITESYNC_WIRE_API` to the preview's v1 base URL to check the same
+supported surface before switching. The
+[Rust Worker tests](../api/rust/README.md) exercise provider behavior with
+mocked upstreams.
 
 ## Release and rollback gates
 
@@ -137,10 +128,10 @@ changing any production routing.
    Record CPU percentiles, errors, and cold-start behavior separately
    from wall time. Use [Worker Preview profiling](https://developers.cloudflare.com/changelog/post/2026-11-23-previews-profiling/)
    to investigate CPU. A local workerd run does not establish plan
-   headroom. Once parity and plan measurements pass, schedule the
+   headroom. Once the supported workflows and plan measurements pass, schedule the
    production switch as its own change. To roll back, restore the pinned
    [Worker version](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)
    and recheck v1, without rebuilding or reverting Pages.
 
-Do not remove the Python runtime or packaging while a retained operation
-still depends on it. Keep Zensical as a separate docs-build dependency.
+Remove the Python Worker after the switch once the rollback window closes.
+Keep Zensical as a separate docs-build dependency.

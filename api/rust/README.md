@@ -28,10 +28,11 @@ boundaries for arXiv authors, but arXiv still supplies their names and order.
 If DataCite is unavailable, the citation still works. RIS preprints keep
 their arXiv URL but do not yet include the separate arXiv note tag.
 
-Operations outside the candidate OpenAPI still require the deployed v1
-service. No existing v1 route has been retired.
+The Rust Worker does not port the Python-only endpoints or preserve
+every legacy input format. The existing deployment is unchanged. See
+the [cutover checklist](../../docs/rust-preview.md#hosted-api-cutover)
+for the supported routes and rollback steps.
 
-Before switching Workers, verify any additional formats against the public
-wire fixtures and measure representative CPU on the actual plan. Compare
-an approved preview against the deployed contract and retain the previous
+Before switching Workers, run the public smoke tests against the preview
+and measure representative CPU on the actual plan. Keep the previous
 Worker artifact for rollback.
