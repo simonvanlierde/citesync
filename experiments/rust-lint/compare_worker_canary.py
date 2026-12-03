@@ -11,29 +11,19 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from http.client import HTTPConnection, HTTPException
 from typing import Any
-from unittest.mock import patch
 from urllib.parse import urlencode, urlsplit
 
 import lint_api
+from wasm_compute import RESPONSE_LIMIT, WasmCompute
 
 from citesync.check import Finding
-from citesync.cli import json_report
-from citesync.export import DEFAULT_NAMES
 from citesync.repository import MAX_INPUT_FILES
-from citesync.rules import RULES
-from citesync.surface import validate
 
 _INPUT_NAME = "codemeta.json"
 _CONTEXT = "https://w3id.org/codemeta/4.0"
 _SITE = "https://simonvanlierde.com"
 _RECORD_URL = "https://example.org/codemeta.json"
 _JSON = {"content-type": "application/json"}
-_RESPONSE_LIMIT = 16_000_000
-_FALLBACK_ERRORS = (OSError, HTTPException, UnicodeError, ValueError, RecursionError)
-_GENERATED_FIELDS = {"files", "templates", "template_notes", "notes", "findings", "review"}
-_CITATION_FILES = {"CITATION.cff", _INPUT_NAME, ".zenodo.json"} | {
-    name for format_, name in DEFAULT_NAMES.items() if format_ != "datacite"
-}
 _UNSTABLE_SPDX = "Metadata-Version: 2.6\nName: lenses\nVersion: 1.0\nLicense: GPL-2.0++\n"
 _JULIA = 'name = "ClockStudy"\nversion = "1.0.0"\nauthors = ["A. Example"]\n'
 _QUARTO = "title: Clock study\nversion: 1.0.0\n"
@@ -43,16 +33,6 @@ _PYTHON_METADATA = {
     "DESCRIPTION": ("Package: clockstudy\nVersion: 1.0.0\n", "text/plain"),
     "pom.xml": ("<project><modelVersion>4.0.0</modelVersion><name>Clock study</name></project>", "application/xml"),
 }
-_TEMPLATE_FILES = {
-    "pyproject.toml",
-    "Cargo.toml",
-    "package.json",
-    "DESCRIPTION",
-    "Project.toml",
-    "typst.toml",
-    "_extension.yml",
-}
-
 type _Backend = Callable[[dict[str, Any]], tuple[int, bytes]]
 
 
@@ -70,7 +50,7 @@ class _Case:
     rule: str | None = None
 
 
-async def _route(case: _Case) -> lint_api.Reply:
+async def _route(case: _Case, compute: WasmCompute | None = None) -> lint_api.Reply:
     async def read_body() -> bytes | None:
         return case.body
 
@@ -89,158 +69,8 @@ async def _route(case: _Case) -> lint_api.Reply:
         read_body=read_body,
         fetch_one=fetch_one,
         allow=allow,
+        compute=compute,
     )
-
-
-def _finding(raw: object, file: str | None) -> Finding | None:
-    if not isinstance(raw, dict):
-        return None
-    rule = raw.get("rule")
-    term = raw.get("term")
-    message = raw.get("message")
-    line = raw.get("line")
-    column = raw.get("column")
-    if (
-        not isinstance(rule, str)
-        or rule not in RULES
-        or (term is not None and not isinstance(term, str))
-        or not isinstance(message, str)
-        or (line is not None and (type(line) is not int or line < 1))
-        or (column is not None and (type(column) is not int or column < 1))
-    ):
-        return None
-    # Reject surrogate escapes in backend data before Python builds an HTTP report.
-    (term or "").encode("utf-8")
-    message.encode("utf-8")
-    finding = Finding(file, term, rule, message, line=line, column=column)
-    return finding if raw == finding.as_dict() else None
-
-
-def _findings(raw: object, file: str | None) -> list[Finding] | None:
-    if not isinstance(raw, list):
-        return None
-    findings = []
-    for item in raw:
-        finding = _finding(item, file)
-        if finding is None:
-            return None
-        findings.append(finding)
-    return findings
-
-
-def _unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
-    data = dict(pairs)
-    if len(data) != len(pairs):
-        msg = "compute returned a duplicate JSON key"
-        raise ValueError(msg)
-    return data
-
-
-def _strings(raw: object) -> bool:
-    return isinstance(raw, list) and all(isinstance(item, str) for item in raw)
-
-
-def _files(raw: object, names: set[str]) -> bool:
-    return isinstance(raw, dict) and raw.keys() == names and all(isinstance(text, str) for text in raw.values())
-
-
-def _lint_result(raw: object, expected_file: str) -> list[Finding] | None:
-    if not isinstance(raw, dict) or raw.keys() != {"file", "findings"} or raw["file"] != expected_file:
-        return None
-    return _findings(raw["findings"], expected_file)
-
-
-def _batch_result(raw: object, files: dict[str, str]) -> dict[str, list[Finding]] | None:
-    if not isinstance(raw, list) or len(raw) != len(files):
-        return None
-    result = {}
-    for name, item in zip(files, raw, strict=True):
-        findings = _lint_result(item, name)
-        if findings is None or any(finding.rule == "unreadable" for finding in findings):
-            return None
-        result[name] = findings
-    return result
-
-
-def _generation_result(raw: object) -> dict[str, Any] | None:
-    if (
-        not isinstance(raw, dict)
-        or raw.keys() != _GENERATED_FIELDS
-        or not _files(raw["files"], _CITATION_FILES)
-        or not _files(raw["templates"], _TEMPLATE_FILES)
-        or not _strings(raw["template_notes"])
-        or not _strings(raw["notes"])
-        or raw["review"] != []
-        or _findings(raw["findings"], None) is None
-    ):
-        return None
-    return raw
-
-
-class _Compute:
-    def __init__(self, backend: _Backend | None) -> None:
-        self.backend = backend
-        self.trace: list[str] = []
-        self.python_lint = lint_api.lint_reply
-        self.python_run = lint_api.run
-
-    def _invoke[T](self, request: dict[str, Any], validate: Callable[[object], T | None]) -> T | None:
-        if self.backend is None:
-            return None
-        try:
-            status, body = self.backend(request)
-            if status == 204 and not body:
-                self.trace.append("declined")
-                return None
-            if status == 200 and len(body) <= _RESPONSE_LIMIT:
-                result = validate(json.loads(body.decode("utf-8"), object_pairs_hook=_unique_pairs))
-                if result is not None:
-                    self.trace.append("hit")
-                    return result
-        except _FALLBACK_ERRORS:
-            pass
-        self.trace.append("invalid")
-        return None
-
-    def lint(
-        self, body: bytes, name: str, *, filename: str | None = None, if_none_match: str | None = None
-    ) -> lint_api.Reply:
-        # A URL names the remote record in Python's report and keeps its GET/304 path.
-        if name != (filename or lint_api.POST_NAME):
-            return self.python_lint(body, name, filename=filename, if_none_match=if_none_match)
-        try:
-            text = body.decode("utf-8")
-        except UnicodeDecodeError:
-            return self.python_lint(body, name, filename=filename, if_none_match=if_none_match)
-        target = filename or lint_api.POST_NAME
-        findings = self._invoke(
-            {"operation": "lint", "filename": target, "text": text},
-            lambda raw: _lint_result(raw, target),
-        )
-        if findings is None:
-            return self.python_lint(body, name, filename=filename, if_none_match=if_none_match)
-        report = json_report(sorted(findings, key=Finding.sort_key), 1)
-        return lint_api._json_reply(report, "no-store", if_none_match)  # noqa: SLF001 - use the reference wire serializer
-
-    def validate_batch(self, files: dict[str, str], fmt: str) -> dict[str, list[Finding]] | None:
-        return self._invoke(
-            {"operation": "validate", "files": list(files.items()), "format": fmt},
-            lambda raw: _batch_result(raw, files),
-        )
-
-    async def run(
-        self, operation: str, payload: dict[str, Any], *, fetch_one: lint_api.CiteFetchOne | None = None
-    ) -> dict[str, Any]:
-        if operation == "validate":
-            return validate(payload, lint_batch=self.validate_batch)
-        if operation == "generate":
-            result = self._invoke(
-                {"operation": operation, "payload": payload},
-                lambda raw: None if payload.get("archive") else _generation_result(raw),
-            )
-            if result is not None:
-                return result
-        return await self.python_run(operation, payload, fetch_one=fetch_one)
 
 
 def _loopback_port(base_url: str) -> int:
@@ -267,7 +97,7 @@ def _http_backend(base_url: str) -> _Backend:
         try:
             connection.request("POST", "/compute", body=json.dumps(request).encode(), headers=_JSON)
             reply = connection.getresponse()
-            return reply.status, reply.read(_RESPONSE_LIMIT + 1)
+            return reply.status, reply.read(RESPONSE_LIMIT + 1)
         finally:
             connection.close()
 
@@ -419,9 +249,9 @@ def _cases() -> list[_Case]:
             trace=("declined",),
             path="/generate",
         ),
-        _Case("archive stays on Python", _generate(archive=True), trace=("declined",), path="/generate"),
+        _Case("archive stays on Python", _generate(archive=True), trace=(), path="/generate"),
         _Case("unsupported generation operation", _generate(edit=True), trace=("declined",), path="/generate"),
-        _Case("invalid generation option", _generate(archive=1), 400, ("declined",), "/generate"),
+        _Case("invalid generation option", _generate(archive=1), 400, (), "/generate"),
         _Case("invalid generation UTF-8", b"\xff", 400, (), "/generate"),
         _Case("malformed generation request JSON", b'{"text":', 400, (), "/generate"),
         _Case("non-object generation request", b"[]", 400, (), "/generate"),
@@ -599,10 +429,18 @@ def _validate_cases() -> list[_Case]:
 async def _assert_parity(
     case: _Case, baseline: lint_api.Reply, backend: _Backend | None, trace: tuple[str, ...], mode: str
 ) -> None:
-    candidate = _Compute(backend)
-    with patch.multiple(lint_api, lint_reply=candidate.lint, run=candidate.run):
-        actual = await _route(case)
-    assert tuple(candidate.trace) == trace, (case.label, mode, candidate.trace, trace)
+    observed = []
+
+    async def compute(request: dict[str, Any]) -> tuple[int, bytes]:
+        assert backend is not None
+        try:
+            return backend(request)
+        except HTTPException:
+            return 0, b""
+
+    candidate = WasmCompute(compute, observe=observed.append) if backend is not None else None
+    actual = await _route(case, candidate)
+    assert tuple(observed) == trace, (case.label, mode, observed, trace)
     assert actual.status == baseline.status, (case.label, mode, "status", actual.status, baseline.status)
     assert actual.headers == baseline.headers, (case.label, mode, "headers", actual.headers, baseline.headers)
     assert actual.body == baseline.body, (case.label, mode, "body differs")
@@ -744,7 +582,7 @@ def _check_reference(port: int, case: _Case, baseline: lint_api.Reply) -> None:
         connection.request(case.method, lint_api.BASE + case.path, body=case.body, headers=case.headers)
         reply = connection.getresponse()
         assert reply.status == baseline.status, (case.label, "live status", reply.status)
-        assert reply.read(_RESPONSE_LIMIT + 1) == baseline.body.encode(), (case.label, "live body")
+        assert reply.read(RESPONSE_LIMIT + 1) == baseline.body.encode(), (case.label, "live body")
         assert {name: reply.getheader(name) for name in baseline.headers} == baseline.headers, (
             case.label,
             "live headers",

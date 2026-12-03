@@ -65,6 +65,10 @@ prek run citesync-write --hook-stage manual --all-files
 ```
 
 With pre-commit, replace `prek` with `pre-commit`. Both hooks need Python 3.13 or newer.
+On releases that include native wheels, the hooks use [uv](https://docs.astral.sh/uv/)
+to install the package for the pinned release tag from PyPI. With no uv on PATH,
+or with `CITESYNC_ENGINE=python`, they use the Git-installed Python package.
+Use that setting for unreleased Git revisions or if PyPI is unavailable.
 If a configured dataset or export uses a name the hook's filter does not recognise,
 set `always_run: true` on that hook.
 

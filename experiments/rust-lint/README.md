@@ -381,16 +381,14 @@ the shipped Python paths. Each replacement still needs its own parity check.
    the Python command before replacing it.
    Prove package installation and both hooks before switching the installed command.
 
-- The draft creates platform-tagged wheel candidates for Linux, macOS and
-  Windows. The proof installs `citesync` by name from a job-local index and
-  tests both Git hooks from the exact draft revision with cold caches. See
-  the [cutover plan](cutover.md) for what the private proof still cannot
-  establish about a public install or the command's text output.
-- Both existing hooks use `language: python` and call `citesync check` or
-  `citesync write` with `pass_filenames: false`. Neither calls standalone
-  lint. Keep both hooks as they are until native repository checks and
-  writes have their own parity evidence. A separate native lint hook would
-  need its own install and cold-cache test.
+- The release workflow builds platform wheels for Linux, macOS and Windows.
+  The proof installs `citesync` by name from a job-local index and tests both
+  Git hooks from the exact revision with cold caches. See the [cutover plan](cutover.md)
+  for public wheel availability and rollback.
+- Both hooks still decide when to run based on the files in the commit and
+  check the whole repository. With uv on PATH they use the exact released
+  CiteSync version. Otherwise they use the Git-installed Python package.
+  Neither hook calls standalone lint.
 - Decision [0004](../../docs/decisions/0004-python-and-ruamel.md) still governs
   CFF writes. Draft [PR #205](https://github.com/simonvanlierde/citesync/pull/205)
   shows comment-preserving edits on a planted CFF fixture and refuses anchors,

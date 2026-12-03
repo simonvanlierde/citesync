@@ -2,13 +2,14 @@ name: native wheel proof
 
 on:
   push:
-    branches: [feat/rust-wasm-rewrite]
+    branches: [feat/rust-wasm-rewrite, feat/rust-production-cutover]
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: native-wheel-proof-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -22,7 +23,7 @@ jobs:
         include:
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
-            wheel-tag: linux_x86_64
+            wheel-tag: manylinux_2_39_x86_64
             binary: citesync-rust
             python: bin/python
             prek-asset: prek-x86_64-unknown-linux-gnu.tar.gz
@@ -86,19 +87,32 @@ jobs:
         run: |-
           set -x
           proof="$(cd "$RUNNER_TEMP/native-wheel-run" && pwd)"
-          rustc --version
-          cargo build --locked --release --bin citesync-rust --target "$TARGET" \
+          rustup toolchain install 1.100.1 --profile minimal --target "$TARGET"
+          cargo +1.100.1 build --locked --release --bin citesync-rust --target "$TARGET" \
             --manifest-path experiments/rust-lint/Cargo.toml --target-dir "$proof/target"
           binary="$proof/target/$TARGET/release/$BINARY"
           python="$proof/reference/$REFERENCE_PYTHON"
-          if [[ "$RUNNER_OS" == macOS ]]; then
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            "$python" scripts/check_native_linux.py "$binary" 2.39
+          elif [[ "$RUNNER_OS" == macOS ]]; then
             vtool -show-build "$binary" | awk '/^ *minos / { found = 1; valid = ($2 == "11.0") } END { exit !(found && valid) }'
           fi
           prek=$(find "$proof/prek" -type f \( -name prek -o -name prek.exe \) -print -quit)
           test -n "$prek"
           prek_dir=$(dirname "$prek")
           export PATH="$prek_dir:$PATH"
+          cargo +1.100.1 metadata --locked --format-version 1 --filter-platform "$TARGET" \
+            --manifest-path experiments/rust-lint/Cargo.toml > "$proof/cargo.json"
           uv build --wheel --out-dir "$proof/base"
           "$python" experiments/native-wheel-proof/make_wheel.py "$proof"/base/citesync-*-py3-none-any.whl \
-            "$binary" "$WHEEL_TAG" "$proof/index"
-          "$python" experiments/native-wheel-proof/smoke.py "$GITHUB_SHA" . "$binary" "$proof/index" "$proof/consumer"
+            "$binary" "$WHEEL_TAG" "$proof/index" "$proof/cargo.json"
+          "$python" experiments/native-wheel-proof/make_wheel.py "$proof"/base/citesync-*-py3-none-any.whl \
+            "$binary" "$WHEEL_TAG" "$proof/rebuilt" "$proof/cargo.json"
+          diff -r "$proof/index" "$proof/rebuilt"
+          commit=$(git rev-parse "$GITHUB_SHA^{commit}")
+          "$python" experiments/native-wheel-proof/smoke.py "$commit" . "$binary" "$proof/index" "$proof/consumer"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-wheel-${{ matrix.os }}
+          path: ${{ runner.temp }}/native-wheel-run/index/citesync/*.whl
+          if-no-files-found: error

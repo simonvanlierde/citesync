@@ -9,6 +9,7 @@ on:
       - "**.md"
       - ".github/*.md"
       - "playground/**"
+      - "experiments/rust-lint/**"
       - "src/**"
       - "docs/**"
       - "docs-overrides/**"
@@ -41,8 +42,44 @@ env:
   UV_PREVIEW_FEATURES: malware-check
 
 jobs:
+  wasm:
+    # Main needs no Rust build for Python-only rollback. A manual run on a branch verifies Wasm without deploying.
+    if: >-
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
+      (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') ||
+      (github.ref == 'refs/heads/main' && vars.CITESYNC_RUST_CUTOVER == '1')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+      WASM_BINDGEN_VERSION: "0.2.130"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build browser Wasm bindings
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/wasm-target
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          cargo install wasm-bindgen-cli --version "=$WASM_BINDGEN_VERSION" --locked
+          manifest=experiments/rust-lint/Cargo.toml
+          module="$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/citesync_rust.wasm"
+          out="$RUNNER_TEMP/playground-wasm"
+          cargo build --locked --release --target wasm32-unknown-unknown --lib --manifest-path "$manifest"
+          wasm-bindgen --target web --no-typescript --out-dir "$out/writer" "$module"
+          cargo build --locked --release --target wasm32-unknown-unknown --lib --manifest-path "$manifest" --no-default-features
+          wasm-bindgen --target web --no-typescript --out-dir "$out" "$module"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playground-wasm
+          path: ${{ runner.temp }}/playground-wasm/
+          if-no-files-found: error
+
   build:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: wasm
+    if: >-
+      !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
@@ -50,6 +87,9 @@ jobs:
       options: --ipc=host --user 1001
     timeout-minutes: 15
     steps:
+      - name: Require Wasm assets when requested
+        if: needs.wasm.result != 'success' && needs.wasm.result != 'skipped'
+        run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -77,6 +117,41 @@ jobs:
       - run: pnpm run test:browser
         env:
           PLAYGROUND_DIR: site
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.wasm.result == 'success'
+        with:
+          name: playground-wasm
+          path: ${{ runner.temp }}/playground-wasm
+      - name: Verify Wasm, Pyodide fallback and the Python-only build
+        if: needs.wasm.result == 'success'
+        run: |
+          # The test serves the same Pyodide files from loopback for all browsers.
+          runtime=$(sed -nE 's|^const runtimeURL = "(https://cdn\.jsdelivr\.net/pyodide/v[0-9.]+/full/)";$|\1|p' playground/worker.mjs)
+          test -n "$runtime"
+          export PYODIDE_DIR="$RUNNER_TEMP/pyodide"
+          mkdir -p "$PYODIDE_DIR"
+          for file in pyodide.mjs pyodide.asm.mjs pyodide.asm.wasm python_stdlib.zip pyodide-lock.json; do
+            curl --fail --silent --show-error --retry 3 "$runtime$file" -o "$PYODIDE_DIR/$file"
+          done
+          for browser in chromium firefox webkit; do
+            PLAYWRIGHT_BROWSER="$browser" node experiments/rust-lint/playground-check.mjs site python
+          done
+
+          wasm="$RUNNER_TEMP/playground-wasm"
+          node --input-type=module - "$wasm" <<'JS'
+          import { readFileSync, writeFileSync } from "node:fs";
+          import { stripTypeScriptTypes } from "node:module";
+          import { join } from "node:path";
+
+          for (const name of ["rust-lint-client", "rust-lint-worker"]) {
+            const source = readFileSync(join("playground", `${name}.mts`), "utf8");
+            writeFileSync(join(process.argv[2], `${name}.mjs`), stripTypeScriptTypes(source));
+          }
+          JS
+          uv run --locked playground/build.py --wasm-lint "$wasm" --cutover
+          for browser in chromium firefox webkit; do
+            PLAYWRIGHT_BROWSER="$browser" node experiments/rust-lint/playground-check.mjs site cutover
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -84,12 +159,12 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           path: site
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10

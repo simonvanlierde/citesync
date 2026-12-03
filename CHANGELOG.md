@@ -11,6 +11,7 @@ To upgrade:
 
 ### Changed
 
+- On supported platforms, the native CLI wheel tries Rust for bare `check` and `write` and keeps Python for other commands and unsupported repositories. Hooks use the pinned PyPI release when uv is available. Set `CITESYNC_ENGINE=python` to use Python.
 - The opt-in [Wasm Playground candidate](experiments/rust-lint/cutover.md#build-the-playground-candidate) keeps automatic citation previews and falls back to Pyodide when Wasm cannot handle a request. The public Playground build still uses Python.
 - Every [playground example](playground/README.md) shows Radium Atlas, a fictional project credited to Marie Skłodowska-Curie. Automatic detection keeps the selected example’s format. The playground and docs link to the [HTTP API guide](api/README.md).
 - The [playground](playground/README.md) opens with an example you can edit and export. It asks before replacing an edited draft. One source drives expandable findings and a citation preview, with the files beside the editor on wide screens. Jump from a finding to its source line, or fetch a public file to edit and check it in the browser. The theme switch is beside the site navigation. The page explains what it does and invites visitors to edit the example. The field comparison shows one term at a time, with the copyable repository check beside it on wide screens.

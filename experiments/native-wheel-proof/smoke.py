@@ -37,10 +37,12 @@ def _find(name: str) -> Path:
     return Path(found).absolute()
 
 
-def _verify_binary(state: Path, name: str, digest: str) -> None:
+def _verify_binary(state: Path, name: str, digest: str, *, cached: bool = False) -> None:
     binaries = list(state.glob(f"**/citesync/{name}"))
-    assert len(binaries) == 1, binaries
-    assert hashlib.sha256(binaries[0].read_bytes()).hexdigest() == digest
+    assert binaries
+    if not cached:
+        assert len(binaries) == 1, binaries
+    assert all(hashlib.sha256(path.read_bytes()).hexdigest() == digest for path in binaries)
     print(f"Verified Rust executable SHA-256: {digest}", flush=True)
 
 
@@ -93,6 +95,9 @@ def _main() -> None:  # noqa: C901, PLR0915
     else:
         (tools / "git").symlink_to(git)
         (tools / "python3.14").symlink_to(pythons["3.14"])
+        # uv uses these utilities in its portable entry point when the shebang is too long.
+        for utility in ("dirname", "realpath"):
+            (tools / utility).symlink_to(_find(utility))
     for name, executable in (("uv", uv), ("prek", prek)):
         if EXE:
             shutil.copy2(executable, tools / f"{name}{EXE}")
@@ -101,7 +106,7 @@ def _main() -> None:  # noqa: C901, PLR0915
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.upper().startswith(("UV_", "PREK_", "GIT_", "PYTHON", "CITESYNC_PREVIEW_"))
+        if not key.upper().startswith(("UV_", "PREK_", "GIT_", "PYTHON", "CITESYNC_PREVIEW_", "CITESYNC_ENGINE"))
         and key.upper() not in {"VIRTUAL_ENV", "CONDA_PREFIX", "PATH", "CC", "CXX", "RUSTC", "CARGO"}
     } | {
         "PATH": os.pathsep.join(map(str, path)),
@@ -153,13 +158,8 @@ def _main() -> None:  # noqa: C901, PLR0915
     assert snapshot() == expected_bytes
 
     digest = hashlib.sha256(binary.read_bytes()).hexdigest()
-    (wheel,) = (index / "citesync").glob("*.whl")
     print(f"Built Rust binary SHA-256: {digest}", flush=True)
-    opt_in = {
-        "CITESYNC_PREVIEW_ENGINE": "rust",
-        "CITESYNC_PREVIEW_TRACE": "1",
-    }
-    candidate = env | opt_in | {"UV_OFFLINE": "0", "UV_INDEX": index.as_uri()}
+    candidate = env | {"CITESYNC_PREVIEW_TRACE": "1", "UV_OFFLINE": "0", "UV_INDEX": index.as_uri()}
     for version, python in pythons.items():
         install = run / f"tool-{version}"
         tool_env = candidate | {
@@ -187,7 +187,7 @@ def _main() -> None:  # noqa: C901, PLR0915
         silent = tool_env | {"CITESYNC_PREVIEW_TRACE": "0"}
         check = consume(command, "check", environment=silent)
         assert (check.stdout, check.stderr) == (clean_check.stdout, clean_check.stderr)
-        off = tool_env | {"CITESYNC_PREVIEW_ENGINE": "python"}
+        off = tool_env | {"CITESYNC_ENGINE": "python"}
         _same_text(consume(command, "check", environment=off), clean_check, b"python")
 
         # Check accepts this layout, but the write preview cannot prove a unique diff.
@@ -275,7 +275,9 @@ def _main() -> None:  # noqa: C901, PLR0915
             ]
             assert len(installed) == 1, installed
             if native:
-                _verify_binary(installed[0].parent.parent, binary.name, digest)
+                # The Git-installed package is pure. uv resolves the exact published-style wheel.
+                assert not list((state / "prek").glob(f"**/citesync/{binary.name}"))
+                _verify_binary(state / "uv-cache", binary.name, digest, cached=True)
             else:
                 assert not list((state / "prek").glob(f"**/citesync/{binary.name}"))
             print(f"Verified cached {mode} {hook_id} entry point: {installed[0]}", flush=True)
@@ -284,8 +286,8 @@ def _main() -> None:  # noqa: C901, PLR0915
     assert [hook["id"] for hook in hooks] == ["citesync", "citesync-write"]
     config = {"repo": remote, "rev": expected_head, "hooks": [{"id": hook["id"]} for hook in hooks]}
     online = env | {"UV_OFFLINE": "0"}
-    check_hooks(config, "remote-python", online, native=False)
-    check_hooks(config, "remote-candidate", online | opt_in | {"CITESYNC_PREVIEW_WHEEL": str(wheel)}, native=True)
+    check_hooks(config, "remote-python", online | {"CITESYNC_ENGINE": "python"}, native=False)
+    check_hooks(config, "remote-candidate", candidate, native=True)
     print("PASS: named tool install and both cold remote Git hooks, with Python fallback and byte parity")
 
 

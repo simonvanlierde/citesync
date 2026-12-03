@@ -1,4 +1,4 @@
-"""Keep Python as the candidate's default and route only the verified native subset."""
+"""Run the bundled Rust executable for commands it can match."""
 
 # ruff: noqa: INP001
 
@@ -8,13 +8,11 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
-from citesync.cli import entry as python_entry
-
 
 def entry() -> NoReturn:
     """Run the candidate reader or writer, falling back only before Rust starts the operation."""
     args = sys.argv[1:]
-    if os.environ.get("CITESYNC_PREVIEW_ENGINE") == "rust" and args in (["check"], ["write"]):
+    if os.environ.get("CITESYNC_ENGINE") != "python" and args in (["check"], ["write"]):
         binary = Path(__file__).with_name("citesync-rust.exe" if os.name == "nt" else "citesync-rust")
         try:
             proc = subprocess.run([binary, "--candidate", *args], check=False)  # noqa: S603
@@ -25,4 +23,6 @@ def entry() -> NoReturn:
                 raise SystemExit(proc.returncode)
     if os.environ.get("CITESYNC_PREVIEW_TRACE") == "1" and sys.stderr is not None:
         sys.stderr.write("citesync preview: python\n")
+    from citesync.cli import entry as python_entry  # noqa: PLC0415 - load the reference only on fallback
+
     python_entry()

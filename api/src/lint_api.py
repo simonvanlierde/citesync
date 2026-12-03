@@ -17,6 +17,7 @@ from pathlib import PurePosixPath
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
 from operation_schema import operation_paths, operation_schemas
+from wasm_compute import WasmCompute
 
 from citesync.check import Finding
 from citesync.cite_http import FetchOne as CiteFetchOne
@@ -200,6 +201,10 @@ def lint_reply(body: bytes, name: str, *, filename: str | None = None, if_none_m
         )
     except UnicodeDecodeError as err:  # the message citesync's file reader gives
         findings = [Finding(name, None, "unreadable", f"not UTF-8 at byte {err.start}")]
+    return _lint_report(findings, if_none_match)
+
+
+def _lint_report(findings: list[Finding], if_none_match: str | None = None) -> Reply:
     report = json_report(sorted(findings, key=Finding.sort_key), 1)  # the order `citesync lint` prints
     return _json_reply(report, "no-store", if_none_match)
 
@@ -420,11 +425,19 @@ async def handle(
     fetch_one: FetchOne,
     allow: Allow,
     cite_fetch: CiteFetchOne | None = None,
+    compute: WasmCompute | None = None,
 ) -> Reply:
     """Answer one request. ``headers`` has lower-case names."""
     try:
         reply = await _route(
-            method, url, headers, read_body=read_body, fetch_one=fetch_one, allow=allow, cite_fetch=cite_fetch
+            method,
+            url,
+            headers,
+            read_body=read_body,
+            fetch_one=fetch_one,
+            allow=allow,
+            cite_fetch=cite_fetch,
+            compute=compute,
         )
     except Exception:  # noqa: BLE001 - a traceback could hold the record or URL, so none is logged or sent
         reply = problem(
@@ -442,6 +455,7 @@ async def _route(  # noqa: C901, PLR0911, PLR0912 - one return per route and ref
     fetch_one: FetchOne,
     allow: Allow,
     cite_fetch: CiteFetchOne | None = None,
+    compute: WasmCompute | None = None,
 ) -> Reply:
     parts = urlsplit(url)
     path = parts.path.removesuffix("/")
@@ -461,7 +475,7 @@ async def _route(  # noqa: C901, PLR0911, PLR0912 - one return per route and ref
     if operation in OPERATIONS:
         if method != "POST":
             return problem(405, f"use POST for {path}", {"allow": "POST, OPTIONS"})
-        return await _operation(operation, headers, read_body, allow, cite_fetch)
+        return await _operation(operation, headers, read_body, allow, cite_fetch, compute)
     if not reading and method != "POST":
         return problem(405, "use GET with ?url= or POST the record", {"allow": "GET, HEAD, POST, OPTIONS"})
     if not await allow():
@@ -487,6 +501,8 @@ async def _route(  # noqa: C901, PLR0911, PLR0912 - one return per route and ref
         body = None if length.isdigit() and int(length) > MAX_BYTES else await read_body()
         if body is None or len(body) > MAX_BYTES:
             return problem(413, TOO_BIG)
+        if compute is not None and (findings := await compute.lint(body, filename)) is not None:
+            return _lint_report(findings)
         return lint_reply(body, filename, filename=filename if names else None)
     if any(name not in {"url", "filename"} for name, _ in query):
         return problem(
@@ -523,6 +539,7 @@ async def _operation(  # noqa: PLR0911 - one response per failure
     read_body: ReadBody,
     allow: Allow,
     cite_fetch: CiteFetchOne | None,
+    compute: WasmCompute | None,
 ) -> Reply:
     if not await allow():
         return problem(429, "too many requests; try again in a minute", {"retry-after": "60"})
@@ -544,7 +561,9 @@ async def _operation(  # noqa: PLR0911 - one response per failure
     if not isinstance(payload, dict):
         return problem(400, "send a JSON object")
     try:
-        result = await run(operation, payload, fetch_one=cite_fetch)
+        result = await compute.operate(operation, payload) if compute is not None else None
+        if result is None:
+            result = await run(operation, payload, fetch_one=cite_fetch)
     except ProviderError as error:
         return problem(504 if error.timeout else 502, str(error))
     except CheckError as error:

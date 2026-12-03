@@ -4,6 +4,7 @@ Everything imported and run at module level lands in the deploy-time memory snap
 pays only for its own lint. Nothing here logs: URLs and records stay out of the Worker's logs.
 """
 
+import json
 from urllib.parse import parse_qsl, urlsplit
 
 import lint_api
@@ -21,6 +22,7 @@ from lint_api import (
     wants_body,
 )
 from pyodide.ffi import JsException, to_js  # ty: ignore[import-not-found]
+from wasm_compute import RESPONSE_LIMIT, WasmCompute
 from workers import Response, WorkerEntrypoint  # ty: ignore[import-not-found]
 
 from citesync.cite_http import MAX_RESPONSE_BYTES, FetchOne, ProviderError
@@ -46,6 +48,27 @@ async def _read(stream: object, limit: int = MAX_BYTES) -> bytes | None:
         if len(data) > limit:
             await reader.cancel()
             return None
+
+
+def _compute(binding: object) -> WasmCompute:
+    async def request(payload: dict) -> tuple[int, bytes | None]:
+        try:
+            response = await binding.fetch(  # ty: ignore[missing-attribute]
+                "https://citesync-compute.invalid/compute",
+                method="POST",
+                headers={"content-type": "application/json"},
+                body=json.dumps(payload),
+                signal=AbortSignal.timeout(TIMEOUT_SECONDS * 1000),
+            )
+            if response.status not in {200, 204}:
+                if response.body:
+                    await response.body.cancel()
+                return response.status, None
+            return response.status, await _read(response.body, RESPONSE_LIMIT)
+        except JsException:
+            return 0, None
+
+    return WasmCompute(request)
 
 
 def _fetcher(signal: object, *, named: bool) -> lint_api.FetchOne:
@@ -121,6 +144,7 @@ class Default(WorkerEntrypoint):
         signal = AbortSignal.timeout(TIMEOUT_SECONDS * 1000)
         query = parse_qsl(urlsplit(js_request.url).query)
         named = any(key == "filename" or (key == "url" and remote_filename(value)) for key, value in query)
+        binding = getattr(self.env, "CITESYNC_COMPUTE", None)
         reply = await lint_api.handle(
             js_request.method,
             js_request.url,
@@ -129,5 +153,6 @@ class Default(WorkerEntrypoint):
             fetch_one=_fetcher(signal, named=named),
             cite_fetch=_cite_fetcher(signal),
             allow=allow,
+            compute=_compute(binding) if binding is not None else None,
         )
         return Response(reply.body or None, status=reply.status, headers=reply.headers)

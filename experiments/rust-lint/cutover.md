@@ -1,22 +1,23 @@
-# Switch CiteSync engines one surface at a time
+# Switch CiteSync engines together
 
-The draft does not change the installed command, hooks, playground, Worker,
-or release. Run the checks on the same candidate commit. Record the commit,
-the tested inputs, and any request that still uses Python.
+The Rust paths keep the Python engines for inputs they cannot match. Use the same
+commit for the native wheel proof, the Pages build and the Worker wire tests.
+The 0.10.0 release metadata pilot stays separate and uses Python.
 
 | Surface | Evidence before switching | Rollback |
 | --- | --- | --- |
-| Installed CLI | Compare all shipped commands, supported inputs, reports, and exit codes. Build and install the intended distribution on Linux, macOS, and Windows without a compiler. Keep `uv tool install citesync`. | Publish a corrective release with the previous Python entry point. Keep the last Python release available for version-pinned installs. |
-| Hooks | Run both hook IDs from empty caches using the actual consumer configuration and install source. Check the stage, file filters, exit status, and write bytes. The draft proof runs both Git hooks against a private candidate wheel from the exact checkout. | Revert the hook definitions and recommend pinning the last Python hook revision until the corrected revision is available. |
+| Installed CLI | Build and install the release wheels on Linux, macOS, and Windows without a compiler. Compare check and write output, exit codes and edited bytes with Python. | Set `CITESYNC_ENGINE=python` or pin the last Python release. |
+| Hooks | Run both hook IDs from empty caches against the same candidate wheels and exact Git revision. Check the stage, file filters, exit status and write bytes. | Set `CITESYNC_ENGINE=python` to use the Git-installed Python package or pin the last Python hook revision. |
 | Playground | Check the opt-in Pages candidate and its Python-only rebuild in Chromium, Firefox, and WebKit. Compare the first result and asset bytes with the same Pyodide build. | Rebuild with `just playground-build`. Verify the same URLs and download bytes. |
-| Worker v1 | Compare status, headers, body bytes, and ETags against the real local Python Worker. Prove successful Wasm execution, declines, and no compute egress. Before deployment, measure Worker CPU on an approved preview. | Disable the Wasm compute route and use the unchanged Python router and engine. Compare the same HTTP cases after rollback. |
+| Worker v1 | Compare status, headers, body bytes and ETags against the real local Python Worker. Prove successful Wasm execution, declines and no compute egress. Keep hosted CPU profiling separate. | Turn off the shared deployment switch and redeploy the Python router without the compute binding. |
 
 ## Build the Playground candidate
 
 `just playground-cutover-build` builds the complete `site/` artifact, including
 the docs, Pyodide worker and locked wheels. Unlike the local Wasm preview,
-it updates citation files automatically on edit. The Pages workflow still
-uses the Python-only build. Neither local build uploads anything.
+it updates citation files automatically on edit. The Pages workflow deploys a
+Python-only build unless the shared cutover switch is on. Neither local build
+uploads anything.
 
 The candidate tries Wasm for supported lint, generation, export and rule requests.
 Pyodide still handles CFF lint, R, Maven, Quarto, SARIF, repository consistency
@@ -40,32 +41,41 @@ check before replacing the artifact. The check compares a fresh automatic
 preview and downloaded citation with Python and denies the Wasm binary to
 exercise Pyodide fallback. Its timings and asset sizes are loopback samples.
 
-## CLI, hooks and Worker
+## CLI and hooks
 
-The draft builds one candidate wheel per platform from the normal Python wheel
-and the Rust executable. The install proof runs `uv tool install citesync`
-against a job-local index. Each cold Git hook installs the same wheel through
-the opt-in build backend. The hook config still names just the repository,
-revision and hook ID. With no candidate wheel, the backend builds the normal
-Python package.
+The release workflow publishes a universal Python wheel and native wheels for
+x86-64 Linux with glibc 2.39 or newer, ARM64 macOS 11 or newer, and x86-64 Windows.
+`uv tool install citesync` selects the matching wheel. A native wheel tries Rust
+for bare `check` and `write` on a supported untagged root CFF and CodeMeta pair.
+The planner declines an unsupported snapshot before writing. Python handles
+other commands and flags, unsupported documents and platforms without a matching
+native wheel.
 
-In the candidate package, set `CITESYNC_PREVIEW_ENGINE=rust` to try bare
-`check` and `write` on an untagged root CFF and CodeMeta pair. Rust declines
-before it writes if the snapshot is outside the named repository planner.
-Bare commands use Python-style text. Other commands and flags use Python.
-Before a CLI or hook cutover, verify the text contract on all shipped
-platforms and use a distribution source that consumers can reach without CI.
+Git hook installs keep the Python package. If uv is on PATH, the two hook
+entry points ask uv for the exact CiteSync version installed from the pinned
+Git revision. The release must be available on the configured index. Without
+uv, or with `CITESYNC_ENGINE=python`, the hook runs the Git-installed Python
+command. The proof tests both paths with cold caches and checks the executable
+digest from the job-local index. Publishing makes those wheels available to
+consumers. A green proof alone does not.
 
-Keep the Python writer until [decision 0004](../../docs/decisions/0004-python-and-ruamel.md)
-has a reviewed replacement. Test comment ownership, quoting, layout, untouched
-bytes, BOM, newlines, idempotence, and unchanged bytes on refusal. A mismatch
-in these checks can damage metadata even when the parsed record is unchanged.
+Keep the Python writer for the inputs covered by
+[decision 0004](../../docs/decisions/0004-python-and-ruamel.md) that Rust declines.
+Verify comment ownership, quoting, untouched bytes, newline handling and unchanged
+files on refusal before expanding the native writer.
 
-The Worker canary keeps transport validation and serialization in Python.
-It sends unsupported batches to Python as a whole so ordering and diagnostics
-come from one engine. SARIF, remote GET, and `archive:true` stay on Python.
-Matching ZIP entries do not imply matching compressed bytes or ETags.
+## Activate or roll back
 
-The 0.10.0 release metadata pilot uses the Python command and stays separate.
-Do not overwrite a published wheel, retag a release, or change a public URL
-as part of a rollback.
+1. Merge the reviewed cutover and publish its new signed version. Verify that
+   PyPI serves the tested wheels and that the tagged Git hooks run from empty
+   caches. Do not overwrite or retag an existing release.
+2. Set the repository variable `CITESYNC_RUST_CUTOVER` to `1`. Run the Pages
+   and API workflows from `main`. The API job deploys a private Wasm compute
+   Worker before binding the public Python router to it.
+3. Check the public Playground and API after both workflows finish. Check
+   lint, generation and batch validation as well as an input that stays on
+   Python. Remote GET, SARIF and archive generation stay on Python. A declined
+   or failed Wasm compute request does not change the wire response.
+4. To roll back the hosted surfaces, set `CITESYNC_RUST_CUTOVER` to `0` and
+   rerun both workflows from `main`. Set `CITESYNC_ENGINE=python` on local
+   CLI and hook runs or pin the previous release. Run the same smoke checks.
