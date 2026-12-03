@@ -1,0 +1,1360 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "citesync API",
+    "version": "0.9.0",
+    "description": "Rust Worker candidate contract for local verification. This document does not describe the deployed service. The citation candidate supports DOI resolution and replay using Crossref and DataCite.",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    }
+  },
+  "externalDocs": {
+    "url": "https://simonvanlierde.com/citesync/docs/check/"
+  },
+  "paths": {
+    "/lint": {
+      "get": {
+        "summary": "Fetch the record at an https URL and lint it",
+        "parameters": [
+          {
+            "name": "url",
+            "in": "query",
+            "required": true,
+            "description": "The record's HTTPS URL, URL-encoded.",
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          {
+            "name": "filename",
+            "in": "query",
+            "description": "Override the format inferred from the URL's filename. If there is no supported filename in the path, the default is CodeMeta JSON-LD.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                ".zenodo.json",
+                "CITATION.cff",
+                "Cargo.toml",
+                "DESCRIPTION",
+                "JuliaProject.toml",
+                "METADATA",
+                "PKG-INFO",
+                "Project.toml",
+                "_extension.yaml",
+                "_extension.yml",
+                "codemeta.json",
+                "composer.json",
+                "croissant.json",
+                "package.json",
+                "pom.xml",
+                "pyproject.toml",
+                "ro-crate-metadata.json",
+                "typst.toml"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The report `citesync lint --format json` prints.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "304": {
+            "description": "The `If-None-Match` ETag still matches.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "400": {
+            "description": "The request or supplied metadata could not be used.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 operation requests a minute from one client.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "500": {
+            "description": "The operation failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The record URL failed, had an unsupported media type, or was larger than 100 kB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The record URL took longer than 10 seconds.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Lint the record in the body (at most 100 kB)",
+        "parameters": [
+          {
+            "name": "filename",
+            "in": "query",
+            "description": "Select the format by its filename. The default is codemeta.json.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                ".zenodo.json",
+                "CITATION.cff",
+                "Cargo.toml",
+                "DESCRIPTION",
+                "JuliaProject.toml",
+                "METADATA",
+                "PKG-INFO",
+                "Project.toml",
+                "_extension.yaml",
+                "_extension.yml",
+                "codemeta.json",
+                "composer.json",
+                "croissant.json",
+                "package.json",
+                "pom.xml",
+                "pyproject.toml",
+                "ro-crate-metadata.json",
+                "typst.toml"
+              ],
+              "default": "codemeta.json"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Raw UTF-8 metadata. Set filename for a format other than CodeMeta, or to use application/octet-stream.",
+          "content": {
+            "application/json": {
+              "schema": {}
+            },
+            "application/ld+json": {
+              "schema": {}
+            },
+            "application/octet-stream": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "application/toml": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "application/x-yaml": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "application/xml": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "application/yaml": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "text/toml": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "text/x-toml": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "text/x-yaml": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "text/xml": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "text/yaml": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The report `citesync lint --format json` prints.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "400": {
+            "description": "The request or supplied metadata could not be used.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is larger than the operation allows.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body has an unsupported media type or charset.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 operation requests a minute from one client.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "500": {
+            "description": "The operation failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/source": {
+      "get": {
+        "summary": "Fetch UTF-8 metadata for local editing",
+        "parameters": [
+          {
+            "name": "url",
+            "in": "query",
+            "required": true,
+            "description": "The metadata file's https URL, URL-encoded.",
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The fetched metadata and its filename hint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Source"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request or supplied metadata could not be used.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 20 operation requests a minute from one client.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "500": {
+            "description": "The operation failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The record URL failed, had an unsupported media type, or was larger than 100 kB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The record URL took longer than 10 seconds.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cite": {
+      "post": {
+        "operationId": "cite",
+        "summary": "Resolve or replay a DOI citation",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CiteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result. Returned even when there are error findings.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiteResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not a JSON object or the operation cannot use its inputs.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request exceeds 6,000,000 bytes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is not UTF-8 application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The client exceeded the API request limit. See Retry-After.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "500": {
+            "description": "The operation failed unexpectedly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The citation provider failed or returned too much data.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The citation provider did not answer before the request deadline.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "description": "Candidate supports Crossref and DataCite DOI lookup, capture and replay. Other identifier types and preferred citations are not implemented here."
+      }
+    },
+    "/validate": {
+      "post": {
+        "operationId": "validate",
+        "summary": "Lint named metadata files independently",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The result. Returned even when there are error findings.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidateResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not a JSON object or the operation cannot use its inputs.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request exceeds 100,000 bytes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The request is not UTF-8 application/json.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The client exceeded the API request limit. See Retry-After.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            }
+          },
+          "500": {
+            "description": "The operation failed unexpectedly.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/rules": {
+      "get": {
+        "summary": "The rules, as `citesync rules --format json` prints them",
+        "responses": {
+          "200": {
+            "description": "The rules, as `citesync rules --format json` prints them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rules"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "304": {
+            "description": "The `If-None-Match` ETag still matches.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/": {
+      "get": {
+        "summary": "This OpenAPI description",
+        "responses": {
+          "200": {
+            "description": "This OpenAPI description",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAPI"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "304": {
+            "description": "The `If-None-Match` ETag still matches.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "summary": "This OpenAPI description",
+        "responses": {
+          "200": {
+            "description": "This OpenAPI description",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenAPI"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          },
+          "304": {
+            "description": "The `If-None-Match` ETag still matches.",
+            "headers": {
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CiteCapture": {
+        "$ref": "#/components/schemas/Output/properties/capture",
+        "type": "object",
+        "properties": {
+          "manifest": {
+            "type": "object",
+            "properties": {
+              "responses": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "provider": {
+                      "enum": ["arxiv", "crossref", "datacite", "github", "openalex"]
+                    }
+                  }
+                },
+                "maxItems": 10
+              }
+            }
+          },
+          "files": {
+            "maxProperties": 10
+          }
+        }
+      },
+      "CiteRequest": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "DOI or DOI resolver URL. The candidate does not include other identifier kinds."
+          },
+          "format": {
+            "enum": ["bibtex", "ris", "csl-json", "cff", "codemeta"],
+            "default": "bibtex"
+          },
+          "capture": {
+            "type": "boolean",
+            "default": false,
+            "description": "Include the provider responses for later offline replay."
+          },
+          "replay": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CiteCapture"
+              },
+              {
+                "allOf": [
+                  {
+                    "$ref": "#/components/schemas/CiteResult"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "capture": {
+                        "$ref": "#/components/schemas/CiteCapture"
+                      }
+                    },
+                    "required": ["capture"]
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "required": ["identifier"],
+        "not": {
+          "properties": {
+            "capture": {
+              "const": true
+            }
+          },
+          "required": ["capture", "replay"]
+        }
+      },
+      "CiteResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Output"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "capture": {
+                "$ref": "#/components/schemas/CiteCapture"
+              }
+            },
+            "required": ["input", "work", "selected", "citation", "notes", "provenance"]
+          }
+        ]
+      },
+      "Sarif": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "const": "2.1.0"
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": ["version", "runs"]
+      },
+      "ValidateRequest": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "object",
+            "propertyNames": {
+              "minLength": 1
+            },
+            "additionalProperties": {
+              "type": "string"
+            },
+            "minProperties": 1,
+            "maxProperties": 64,
+            "description": "Names mapped to UTF-8 metadata file contents."
+          },
+          "format": {
+            "enum": ["json", "jsonl", "sarif"],
+            "default": "json"
+          }
+        },
+        "required": ["files"]
+      },
+      "ValidateResult": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Report"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "jsonl": {
+                "type": "string"
+              }
+            },
+            "required": ["jsonl"]
+          },
+          {
+            "$ref": "#/components/schemas/Sarif"
+          }
+        ]
+      },
+      "Output": {
+        "title": "citesync --json",
+        "description": "Output of `citesync check|lint|write|config|init|explain|rules|cite --json`. A minor release may add rule ids and optional fields; removing or retyping a field in a versioned report bumps `schema_version` and requires a Breaking entry, in a minor release before 1.0 and a major release from 1.0. A run that couldn't finish (exit 2, 3 or 130) has `errors` and no other body.",
+        "type": "object",
+        "required": ["schema_version", "tool", "errors"],
+        "if": {
+          "properties": {
+            "errors": {
+              "maxItems": 0
+            }
+          }
+        },
+        "then": {
+          "anyOf": [
+            {
+              "required": ["summary", "findings"]
+            },
+            {
+              "required": ["root", "origin", "config"]
+            },
+            {
+              "required": ["written", "skipped", "name_splits", "notes"]
+            },
+            {
+              "required": ["rule"]
+            },
+            {
+              "required": ["rules"]
+            },
+            {
+              "required": ["input", "work", "selected", "citation", "notes", "provenance"]
+            }
+          ]
+        },
+        "dependentRequired": {
+          "written_files": ["fixed"],
+          "fixed": ["written_files"]
+        },
+        "properties": {
+          "schema_version": {
+            "const": 1
+          },
+          "errors": {
+            "description": "Why the run couldn't finish; empty when it did. The text output prints each as a `citesync:` line on stderr.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["message", "help"],
+              "properties": {
+                "message": {
+                  "type": "string"
+                },
+                "help": {
+                  "type": ["string", "null"],
+                  "description": "What to do about it; null when there is no known next step."
+                }
+              }
+            }
+          },
+          "tool": {
+            "type": "object",
+            "required": ["name", "version"],
+            "properties": {
+              "name": {
+                "const": "citesync"
+              },
+              "version": {
+                "type": "string"
+              }
+            }
+          },
+          "summary": {
+            "description": "Counts after `ignore`. `files` is the number of files checked.",
+            "type": "object",
+            "required": ["files", "errors", "warnings", "info"],
+            "properties": {
+              "files": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "errors": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "warnings": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "info": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          },
+          "root": {
+            "type": "string",
+            "description": "`config`: the repo root in use."
+          },
+          "origin": {
+            "type": "string",
+            "description": "`config`: where the settings came from, a file or `defaults`."
+          },
+          "config": {
+            "description": "`config`: the settings under their config keys, null where unset.",
+            "type": "object",
+            "required": ["source", "write-manifests", "exports", "required-fields", "fill-missing", "ignore"]
+          },
+          "written": {
+            "const": "CITATION.cff",
+            "description": "`init`: the file it wrote."
+          },
+          "written_files": {
+            "description": "`write`: paths of the files written, relative to the repo root. Empty on a no-op.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true
+          },
+          "fixed": {
+            "description": "`write`: the number of findings fixed, zero on a no-op.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "skipped": {
+            "description": "`init`: each term left out, with the reason.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["term", "reason"],
+              "properties": {
+                "term": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "name_splits": {
+            "description": "`init`: each one-string author name it split into given and family names, to check.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "given", "family"],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "given": {
+                  "type": "string"
+                },
+                "family": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "notes": {
+            "description": "`init` and `cite`: other things to check.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "input": {
+            "description": "`cite`: the identifier as parsed.",
+            "type": "object",
+            "required": ["provider", "value"],
+            "properties": {
+              "provider": {
+                "enum": ["doi", "arxiv", "github", "openalex"]
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          "work": {
+            "description": "`cite`: the resolved work, its normalized record, related identifiers and any preferred citation.",
+            "type": "object",
+            "required": ["kind", "record", "source"],
+            "properties": {
+              "kind": {
+                "enum": ["software", "dataset", "article", "conference", "preprint"]
+              },
+              "record": {
+                "type": "object"
+              },
+              "source": {
+                "type": "string"
+              }
+            }
+          },
+          "selected": {
+            "enum": ["main", "preferred"],
+            "description": "`cite`: which citation was rendered."
+          },
+          "citation": {
+            "description": "`cite`: the rendered citation.",
+            "type": "object",
+            "required": ["format", "text"],
+            "properties": {
+              "format": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            }
+          },
+          "provenance": {
+            "description": "`cite`: the mapping pin and each provider response's URL, status, retrieval time and SHA-256.",
+            "$ref": "#/components/schemas/Output/$defs/citation_manifest",
+            "required": ["mapping"],
+            "properties": {
+              "mapping": {
+                "type": "object",
+                "required": ["tag", "commit"],
+                "properties": {
+                  "tag": {
+                    "type": "string"
+                  },
+                  "commit": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "capture": {
+            "description": "`cite --capture`: recorded provider responses for offline replay.",
+            "$ref": "#/components/schemas/Output/$defs/citation_capture"
+          },
+          "openalex": {
+            "description": "`cite --openalex`: the OpenAlex work's authorships and references.",
+            "type": "object"
+          },
+          "rule": {
+            "description": "`explain`: one rule.",
+            "type": "object",
+            "required": ["rule", "severity", "summary", "details", "help", "url"],
+            "properties": {
+              "rule": {
+                "type": "string"
+              },
+              "severity": {
+                "enum": ["error", "warning", "info"]
+              },
+              "summary": {
+                "type": "string"
+              },
+              "details": {
+                "type": "string"
+              },
+              "help": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              }
+            }
+          },
+          "rules": {
+            "description": "`rules`: every rule, in the order `citesync rules` prints them.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["rule", "severity", "summary", "url"],
+              "properties": {
+                "rule": {
+                  "type": "string"
+                },
+                "severity": {
+                  "enum": ["error", "warning", "info"]
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          },
+          "findings": {
+            "description": "Sorted by file, rule and term. Any error makes the exit code 1; info never changes it.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Output/$defs/finding"
+            }
+          }
+        },
+        "$defs": {
+          "citation_capture": {
+            "type": "object",
+            "required": ["manifest", "files"],
+            "properties": {
+              "manifest": {
+                "$ref": "#/components/schemas/Output/$defs/citation_manifest"
+              },
+              "files": {
+                "type": "object",
+                "propertyNames": {
+                  "$ref": "#/components/schemas/Output/$defs/citation_response_filename"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "contentEncoding": "base64"
+                }
+              }
+            }
+          },
+          "citation_manifest": {
+            "type": "object",
+            "required": ["schema_version", "mapping_sha256", "responses"],
+            "properties": {
+              "schema_version": {
+                "const": 1
+              },
+              "mapping_sha256": {
+                "$ref": "#/components/schemas/Output/$defs/sha256"
+              },
+              "responses": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Output/$defs/citation_response"
+                }
+              }
+            }
+          },
+          "citation_response": {
+            "type": "object",
+            "required": ["provider", "url", "status", "retrieved_at", "sha256", "file"],
+            "properties": {
+              "provider": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              },
+              "status": {
+                "enum": [200, 404]
+              },
+              "retrieved_at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "sha256": {
+                "$ref": "#/components/schemas/Output/$defs/sha256"
+              },
+              "file": {
+                "$ref": "#/components/schemas/Output/$defs/citation_response_filename"
+              }
+            }
+          },
+          "citation_response_filename": {
+            "type": "string",
+            "pattern": "^response-[1-9][0-9]*[.]bin$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "position": {
+            "type": ["integer", "null"],
+            "minimum": 1
+          },
+          "jsonl_record": {
+            "description": "One file's record from `lint --format jsonl`.",
+            "type": "object",
+            "required": ["file", "findings"],
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "findings": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Output/$defs/finding"
+                }
+              }
+            }
+          },
+          "finding": {
+            "type": "object",
+            "required": ["rule", "severity", "file", "term", "message", "help", "url", "line", "column"],
+            "properties": {
+              "rule": {
+                "type": "string",
+                "pattern": "^[a-z]+(-[a-z]+)*$",
+                "description": "A rule id from `citesync rules`; a minor release may add more."
+              },
+              "severity": {
+                "enum": ["error", "warning", "info"]
+              },
+              "file": {
+                "type": ["string", "null"],
+                "description": "Relative to the repo root (for lint, as given on the command line); null for a not-checked field no file holds."
+              },
+              "term": {
+                "type": ["string", "null"],
+                "description": "A CodeMeta term, or the JSON-LD keyword @context or @type; the file's own key path for unknown-term and foreign-term; null for unreadable, file-missing, manifest-skipped and export-stale."
+              },
+              "message": {
+                "type": "string"
+              },
+              "help": {
+                "type": "string",
+                "description": "What to do about it."
+              },
+              "url": {
+                "type": "string",
+                "format": "uri",
+                "description": "The rule's section of docs/rules.md."
+              },
+              "line": {
+                "$ref": "#/components/schemas/Output/$defs/position"
+              },
+              "column": {
+                "$ref": "#/components/schemas/Output/$defs/position"
+              }
+            }
+          }
+        }
+      },
+      "Report": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Output"
+          },
+          {
+            "required": ["summary", "findings"]
+          }
+        ]
+      },
+      "Rules": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Output"
+          },
+          {
+            "required": ["rules"]
+          }
+        ]
+      },
+      "Source": {
+        "type": "object",
+        "required": ["text", "filename"],
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "filename": {
+            "enum": [
+              null,
+              ".zenodo.json",
+              "CITATION.cff",
+              "Cargo.toml",
+              "DESCRIPTION",
+              "JuliaProject.toml",
+              "METADATA",
+              "PKG-INFO",
+              "Project.toml",
+              "_extension.yaml",
+              "_extension.yml",
+              "codemeta.json",
+              "composer.json",
+              "croissant.json",
+              "package.json",
+              "pom.xml",
+              "pyproject.toml",
+              "ro-crate-metadata.json",
+              "typst.toml"
+            ]
+          }
+        }
+      },
+      "OpenAPI": {
+        "type": "object",
+        "required": ["openapi", "paths"]
+      },
+      "Problem": {
+        "type": "object",
+        "required": ["type", "title", "status", "detail"],
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "headers": {
+      "ETag": {
+        "description": "The answer's entity tag, for `If-None-Match`.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Retry-After": {
+        "description": "Seconds to wait.",
+        "schema": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}
