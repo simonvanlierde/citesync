@@ -21,6 +21,8 @@ mod manifest_edit;
 #[cfg(feature = "writer")]
 pub mod named_io;
 #[cfg(feature = "writer")]
+pub mod named_repo;
+#[cfg(feature = "writer")]
 pub mod new_dataset;
 #[cfg(feature = "writer")]
 mod people;
