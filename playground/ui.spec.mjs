@@ -562,6 +562,7 @@ test("an unchanged uploaded citation file keeps its line endings", async ({ page
   await page
     .locator("#file-picker")
     .setInputFiles({ name: "CITATION.cff", mimeType: "text/plain", buffer: Buffer.from(source) });
+  await expect(page.locator("#input")).toHaveValue(/lensgrind/);
   await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
   expect(await page.locator("#output").textContent()).toBe(source);
 });
