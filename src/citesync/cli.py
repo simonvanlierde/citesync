@@ -1,4 +1,4 @@
-"""Command line: ``citesync check|lint|write|init|config|rules|explain``.
+"""CiteSync command-line interface.
 
 Exit codes: 0 when the files agree (after ``write``, once it has written), 1 on any error
 finding (that ``write`` may not fix), 2 on a usage error, 3 when citesync couldn't run, 130 after
@@ -23,14 +23,16 @@ from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
+from citesync import CITATION_FORMATS
 from citesync._text import UNSAFE
 from citesync.check import Finding, check
 from citesync.config import Config, as_dict, find_root, git_top, load_config, parse_override, render
 from citesync.errors import CheckError, did_you_mean
+from citesync.repository import CITATION_FILES, EXPORT_FORMATS, patch, target
 from citesync.rules import DOCS_URL, RULES, explain, url
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from typing import TextIO
 
     from _typeshed import SupportsWrite
@@ -42,14 +44,11 @@ EXIT_COULD_NOT_RUN = 3
 EXIT_INTERRUPTED = 130
 EXIT_TERMINATED = 143  # 128 + SIGTERM
 EXIT_CLOSED_PIPE = 141  # 128 + SIGPIPE
-# the keys of citesync.export._WRITERS, spelled out so the parser needs no import of that module
-_EXPORT_FORMATS = ("bibtex", "csl-json", "apa", "jsonld", "datacite", "ris", "endnote")
 _RULES_FORMATS = ("text", "json")
 _REPORT_FORMATS = (*_RULES_FORMATS, "github", "sarif")
 _LINT_FORMATS = (*_REPORT_FORMATS, "jsonl")
 # GitHub code scanning shows the top 5,000 results of a SARIF run by severity, and refuses a run over 25,000
 _SARIF_SHOWN, _SARIF_LIMIT = 5_000, 25_000
-_CITATION_FILES = ("cff", "codemeta", "zenodo")  # made by write's builders, so never under exports
 _ANSI = {"error": "1;31", "warning": "1;33", "info": "1;34"}
 _SARIF_LEVEL = {"error": "error", "warning": "warning", "info": "note"}
 
@@ -144,15 +143,11 @@ _JSON_ARGV = False  # set by main from the raw arguments: argparse errors before
 def _json_requested(argv: list[str]) -> bool:
     """Use the last recognized report format before the option terminator."""
     command = argv[0] if argv else ""
+    if command in {"generate", "lint-url", "lookup"}:
+        return True
     if command == "export":  # Its format selects a citation type. It takes no report options.
         return False
-    formats: tuple[str, ...] = ()
-    if command in {"check", "write"}:
-        formats = _REPORT_FORMATS
-    elif command == "lint":
-        formats = _LINT_FORMATS
-    elif command == "rules":
-        formats = _RULES_FORMATS
+    formats = {"check": _REPORT_FORMATS, "write": _REPORT_FORMATS, "lint": _LINT_FORMATS, "rules": _RULES_FORMATS}
     output_format = "text"
     for arg, following in pairwise((*argv, "--")):
         if arg == "--":
@@ -161,7 +156,7 @@ def _json_requested(argv: list[str]) -> bool:
             output_format = "json"
         elif arg == "--format" or arg.startswith("--format="):
             value = following if arg == "--format" else arg.removeprefix("--format=")
-            if value in formats:
+            if value in formats.get(command, ()):
                 output_format = value
     return output_format == "json"
 
@@ -202,6 +197,14 @@ def _override(key: str, value: str) -> str:
         return parse_override(key, value)
     except CheckError as err:
         raise argparse.ArgumentTypeError(str(err).removeprefix(f"--{key}: ")) from err
+
+
+def _capture_path(value: str) -> Path:
+    path = Path(value)
+    if not (path.is_dir() or path.is_file()):
+        msg = f"not a capture file or directory: {value}"
+        raise argparse.ArgumentTypeError(msg)
+    return path
 
 
 def _cite_identifier(value: str) -> Identifier:
@@ -380,9 +383,7 @@ def _parser() -> _Parser:
         description=f"{export[0].upper()}{export[1:]}.\n"
         "List bibtex, csl-json, apa, jsonld, datacite, ris or endnote files under exports to keep them in step.",
     )
-    export_.add_argument(
-        "--format", choices=_EXPORT_FORMATS + _CITATION_FILES, required=True, help="the citation format"
-    )
+    export_.add_argument("--format", choices=EXPORT_FORMATS + CITATION_FILES, required=True, help="the citation format")
     cite = command(
         "cite", "arXiv:1706.03762", parents=[json_], help="resolve a DOI, arXiv ID or GitHub URL and print a citation"
     )
@@ -393,7 +394,33 @@ def _parser() -> _Parser:
     command("explain", "version-mismatch", parents=[json_], help="print a rule's documentation").add_argument(
         "rule", help="a rule id"
     )
+    _add_surface_commands(command)
     return parser
+
+
+def _add_surface_commands(command: Callable[..., _Parser]) -> None:
+    generate = command("generate", "request.json", help="generate the Playground's files from a JSON request")
+    generate.add_argument("request", help="JSON request file, or - for standard input")
+    lookup = command("lookup", "author", help="find mapping terms and format paths")
+    lookup.add_argument("query", nargs="?", default="", help="term or field path to find (default: list all)")
+    lint_url = command(
+        "lint-url",
+        "https://example.org/codemeta.json",
+        help="ask the public CiteSync API to fetch and lint an HTTPS URL",
+    )
+    lint_url.add_argument("url", help="public HTTPS URL to send to the API")
+    lint_url.add_argument(
+        "--filename", type=_lint_filename, help="supported metadata filename overriding URL inference"
+    )
+
+
+def _lint_filename(value: str) -> str:
+    from citesync.formats import FORMAT_OF  # noqa: PLC0415
+
+    if value not in FORMAT_OF:
+        msg = f"choose a supported metadata filename: {', '.join(FORMAT_OF)}"
+        raise argparse.ArgumentTypeError(msg)
+    return value
 
 
 def _add_cite_options(cite: _Parser) -> None:
@@ -403,7 +430,7 @@ def _add_cite_options(cite: _Parser) -> None:
     cite.add_argument(
         "--format",
         dest="citation_format",
-        choices=("bibtex", "ris", "csl-json", "cff", "codemeta"),
+        choices=CITATION_FORMATS,
         default="bibtex",
         help="citation format (default: bibtex)",
     )
@@ -415,7 +442,12 @@ def _add_cite_options(cite: _Parser) -> None:
     capture.add_argument(
         "--save-responses", type=Path, metavar="DIR", help="save provider responses to a new directory"
     )
-    capture.add_argument("--replay", type=_directory, metavar="DIR", help="read recorded responses without the network")
+    capture.add_argument(
+        "--capture", action="store_true", help="include provider responses in --json output for replay"
+    )
+    capture.add_argument(
+        "--replay", type=_capture_path, metavar="PATH", help="replay a capture file or directory without the network"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -428,6 +460,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         _utf8_streams()
         args = _parse(argv)
+        if args.command in {"generate", "lint-url", "lookup"}:
+            return _surface_command(args)
         as_json = getattr(args, "format", None) == "json"
         return {"cite": _cite, "lint": _lint}.get(args.command, _run)(args)
     except CheckError as err:
@@ -526,8 +560,13 @@ def _failed(message: str, code: int, *, as_json: bool, help_: str | None = None)
 
 def _envelope(**body: Any) -> str:  # noqa: ANN401
     """One JSON report: the envelope every ``--json`` output shares, then ``body``."""
+    return json.dumps(output_data(**body), indent=2)
+
+
+def output_data(**body: Any) -> dict[str, Any]:  # noqa: ANN401
+    """The versioned JSON output shared by the CLI and HTTP API."""
     errors = body.pop("errors", [])
-    return json.dumps({"schema_version": JSON_SCHEMA_VERSION, "tool": _tool(), **body, "errors": errors}, indent=2)
+    return {"schema_version": JSON_SCHEMA_VERSION, "tool": _tool(), **body, "errors": errors}
 
 
 def _tool() -> dict[str, str]:
@@ -568,9 +607,35 @@ def _run(args: argparse.Namespace) -> int:
         files,
         args,
         None if fixed is None else len(fixed),
-        written_files=list(dict.fromkeys(_target(args.root, p) for p in written)) if args.command == "write" else None,
+        written_files=list(dict.fromkeys(target(args.root, p) for p in written)) if args.command == "write" else None,
     )
     return 1 if failed else 0
+
+
+def _surface_command(args: argparse.Namespace) -> int:
+    from citesync.surface import run_local  # noqa: PLC0415
+
+    if args.command == "lint-url":
+        from citesync.remote import lint_url  # noqa: PLC0415
+
+        reply = lint_url(args.url, args.filename)
+        _print(json.dumps(reply, indent=2))
+        return int(reply["summary"]["errors"] > 0)
+    payload = {"query": args.query} if args.command == "lookup" else _read_request(args.request)
+    _print(json.dumps(run_local(args.command, payload), ensure_ascii=True, indent=2))
+    return 0
+
+
+def _read_request(path: str) -> dict[str, Any]:
+    try:
+        payload = json.loads(sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as err:
+        msg = f"cannot read generation request: {err}"
+        raise CheckError(msg) from err
+    if not isinstance(payload, dict):
+        msg = "give a JSON object as the generation request"
+        raise CheckError(msg)
+    return payload
 
 
 def _lint_names(args: argparse.Namespace) -> Iterator[str]:
@@ -651,25 +716,22 @@ def _written(
     args: argparse.Namespace,
 ) -> list[Finding]:
     """Print what write wrote, and return ``findings`` with what to do about each."""
-    from citesync.write import advice  # noqa: PLC0415
+    from citesync.repository import write_findings  # noqa: PLC0415
 
     if not args.quiet:  # stdout stays one document in the json and github formats
         shown = {(f.file, f.term) for f in findings}
         reported = set()
         for path in written:  # a field left out of a created file has no finding to carry its reason
-            target = _target(args.root, path)
-            if target in reported:
+            name = target(args.root, path)
+            if name in reported:
                 continue
-            reported.add(target)
+            reported.add(name)
             left = [f"{t}: {why}" for (p, t), why in sorted(skipped.items()) if p == path and (p, t) not in shown]
-            wrote = f"wrote {target}" + (f", leaving out {'; '.join(left)}" if left else "")
+            wrote = f"wrote {name}" + (f", leaving out {'; '.join(left)}" if left else "")
             _print(_printable(wrote), file=None if args.format == "text" else sys.stderr)
         explained = shown | {(p, t) for p, t in skipped if p in written}
         _report_unfilled(config, skipped, explained)
-    return [
-        f if f.severity == "info" else replace(f, message=f"{f.message} ({advice(f, config, skipped)})")
-        for f in findings
-    ]
+    return write_findings(findings, config, skipped)
 
 
 def _report_unfilled(
@@ -700,6 +762,8 @@ def _parse(argv: list[str]) -> argparse.Namespace:
             command.error("--preferred requires a GitHub repository URL")
         if args.openalex and args.format != "json":
             command.error("--openalex requires --json to include its evidence")
+        if args.capture and args.format != "json":
+            command.error("--capture requires --json")
         if args.save_responses is not None and (args.save_responses.exists() or args.save_responses.is_symlink()):
             command.error("--save-responses requires a new directory")
     return args
@@ -738,9 +802,9 @@ def _write_diff(root: Path, config: Config, *, quiet: bool) -> int:
     from citesync.write import write  # noqa: PLC0415
 
     texts, skipped, unreadable, fixed = write(root, config, dry_run=True)
-    _print(_diff(root, texts), end="")
+    _print(patch(root, texts), end="")
     if texts and not quiet:
-        files = len({_target(root, path) for path in texts})
+        files = len({target(root, path) for path in texts})
         _print(f"would fix {_count(len(fixed), 'finding')} in {_count(files, 'file')}", file=sys.stderr)
     if not quiet:
         _report_unfilled(config, skipped, set())
@@ -750,29 +814,9 @@ def _write_diff(root: Path, config: Config, *, quiet: bool) -> int:
 
 
 def _export(root: Path, config: Config, fmt: str) -> int:
-    """Print the source's citation in ``fmt``; what it left out goes to stderr."""
-    from citesync.check import dataset_codemeta_path, read_docs, software_docs  # noqa: PLC0415
-    from citesync.export import record, render  # noqa: PLC0415
-    from citesync.mapping import load_mapping  # noqa: PLC0415
-    from citesync.write import citation_file, merged, skipped_notes, union  # noqa: PLC0415
+    from citesync.repository import export  # noqa: PLC0415
 
-    mapping = load_mapping()
-    if fmt == "cff":  # built as init builds it, so it needs no CITATION.cff to read
-        source, left_out = merged(root, config, mapping)
-        text, skipped = citation_file(fmt, root, config, source, mapping)
-        notes = skipped_notes(skipped) + left_out
-    else:
-        docs, read = read_docs(root, config, mapping)
-        docs = software_docs(docs, dataset_codemeta_path(root, config))
-        if not docs[0].readable:
-            bad = next(f for f in read if f.file == docs[0].path and f.rule == "unreadable")
-            msg = f"{bad.where}: {bad.message}"
-            raise CheckError(msg)
-        if fmt in _CITATION_FILES:
-            text, skipped = citation_file(fmt, root, config, replace(docs[0], record=union(docs, config)), mapping)
-            notes = skipped_notes(skipped)
-        else:
-            text, notes = render(fmt, record(docs))
+    text, notes = export(root, config, fmt)
     _print(text, end="")
     for note in notes:
         _print(_printable(note), file=sys.stderr)
@@ -789,6 +833,7 @@ def _cite(args: argparse.Namespace) -> int:
         openalex=args.openalex,
         replay=args.replay,
         save_responses=args.save_responses,
+        capture=args.capture,
     )
     if args.format == "json":
         _print(_envelope(**result))
@@ -801,25 +846,19 @@ def _cite(args: argparse.Namespace) -> int:
 
 def _init(root: Path, config: Config, *, diff: bool, as_json: bool) -> int:
     """Write a new CITATION.cff, or with ``diff`` print it as a diff from nothing."""
+    from citesync.repository import init_data  # noqa: PLC0415
     from citesync.write import init, skipped_text  # noqa: PLC0415
 
     text, skipped, splits, left_out = init(root, config, dry_run=diff)
     if as_json:
-        _print(
-            _envelope(
-                written="CITATION.cff",
-                skipped=[{"term": term, "reason": why} for term, why in skipped.items()],
-                name_splits=[{"name": n, "given": g, "family": f} for n, g, f in splits],
-                notes=left_out,
-            )
-        )
+        _print(_envelope(**init_data(skipped, splits, left_out)))
         return 0
     left = skipped_text(skipped)
     notes = [
         f"check the name split: {name!r} became given {given!r}, family {family!r}" for name, given, family in splits
     ] + left_out
     if diff:  # the notes go to stderr, so stdout stays a diff a tool can read
-        _print(_diff(root, {"CITATION.cff": text}), end="")
+        _print(patch(root, {"CITATION.cff": text}), end="")
         for line in ([f"leaving out {left}"] if left else []) + notes:
             _print(_printable(line), file=sys.stderr)
         return 0
@@ -831,14 +870,24 @@ def _init(root: Path, config: Config, *, diff: bool, as_json: bool) -> int:
 
 def json_report(findings: list[Finding], files: int, **changes: object) -> str:
     """The ``--format json`` report of ``check``, ``lint`` or ``write`` over ``files`` files."""
+    return json.dumps(report_data(findings, files, **changes), indent=2)
+
+
+def report_data(findings: list[Finding], file_count: int, **changes: object) -> dict[str, Any]:
+    """The findings and counts without selecting a JSON serialization."""
     counts = {s: sum(f.severity == s for f in findings) for s in ("error", "warning", "info")}
-    summary = {"files": files, "errors": counts["error"], "warnings": counts["warning"], "info": counts["info"]}
-    return _envelope(summary=summary, findings=[f.as_dict() for f in findings], **changes)
+    summary = {"files": file_count, "errors": counts["error"], "warnings": counts["warning"], "info": counts["info"]}
+    return output_data(summary=summary, findings=[f.as_dict() for f in findings], **changes)
 
 
 def rules_report() -> str:
     """The ``citesync rules --format json`` report."""
-    return _envelope(rules=[_rule_json(rule) for rule in RULES])
+    return json.dumps(rules_data(), indent=2)
+
+
+def rules_data() -> dict[str, Any]:
+    """The rule list without selecting a JSON serialization."""
+    return output_data(rules=[_rule_json(rule) for rule in RULES])
 
 
 def _report(
@@ -947,53 +996,6 @@ def _sarif(findings: list[Finding], prefix: str) -> dict[str, Any]:
     }
 
 
-def _target(root: Path, path: str) -> str:
-    """The repo-relative file an edit to ``path`` lands in: a symlinked manifest's target, as the diff names it."""
-    root = root.resolve()
-    file = (root / path).resolve()
-    if not file.is_relative_to(root):
-        msg = f"{path}: resolves outside the repo root, so write won't write it"
-        raise CheckError(msg)
-    return file.relative_to(root).as_posix()
-
-
-def _diff(root: Path, texts: dict[str, str]) -> str:
-    """The unified diff from each file to its new text, with git's ``a/`` and ``b/`` prefixes.
-
-    A file write would create is diffed from ``/dev/null``, as git shows a new file.
-    """
-    import difflib  # noqa: PLC0415
-
-    targets: dict[str, str] = {}
-    for rel, new in texts.items():
-        targets.setdefault(_target(root, rel), new)
-    chunks = []
-    for path, new in targets.items():
-        file = root.resolve() / path
-        exists = file.exists()
-        # A patch line ends at LF, not at an embedded Unicode separator or a bare CR.
-        old_lines = io.StringIO(file.read_bytes().decode("utf-8"), newline="\n").readlines() if exists else []
-        new_lines = io.StringIO(new, newline="\n").readlines()
-        before = _patch_name(f"a/{path}") if exists else "/dev/null"
-        after = _patch_name(f"b/{path}")
-        chunks.extend(
-            line if line.endswith("\n") else f"{line}\n\\ No newline at end of file\n"
-            for line in difflib.unified_diff(old_lines, new_lines, before, after)
-        )
-    return "".join(chunks)
-
-
-def _patch_name(path: str) -> str:
-    """Keep tabs and other non-printing bytes out of Git patch headers."""
-    if path.isprintable() and '"' not in path and "\\" not in path:
-        return path
-    escaped = {ord('"'): r"\"", ord("\\"): r"\\"}
-    encoded = "".join(
-        escaped.get(byte, chr(byte) if 32 <= byte < 127 else f"\\{byte:03o}") for byte in os.fsencode(path)
-    )
-    return f'"{encoded}"'
-
-
 def _count(n: int, noun: str) -> str:
     return f"{n} {noun}{'' if n == 1 else 's'}"
 
@@ -1025,8 +1027,9 @@ def _rules(args: argparse.Namespace) -> int:
             help_ = f"`citesync rules` lists them{hint}"  # hint is "" or "; did you mean 'x'?"
             return _failed(f"unknown rule {args.rule!r}", 2, as_json=args.format == "json", help_=help_)
         if args.format == "json":
-            r = RULES[args.rule]
-            _print(_envelope(rule=_rule_json(args.rule) | {"details": r.details, "help": r.help}))
+            from citesync.surface import explain_rule  # noqa: PLC0415
+
+            _print(json.dumps(explain_rule(args.rule), indent=2))
             return 0
         _print(explain(args.rule), end="")
         return 0

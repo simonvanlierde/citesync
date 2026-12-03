@@ -28,7 +28,9 @@ tells them where to find fields. Codecs translate values between formats.
 update selected fields, and `export` renders citations from it. `lint` checks each
 metadata file on its own, without a source or configuration. `cite` builds a record
 from public metadata and uses the same export renderers. The playground calls the
-engine in a browser worker and uses a temporary repository for each request.
+same Python engine in Pyodide as the HTTP API. Both use `surface` for operations
+on explicit inputs, and `repository` stages files in an isolated temporary directory.
+The CLI uses the actual checkout. See [what runs where](parity.md).
 
 ## Modules
 
@@ -40,7 +42,7 @@ engine in a browser worker and uses a temporary repository for each request.
 | Check files outside a project | `lint` finds metadata files and reports what the readers can check in each file alone. |
 | Change how files are written | `write` implements `write` and `init`. `jsonsplice` updates JSON without replacing the rest of the text. |
 | Change citations | `export` renders citations. `cite`, `cite_sources`, `cite_http` and `cite_evidence` resolve public metadata. |
-| Change the browser converter | `playground` handles worker requests. `playground_exports` creates package templates. Citation exports use `export`. |
+| Change a shared operation | `surface` dispatches explicit inputs. `repository` shares patch and export logic with the CLI. `playground` generates citation bundles and `playground_exports` creates package templates. |
 
 `src/citesync/MAPPING_SOURCE` records the release, commit and hashes of the vendored
 files. `tests/test_mapping.py` checks the pin. Add missing field locations to

@@ -122,24 +122,19 @@
     },
     "provenance": {
       "description": "`cite`: the mapping pin and each provider response's URL, status, retrieval time and SHA-256.",
-      "type": "object",
-      "required": ["schema_version", "mapping_sha256", "responses", "mapping"],
+      "$ref": "#/$defs/citation_manifest",
+      "required": ["mapping"],
       "properties": {
-        "schema_version": { "const": 1 },
-        "mapping_sha256": { "type": "string" },
-        "responses": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["provider", "url", "status", "retrieved_at", "sha256", "file"]
-          }
-        },
         "mapping": {
           "type": "object",
           "required": ["tag", "commit"],
           "properties": { "tag": { "type": "string" }, "commit": { "type": "string" } }
         }
       }
+    },
+    "capture": {
+      "description": "`cite --capture`: recorded provider responses for offline replay.",
+      "$ref": "#/$defs/citation_capture"
     },
     "openalex": {
       "description": "`cite --openalex`: the OpenAlex work's authorships and references.",
@@ -179,6 +174,41 @@
     }
   },
   "$defs": {
+    "citation_capture": {
+      "type": "object",
+      "required": ["manifest", "files"],
+      "properties": {
+        "manifest": { "$ref": "#/$defs/citation_manifest" },
+        "files": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/$defs/citation_response_filename" },
+          "additionalProperties": { "type": "string", "contentEncoding": "base64" }
+        }
+      }
+    },
+    "citation_manifest": {
+      "type": "object",
+      "required": ["schema_version", "mapping_sha256", "responses"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "mapping_sha256": { "$ref": "#/$defs/sha256" },
+        "responses": { "type": "array", "items": { "$ref": "#/$defs/citation_response" } }
+      }
+    },
+    "citation_response": {
+      "type": "object",
+      "required": ["provider", "url", "status", "retrieved_at", "sha256", "file"],
+      "properties": {
+        "provider": { "type": "string" },
+        "url": { "type": "string", "format": "uri" },
+        "status": { "enum": [200, 404] },
+        "retrieved_at": { "type": "string", "format": "date-time" },
+        "sha256": { "$ref": "#/$defs/sha256" },
+        "file": { "$ref": "#/$defs/citation_response_filename" }
+      }
+    },
+    "citation_response_filename": { "type": "string", "pattern": "^response-[1-9][0-9]*[.]bin$" },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "position": { "type": ["integer", "null"], "minimum": 1 },
     "jsonl_record": {
       "description": "One file's record from `lint --format jsonl`.",

@@ -64,6 +64,8 @@ IMPORTS = {
     "composer.json": "composer",
     "pom.xml": "maven",
 }
+MAX_IMPORT_BYTES = 1_000_000
+
 DATASET_FILES = {"ro-crate-metadata.json": "ro-crate", "croissant.json": "croissant"}
 """Compared like a manifest and never written; see :data:`citesync.mapping.DATASETS`."""
 FORMAT_OF = CITATION_FILES | MANIFESTS | IMPORTS | DATASET_FILES
@@ -257,11 +259,6 @@ def read_doc(
         root=root,
         keep_empty_contributors=keep_empty_contributors,
     )
-
-
-def read_standalone_doc(path: Path, rel: str, mapping: Mapping, *, fmt: str) -> Doc:
-    """Read a named file without checking or reading its neighbors, using ``rel`` in diagnostics."""
-    return _read_doc(rel, mapping, fmt=fmt, data=load(path, rel))
 
 
 def read_standalone_text(text: str, filename: str, rel: str, mapping: Mapping, *, fmt: str) -> Doc:
@@ -746,7 +743,7 @@ def read_text(path: Path, rel: str, *, size_limited: bool = False) -> str:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode):
                 raise UnreadableError(rel, "not a regular file")
-            if size_limited and info.st_size > 1_000_000:
+            if size_limited and info.st_size > MAX_IMPORT_BYTES:
                 raise UnreadableError(rel, "use a metadata file smaller than 1 MB")
             return file.read()
     except OSError as err:
