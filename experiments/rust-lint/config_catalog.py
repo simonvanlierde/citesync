@@ -34,7 +34,9 @@ def _main() -> None:
     manifests = ast.literal_eval(formats["MANIFESTS"])
     imports = ast.literal_eval(formats["IMPORTS"])
     datasets = ast.literal_eval(formats["DATASET_FILES"])
-    terms = ast.literal_eval(_assignments(source / "mapping.py")["TERMS"])
+    vocabulary = _assignments(source / "mapping.py")
+    terms = ast.literal_eval(vocabulary["TERMS"])
+    format_order = [fmt for group in ("FORMATS", "IMPORTED", "DATASETS") for fmt in ast.literal_eval(vocabulary[group])]
     rule_source = runpy.run_path(str(source / "rules.py"))
     slots: dict[str, list[str]] = {}
     mapping = json.loads((source / "mapping-local.json").read_text(encoding="utf-8"))
@@ -44,6 +46,7 @@ def _main() -> None:
     result = {
         "citations": list(citations),
         "formats": citations | manifests | imports | datasets,
+        "format_order": format_order,
         "manifest_files": list(manifests),
         "default_comparable": [*manifests, *datasets],
         "comparable": [*manifests, *datasets, "composer.json", "pom.xml"],

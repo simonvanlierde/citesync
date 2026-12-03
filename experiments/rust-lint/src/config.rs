@@ -14,6 +14,8 @@ use std::sync::LazyLock;
 struct Catalog {
     citations: Vec<String>,
     formats: IndexMap<String, String>,
+    #[cfg(feature = "writer")]
+    format_order: Vec<String>,
     comparable: Vec<String>,
     #[cfg(feature = "writer")]
     manifest_files: Vec<String>,
@@ -96,6 +98,20 @@ const CONFIG_FILES: [&str; 2] = ["citesync.toml", ".citesync.toml"];
 
 pub fn format_of(path: &str) -> Option<&'static str> {
     CATALOG.formats.get(basename(path)).map(String::as_str)
+}
+
+/// Use the reference format order, then the path, when choosing which disagreement to show.
+#[cfg(feature = "writer")]
+pub fn metadata_order(path: &str) -> (usize, &str) {
+    let order = format_of(path)
+        .and_then(|format| {
+            CATALOG
+                .format_order
+                .iter()
+                .position(|candidate| candidate == format)
+        })
+        .unwrap_or(usize::MAX);
+    (order, path)
 }
 
 #[cfg(feature = "writer")]

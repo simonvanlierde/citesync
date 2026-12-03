@@ -1,4 +1,4 @@
-use citesync_rust::sync::{SyncRules, plan_repo_sync, supports_term};
+use citesync_rust::sync::{GAP_TERMS, GapCheck, SyncRules, plan_repo_sync, supports_term};
 use citesync_rust::{config, json_report, repo_rules, unreadable};
 use similar::TextDiff;
 use std::ffi::OsString;
@@ -41,10 +41,18 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         let source_text = read(&source)?;
         let dataset = repo_rules::dataset_path(&root, &config)?;
         let all_targets = options.targets.is_empty();
-        let targets = if all_targets {
+        let mut targets = if all_targets {
             repo_rules::discover(&root, &config)?
         } else {
             options.targets
+        };
+        let mut gaps = if automatic && all_targets && !options.diff {
+            targets.sort_by(|left, right| {
+                config::metadata_order(left).cmp(&config::metadata_order(right))
+            });
+            GapCheck::new(source_name, &source_text, &config)
+        } else {
+            None
         };
         let mut seen = std::collections::HashSet::new();
         let mut reports = Vec::new();
@@ -169,15 +177,21 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                     return Err(error);
                 }
             };
+            let comparison_text = if write && !options.diff {
+                plan.replacement.as_deref().unwrap_or(&original)
+            } else {
+                &original
+            };
+            if !is_dataset && let Some(gaps) = &mut gaps {
+                reports.push(repo_rules::place_cff(
+                    gaps.observe(name, comparison_text),
+                    comparison_text,
+                ));
+            }
             if automatic && (is_dataset || config::format_of(name) == Some("codemeta")) {
-                let lint_text = if write && !options.diff {
-                    plan.replacement.as_deref().unwrap_or(&original)
-                } else {
-                    &original
-                };
                 reports.push(repo_rules::codemeta_findings(
                     name,
-                    lint_text,
+                    comparison_text,
                     &config.ignore,
                 ));
             }
@@ -292,7 +306,8 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
             report["native_scope"] = serde_json::json!({
                 "comparison_terms": citesync_rust::sync::supported_terms(),
                 "export_freshness": "supported citation formats from a single software CodeMeta source with printable metadata",
-                "not_covered": ["other metadata readers", "multi-source export freshness", "cross-file comparison without the source value"]
+                "fallback_comparison_terms": GAP_TERMS,
+                "not_covered": ["other metadata readers", "multi-source export freshness", "author comparisons outside CFF and CodeMeta, dataset source gaps"]
             });
         }
         if write && !options.diff {

@@ -9,6 +9,11 @@ use yaml_edit::Document as YamlDocument;
 #[path = "sync_fields.rs"]
 mod fields;
 use fields::RepositorySlot;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "sync_gaps.rs"]
+mod gaps;
+#[cfg(not(target_arch = "wasm32"))]
+pub use gaps::{GAP_TERMS, GapCheck};
 #[path = "sync_keywords.rs"]
 mod keywords;
 use keywords::{Edit as KeywordEdit, Keywords};
@@ -228,7 +233,10 @@ impl Document {
                 }
             }
             Self::Cff(doc, _) => {
-                let Some(node) = doc.get(path) else {
+                let Some(node) = doc
+                    .get(path)
+                    .filter(|node| !node.as_scalar().is_some_and(|value| value.is_null()))
+                else {
                     return Ok(None);
                 };
                 let words = node
@@ -348,7 +356,12 @@ impl Document {
             Self::Json(data) => data.get(key).is_some_and(|value| {
                 !value.is_null() && !value.as_array().is_some_and(Vec::is_empty)
             }),
-            Self::Cff(data, _) => data.get(key).is_some(),
+            Self::Cff(data, _) => data.get(key).is_some_and(|node| {
+                !node.as_scalar().is_some_and(|value| value.is_null())
+                    && node
+                        .as_sequence()
+                        .is_none_or(|items| items.values().next().is_some())
+            }),
         }
     }
 
@@ -456,6 +469,35 @@ fn normalize(term: &str, text: &str) -> Result<String, String> {
             .ok_or_else(|| "native sync needs an ISO release date".into()),
         _ => Ok(value(term, text)),
     }
+}
+
+fn same_scalar(term: &str, a: &str, b: &str) -> bool {
+    a == b
+        || match term {
+            "license" => a.eq_ignore_ascii_case(b),
+            "version" => versions::equivalent(a, b),
+            "codeRepository" => fields::repository_key(a) == fields::repository_key(b),
+            _ => false,
+        }
+}
+
+fn scalar_disagreement(source: &str, left: &str, right: &str) -> String {
+    format!(
+        "{}, {source} has {}",
+        preview_repr(right),
+        preview_repr(left)
+    )
+}
+
+fn author_disagreement(source: &str, left: &[Author], right: &[Author]) -> String {
+    let shown = |people: &[Author]| {
+        people
+            .iter()
+            .map(Author::shown)
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
+    scalar_disagreement(source, &shown(left), &shown(right))
 }
 
 fn licence_id(raw: &str) -> Option<&str> {
@@ -633,31 +675,34 @@ pub fn plan_repo_sync<'a>(
                     .manifest_write_terms
                     .is_none_or(|names| names.iter().any(|name| name == *term)));
         if *term == "author" {
-            let left = source.authors(format(source_name));
-            let right = target.authors(format(target_name));
-            if automatic
-                && (!source.has_authors(format(source_name))
-                    || !target.has_authors(format(target_name)))
-            {
-                continue;
+            let source_format = format(source_name);
+            let target_format = format(target_name);
+            if automatic {
+                if !source.has_authors(source_format) || !target.has_authors(target_format) {
+                    continue;
+                }
+                if !people::supports_author_format(source_format)
+                    || !people::supports_author_format(target_format)
+                {
+                    if !rules.ignores("not-checked") {
+                        findings.push(finding(
+                            target_path,
+                            Some("author".into()),
+                            "not-checked",
+                            "native author comparisons require CFF or CodeMeta person lists".into(),
+                        ));
+                    }
+                    continue;
+                }
             }
+            let left = source.authors(source_format);
+            let right = target.authors(target_format);
             let (_, a) = left?;
             let (slot, b) = right?;
             if people::agree(&a, &b) {
                 continue;
             }
-            let shown = |people: &[Author]| {
-                people
-                    .iter()
-                    .map(Author::shown)
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            };
-            let message = format!(
-                "{}, {source_path} has {}",
-                preview_repr(&shown(&b)),
-                preview_repr(&shown(&a))
-            );
+            let message = author_disagreement(source_path, &a, &b);
             if edit {
                 target.sync_authors(slot, &b, people::plan(a, &b)?)?;
                 fixed += 1;
@@ -708,10 +753,17 @@ pub fn plan_repo_sync<'a>(
             let source_format = format(source_name);
             let target_format = format(target_name);
             let fill = write && rules.fill.iter().any(|held| held == *term);
+            if automatic
+                && [source_format, target_format]
+                    .iter()
+                    .any(|format| crosswalk::path(format, term).is_err())
+            {
+                continue;
+            }
             let left = source.repository(source_format)?;
             let right = target.repository(target_format)?;
             let Some((_, raw)) = left else {
-                if automatic && !fill {
+                if automatic {
                     continue;
                 }
                 return Err(format!("{source_path}: no text for {term}"));
@@ -740,7 +792,7 @@ pub fn plan_repo_sync<'a>(
                 continue;
             };
             let right = fields::repository_decode(&raw, target_format);
-            if left == right || fields::repository_key(&left) == fields::repository_key(&right) {
+            if same_scalar(term, &left, &right) {
                 continue;
             }
             if edit {
@@ -750,11 +802,7 @@ pub fn plan_repo_sync<'a>(
                 target.set_repository(&slot, format!("{prefix}{left}{suffix}"))?;
                 fixed += 1;
             }
-            let message = format!(
-                "{}, {source_path} has {}",
-                preview_repr(&right),
-                preview_repr(&left)
-            );
+            let message = scalar_disagreement(source_path, &left, &right);
             findings.push(finding(target_path, Some((*term).into()), rule, message));
             continue;
         }
@@ -780,8 +828,8 @@ pub fn plan_repo_sync<'a>(
                 Err(error) => return Err(error),
             }
         };
-        let Some(a) = a else {
-            if automatic && !fill {
+        let Some(a) = a.filter(|text| !automatic || !text.trim().is_empty()) else {
+            if automatic {
                 continue;
             }
             return Err(format!("{source_path}: no text for {term}"));
@@ -819,10 +867,7 @@ pub fn plan_repo_sync<'a>(
         if a.is_empty() || b.is_empty() || a.chars().chain(b.chars()).any(char::is_control) {
             return Err(format!("{term}: expected non-empty printable text"));
         }
-        if a == b || *term == "license" && a.eq_ignore_ascii_case(&b) {
-            continue;
-        }
-        if *term == "version" && versions::equivalent(&a, &b) {
+        if same_scalar(term, &a, &b) {
             continue;
         }
         let edit = if edit && *term == "version" && format(target_name) == "typst" {
@@ -858,11 +903,7 @@ pub fn plan_repo_sync<'a>(
             target.replace(target_slot, &replacement)?;
             fixed += 1;
         }
-        let message = format!(
-            "{}, {source_path} has {}",
-            preview_repr(&b),
-            preview_repr(&a)
-        );
+        let message = scalar_disagreement(source_path, &a, &b);
         findings.push(finding(target_path, Some((*term).into()), rule, message));
     }
     let replacement = if fixed > 0 {

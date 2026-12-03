@@ -68,9 +68,13 @@ pub(crate) struct AuthorSlots {
     kind: Option<&'static str>,
 }
 
+pub(crate) fn supports_author_format(format: &str) -> bool {
+    matches!(format, "codemeta" | "cff-1.2.0")
+}
+
 impl AuthorSlots {
     pub(crate) fn load(format: &str) -> Result<Self, String> {
-        if !matches!(format, "codemeta" | "cff-1.2.0") {
+        if !supports_author_format(format) {
             return Err(
                 "native author sync currently supports CodeMeta and CFF person lists".into(),
             );
