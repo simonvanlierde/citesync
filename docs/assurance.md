@@ -4,6 +4,9 @@ See [Architecture](architecture.md) for how the CLI, hook and browser playground
 
 ## Security boundaries
 
+These boundaries describe the released Python CLI, browser app, and Worker.
+The [Rust integration preview](rust-preview.md) describes the new write boundary.
+
 | What can go wrong | How citesync handles it | Where to check |
 | --- | --- | --- |
 | A metadata file or symlink names a path outside the repository. | The reader checks that the resolved metadata path stays inside the repository. The writer checks each destination before changing it. | [Path tests](../tests/test_write.py) |

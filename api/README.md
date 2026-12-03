@@ -1,6 +1,6 @@
 # citesync API
 
-The Cloudflare Worker at `https://simonvanlierde.com/citesync/api/v1/` runs the same Python engine as the CLI and Playground. See [what runs where](../docs/parity.md) for workflow equivalents.
+The Cloudflare Worker at `https://simonvanlierde.com/citesync/api/v1/` runs the same Python engine as the CLI and Playground. See [what runs where](../docs/parity.md) for workflow equivalents. The [Rust integration preview](../docs/rust-preview.md#hosted-api-cutover) does not replace this deployment.
 
 ## Endpoints
 

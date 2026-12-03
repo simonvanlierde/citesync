@@ -1,6 +1,6 @@
 # What runs where
 
-CiteSync uses the same Python engine in the CLI, browser Playground and HTTP API. This checklist shows what each interface could do before the parity work and how to run each operation now. Compare inputs at the same CiteSync version, with the same filenames, configuration and tags.
+The released Python CLI, browser Playground, and HTTP API use the same engine. This checklist shows where those operations run. Compare inputs at the same CiteSync version, with the same filenames, configuration and tags. For the new boundaries, see the [Rust integration preview](rust-preview.md).
 
 | Capability | Before | CLI | Playground | HTTP API |
 | --- | --- | --- | --- | --- |
@@ -29,6 +29,6 @@ CiteSync uses the same Python engine in the CLI, browser Playground and HTTP API
 - [Repository operations](../tests/test_repository_parity.py) compare findings, effective config, exports, replacement files and unified diffs with the CLI using the same project files and tags.
 - [Citation capture and replay](../tests/test_cite_request.py) compare citations and provenance from the same captured bytes. Live providers can change their answers and retrieval times.
 - [API tests](../tests/test_api.py) keep the raw CodeMeta POST, URL lint, rules, OpenAPI and conditional request behavior covered. [OpenAPI tests](../tests/test_openapi_operations.py) validate requests and results against the published schemas.
-- [Browser tests](../playground/workflows.spec.mjs) exercise local validation, repository previews and citation replay in Pyodide and check which inputs reach the API.
+- [Browser tests](../playground/workflows.spec.mjs) now exercise local validation and repository previews in the Rust preview and check which inputs reach the API. Saved citation replay remains available in the released Python version.
 
 The CLI keeps directory search, symlinks, in-place writes, pre-commit hooks, GitHub annotations and terminal output. The browser offers file selection, editing and downloads. The HTTP API has body limits, rate limits and OpenAPI. These are interface features around the same checks, file contents and patches. Structured reports are available on all three interfaces.

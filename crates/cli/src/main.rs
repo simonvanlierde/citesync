@@ -30,7 +30,7 @@ enum Command {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
-    /// List standalone lint rules and their reference URLs.
+    /// List v1 rules and their reference URLs.
     Rules,
     /// Generate a JSON bundle of citation files from one metadata document.
     Generate {
