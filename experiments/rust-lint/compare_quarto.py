@@ -1,4 +1,4 @@
-"""Compare Quarto readers against the Python CLI."""
+"""Compare Quarto reads and version edits against the Python CLI."""
 
 # ruff: noqa: INP001, S101, T201
 
@@ -71,6 +71,81 @@ def _check_key_forms(extension: Path, agree: Callable[[list[str], list[str]], No
     agree(["check", "--json"], [])
 
 
+def _check_writes(extension: Path, config: Path, native: list[str], reference: list[str]) -> None:
+    root = extension.parent
+    cff = root / "CITATION.cff"
+    source = CFF.replace("1.0.0", "1.3.0rc1").encode()
+    version = b"1.3.0-rc.1"
+    cff.write_bytes(source)
+    config.write_text(f'manifests = ["{extension.name}"]\nwrite-manifests = ["version"]\n', encoding="utf-8")
+
+    def write(command: list[str], flag: str) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(  # noqa: S603 - compare explicitly selected local CLIs
+            [*command, "write", flag], cwd=root, capture_output=True, check=False, timeout=30
+        )
+
+    def preview(command: list[str]) -> tuple[int, bytes]:
+        result = write(command, "--diff")
+        return result.returncode, result.stdout
+
+    def use_python() -> None:
+        needs_python = "Python writer"
+        before = {path: path.read_bytes() for path in root.iterdir() if path.is_file()}
+        diff = write(native, "--diff")
+        assert (diff.returncode, diff.stdout) == (3, b""), diff
+        assert needs_python in diff.stderr.decode()
+        result = write(native, "--json")
+        assert result.returncode == 3, result
+        assert needs_python in json.loads(result.stdout)["errors"][0]["message"]
+        assert all(path.read_bytes() == text for path, text in before.items())
+        assert _run(reference, ["write", "--json"], root) == (0, [])
+
+    for quote, bom, newline in (("", "", "\n"), ("'", "\ufeff", "\r\n"), ('"', "", "\n")):
+        initial = (
+            bom
+            + QUARTO.replace("version: 2.0.0", f"version: {quote}2.0.0{quote}    # Release version").replace(
+                "\n", newline
+            )
+        ).encode()
+        expected = initial.replace(b"2.0.0", version)
+        for command in (reference, native):
+            extension.write_bytes(initial)
+            code, diff = preview(command)
+            assert code == 1, (command, code, diff)
+            assert version in diff, (command, diff)
+            assert extension.read_bytes() == initial
+            for _ in range(2):
+                assert _run(command, ["write", "--json"], root) == (0, [])
+                assert extension.read_bytes() == expected
+            assert preview(command) == (0, b"")
+        assert cff.read_bytes() == source
+
+    for form in (
+        "fixture: &old '2.0.0'\nversion: *old",
+        "version: !!str 2.0.0",
+        "version: |-\n  2.0.0",
+        "version: 2.0.0\r\n# Mixed newline",
+    ):
+        initial = QUARTO.replace("version: 2.0.0", form).encode()
+        extension.write_bytes(initial)
+        use_python()
+        assert version in extension.read_bytes()
+
+    codemeta = root / "codemeta.json"
+    codemeta.write_text(
+        '{"@context": "https://w3id.org/codemeta/4.0", "@type": "SoftwareSourceCode", "version": "2.0.0"}\n',
+        encoding="utf-8",
+    )
+    config.write_text(f'manifests = ["{extension.name}"]\nwrite-manifests = ["version", "author"]\n', encoding="utf-8")
+    extension.write_text(QUARTO.replace("Ada Example", "Grace Example"), encoding="utf-8")
+    use_python()
+    assert extension.read_bytes() == QUARTO.encode().replace(b"2.0.0", version)
+    assert json.loads(codemeta.read_bytes())["version"] == "1.3.0rc1"
+    codemeta.unlink()
+
+    cff.write_text(CFF, encoding="utf-8")
+
+
 def _main() -> None:
     native = [str(Path(sys.argv[1]).resolve())]
     reference = [sys.executable, "-m", "citesync"]
@@ -99,7 +174,7 @@ def _main() -> None:
             config.unlink()
             agree(check, ["version-mismatch"])
 
-            config.write_text(f'manifests = ["{name}"]\nwrite-manifests = ["version", "author"]\n', encoding="utf-8")
+            config.write_text(f'manifests = ["{name}"]\n', encoding="utf-8")
             extension.write_bytes(
                 "\ufeff".encode() + QUARTO.replace("Ada Example", "Grace Example").replace("\n", "\r\n").encode()
             )
@@ -112,6 +187,7 @@ def _main() -> None:
             )
             assert (preview.returncode, preview.stdout) == (0, b""), preview
             assert extension.read_bytes() == original
+            _check_writes(extension, config, native, reference)
 
             config.write_text(
                 f'manifests = ["{name}"]\n[required-fields]\n"{name}" = ["author", "name", "version"]\n',
@@ -138,7 +214,7 @@ def _main() -> None:
         for names in ('"_extension.yml", "_extension.yaml"', '"_extension.yaml", "_extension.yml"'):
             config.write_text(f"manifests = [{names}]\n", encoding="utf-8")
             agree(check, ["version-mismatch"])
-    print("Both Quarto extension filenames match Python on lint and repository checks; native writes preserve them")
+    print("Both Quarto extension filenames match Python on reads and guarded version edits")
 
 
 if __name__ == "__main__":

@@ -51,28 +51,6 @@ pub(crate) fn adapt(data: &mut Value, format: &str) -> Result<(), String> {
                 }
             }
         }
-        "cargo" => {
-            let (table, _) = path(format, "name")?
-                .split_once('.')
-                .ok_or("expected a mapped Cargo package table")?;
-            let inherited = data
-                .get("workspace")
-                .and_then(|workspace| workspace.get(table))
-                .cloned();
-            if let Some(package) = data.get_mut(table).and_then(Value::as_object_mut) {
-                for (key, value) in package.iter_mut() {
-                    if value.get("workspace").and_then(Value::as_bool) == Some(true) {
-                        *value = inherited
-                            .as_ref()
-                            .and_then(|workspace| workspace.get(key))
-                            .cloned()
-                            .ok_or("native export cannot resolve Cargo workspace inheritance")?;
-                    }
-                }
-            } else if let Some(inherited) = inherited {
-                data[table] = inherited;
-            }
-        }
         "npm" => {
             let author = path(format, "author")?;
             if data.get(author).is_some_and(Value::is_array) {

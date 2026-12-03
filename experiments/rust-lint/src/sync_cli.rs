@@ -46,17 +46,30 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 "{source_name}: no native metadata reader for this format"
             ));
         }
-        let (source_text, source_problem) = match read(&source) {
+        let (source_text, source_problem, source_cargo_problem) = match read(&source) {
             Ok(text) => {
-                let problem = automatic
+                if write && config::format_of(source_name) == Some("cargo") {
+                    repo_rules::guard_cargo_write(&root, source_name, &text)?;
+                }
+                let cargo_problem = automatic
+                    .then(|| repo_rules::cargo_problem(&root, source_name, &text))
+                    .flatten();
+                let problem = (automatic && cargo_problem.is_none())
                     .then(|| metadata_problem(source_name, &text, false))
                     .flatten();
-                (text, problem)
+                (text, problem, cargo_problem)
             }
-            Err(error) if automatic => (String::new(), Some(unreadable(source_name, error))),
+            Err(error) if write && config::format_of(source_name) == Some("cargo") => {
+                return Err(format!("{source_name}: {error}; use the Python writer"));
+            }
+            Err(error) if automatic => (String::new(), Some(unreadable(source_name, error)), None),
             Err(error) => return Err(error),
         };
-        let source_readable = source_problem.is_none();
+        let source_readable = source_problem.is_none() && source_cargo_problem.is_none();
+        let mut cargo_problems: Vec<_> = source_cargo_problem
+            .into_iter()
+            .map(|problem| (source_name, problem))
+            .collect();
         let dataset = repo_rules::dataset_path(&root, &config)?;
         let all_targets = options.targets.is_empty();
         let (mut targets, skipped_manifests) = if all_targets {
@@ -83,7 +96,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 };
                 order(left).cmp(&order(right)).then(left.cmp(right))
             });
-            GapCheck::new(source_name, &source_text, &config)
+            GapCheck::new(&root, source_name, &source_text, &config)
         } else {
             None
         };
@@ -102,7 +115,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         let mut changes = Vec::new();
         let mut export_inputs =
             (automatic && source_readable && all_targets && !config.exports.is_empty())
-                .then(|| repo_rules::ExportInputs::new(source_name, &source_text));
+                .then(|| repo_rules::ExportInputs::new(&root, source_name, &source_text));
         let mut fixed = 0;
         let mut checked_files = 1;
         if automatic && source_readable && config::format_of(source_name) == Some("codemeta") {
@@ -155,8 +168,19 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                     "{name}: expected a relative target inside the repository"
                 ));
             }
+            let target_format = config::format_of(name);
+            let guarded_write = write
+                && (target_format == Some("cargo")
+                    || (target_format == Some("quarto")
+                        && config
+                            .write_manifests
+                            .iter()
+                            .any(|term| matches!(term.as_str(), "author" | "version"))));
             let path = match local_file(&root, name) {
                 Ok(path) => path,
+                Err(error) if guarded_write && root.join(name).exists() => {
+                    return Err(format!("{name}: {error}; use the Python writer"));
+                }
                 Err(_) if automatic && !root.join(name).exists() => {
                     let allowed = !config.ignore.iter().any(|rule| rule == "file-missing");
                     if is_dataset
@@ -214,6 +238,9 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
             checked_files += 1;
             let original = match read(&path) {
                 Ok(text) => text,
+                Err(error) if guarded_write => {
+                    return Err(format!("{name}: {error}; use the Python writer"));
+                }
                 Err(error) if automatic => {
                     if let Some(inputs) = &mut export_inputs {
                         inputs.observe(name, None, is_dataset);
@@ -223,18 +250,29 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 }
                 Err(error) => return Err(error),
             };
+            if write && target_format == Some("cargo") {
+                repo_rules::guard_cargo_write(&root, name, &original)?;
+            }
+            if automatic && let Some(problem) = repo_rules::cargo_problem(&root, name, &original) {
+                cargo_problems.push((name.as_str(), problem));
+                if let Some(inputs) = &mut export_inputs {
+                    inputs.observe(name, None, is_dataset);
+                }
+                continue;
+            }
             if !source_readable {
                 if let Some(report) = metadata_problem(name, &original, is_dataset) {
                     reports.push(report);
                 } else if let Some(gaps) = &mut gaps {
                     reports.push(place_target(
-                        gaps.observe(name, &original, is_dataset),
+                        gaps.observe(&root, name, &original, is_dataset),
                         &original,
                     ));
                 }
                 continue;
             }
             let rules = SyncRules {
+                root: Some(&root),
                 dataset: is_dataset,
                 dataset_license: config.dataset_license.as_deref(),
                 codemeta_version: config.codemeta_version.as_deref(),
@@ -255,6 +293,13 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
             ) {
                 Ok(plan) => plan,
                 Err(error) => {
+                    if guarded_write {
+                        return Err(if error.contains("Python writer") {
+                            error
+                        } else {
+                            format!("{name}: {error}; use the Python writer")
+                        });
+                    }
                     if automatic && let Some(report) = metadata_problem(name, &original, is_dataset)
                     {
                         if let Some(inputs) = &mut export_inputs {
@@ -280,7 +325,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
             }
             if let Some(gaps) = &mut gaps {
                 reports.push(place_target(
-                    gaps.observe(name, comparison_text, is_dataset),
+                    gaps.observe(&root, name, comparison_text, is_dataset),
                     comparison_text,
                 ));
             }
@@ -338,6 +383,9 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
             }
         }
         for (name, terms) in &config.required_fields {
+            if cargo_problems.iter().any(|(path, _)| path == name) {
+                continue;
+            }
             let is_dataset = dataset.as_deref() == Some(name);
             // Python only places findings on files it discovered for the check.
             let place = !write && (name == source_name || targets.contains(name));
@@ -409,6 +457,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         if automatic {
             changes.sort_by(|left, right| left.name.cmp(&right.name));
         }
+        reports.extend(cargo_problems.iter().map(|(_, problem)| problem.report()));
         for report in &mut reports {
             repo_rules::apply_ignore(report, &config.ignore);
             if automatic && write && !options.diff {
@@ -432,7 +481,8 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 "fallback_comparison_terms": GAP_TERMS,
                 "not_covered": [
                     "other metadata readers", "export freshness from unsupported metadata inputs",
-                    "Quarto manifest writes and custom Maven licence writes",
+                    "Quarto author writes and versions outside the safe scalar layout",
+                    "custom Maven licence writes", "writes through cross-file Cargo inheritance",
                     "DESCRIPTION repository URLs and R author changes without matching ORCIDs and positions",
                     "other manifest author writes", "other author and dataset fields"
                 ]

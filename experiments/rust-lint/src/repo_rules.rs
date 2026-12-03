@@ -151,14 +151,19 @@ pub struct ExportPlan<'a> {
 /// hold the value for a gap, so do not regenerate an export from a partial set.
 type ExportDocument<'a> = (&'a str, &'static str, Value);
 
-pub struct ExportInputs<'a>(Result<Vec<ExportDocument<'a>>, &'a str>);
+pub struct ExportInputs<'a>(Result<Vec<ExportDocument<'a>>, &'a str>, &'a Path);
 
 const EXPORT_INPUTS: &str =
     "native export requires supported software records with printable metadata";
 
 impl<'a> ExportInputs<'a> {
-    pub fn new(path: &'a str, text: &str) -> Self {
-        Self(export_input(path, text).map(|doc| vec![doc]).ok_or(path))
+    pub fn new(root: &'a Path, path: &'a str, text: &str) -> Self {
+        Self(
+            export_input(root, path, text)
+                .map(|doc| vec![doc])
+                .ok_or(path),
+            root,
+        )
     }
 
     pub fn observe(&mut self, path: &'a str, text: Option<&str>, dataset: bool) {
@@ -166,7 +171,7 @@ impl<'a> ExportInputs<'a> {
             return;
         }
         if let Ok(inputs) = &mut self.0 {
-            if let Some(doc) = text.and_then(|text| export_input(path, text)) {
+            if let Some(doc) = text.and_then(|text| export_input(self.1, path, text)) {
                 inputs.push(doc);
             } else {
                 self.0 = Err(path);
@@ -194,7 +199,11 @@ impl<'a> ExportInputs<'a> {
     }
 }
 
-fn export_input<'a>(path: &'a str, text: &str) -> Option<(&'a str, &'static str, Value)> {
+fn export_input<'a>(
+    root: &Path,
+    path: &'a str,
+    text: &str,
+) -> Option<(&'a str, &'static str, Value)> {
     let format = config::format_of(path)?;
     if text.len() > crate::MAX_BYTES
         || !(matches!(format, "codemeta" | "cff-1.2.0" | "zenodo")
@@ -203,6 +212,9 @@ fn export_input<'a>(path: &'a str, text: &str) -> Option<(&'a str, &'static str,
         return None;
     }
     let mut data = parse_required(format, text).ok()?;
+    if format == "cargo" {
+        cargo_data(&mut data, root, path).ok()?;
+    }
     crate::citation_export::adapt_manifest(&mut data, format).ok()?;
     if format == "codemeta" {
         let object = data.as_object()?;
@@ -376,7 +388,10 @@ pub fn select_required<'a>(
                 {
                     return unreadable(file, message);
                 }
-                Some(required_data(data, fmt, root, file))
+                match required_data(data, fmt, root, file) {
+                    Ok(data) => Some(data),
+                    Err(message) => return unreadable(file, message),
+                }
             }
             Err(message) => {
                 return julia_problem(file, text)
@@ -463,6 +478,25 @@ pub fn quarto_problem<'a>(file: &'a str, text: &str) -> Option<Report<'a>> {
         .flatten()
 }
 
+pub fn cargo_problem(
+    root: &Path,
+    file: &str,
+    text: &str,
+) -> Option<crate::manifest_edit::CargoProblem> {
+    (config::format_of(file) == Some("cargo"))
+        .then(|| crate::manifest_edit::cargo_problem(root, file, text))
+        .flatten()
+}
+
+pub fn guard_cargo_write(root: &Path, file: &str, text: &str) -> Result<(), String> {
+    let manifest = crate::manifest_edit::Manifest::parse_at("cargo", text, Some((root, file)))
+        .map_err(|error| format!("{file}: {error}; use the Python writer"))?;
+    if manifest.depends_on_workspace() {
+        return Err("cross-file Cargo workspace inheritance needs the Python writer".into());
+    }
+    Ok(())
+}
+
 /// Keep a malformed target in the report while other files remain eligible for sync.
 pub fn malformed_json_target<'a>(file: &'a str, text: &str, dataset: bool) -> Option<Report<'a>> {
     if !dataset
@@ -500,7 +534,10 @@ pub fn release_finding<'a>(
     }
     let git = git_metadata_dir(root)?;
     let fmt = config::format_of(file)?;
-    let data = parse_required(fmt, text).ok()?;
+    let mut data = parse_required(fmt, text).ok()?;
+    if fmt == "cargo" {
+        cargo_data(&mut data, root, file).ok()?;
+    }
     let path = crosswalk::path(fmt, "version").ok()?;
     let values = crosswalk::resolve(&data, path).ok()?;
     let version = values.first()?.as_str()?.trim();
@@ -1006,7 +1043,7 @@ fn yaml_value(node: YamlNode, lexical: bool) -> Value {
         .map_or(Value::Null, Value::Object)
 }
 
-fn required_data(mut data: Value, format: &str, root: &Path, file: &str) -> Value {
+fn required_data(mut data: Value, format: &str, root: &Path, file: &str) -> Result<Value, String> {
     match format {
         "pep621" => {
             if let Some(project) = data.get_mut("project").and_then(Value::as_object_mut) {
@@ -1016,43 +1053,7 @@ fn required_data(mut data: Value, format: &str, root: &Path, file: &str) -> Valu
                 }
             }
         }
-        "cargo" => {
-            let workspace = if let Some(local) = data.get("workspace") {
-                Some(local.clone())
-            } else {
-                Path::new(file).ancestors().skip(2).find_map(|dir| {
-                    let path = dir.join("Cargo.toml");
-                    let name = path.to_str()?;
-                    if !config::inside(root, name) {
-                        return None;
-                    }
-                    parse_required("cargo", &read_small(&root.join(path))?)
-                        .ok()?
-                        .get("workspace")
-                        .cloned()
-                })
-            };
-            let inherited = workspace
-                .as_ref()
-                .and_then(|workspace| workspace.get("package"));
-            if let Some(data) = data.as_object_mut() {
-                if let Some(package) = data.get_mut("package").and_then(Value::as_object_mut) {
-                    package.retain(|name, value| {
-                        if value.get("workspace").and_then(Value::as_bool) != Some(true) {
-                            return true;
-                        }
-                        if let Some(shared) = inherited.and_then(|table| table.get(name)) {
-                            *value = shared.clone();
-                            true
-                        } else {
-                            false
-                        }
-                    });
-                } else if let Some(inherited) = inherited {
-                    data.insert("package".into(), inherited.clone());
-                }
-            }
-        }
+        "cargo" => cargo_data(&mut data, root, file)?,
         "npm" => {
             if let Some(repository) = crosswalk::path(format, "codeRepository")
                 .ok()
@@ -1064,7 +1065,52 @@ fn required_data(mut data: Value, format: &str, root: &Path, file: &str) -> Valu
         }
         _ => {}
     }
-    data
+    Ok(data)
+}
+
+fn cargo_data(data: &mut Value, root: &Path, file: &str) -> Result<(), String> {
+    let table = crate::manifest_edit::cargo_package_table()?;
+    let workspace = if let Some(local) = data.get("workspace") {
+        Some(local.clone())
+    } else {
+        crate::manifest_edit::cargo_workspace(root, file)
+            .map_err(|error| error.to_string())?
+            .map(|parent| {
+                parse_required("cargo", parent.raw()).map(|data| data.get("workspace").cloned())
+            })
+            .transpose()?
+            .flatten()
+    };
+    let inherited = match &workspace {
+        Some(workspace) if !workspace.is_object() => {
+            return Err(format!("{file}: expected a Cargo workspace table"));
+        }
+        Some(workspace) => workspace.get(table),
+        None => None,
+    };
+    if inherited.is_some_and(|package| !package.is_object())
+        || data.get(table).is_some_and(|package| !package.is_object())
+    {
+        return Err(format!("{file}: expected a Cargo package table"));
+    }
+    if let Some(data) = data.as_object_mut() {
+        if let Some(package) = data.get_mut(table).and_then(Value::as_object_mut) {
+            package.retain(|name, value| {
+                if value.get("workspace").and_then(Value::as_bool) != Some(true) {
+                    return true;
+                }
+                if let Some(shared) = inherited.and_then(|data| data.get(name)) {
+                    *value = shared.clone();
+                    true
+                } else {
+                    false
+                }
+            });
+        } else if let Some(inherited) = inherited {
+            data.insert(table.into(), inherited.clone());
+        }
+    }
+    Ok(())
 }
 
 fn required_present(data: &Value, format: &str, term: &str, path: &str) -> bool {

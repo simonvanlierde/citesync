@@ -161,9 +161,9 @@ impl Record {
         let jsonld = render_format == "jsonld";
         let ordinary = |value| decode_text(value, xml);
         let number = |value| decode_number(value, xml);
-        let cff = format == "cff-1.2.0";
+        let cff = matches!(format, "cff-1.2.0" | "cff-preferred");
         let zenodo = format == "zenodo";
-        let other = !matches!(format, "codemeta" | "cff-1.2.0" | "zenodo");
+        let other = !cff && !matches!(format, "codemeta" | "zenodo");
         let field = |term| match path(format, term) {
             #[cfg(not(target_arch = "wasm32"))]
             Ok(slot) if other && term == "codeRepository" => Ok(manifest::repository(value, slot)?
@@ -201,7 +201,7 @@ impl Record {
                 return Err("unsupported export input format".into());
             }
         } else if cff {
-            (cff_people(value, render_format)?, false)
+            (cff_people(value, format, render_format)?, false)
         } else if zenodo {
             (zenodo_people(value, "author", render_format)?, false)
         } else {
@@ -335,8 +335,7 @@ impl Record {
     }
 }
 
-fn cff_people(value: &Value, render_format: &str) -> Result<Vec<Person>, String> {
-    let format = "cff-1.2.0";
+fn cff_people(value: &Value, format: &str, render_format: &str) -> Result<Vec<Person>, String> {
     let parent = path(format, "author")?;
     let relative = |field| {
         path(format, field)?
@@ -347,14 +346,20 @@ fn cff_people(value: &Value, render_format: &str) -> Result<Vec<Person>, String>
     let given = relative("author.givenName")?;
     let family = relative("author.familyName")?;
     let id = relative("author.@id")?;
+    let entity = if format == "cff-preferred" {
+        relative("author.name")?
+    } else {
+        // The base CFF name-shape adaptation is shared with repository export.
+        "name"
+    };
     let mut authors = Vec::new();
     for node in resolve(value, parent)? {
-        let organization = node.get(given).is_none() && node.get("name").is_some();
+        let organization = node.get(given).is_none() && node.get(entity).is_some();
         let part = |value| person_text(value, render_format);
         let given = part(node.get(given));
         let declared_family = part(node.get(family));
         let base_family = if organization && declared_family.is_empty() {
-            part(node.get("name"))
+            part(node.get(entity))
         } else {
             declared_family
         };
@@ -368,7 +373,10 @@ fn cff_people(value: &Value, render_format: &str) -> Result<Vec<Person>, String>
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" ");
-        let name = format!("{given} {family}").trim().to_owned();
+        let mut name = format!("{given} {family}").trim().to_owned();
+        if format == "cff-preferred" && name.is_empty() {
+            name = part(node.get(entity));
+        }
         let orcid = node.get(id).and_then(crate::orcid);
         if !name.is_empty() {
             authors.push(Person {
@@ -378,7 +386,7 @@ fn cff_people(value: &Value, render_format: &str) -> Result<Vec<Person>, String>
                 organization,
                 orcid,
             });
-        } else if orcid.is_some() {
+        } else if format != "cff-preferred" && orcid.is_some() {
             return Err("cannot render a CFF author without a name".into());
         }
     }

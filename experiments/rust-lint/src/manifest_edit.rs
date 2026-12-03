@@ -2,18 +2,29 @@
 
 use crate::crosswalk;
 use std::ops::Range;
+use std::path::Path;
 use toml_edit::{Document, Item, TableLike, Value};
 
 const TERMS: [&str; 3] = ["version", "license", "codeRepository"];
 
 pub(super) struct Manifest {
     document: Document<String>,
+    parent_workspace: Option<Box<Document<String>>>,
+    rooted: bool,
     format: &'static str,
     edits: Vec<(Range<usize>, String)>,
 }
 
 impl Manifest {
     pub(super) fn parse(format: &str, text: &str) -> Result<Self, String> {
+        Self::parse_at(format, text, None)
+    }
+
+    pub(super) fn parse_at(
+        format: &str,
+        text: &str,
+        repository: Option<(&Path, &str)>,
+    ) -> Result<Self, String> {
         let format = match format {
             "pep621" => "pep621",
             "cargo" => "cargo",
@@ -24,11 +35,43 @@ impl Manifest {
             return Err("use a metadata file smaller than 1 MB".into());
         }
         let document = Document::parse(text.to_owned()).map_err(|error| error.to_string())?;
+        let parent_workspace = match repository {
+            Some((root, path)) if format == "cargo" => {
+                cargo_parent_workspace(root, path, &document)
+                    .map_err(|error| error.to_string())?
+                    .map(Box::new)
+            }
+            _ => None,
+        };
         Ok(Self {
             document,
+            parent_workspace,
+            rooted: repository.is_some(),
             format,
             edits: Vec::new(),
         })
+    }
+
+    fn workspace(&self) -> Option<&dyn TableLike> {
+        self.document
+            .get("workspace")
+            .or_else(|| self.parent_workspace.as_ref()?.get("workspace"))?
+            .as_table_like()
+    }
+
+    pub(super) fn depends_on_workspace(&self) -> bool {
+        if self.format != "cargo" || !self.rooted || self.document.contains_key("workspace") {
+            return false;
+        }
+        let package = cargo_package_table()
+            .ok()
+            .and_then(|table| self.document.get(table));
+        match package {
+            Some(package) => package
+                .as_table_like()
+                .is_some_and(|table| table.iter().any(|(_, item)| inherits(item))),
+            None => self.parent_workspace.is_some(),
+        }
     }
 
     fn field_item(&self, path: &str, read: bool) -> Result<Option<&Item>, String> {
@@ -45,16 +88,17 @@ impl Manifest {
         }
         let root = self.document.as_table();
         let virtual_workspace = self.format == "cargo"
-            && parent.split('.').next() == Some("package")
-            && !root.contains_key("package")
-            && root.contains_key("workspace");
+            && cargo_package_table().is_ok_and(|table| {
+                parent.split('.').next() == Some(table) && !root.contains_key(table)
+            })
+            && self.workspace().is_some();
         let start = if virtual_workspace {
             if !read {
                 return Err(
                     "Cargo virtual workspace fields are not editable package values".into(),
                 );
             }
-            root.get("workspace").and_then(Item::as_table_like)
+            self.workspace()
         } else {
             Some(root as &dyn TableLike)
         };
@@ -93,20 +137,15 @@ impl Manifest {
                 .find_map(|(label, item)| (pep621_label(label) == Some(key)).then_some(item))
         });
         let Some(item) = item else { return Ok(None) };
-        if self.format == "cargo"
-            && item
-                .as_table_like()
-                .and_then(|table| table.get("workspace"))
-                .and_then(Item::as_bool)
-                == Some(true)
-        {
-            if read
-                && let Some(inherited) = root
-                    .get("workspace")
+        if self.format == "cargo" && inherits(item) {
+            if read {
+                let inherited = self
+                    .workspace()
                     .and_then(|workspace| workspace.get(parent))
-                    .and_then(|package| package.get(key))
-            {
-                return Ok(Some(inherited));
+                    .and_then(|package| package.get(key));
+                if self.rooted || inherited.is_some() {
+                    return Ok(inherited);
+                }
             }
             return Err(format!(
                 "Cargo field {key:?} is inherited from [workspace.package]"
@@ -163,16 +202,14 @@ impl Manifest {
             .try_fold(root as &dyn TableLike, |table, name| {
                 table.get(name)?.as_table_like()
             });
-        let inherited = || root.get("workspace")?.get(parent)?.get(key);
+        let inherited = || self.workspace()?.get(parent)?.get(key);
         let item = match table.and_then(|table| table.get(key)) {
-            Some(item)
-                if self.format == "cargo"
-                    && item.get("workspace").and_then(Item::as_bool) == Some(true) =>
-            {
-                Some(
-                    inherited()
-                        .ok_or("Cargo author list may be inherited from a parent workspace")?,
-                )
+            Some(item) if self.format == "cargo" && inherits(item) => {
+                let value = inherited();
+                if !self.rooted && value.is_none() {
+                    return Err("Cargo author list may be inherited from a parent workspace".into());
+                }
+                value
             }
             None if self.format == "cargo" && table.is_none() => inherited(),
             item => item,
@@ -349,6 +386,199 @@ impl Manifest {
     }
 }
 
+fn inherits(item: &Item) -> bool {
+    item.as_table_like()
+        .and_then(|table| table.get("workspace"))
+        .and_then(Item::as_bool)
+        == Some(true)
+}
+
+pub(super) fn cargo_package_table() -> Result<&'static str, String> {
+    crosswalk::path("cargo", "name")?
+        .split_once('.')
+        .map(|(table, _)| table)
+        .ok_or_else(|| "expected a mapped Cargo package table".into())
+}
+
+#[derive(Debug)]
+pub struct CargoProblem {
+    file: String,
+    message: String,
+    position: Option<(usize, usize)>,
+}
+
+impl CargoProblem {
+    fn new(file: &str, message: impl Into<String>) -> Self {
+        Self {
+            file: file.into(),
+            message: message.into(),
+            position: None,
+        }
+    }
+
+    fn syntax(file: &str, text: &str, error: &toml_edit::TomlError) -> Self {
+        let message = match error.message() {
+            "unclosed table, expected `]`" => "Expected ']' at the end of a table declaration",
+            message => message,
+        };
+        let mut problem = Self::new(file, message);
+        problem.position = error.span().and_then(|span| {
+            let prefix = text.get(..span.start)?;
+            let line = prefix.bytes().filter(|byte| *byte == b'\n').count() + 1;
+            let column = prefix.rsplit('\n').next()?.chars().count() + 1;
+            Some((line, column))
+        });
+        problem
+    }
+
+    pub fn report(&self) -> crate::Report<'_> {
+        let mut report = crate::unreadable(&self.file, &self.message);
+        if let Some((line, column)) = self.position {
+            report.findings[0].line = Some(line);
+            report.findings[0].column = Some(column);
+        }
+        report
+    }
+}
+
+impl std::fmt::Display for CargoProblem {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "{}: {}", self.file, self.message)
+    }
+}
+
+impl std::error::Error for CargoProblem {}
+
+pub(super) fn cargo_problem(root: &Path, file: &str, text: &str) -> Option<CargoProblem> {
+    if text.starts_with('\u{feff}') {
+        return Some(CargoProblem::new(
+            file,
+            "starts with a byte order mark: save it as UTF-8 without one",
+        ));
+    }
+    let doc = match Document::parse(text) {
+        Ok(doc) => doc,
+        Err(error) => return Some(CargoProblem::syntax(file, text, &error)),
+    };
+    cargo_parent_workspace(root, file, &doc).err()
+}
+
+fn cargo_parent_workspace<S>(
+    root: &Path,
+    file: &str,
+    document: &Document<S>,
+) -> Result<Option<Document<String>>, CargoProblem> {
+    let table = cargo_package_table().map_err(|reason| CargoProblem::new(file, reason))?;
+    if let Some(package) = document
+        .get(table)
+        .filter(|item| item.as_table_like().is_none())
+    {
+        return Err(CargoProblem::new(file, attribute_error(package, "items")));
+    }
+    if let Some(workspace) = document.get("workspace") {
+        cargo_workspace_shape(file, workspace)?;
+        return Ok(None);
+    }
+    cargo_workspace(root, file)
+}
+
+fn cargo_workspace_shape(file: &str, workspace: &Item) -> Result<(), CargoProblem> {
+    let table = cargo_package_table().map_err(|reason| CargoProblem::new(file, reason))?;
+    let Some(workspace) = workspace.as_table_like() else {
+        return Err(CargoProblem::new(file, attribute_error(workspace, "get")));
+    };
+    if let Some(package) = workspace
+        .get(table)
+        .filter(|item| item.as_table_like().is_none())
+    {
+        let message = match package.as_value() {
+            Some(Value::Boolean(_) | Value::Integer(_) | Value::Float(_)) => format!(
+                "unexpected shape (argument of type '{}' is not a container or iterable)",
+                python_type(package)
+            ),
+            _ => "expected a Cargo workspace package table".into(),
+        };
+        return Err(CargoProblem::new(file, message));
+    }
+    Ok(())
+}
+
+fn attribute_error(item: &Item, attribute: &str) -> String {
+    format!(
+        "unexpected shape ('{}' object has no attribute '{attribute}')",
+        python_type(item)
+    )
+}
+
+fn python_type(item: &Item) -> &str {
+    match item.as_value() {
+        Some(Value::Boolean(_)) => "bool",
+        Some(Value::Integer(_)) => "int",
+        Some(Value::Float(_)) => "float",
+        Some(Value::String(_)) => "str",
+        Some(Value::Datetime(_)) => "datetime",
+        _ => "list",
+    }
+}
+
+pub(super) fn cargo_workspace(
+    root: &Path,
+    file: &str,
+) -> Result<Option<Document<String>>, CargoProblem> {
+    use std::fs::OpenOptions;
+    use std::io::Read as _;
+
+    for dir in Path::new(file).ancestors().skip(2) {
+        let Some(dir) = dir.to_str() else { continue };
+        let name = if dir.is_empty() {
+            "Cargo.toml".into()
+        } else {
+            format!("{dir}/Cargo.toml")
+        };
+        let Some(path) = crate::config::resolve_within(root, &name).filter(|path| path.is_file())
+        else {
+            continue;
+        };
+        let mut options = OpenOptions::new();
+        options.read(true);
+        // An ancestor that ceased to be a regular file must not block the preview.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
+        }
+        let read = || -> Result<String, String> {
+            let file = options.open(path).map_err(|error| error.to_string())?;
+            if !file
+                .metadata()
+                .map_err(|error| error.to_string())?
+                .is_file()
+            {
+                return Err("not a regular file".into());
+            }
+            let mut text = String::new();
+            file.take(crate::MAX_BYTES as u64 + 1)
+                .read_to_string(&mut text)
+                .map_err(|error| error.to_string())?;
+            if text.len() > crate::MAX_BYTES {
+                return Err("use a metadata file smaller than 1 MB".into());
+            }
+            if text.starts_with('\u{feff}') {
+                return Err("starts with a byte order mark: save it as UTF-8 without one".into());
+            }
+            Ok(text)
+        };
+        let text = read().map_err(|error| CargoProblem::new(&name, error))?;
+        let document = Document::parse(text.clone())
+            .map_err(|error| CargoProblem::syntax(&name, &text, &error))?;
+        if let Some(workspace) = document.get("workspace") {
+            cargo_workspace_shape(file, workspace)?;
+            return Ok(Some(document));
+        }
+    }
+    Ok(None)
+}
+
 pub(super) fn pep621_label(label: &str) -> Option<&'static str> {
     let key: String = label
         .chars()
@@ -366,6 +596,56 @@ pub(super) fn pep621_label(label: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_malformed_nearer_workspace_does_not_read_through_to_the_root()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path();
+        std::fs::create_dir(root.join("crates"))?;
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[workspace.package]\nversion = '2.0'\n",
+        )?;
+        for malformed in [
+            "[workspace\n",
+            "workspace = 'not a table'\n",
+            "[workspace]\npackage = 1\n",
+        ] {
+            std::fs::write(root.join("crates/Cargo.toml"), malformed)?;
+            let Err(error) = cargo_workspace(root, "crates/member/Cargo.toml") else {
+                return Err(
+                    "a malformed ancestor must not look like missing inherited fields".into(),
+                );
+            };
+            assert!(
+                error.to_string().contains("crates") && error.to_string().contains("Cargo.toml"),
+                "{error}"
+            );
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_workspace_symlink_may_point_inside_but_not_outside_the_root()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path().join("repo");
+        std::fs::create_dir(&root)?;
+        let file = root.join("Cargo.toml");
+        let outside = directory.path().join("outside.toml");
+        let inside = root.join("workspace.toml");
+        for path in [&outside, &inside] {
+            std::fs::write(path, "[workspace.package]\nversion = '2.0'\n")?;
+        }
+        std::os::unix::fs::symlink(outside, &file)?;
+        assert!(cargo_workspace(&root, "crates/member/Cargo.toml")?.is_none());
+        std::fs::remove_file(&file)?;
+        std::os::unix::fs::symlink(inside, file)?;
+        assert!(cargo_workspace(&root, "crates/member/Cargo.toml")?.is_some());
+        Ok(())
+    }
 
     #[test]
     fn sync_compares_and_writes_the_existing_manifest_slots() -> Result<(), String> {

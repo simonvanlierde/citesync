@@ -169,7 +169,9 @@ holders in the Python format and path order. This covers the supported
 scalar fields, keywords, and CFF and CodeMeta person lists, including dataset
 CodeMeta. Dataset licences still compare only with the source or the configured
 dataset licence. PEP 621, Cargo, npm, Composer and Typst author names also
-participate. The Julia reader accepts `Project.toml` and `JuliaProject.toml`
+participate. Native reads use the nearest Cargo workspace for inherited fields.
+Checks and exports use those values without editing the workspace. Writes that
+depend on cross-file inheritance still use Python. The Julia reader accepts `Project.toml` and `JuliaProject.toml`
 as read-only inputs. Native checks also read a configured R `DESCRIPTION`
 source and Maven `pom.xml` without changing either file. The R reader accepts
 literal `Authors@R` only. It checks authors, versions, and licences, and can
@@ -177,8 +179,11 @@ rename an existing citation author with the same ORCID. It does not derive
 a repository URL from `URL`. Maven checks local POM fields and their licence
 URLs without resolving a parent or evaluating property expressions. Both
 Quarto extension filenames support mapped name, version and author checks.
-R, Maven and Quarto stay on Python in the browser and Worker. Native writes
-leave these manifests untouched.
+With `write-manifests = ["version"]`, the native preview can update an existing
+single-line SemVer without rewriting the YAML. Requests for Quarto author changes
+or versions the native writer cannot splice exit 3 before any file changes,
+including on `write --diff`. Run the Python writer for those requests. R, Maven
+and Quarto stay on Python in the browser and Worker.
 If the source format has no ORCID field, paired names in other
 files still have their ORCIDs checked. `write` never uses peer values to
 choose an edit.
@@ -207,10 +212,12 @@ The native binary also has `rules`, `explain`, `lookup`, `config --json`, and CF
 OpenAlex identifiers. Add `--replay` to read a capture directory, a portable
 JSON capture, or a JSON report containing a capture without network access.
 The native output supports CSL-JSON and supported BibTeX and RIS records.
-Use Python for non-ASCII DOIs, repository records with decomposed Unicode,
-citation reports, capture or evidence options, preferred citations, CFF
-and CodeMeta output, and journal or arXiv fields that the pinned BibTeX or RIS
-mapping cannot represent. CodeMeta exports support
+For a GitHub repository, use `--preferred` to select the mapped CFF reference
+instead of the repository citation. Use Python for non-ASCII DOIs, repository
+records with decomposed Unicode, citation reports, capture or evidence options,
+and CFF and CodeMeta output. Python also handles BibTeX and RIS citations
+with venue, volume, issue, pages or arXiv fields that the pinned output
+mapping does not cover. CodeMeta exports support
 BibTeX, RIS and CSL-JSON for software and datasets, and APA, EndNote, DataCite XML
 and schema.org JSON-LD for software.
 The bibliographic `export` command uses the same repository inputs as `check`.
@@ -357,24 +364,16 @@ the shipped Python paths. Each replacement still needs its own parity check.
    and Worker reports on the same fixtures, including unsupported formats and
    parser failures. Measure first lint and larger records again in that setup.
 3. Keep explicit fallbacks for repository checks and edits on unsupported
-   inputs, including cross-file Cargo inheritance, Quarto writes and complex
-   author edits. Verify the remaining citation formats and options against
+   inputs, including writes through Cargo workspace inheritance, unsupported
+   Quarto edits and complex author edits. Verify the remaining citation formats and options against
    the Python command before replacing it.
    Prove package installation and both hooks before switching the installed command.
 
-- `uv tool install citesync` currently installs a Python wheel with a
-  `citesync` entry point. To preserve this install, a future wheel could ship a
-  platform-tagged binary and keep the entry point as a dispatcher. CI would
-  need to build, attest and smoke-test the exact candidate wheels on Linux,
-  macOS and Windows without a Rust compiler on the user's machine. This experiment builds from the
-  checkout, using Python to pack local build data. The draft's native wheel
-  proof wraps that checkout's binary in a preview wheel and installs it
-  offline under Python 3.13 and 3.14. It also checks both hook entries with
-  separate empty prek caches. It does not publish a wheel or test the
-  hooks' normal remote install path with a native binary. The same job also
-  runs `uv tool install` and both hooks from the exact remote Git revision,
-  with normal Python entry points and separate empty caches. The Git install
-  does not verify how a published native wheel would resolve from PyPI.
+- The draft creates platform-tagged wheel candidates for Linux, macOS and
+  Windows. The proof installs `citesync` by name from a job-local index and
+  tests both Git hooks from the exact draft revision with cold caches. See
+  the [cutover plan](cutover.md) for what the private proof still cannot
+  establish about a public install or the command's text output.
 - Both existing hooks use `language: python` and call `citesync check` or
   `citesync write` with `pass_filenames: false`. Neither calls standalone
   lint. Keep both hooks as they are until native repository checks and

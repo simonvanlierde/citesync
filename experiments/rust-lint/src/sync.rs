@@ -38,12 +38,14 @@ pub(super) fn is_repository(text: &str) -> bool {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn validate_repo_source(path: &str, text: &str) -> Result<(), String> {
     let name = filename(path);
-    Document::parse(name, text).map(|_| ()).map_err(|error| {
-        error
-            .strip_prefix(&format!("{name}: "))
-            .unwrap_or(&error)
-            .to_owned()
-    })
+    Document::parse_at(name, text, None)
+        .map(|_| ())
+        .map_err(|error| {
+            error
+                .strip_prefix(&format!("{name}: "))
+                .unwrap_or(&error)
+                .to_owned()
+        })
 }
 
 pub fn supported_terms() -> &'static [&'static str] {
@@ -75,6 +77,8 @@ pub struct SyncPlan<'a> {
 /// does not discover files or read config.
 #[derive(Default)]
 pub struct SyncRules<'a> {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub root: Option<&'a std::path::Path>,
     pub ignore: &'a [String],
     pub fill: &'a [String],
     pub dataset: bool,
@@ -95,7 +99,7 @@ enum Document {
     Json(Value),
     Cff(YamlDocument, Vec<CffEdit>),
     #[cfg(not(target_arch = "wasm32"))]
-    Manifest(crate::manifest_edit::Manifest),
+    Manifest(Box<crate::manifest_edit::Manifest>),
 }
 
 enum CffEdit {
@@ -105,7 +109,11 @@ enum CffEdit {
 }
 
 impl Document {
-    fn parse(name: &str, text: &str) -> Result<Self, String> {
+    fn parse_at(
+        name: &str,
+        text: &str,
+        _repository: Option<(&std::path::Path, &str)>,
+    ) -> Result<Self, String> {
         if text.len() > crate::MAX_BYTES {
             return Err(format!("{name}: use a metadata file smaller than 1 MB"));
         }
@@ -146,8 +154,13 @@ impl Document {
                 .map_err(|error| format!("{name}: {error}")),
             #[cfg(not(target_arch = "wasm32"))]
             "pyproject.toml" | "Cargo.toml" | "typst.toml" => {
-                crate::manifest_edit::Manifest::parse(format(name), text)
-                    .map(Self::Manifest)
+                let parsed = if _repository.is_some() {
+                    crate::manifest_edit::Manifest::parse_at(format(name), text, _repository)
+                } else {
+                    crate::manifest_edit::Manifest::parse(format(name), text)
+                };
+                parsed
+                    .map(|doc| Self::Manifest(Box::new(doc)))
                     .map_err(|e| format!("{name}: {e}"))
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -871,7 +884,19 @@ pub fn plan_repo_sync<'a>(
     } else {
         filename(target_path)
     };
-    // Package imports are read-only even when a write-manifests selection or fill rule names them.
+    #[cfg(not(target_arch = "wasm32"))]
+    let quarto_version = if write && format(target_name) == "quarto" {
+        let selected = rules.manifest_write_terms.unwrap_or_default();
+        if selected.iter().any(|term| term == "author") {
+            return Err(format!(
+                "{target_path}: Quarto author changes need the Python writer"
+            ));
+        }
+        selected.iter().any(|term| term == "version")
+    } else {
+        false
+    };
+    // Package imports are read-only. Quarto uses the guarded version splice below.
     let write = write
         && !matches!(
             format(target_name),
@@ -897,10 +922,33 @@ pub fn plan_repo_sync<'a>(
                 .into(),
         );
     }
-    let source = Document::parse(source_name, source_text)?;
-    let mut target = Document::parse(target_name, target_text)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let root = rules.root;
+    #[cfg(target_arch = "wasm32")]
+    let root: Option<&std::path::Path> = None;
+    let source = Document::parse_at(
+        source_name,
+        source_text,
+        root.map(|root| (root, source_path)),
+    )?;
+    let mut target = Document::parse_at(
+        target_name,
+        target_text,
+        root.map(|root| (root, target_path)),
+    )?;
+    #[cfg(not(target_arch = "wasm32"))]
+    if (write || quarto_version)
+        && [&source, &target].into_iter().any(
+            |doc| matches!(doc, Document::Manifest(manifest) if manifest.depends_on_workspace()),
+        )
+    {
+        // Python refreshes inherited values after workspace edits in the same write.
+        return Err("cross-file Cargo workspace inheritance needs the Python writer".into());
+    }
     let mut findings = Vec::new();
     let mut fixed = 0;
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut quarto_replacement = None;
     if matches!(target_name, "codemeta.json" | "dataset.codemeta.json")
         && let Document::Json(Value::Object(data)) = &mut target
     {
@@ -1295,6 +1343,19 @@ pub fn plan_repo_sync<'a>(
         if same_scalar(term, &a, &b) {
             continue;
         }
+        let message = scalar_disagreement(source_path, &a, &b);
+        #[cfg(not(target_arch = "wasm32"))]
+        if quarto_version && *term == "version" {
+            quarto_replacement = Some(
+                crate::quarto::edit_version(target_text, target_slot, &original_target, &a)
+                    .ok_or_else(|| {
+                        format!("{target_path}: this Quarto version change needs the Python writer")
+                    })?,
+            );
+            fixed += 1;
+            findings.push(finding(target_path, Some((*term).into()), rule, message));
+            continue;
+        }
         let edit = edit
             && (!import_licence
                 || [a.as_str(), b.as_str()]
@@ -1335,14 +1396,16 @@ pub fn plan_repo_sync<'a>(
             target.replace(target_slot, &replacement)?;
             fixed += 1;
         }
-        let message = scalar_disagreement(source_path, &a, &b);
         findings.push(finding(target_path, Some((*term).into()), rule, message));
     }
-    let replacement = if fixed > 0 {
-        Some(target.render(target_text)?)
+    #[cfg(not(target_arch = "wasm32"))]
+    let replacement = if quarto_replacement.is_some() {
+        quarto_replacement
     } else {
-        None
+        replacement_text(target, target_text, fixed)?
     };
+    #[cfg(target_arch = "wasm32")]
+    let replacement = replacement_text(target, target_text, fixed)?;
     Ok(SyncPlan {
         report: Report {
             file: target_path,
@@ -1351,6 +1414,14 @@ pub fn plan_repo_sync<'a>(
         replacement,
         fixed,
     })
+}
+
+fn replacement_text(
+    target: Document,
+    original: &str,
+    fixed: usize,
+) -> Result<Option<String>, String> {
+    (fixed > 0).then(|| target.render(original)).transpose()
 }
 
 #[cfg(not(target_arch = "wasm32"))]

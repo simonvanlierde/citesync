@@ -8,8 +8,11 @@ import sys
 import tempfile
 from base64 import b64encode
 from codecs import BOM_UTF16_BE, BOM_UTF16_LE, BOM_UTF32_BE, BOM_UTF32_LE
+from contextlib import redirect_stdout
 from hashlib import sha256
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import quote
 
 HERE = Path(__file__).resolve().parent
@@ -55,8 +58,10 @@ def _compare(
     fmt: str = "csl-json",
     identifier: str = DOI,
     fallback: bytes = b"",
+    options: tuple[str, ...] = (),
+    status: int = 3,
 ) -> None:
-    args = ["cite", identifier, "--format", fmt, "--replay", str(source)]
+    args = ["cite", identifier, "--format", fmt, "--replay", str(source), *options]
     expected, actual = (
         subprocess.run(  # noqa: S603 - two known local CLIs
             [*command, *args], capture_output=True, check=False, timeout=30
@@ -70,7 +75,7 @@ def _compare(
         assert not actual.stdout, actual
         assert fallback in actual.stderr, actual
         return
-    assert expected.returncode == actual.returncode == (3 if error else 0), (actual, expected)
+    assert expected.returncode == actual.returncode == (status if error else 0), (actual, expected)
     assert actual.stdout == expected.stdout, (actual, expected)
     if error:
         assert error in expected.stderr, expected
@@ -184,8 +189,6 @@ def _source_identifiers(rust: Path, root: Path) -> None:
     repository_record = json.loads(codemeta_only[f"{snapshot}/codemeta.json"][1])
     repository_record["name"] = "Lens A\u0301tlas"
     non_nfc = codemeta_only | {f"{snapshot}/codemeta.json": (200, json.dumps(repository_record).encode())}
-    mapping = HERE.parent.parent / "src/citesync/mapping-local.json"
-    manifest = {"schema_version": 1, "mapping_sha256": sha256(mapping.read_bytes()).hexdigest()}
     for identifier, formats, urls, fixtures in (
         (
             "https://openalex.org/W1234",
@@ -215,28 +218,148 @@ def _source_identifiers(rust: Path, root: Path) -> None:
             non_nfc,
         ),
     ):
-        rows, files = [], {}
-        for index, url in enumerate(urls, 1):
-            status, content = fixtures[url]
-            provider = url.split(".")[1]
-            provider = "github" if provider == "githubusercontent" else provider
-            name = f"response-{index}.bin"
-            files[name] = b64encode(content).decode("ascii")
-            rows.append(
-                {
-                    "provider": provider,
-                    "url": url,
-                    "status": status,
-                    "retrieved_at": "2026-01-01T00:00:00Z",
-                    "file": name,
-                    "sha256": sha256(content).hexdigest(),
-                }
-            )
-        source = root / "captures.json"
-        source.write_text(json.dumps({"manifest": manifest | {"responses": rows}, "files": files}), encoding="utf-8")
+        source = _provider_capture(root, urls, fixtures)
         for fmt in formats:
             fallback = b"repository citations with non-NFC text" if fixtures is non_nfc else b""
             _compare(rust, source, fmt=fmt, identifier=identifier, fallback=fallback)
+
+
+def _provider_capture(root: Path, urls: list[str], fixtures: dict[str, tuple[int, bytes]]) -> Path:
+    mapping = HERE.parent.parent / "src/citesync/mapping-local.json"
+    manifest = {"schema_version": 1, "mapping_sha256": sha256(mapping.read_bytes()).hexdigest()}
+    rows, files = [], {}
+    for index, url in enumerate(urls, 1):
+        status, content = fixtures[url]
+        provider = url.split(".")[1]
+        provider = "github" if provider == "githubusercontent" else provider
+        name = f"response-{index}.bin"
+        files[name] = b64encode(content).decode("ascii")
+        rows.append(
+            {
+                "provider": provider,
+                "url": url,
+                "status": status,
+                "retrieved_at": "2026-01-01T00:00:00Z",
+                "file": name,
+                "sha256": sha256(content).hexdigest(),
+            }
+        )
+    source = root / "captures.json"
+    source.write_text(json.dumps({"manifest": manifest | {"responses": rows}, "files": files}), encoding="utf-8")
+    return source
+
+
+def _preferred_cases(rust: Path, root: Path) -> None:
+    from tests.test_cite import provider_responses  # noqa: PLC0415 - reuse the Python provider fixtures
+
+    repo = "https://github.com/lens-methods/lens-calibration"
+    commits = "https://api.github.com/repos/lens-methods/lens-calibration/commits?per_page=1"
+    cff = f"https://raw.githubusercontent.com/lens-methods/lens-calibration/{'d' * 40}/CITATION.cff"
+    fixtures = provider_responses()
+    body = fixtures[cff][1]
+    main, reference = body.split(b"preferred-citation:\n", 1)
+    opts = ("--preferred",)
+    preferred = _provider_capture(root, [commits, cff], fixtures)
+    _compare(rust, preferred, identifier=repo, options=opts)
+    for fmt in ("bibtex", "ris"):
+        _compare(
+            rust,
+            preferred,
+            identifier=repo,
+            fmt=fmt,
+            options=opts,
+            fallback=b"citations with journal or arXiv fields",
+        )
+    for variant, error in (
+        (main, b"no preferred citation"),
+        (body.replace(b"type: article", b"type: book"), b"does not identify a supported resource type"),
+        (
+            body.replace(b"  title: Lens calibration with open instruments\n", b""),
+            b"preferred citation: citation metadata has no title",
+        ),
+        (body.replace(b"  start: 3", b"  start: true"), b""),
+        (body.replace(b"  issue: 4", b"  issue: 4.5"), b""),
+    ):
+        capture = _provider_capture(root, [commits, cff], fixtures | {cff: (200, variant)})
+        _compare(rust, capture, error, identifier=repo, options=opts)
+        _compare(rust, capture, identifier=repo)
+    dataset = main + b"preferred-citation:\n" + reference.replace(b"type: article", b"type: data", 1)
+    capture = _provider_capture(root, [commits, cff], fixtures | {cff: (200, dataset)})
+    _compare(rust, capture, identifier=repo, options=opts)
+    _compare(rust, capture, b"--preferred requires a GitHub repository URL", options=opts, status=2)
+
+    simple = (
+        main + b"preferred-citation:\n  type: software\n  title: Lens catalog\n  authors:\n    - name: Lens Group\n"
+    )
+    capture = _provider_capture(root, [commits, cff], fixtures | {cff: (200, simple)})
+    for fmt in ("bibtex", "ris", "csl-json"):
+        _compare(rust, capture, identifier=repo, fmt=fmt, options=opts)
+    codemeta = cff.replace("CITATION.cff", "codemeta.json")
+    fixtures |= {
+        cff: (404, b""),
+        codemeta: (200, b'{"@context":"https://w3id.org/codemeta/4.0","@type":"SoftwareSourceCode","name":"Lens"}'),
+    }
+    capture = _provider_capture(root, [commits, cff, codemeta], fixtures)
+    _compare(rust, capture, b"no preferred citation", identifier=repo, options=opts)
+
+
+def _remaining_fallbacks(rust: Path, root: Path) -> None:
+    from citesync.cli import main  # noqa: PLC0415 - exercise Python capture with the same provider fixtures
+    from tests.test_cite import provider_responses  # noqa: PLC0415 - reuse the Python provider fixtures
+
+    fixtures = provider_responses()
+    datacite = "https://api.datacite.org/dois/10.12345%2FData"
+    crossref = "https://api.crossref.org/works/10.12345%2FData"
+    source = _provider_capture(root, [crossref, datacite], fixtures)
+    unchanged = source.read_bytes()
+    for fmt in ("cff", "codemeta"):
+        _compare(rust, source, identifier=DOI, fmt=fmt, fallback=b"for CFF or CodeMeta citation output")
+    report_fallback = b"for citation reports, capture or evidence options"
+    _compare(rust, source, identifier=DOI, options=("--json",), fallback=report_fallback)
+    assert source.read_bytes() == unchanged
+
+    for identifier, urls in (
+        ("10.12345/Paper", ["https://api.crossref.org/works/10.12345%2FPaper"]),
+        (
+            "arXiv:2510.01234v2",
+            [
+                "https://export.arxiv.org/api/query?id_list=2510.01234v2",
+                "https://api.datacite.org/dois/10.48550%2FarXiv.2510.01234",
+            ],
+        ),
+    ):
+        source = _provider_capture(root, urls, fixtures)
+        for fmt in ("bibtex", "ris"):
+            _compare(rust, source, fmt=fmt, identifier=identifier, fallback=b"citations with journal or arXiv fields")
+
+    openalex = "https://api.openalex.org/works/W1234"
+    source = _provider_capture(
+        root, ["https://api.crossref.org/works/10.12345%2FPaper", openalex, f"{openalex}/references"], fixtures
+    )
+    _compare(
+        rust, source, identifier="10.12345/Paper", options=("--openalex=W1234", "--json"), fallback=report_fallback
+    )
+
+    saved = root / "saved"
+    for flags in (("--json", "--capture"), ("--json", f"--save-responses={saved}")):
+        args = ["cite", DOI, "--format", "csl-json", *flags]
+        native = subprocess.run([rust, *args], capture_output=True, check=False, timeout=30)  # noqa: S603
+        assert native.returncode == 3, native
+        assert not native.stdout, native
+        assert report_fallback in native.stderr, native
+        assert not saved.exists(), "native refusal must not create capture files"
+        output = StringIO()
+        with patch("citesync.cite_http.fetch", side_effect=fixtures.__getitem__), redirect_stdout(output):
+            assert main(args) == 0
+        result = json.loads(output.getvalue())
+        assert result["work"]["record"]["identifier"] == DOI
+        if "--capture" in flags:
+            assert result["capture"]["manifest"]["responses"] == result["provenance"]["responses"]
+            report = root / "captured-report.json"
+            report.write_text(output.getvalue(), encoding="utf-8")
+            _compare(rust, report, identifier=DOI)
+        else:
+            _compare(rust, saved, identifier=DOI)
 
 
 def _main(rust: Path) -> None:
@@ -276,7 +399,11 @@ def _main(rust: Path) -> None:
             _compare(
                 rust, root / "capture.json", fmt=fmt, identifier=identifier, fallback=b"use the Python citesync command"
             )
-    print("256 offline citation replay cases match Python output or the expected refusal")
+    with tempfile.TemporaryDirectory() as temporary:
+        _preferred_cases(rust, Path(temporary))
+    with tempfile.TemporaryDirectory() as temporary:
+        _remaining_fallbacks(rust, Path(temporary))
+    print("287 offline citation cases match Python output or the expected refusal")
 
 
 if __name__ == "__main__":

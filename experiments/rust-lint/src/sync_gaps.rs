@@ -3,6 +3,7 @@ use super::{
     normalize, people, preview_repr, same_scalar, scalar_disagreement,
 };
 use crate::{Report, config::Config, crosswalk, finding};
+use std::path::Path;
 
 /// These comparisons run independently of the writer and never supply a replacement value.
 pub const GAP_TERMS: &[&str] = &[
@@ -44,9 +45,14 @@ enum Held {
 }
 
 impl<'a> GapCheck<'a> {
-    pub fn new(source_path: &'a str, source_text: &str, config: &Config) -> Option<Self> {
+    pub fn new(
+        root: &Path,
+        source_path: &'a str,
+        source_text: &str,
+        config: &Config,
+    ) -> Option<Self> {
         let name = filename(source_path);
-        let source = Document::parse(name, source_text).ok();
+        let source = Document::parse_at(name, source_text, Some((root, source_path))).ok();
         let terms = GAP_TERMS
             .iter()
             .copied()
@@ -82,7 +88,7 @@ impl<'a> GapCheck<'a> {
         })
     }
 
-    pub fn observe(&mut self, path: &'a str, text: &str, dataset: bool) -> Report<'a> {
+    pub fn observe(&mut self, root: &Path, path: &'a str, text: &str, dataset: bool) -> Report<'a> {
         let mut report = Report {
             file: path,
             findings: Vec::new(),
@@ -92,7 +98,7 @@ impl<'a> GapCheck<'a> {
         } else {
             filename(path)
         };
-        let Ok(document) = Document::parse(name, text) else {
+        let Ok(document) = Document::parse_at(name, text, Some((root, path))) else {
             return report;
         };
         for term in &mut self.terms {

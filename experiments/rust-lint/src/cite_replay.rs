@@ -20,7 +20,7 @@ use std::marker::PhantomData;
 use std::path::Path;
 use std::time::Duration;
 
-const HELP: &str = "Usage: citesync-rust cite IDENTIFIER [--replay PATH] [--format bibtex|ris|csl-json]\nResolve a DOI, arXiv ID, public GitHub URL or OpenAlex work ID. Supply --replay to read a capture offline.";
+const HELP: &str = "Usage: citesync-rust cite IDENTIFIER [--preferred] [--replay PATH] [--format bibtex|ris|csl-json]\nResolve a DOI, arXiv ID, public GitHub URL or OpenAlex work ID. Supply --replay to read a capture offline.";
 const LIMIT: usize = 4_000_000;
 const CAPTURE_LIMIT: usize = 54_000_000;
 const CROSSREF: &str = "https://api.crossref.org/works/";
@@ -34,6 +34,7 @@ pub fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
     }
     let mut args = args.iter();
     let (mut replay, mut format, mut query) = (None, None, None);
+    let mut preferred = false;
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--replay") if replay.is_none() => {
@@ -54,7 +55,13 @@ pub fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
             Some(text) if text.starts_with("--replay=") && replay.is_none() => {
                 replay = text.strip_prefix("--replay=").map(Path::new);
             }
-            Some("--json" | "--capture" | "--save-responses" | "--openalex" | "--preferred") => {
+            Some("--preferred") => preferred = true,
+            Some(text)
+                if matches!(
+                    text.split('=').next(),
+                    Some("--json" | "--capture" | "--save-responses" | "--openalex")
+                ) =>
+            {
                 return error(
                     3,
                     "use the Python citesync command for citation reports, capture or evidence options",
@@ -76,11 +83,14 @@ pub fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
     let Some(query) = query else {
         return error(2, HELP);
     };
+    if preferred && !matches!(query, Query::GitHub(_)) {
+        return error(2, "--preferred requires a GitHub repository URL");
+    }
     let format = format.unwrap_or("bibtex");
     if matches!(format, "cff" | "codemeta") {
         return error(
             3,
-            "use the Python citesync command to replay CFF or CodeMeta citations",
+            "use the Python citesync command for CFF or CodeMeta citation output",
         );
     }
     if !matches!(format, "bibtex" | "ris" | "csl-json") {
@@ -92,11 +102,17 @@ pub fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
                 &mut |url| replay.get(url).map(|body| body.map(<[u8]>::to_vec)),
                 &query,
                 format,
+                preferred,
             )
         })
     } else {
         let agent = http::agent(Duration::from_secs(15));
-        resolve(&mut |url| http::fetch(&agent, url), &query, format)
+        resolve(
+            &mut |url| http::fetch(&agent, url),
+            &query,
+            format,
+            preferred,
+        )
     };
     let citation = match resolved {
         Ok(citation) => citation,
@@ -393,12 +409,17 @@ impl Replay {
 
 type Lookup<'a> = dyn FnMut(&str) -> Result<Option<Vec<u8>>, String> + 'a;
 
-fn resolve(get: &mut Lookup<'_>, query: &Query, format: &str) -> Result<CitationExport, String> {
+fn resolve(
+    get: &mut Lookup<'_>,
+    query: &Query,
+    format: &str,
+    preferred: bool,
+) -> Result<CitationExport, String> {
     match query {
         Query::Doi(doi) => resolve_doi(get, doi, format),
         Query::Arxiv(id) => resolve_arxiv(get, id, format),
         Query::OpenAlex(id) => resolve_openalex(get, id, format),
-        Query::GitHub(repo) => resolve_github(get, repo, format),
+        Query::GitHub(repo) => resolve_github(get, repo, format, preferred),
     }
 }
 
@@ -527,6 +548,7 @@ fn resolve_github(
     get: &mut Lookup<'_>,
     path: &str,
     format: &str,
+    preferred: bool,
 ) -> Result<CitationExport, String> {
     let url = format!("https://github.com/{path}");
     let commits = format!("https://api.github.com/repos/{path}/commits?per_page=1");
@@ -560,7 +582,14 @@ fn resolve_github(
                 )
             })?
         };
-        return provider::render_repository(&data, &source, &url, metadata_format, format);
+        return provider::render_repository(
+            &data,
+            &source,
+            &url,
+            metadata_format,
+            format,
+            preferred,
+        );
     }
     Err(format!(
         "{url} at {revision}: no root CITATION.cff or codemeta.json"

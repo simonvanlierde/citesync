@@ -302,6 +302,7 @@ pub(crate) fn render_repository(
     url: &str,
     metadata_format: &str,
     output_format: &str,
+    preferred: bool,
 ) -> Result<CitationExport, String> {
     fn preserves_unicode(data: &Value) -> bool {
         match data {
@@ -358,11 +359,57 @@ pub(crate) fn render_repository(
     if record.title.is_empty() {
         return Err(format!("{source}: citation metadata has no title"));
     }
+    if preferred {
+        return if metadata_format == "cff-1.2.0" {
+            render_preferred(data, source, output_format)
+        } else {
+            Err(format!("{source}: no preferred citation"))
+        };
+    }
     if record.repo.is_empty() {
         record.repo = url.into();
     }
     let bibliography = Bibliography {
         url: text(mapped(metadata_format, data, "url")?).unwrap_or_default(),
+        ..Bibliography::default()
+    };
+    render(record, kind, bibliography, output_format)
+}
+
+fn render_preferred(
+    data: &Value,
+    source: &str,
+    output_format: &str,
+) -> Result<CitationExport, String> {
+    const PREFERRED: &str = "cff-preferred";
+    let data = mapped("cff-1.2.0", data, "preferredCitation")?
+        .ok_or_else(|| format!("{source}: no preferred citation"))?;
+    if !data.is_object() {
+        return Err(format!("{source}: expected a metadata object"));
+    }
+    let field = |term| mapped(PREFERRED, data, term);
+    let reference_type = field("resourceType")?;
+    let kind = if reference_type.and_then(Value::as_str) == Some("data") {
+        CitationKind::Dataset
+    } else {
+        citation_type(reference_type).ok_or_else(|| {
+            format!("{source}: citation metadata does not identify a supported resource type")
+        })?
+    };
+    let mut record = Record::read_mapped(data, output_format, PREFERRED)?;
+    record.title = text(field("name")?)
+        .ok_or_else(|| format!("{source} preferred citation: citation metadata has no title"))?;
+    let pages = resolve(data, path(PREFERRED, "pagination")?)?
+        .into_iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join("-");
+    let bibliography = Bibliography {
+        url: text(field("url")?).unwrap_or_default(),
+        container: text(field("containerTitle")?).unwrap_or_default(),
+        volume: scalar_text(field("volume")?).unwrap_or_default(),
+        issue: scalar_text(field("issue")?).unwrap_or_default(),
+        pages: clean(&pages),
         ..Bibliography::default()
     };
     render(record, kind, bibliography, output_format)

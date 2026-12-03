@@ -239,7 +239,7 @@ def _main() -> None:  # noqa: C901, PLR0915
             ]
             assert len(installed) == 1, installed
             if native:
-                _verify_binary(state / "prek", binary.name, digest)
+                _verify_binary(installed[0].parent.parent, binary.name, digest)
             else:
                 assert not list((state / "prek").glob(f"**/citesync/{binary.name}"))
             print(f"Verified cached {mode} {hook_id} entry point: {installed[0]}", flush=True)

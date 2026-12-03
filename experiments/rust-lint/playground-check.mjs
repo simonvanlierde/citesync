@@ -238,6 +238,22 @@ const server = createServer(async (req, res) => {
 });
 await new Promise((listen, reject) => server.once("error", reject).listen(0, "127.0.0.1", listen));
 const origin = `http://127.0.0.1:${server.address().port}`;
+function pythonValidation(files, format) {
+  return JSON.parse(
+    execFileSync(
+      "uv",
+      [
+        "run",
+        "--frozen",
+        "--no-sync",
+        "python",
+        "-c",
+        "import json, sys; from citesync.surface import validate; print(json.dumps(validate(json.load(sys.stdin))))",
+      ],
+      { cwd: project, encoding: "utf8", input: JSON.stringify({ files, format }) },
+    ),
+  );
+}
 async function openDisclosure(section) {
   if ((await section.getAttribute("open")) === null) await section.locator(":scope > summary").click();
 }
@@ -794,20 +810,7 @@ try {
       await batch.getByLabel("Metadata text").fill(reportFiles["nested/codemeta.json"]);
       const preview = batch.getByRole("region", { name: "Batch validation output preview" });
       for (const format of ["jsonl", "json"]) {
-        const expected = JSON.parse(
-          execFileSync(
-            "uv",
-            [
-              "run",
-              "--frozen",
-              "--no-sync",
-              "python",
-              "-c",
-              "import json, sys; from citesync.surface import validate; print(json.dumps(validate(json.load(sys.stdin))))",
-            ],
-            { cwd: project, encoding: "utf8", input: JSON.stringify({ files: reportFiles, format }) },
-          ),
-        );
+        const expected = pythonValidation(reportFiles, format);
         await batch.getByLabel("Report format").selectOption(format);
         await batch.getByRole("button", { name: "Validate local files" }).click();
         await expect(batch.getByLabel("Output file")).toHaveValue(`validation.${format}`);
@@ -849,24 +852,40 @@ try {
       await openDisclosure(page.locator("#additional-workflows"));
       const batch = page.locator("#validate-workflow");
       await openDisclosure(batch);
-      await batch.getByLabel("Metadata files").setInputFiles([
-        {
-          name: "CITATION.cff",
-          mimeType: "text/plain",
-          buffer: Buffer.from("cff-version: 1.2.0\ntitle: Lens gauge\n"),
-        },
-        {
-          name: "codemeta.json",
-          mimeType: "application/json",
-          buffer: Buffer.from(JSON.stringify({ "@context": "https://w3id.org/codemeta/4.0", name: privateName })),
-        },
-        { name: "package.json", mimeType: "application/json", buffer: Buffer.from('{"author":[]}') },
-      ]);
-      await batch.getByLabel("Report format").selectOption("jsonl");
-      await batch.getByRole("button", { name: "Validate local files" }).click();
-      const preview = batch.getByRole("region", { name: "Batch validation output preview" });
-      await expect(preview).toContainText('"file": "CITATION.cff"', { timeout: 90000 });
-      assert.match(await preview.textContent(), /"file": "codemeta.json"/);
+      const files = {
+        "CITATION.cff": "cff-version: 1.2.0\ntitle: Lens gauge\n",
+        "codemeta.json": JSON.stringify({ "@context": "https://w3id.org/codemeta/4.0", name: privateName }),
+        "package.json": '{"author":[]}',
+      };
+      for (const [label, batchFiles] of [
+        ["unreadable member", files],
+        [
+          "R, Maven and Quarto",
+          {
+            "codemeta.json": files["codemeta.json"],
+            DESCRIPTION: "Package: lensgauge\nVersion: 1.0.0\n",
+            "pom.xml": "<project><name>Lens gauge</name></project>",
+            "_extension.yml": "title: Lens gauge\nversion: 1.0.0\n",
+            "_extension.yaml": "title: Lens gauge\nversion: 1.0.0\n",
+          },
+        ],
+      ]) {
+        const expected = pythonValidation(batchFiles, "jsonl").jsonl;
+        await batch.getByLabel("Metadata files").setInputFiles(
+          Object.entries(batchFiles).map(([name, text]) => ({
+            name,
+            mimeType: name.endsWith(".json") ? "application/json" : "text/plain",
+            buffer: Buffer.from(text),
+          })),
+        );
+        await batch.getByLabel("Report format").selectOption("jsonl");
+        const preview = batch.getByRole("region", { name: "Batch validation output preview" });
+        await batch.getByRole("button", { name: "Validate local files" }).click();
+        await expect(preview).toContainText('"file": "codemeta.json"', { timeout: 90000 });
+        await expect.poll(() => preview.textContent(), { timeout: 90000 }).toBe(expected);
+        console.log(`PASS: Whole batch with ${label} matches offline Python bytes`);
+        await mixed.setOffline(true);
+      }
       const paths = requests.map((request) => {
         const url = new URL(request.url());
         assert.ok(!url.pathname.includes("/api/"));
@@ -876,8 +895,6 @@ try {
       });
       assert.ok(paths.some((path) => pythonRuntime.test(path)));
       assert.ok(paths.some((path) => rustWorker.test(path)));
-      assert.match(await preview.textContent(), /"term": null, "message": "unexpected shape \(author holds a list/);
-      console.log("PASS: An unreadable member sends the whole batch to offline Python");
     } finally {
       await mixed.close();
     }

@@ -10,6 +10,44 @@ use yaml_edit::{AnchorRegistry, AsYaml, Document, Mapping, Sequence, SyntaxKind,
 const FORMAT: &str = "quarto";
 type Positions = HashMap<&'static str, (usize, usize)>;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn edit_version(text: &str, key: &str, old: &str, desired: &str) -> Option<String> {
+    let value = crate::versions::encode_semver(desired).ok()?;
+    let (bom, body) = text
+        .strip_prefix('\u{feff}')
+        .map_or(("", text), |body| ("\u{feff}", body));
+    let crlf = body.contains("\r\n");
+    // The Python writer normalizes mixed line endings and adds a missing final newline.
+    if !body.ends_with('\n')
+        || body.matches('\r').count() != body.matches("\r\n").count()
+        || (crlf && body.matches('\n').count() != body.matches("\r\n").count())
+    {
+        return None;
+    }
+    let lf = cff_lint::normal_yaml(body);
+    let doc = crate::writer::parse_cff(&lf).ok()?;
+    let node = doc.get(key)?;
+    let scalar = node.as_scalar()?;
+    let raw = scalar.value();
+    let raw = raw.trim_end_matches([' ', '\t']);
+    let start = scalar.byte_range().start as usize;
+    let prefix = lf.get(..start)?.rsplit('\n').next()?;
+    if prefix.strip_suffix(": ") != Some(key)
+        || crate::versions::encode_semver(old).ok().as_deref() != Some(old)
+        || ![old, &format!("'{old}'"), &format!("\"{old}\"")].contains(&raw)
+    {
+        return None;
+    }
+    let edited =
+        crate::writer::splice_cff_scalar(&lf, &[crate::writer::CffStep::Key(key)], &value).ok()?;
+    let edited = if crlf {
+        edited.replace('\n', "\r\n")
+    } else {
+        edited
+    };
+    Some(format!("{bom}{edited}"))
+}
+
 pub(crate) fn parse<'a>(file: &'a str, text: &str) -> Result<Value, Report<'a>> {
     read(file, text).map(|(value, _)| value)
 }
@@ -194,4 +232,42 @@ fn validate_keys<'a>(
         }
     }
     Ok(())
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edits_only_the_existing_version_token() -> Result<(), String> {
+        let key = crosswalk::path(FORMAT, "version")?;
+        for newline in ["\n", "\r\n"] {
+            for quote in ["", "'", "\""] {
+                let old = format!(
+                    "\u{feff}# Release{newline}{key}: {quote}2.0.0{quote}  # Kept{newline}"
+                );
+                let new = old.replace("2.0.0", "1.2.3-rc.1");
+                assert_eq!(edit_version(&old, key, "2.0.0", "1.2.3rc1"), Some(new));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn refuses_versions_outside_the_safe_scalar_layout() -> Result<(), String> {
+        let key = crosswalk::path(FORMAT, "version")?;
+        for (text, old, desired) in [
+            (format!("{key}: &release 2.0.0\n"), "2.0.0", "1.2.3"),
+            (format!("{key}:  2.0.0\n"), "2.0.0", "1.2.3"),
+            (format!("{key}: 2.0.0"), "2.0.0", "1.2.3"),
+            (format!("{key}: 2.0.0\r\n# Mixed end\n"), "2.0.0", "1.2.3"),
+            (format!("{key}: 2.0.0\r# Bare return\n"), "2.0.0", "1.2.3"),
+            (format!("{key}: v2.0.0\n"), "v2.0.0", "1.2.3"),
+            (format!("{key}: \"\\x32.0.0\"\n"), "2.0.0", "1.2.3"),
+            (format!("{key}: 2.0.0\n"), "2.0.0", "1.2.3.post0"),
+        ] {
+            assert_eq!(edit_version(&text, key, old, desired), None, "{text:?}");
+        }
+        Ok(())
+    }
 }

@@ -159,7 +159,7 @@ fn repository_export(options: &Options, format: &str) -> Result<CitationExport, 
     let source = read(&local_file(&root, &config.source)?)?;
     let dataset = repo_rules::dataset_path(&root, &config)?;
     let targets = repo_rules::discover(&root, &config)?;
-    let mut inputs = repo_rules::ExportInputs::new(&config.source, &source);
+    let mut inputs = repo_rules::ExportInputs::new(&root, &config.source, &source);
     for path in &targets {
         if !root.join(path).is_file()
             || dataset.as_deref() == Some(path.as_str())

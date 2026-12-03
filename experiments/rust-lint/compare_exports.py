@@ -400,11 +400,155 @@ def _main() -> None:
         for case in ("reorder", "insert", "remove", "rename-without-orcid"):
             _r_author_fallback(reference, Path(temp) / f"python-r-fallback-{case}", case, native=False)
             _r_author_fallback(native, Path(temp) / f"rust-r-fallback-{case}", case, native=True)
+        _cargo_inheritance(reference, native, Path(temp) / "cargo-inheritance")
+        _guarded_manifest_writes(native, Path(temp) / "guarded-manifests")
         _export_spellings(native, Path(temp) / "rust-spellings")
     print(  # noqa: T201
         f"{len(EXPORTS) * (4 + len(MANIFESTS))} configured exports and 9 repository exports match Python; "
-        "one unsupported peer refuses an incomplete export"
+        "one unsupported peer refuses an incomplete export. Cargo workspace inheritance matches Python for reads."
     )
+
+
+def _cargo_inheritance(reference: Path, native: Path, root: Path) -> None:  # noqa: PLR0915
+    member = "crates/compass/Cargo.toml"
+    config = f'source = "{member}"\nmanifests = ["{member}"]\n'
+    files = {
+        "Cargo.toml": (
+            '[workspace.package]\nversion = "1.2.3"\nlicense = "MIT"\n'
+            'authors = ["Riley Example"]\nrepository = "https://github.com/example/compass"\n'
+            'keywords = ["timing"]\n'
+        ),
+        "crates/Cargo.toml": '[package]\nname = "no-workspace-here"\n',
+        member: (
+            '[package]\nname = "compass"\nversion.workspace = true\nlicense = { workspace = true }\n'
+            "authors.workspace = true\nrepository.workspace = true\nkeywords.workspace = true\n"
+        ),
+        "citesync.toml": config,
+    }
+
+    def populate(name: str, text: str) -> None:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def run(executable: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+            [executable, *args], cwd=root, capture_output=True, check=False, timeout=30
+        )
+
+    for name, text in files.items():
+        populate(name, text)
+    for closer, version in (
+        (files["crates/Cargo.toml"], "1.2.3"),
+        ('[workspace.package]\nversion = "2.0.0"\n', "2.0.0"),
+        ("[workspace]\n", None),
+    ):
+        populate("crates/Cargo.toml", closer)
+        args = ("export", "--format", "jsonld")
+        expected = run(reference, *args)
+        actual = run(native, *args)
+        assert actual.returncode == expected.returncode == 0, (expected, actual)
+        assert actual.stdout == expected.stdout
+        assert actual.stderr == expected.stderr
+        assert json.loads(actual.stdout).get("version") == version
+    populate("crates/Cargo.toml", files["crates/Cargo.toml"])
+    populate("CITATION.cff", "cff-version: 1.2.0\nmessage: Cite this.\ntitle: Compass\nversion: '1.0.0'\n")
+    for source in (member, "CITATION.cff"):
+        populate("citesync.toml", config.replace(f'source = "{member}"', f'source = "{source}"'))
+        expected = run(reference, "check", "--json")
+        actual = run(native, "check", "--json")
+        assert actual.returncode == expected.returncode == 1, (expected, actual)
+        versions = [
+            [f for f in json.loads(result.stdout)["findings"] if f["rule"] == "version-mismatch"]
+            for result in (expected, actual)
+        ]
+        assert len(versions[0]) == 1, versions
+        assert versions[0] == versions[1], versions
+    populate(
+        "citesync.toml",
+        f'source = "CITATION.cff"\nmanifests = ["Cargo.toml", "{member}"]\nwrite-manifests = ["version"]\n',
+    )
+    before = {path: path.read_bytes() for path in root.rglob("*") if path.is_file()}
+    needs_python = b"cross-file Cargo workspace inheritance needs the Python writer"
+    for args in (("write", "--json"), ("write", "--diff")):
+        refused = run(native, *args)
+        assert refused.returncode == 3, refused
+        assert needs_python in refused.stdout + refused.stderr
+        assert all(path.read_bytes() == text for path, text in before.items())
+    repaired = run(reference, "write", "--json")
+    assert repaired.returncode == 0, repaired
+    report = json.loads(repaired.stdout)
+    assert report["written_files"] == ["Cargo.toml"]
+    assert not any(f["rule"] == "version-mismatch" for f in report["findings"])
+    assert (root / member).read_bytes() == before[root / member]
+    assert json.loads(run(reference, "write", "--json").stdout)["written_files"] == []
+
+    extension = "_extension.yml"
+    stale_extension = b"# keep this comment\nversion: '0.1.0'\n"
+    (root / extension).write_bytes(stale_extension)
+    populate(
+        "citesync.toml",
+        f'source = "{member}"\nfiles = []\nmanifests = ["{extension}"]\nwrite-manifests = ["version"]\n',
+    )
+    for args in (("write", "--json"), ("write", "--diff")):
+        refused = run(native, *args)
+        assert refused.returncode == 3, refused
+        assert needs_python in refused.stdout + refused.stderr
+        assert (root / extension).read_bytes() == stale_extension
+    repaired = run(reference, "write", "--json")
+    assert repaired.returncode == 0, repaired
+    assert (root / extension).read_bytes() == stale_extension.replace(b"0.1.0", b"1.0.0")
+
+    for malformed in ("[workspace\n", "workspace = false\n", "[workspace]\npackage = 1\n"):
+        populate("crates/Cargo.toml", malformed)
+        for source in (member, "CITATION.cff"):
+            populate("citesync.toml", f'source = "{source}"\nfiles = []\nmanifests = ["{member}"]\n')
+            expected = run(reference, "check", "--json")
+            actual = run(native, "check", "--json")
+            assert actual.returncode == expected.returncode == 1, (expected, actual)
+            unreadable = [
+                [f for f in json.loads(result.stdout)["findings"] if f["severity"] == "error"]
+                for result in (expected, actual)
+            ]
+            assert len(unreadable[0]) == 1, unreadable
+            assert unreadable[0] == unreadable[1], unreadable
+
+
+def _guarded_manifest_writes(native: Path, root: Path) -> None:
+    def populate(name: str, text: str) -> None:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def run(*args: str) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(  # noqa: S603 - explicitly selected local CLI
+            [native, *args], cwd=root, capture_output=True, check=False, timeout=30
+        )
+
+    member = "crates/compass/Cargo.toml"
+    populate("Cargo.toml", "[workspace\n")
+    populate("CITATION.cff", "cff-version: 1.2.0\nmessage: Cite this.\ntitle: Compass\nversion: '1.0.0'\n")
+    stale_meta = b'{"@context":"https://w3id.org/codemeta/4.0","@type":"SoftwareSourceCode","version":"0.1.0"}\n'
+    needs_python_writer = b"Python writer"
+    for manifest, body in (
+        (member, '[package]\nname = "compass"\nversion.workspace = true\n'),
+        ("_extension.yml", "version: 0.1.0\nauthor: [Riley Example]\n"),
+    ):
+        populate(manifest, body)
+        populate(
+            "citesync.toml",
+            f'source = "CITATION.cff"\nfiles = ["codemeta.json"]\nmanifests = ["{manifest}"]\n'
+            'write-manifests = ["version", "author"]\n',
+        )
+        for args in (("write", "--diff"), ("write", "--json")):
+            (root / "codemeta.json").write_bytes(stale_meta)
+            refused = run(*args)
+            assert refused.returncode == 3, refused
+            assert needs_python_writer in refused.stdout + refused.stderr
+            if args[1] == "--diff":
+                assert not refused.stdout
+            assert (root / "codemeta.json").read_bytes() == stale_meta
+            assert (root / manifest).read_text(encoding="utf-8") == body
 
 
 def _export_spellings(native: Path, root: Path) -> None:
