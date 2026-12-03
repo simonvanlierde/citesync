@@ -20,6 +20,7 @@ Playground for local previews and validation, or the HTTP API for integrations.
 
 ## Reference
 
+- [HTTP API guide](../api/README.md) for integrations and the [OpenAPI description](https://simonvanlierde.com/citesync/api/v1/openapi.json) for request and response schemas.
 - [What runs where](parity.md) across the CLI, Playground and HTTP API.
 - [Supported files](formats.md) and [configuration](config.md).
 - [Rule IDs and fixes](rules.md) and [report formats](output.md).

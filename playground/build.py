@@ -23,30 +23,87 @@ from citesync.surface import run
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "playground"
 WHEELS = OUTPUT / "wheels"
-DEFAULT_EXAMPLE = json.dumps(
-    {
+
+
+def _examples() -> tuple[dict[str, str], dict[str, object]]:
+    """Build the input samples and the ready-to-download landing preview from one record."""
+    name = "radiumatlas"
+    description = "Turn lab radiation readings into maps and charts."
+    version = "1.4.0"
+    creator = {"@type": "Person", "givenName": "Marie", "familyName": "Skłodowska-Curie"}
+    author = f"{creator['givenName']} {creator['familyName']}"
+    record = {
         "@context": "https://w3id.org/codemeta/3.0",
         "@type": "SoftwareSourceCode",
-        "name": "Rain Gauge Reader",
-        "description": "Read tipping-bucket rain gauge logs.",
-        "version": "2.1.0",
-        "publisher": "Example Observatory",
+        "name": name,
+        "description": description,
+        "version": version,
         "programmingLanguage": "Python",
-        "ex:gaugeModel": "TB-4",
-        "codeRepository": "https://example.org/rain-gauge-reader",
         "license": "https://spdx.org/licenses/Apache-2.0",
-        "author": [
-            {
-                "@type": "Person",
-                "@id": "https://orcid.org/0000-0002-1825-0097",
-                "givenName": "Josiah",
-                "familyName": "Carberry",
-                "affiliation": {"@type": "Organization", "name": "Example University"},
-            }
-        ],
-    },
-    indent=2,
-)
+        "author": [creator],
+    }
+    # Keep two findings in the landing example so readers can try jumping to a source line.
+    draft = record | {"publisher": "Example Lab", "ex:detectorModel": "GM-12"}
+    text = json.dumps(draft, indent=2, ensure_ascii=False)
+    payload = {"filename": "codemeta.json", "text": text}
+    generated = asyncio.run(run("generate", payload | {"archive": True}))
+    examples = {
+        **generated["templates"],
+        "CITATION.cff": generated["files"]["CITATION.cff"],
+        ".zenodo.json": generated["files"][".zenodo.json"],
+        "codemeta.json": json.dumps(record, indent=2, ensure_ascii=False),
+    }
+
+    # Import-only formats need source-shaped examples because there is no writer to call.
+    metadata = (
+        f"Metadata-Version: 2.6\nName: {name}\nVersion: {version}\nSummary: {description}\n"
+        f"Author: {author}\nLicense-Expression: Apache-2.0\n"
+    )
+    dataset = {"name": name, "description": "Lab radiation readings.", "version": version}
+    examples.update(
+        {
+            "METADATA": metadata,
+            "PKG-INFO": metadata,
+            "JuliaProject.toml": examples["Project.toml"],
+            "_extension.yaml": examples["_extension.yml"],
+            "composer.json": json.dumps(
+                {
+                    "name": f"radiation/{name}",
+                    "description": description,
+                    "version": version,
+                    "authors": [{"name": author}],
+                    "license": "Apache-2.0",
+                },
+                indent=2,
+                ensure_ascii=False,
+            ),
+            "pom.xml": (
+                '<project xmlns="http://maven.apache.org/POM/4.0.0">\n'
+                "  <modelVersion>4.0.0</modelVersion>\n"
+                f"  <name>{name}</name>\n  <version>{version}</version>\n"
+                f"  <developers><developer><name>{escape(author)}</name></developer></developers>\n"
+                "</project>\n"
+            ),
+            "ro-crate-metadata.json": json.dumps(
+                {
+                    "@context": "https://w3id.org/ro/crate/1.3/context",
+                    "@graph": [
+                        {"@id": "ro-crate-metadata.json", "@type": "CreativeWork", "about": {"@id": "./"}},
+                        {"@id": "./", "@type": "Dataset", **dataset, "author": {"@id": "#author"}},
+                        {"@id": "#author", **creator},
+                    ],
+                },
+                indent=2,
+                ensure_ascii=False,
+            ),
+            "croissant.json": json.dumps(
+                {"@context": {"sc": "https://schema.org/"}, "@type": "sc:Dataset", **dataset, "creator": creator},
+                indent=2,
+                ensure_ascii=False,
+            ),
+        }
+    )
+    return {"auto": text, **examples}, {"text": text, "generate": generated, "lint": lint(payload)}
 
 
 def main() -> None:
@@ -97,19 +154,13 @@ def main() -> None:
     pin = source_pin()
     mapping = json.loads((package / "mapping-local.json").read_text(encoding="utf-8"))
     (OUTPUT / "lookup.json").write_text(json.dumps({"rows": mapping["rows"], **pin}) + "\n", encoding="utf-8")
-    preview = {
-        "text": DEFAULT_EXAMPLE,
-        "generate": asyncio.run(
-            run("generate", {"filename": "codemeta.json", "text": DEFAULT_EXAMPLE, "archive": True})
-        ),
-        "lint": lint({"filename": "codemeta.json", "text": DEFAULT_EXAMPLE}),
-    }
+    examples, preview = _examples()
     (OUTPUT / "example-preview.json").write_text(json.dumps(preview, ensure_ascii=False) + "\n", encoding="utf-8")
-    _site(manifest)
+    _site(manifest, examples)
     build_docs()
 
 
-def _site(manifest: dict[str, object]) -> None:
+def _site(manifest: dict[str, object], examples: dict[str, str]) -> None:
     assets = (
         "style.css",
         "fonts/plex.css",
@@ -153,6 +204,7 @@ def _site(manifest: dict[str, object]) -> None:
     html = (
         (OUTPUT / "index.html")
         .read_text(encoding="utf-8")
+        .replace("<!-- examples -->", escape(json.dumps(examples, ensure_ascii=False)))
         .replace("<!-- footer -->", _footer("./", str(manifest["version"])))
     )
     for name in ("theme.mjs", "fonts/plex-sans-latin.woff2", "fonts/plex.css", "style.css", "main.mjs"):

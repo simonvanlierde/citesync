@@ -1,6 +1,6 @@
 # Cite software with Pandoc or Quarto
 
-Generate `citation.csl.json` with [`citesync export`](export.md) or download it from the [playground](https://simonvanlierde.com/citesync/). Use the entry's `id` in Markdown, for example `[@lensgrind]`. A BibTeX export works too.
+Generate `citation.csl.json` with [`citesync export`](export.md) or download it from the [playground](https://simonvanlierde.com/citesync/). Use the entry's `id` in Markdown, for example `[@radiumatlas]`. A BibTeX export works too.
 
 With Pandoc:
 
