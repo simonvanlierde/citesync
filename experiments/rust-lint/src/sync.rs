@@ -128,6 +128,10 @@ impl Document {
                 Ok(Self::Json(data))
             }
             #[cfg(not(target_arch = "wasm32"))]
+            "METADATA" | "PKG-INFO" => crate::core_metadata::parse(text)
+                .map(Self::Json)
+                .map_err(|error| format!("{name}: {error}")),
+            #[cfg(not(target_arch = "wasm32"))]
             "pyproject.toml" | "Cargo.toml" | "typst.toml" => {
                 crate::manifest_edit::Manifest::parse(format(name), text)
                     .map(Self::Manifest)
@@ -450,6 +454,7 @@ fn format(name: &str) -> &str {
         "package.json" => "npm",
         "composer.json" => "composer",
         "typst.toml" => "typst",
+        "METADATA" | "PKG-INFO" => "pkg-info",
         _ => "codemeta",
     }
 }
@@ -457,7 +462,13 @@ fn format(name: &str) -> &str {
 fn manifest(name: &str) -> bool {
     matches!(
         name,
-        "pyproject.toml" | "Cargo.toml" | "package.json" | "typst.toml" | "composer.json"
+        "pyproject.toml"
+            | "Cargo.toml"
+            | "package.json"
+            | "typst.toml"
+            | "composer.json"
+            | "METADATA"
+            | "PKG-INFO"
     )
 }
 
@@ -615,6 +626,8 @@ pub fn plan_repo_sync<'a>(
     } else {
         filename(target_path)
     };
+    // Imported headers are read-only even when a write-manifests selection or fill rule names them.
+    let write = write && format(target_name) != "pkg-info";
     if !automatic
         && (manifest(source_name) || manifest(target_name))
         && terms

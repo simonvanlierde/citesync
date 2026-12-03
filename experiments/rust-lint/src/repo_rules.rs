@@ -72,7 +72,15 @@ pub fn native_readable(path: &str) -> bool {
     matches!(
         config::format_of(path),
         Some(
-            "cff-1.2.0" | "codemeta" | "zenodo" | "pep621" | "cargo" | "npm" | "typst" | "composer"
+            "cff-1.2.0"
+                | "codemeta"
+                | "zenodo"
+                | "pep621"
+                | "cargo"
+                | "npm"
+                | "typst"
+                | "composer"
+                | "pkg-info"
         )
     )
 }
@@ -590,6 +598,7 @@ fn is_released(root: &Path, name: &str) -> bool {
 
 fn parse_required(fmt: &str, text: &str) -> Result<Value, String> {
     match fmt {
+        "pkg-info" => crate::core_metadata::parse(text),
         "cff-1.2.0" => {
             let doc = crate::writer::parse_cff(text.strip_prefix('\u{feff}').unwrap_or(text))
                 .map_err(|e| e.to_string())?;

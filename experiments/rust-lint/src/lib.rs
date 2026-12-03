@@ -4,6 +4,8 @@ pub mod citation_export;
 pub mod cite_replay;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod config;
+#[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+mod core_metadata;
 #[cfg(feature = "writer")]
 mod crosswalk;
 #[cfg(feature = "writer")]
