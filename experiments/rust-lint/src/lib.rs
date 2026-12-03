@@ -28,6 +28,8 @@ mod people;
 pub mod repo_rules;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod rule_commands;
+#[cfg(any(feature = "writer", not(target_arch = "wasm32")))]
+mod rule_registry;
 #[cfg(feature = "writer")]
 pub mod sync;
 mod syntax;

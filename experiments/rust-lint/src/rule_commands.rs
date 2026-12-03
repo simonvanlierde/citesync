@@ -1,38 +1,15 @@
 //! Native CLI renderers for the rule registry.
 
+use crate::rule_registry::{RULES, Summary, envelope, rule, summaries};
 use crate::terms::matching;
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::io::{self, Write};
-use std::sync::LazyLock;
-
-#[derive(Deserialize, Serialize)]
-struct Summary {
-    rule: String,
-    severity: String,
-    summary: String,
-    url: String,
-}
-
-#[derive(Deserialize, Serialize)]
-struct Rule {
-    #[serde(flatten)]
-    summary: Summary,
-    details: String,
-    help: String,
-}
-
-static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
-    #[allow(clippy::expect_used)]
-    serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/rule_catalog.json")))
-        .expect("generated rule registry")
-});
 
 #[cfg(feature = "writer")]
 pub(super) fn rule_text(id: &str) -> Option<(&'static str, &'static str)> {
-    let rule = RULES.iter().find(|rule| rule.summary.rule == id)?;
+    let rule = rule(id)?;
     Some((&rule.summary.summary, &rule.help))
 }
 
@@ -104,8 +81,7 @@ pub fn run(command: &str, operands: &[OsString], output: &mut impl Write) -> io:
     match parse(command, &args) {
         Ok(Request::Help) => writeln!(output, "{}\n{}", command.usage(), command.help())?,
         Ok(Request::Rules(true)) => {
-            let summaries: Vec<_> = RULES.iter().map(|rule| &rule.summary).collect();
-            write_json(output, "rules", json!(summaries))?;
+            write_json(output, "rules", summaries())?;
         }
         Ok(Request::Rules(false)) => {
             let width = RULES
@@ -124,7 +100,7 @@ pub fn run(command: &str, operands: &[OsString], output: &mut impl Write) -> io:
             }
         }
         Ok(Request::Explain(name, as_json)) => {
-            if let Some(rule) = RULES.iter().find(|rule| rule.summary.rule == name) {
+            if let Some(rule) = rule(name) {
                 if as_json {
                     write_json(output, "rule", json!(rule))?;
                 } else {
@@ -284,14 +260,7 @@ fn explicit_json(command: Command, args: &[&str]) -> bool {
 }
 
 fn write_json(output: &mut impl Write, field: &str, value: Value) -> io::Result<()> {
-    let mut report = json!({
-        "schema_version": env!("CITESYNC_REPORT_SCHEMA").parse::<u64>().unwrap_or(1),
-        "tool": { "name": "citesync", "version": env!("CITESYNC_REFERENCE_VERSION") },
-    });
-    report[field] = value;
-    if field != "errors" {
-        report["errors"] = json!([]);
-    }
+    let report = envelope(field, value);
     // The Python CLI emits ASCII JSON, including for non-ASCII text in diagnostics.
     let rendered = serde_json::to_string_pretty(&report)?;
     let mut start = 0;

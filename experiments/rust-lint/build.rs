@@ -20,12 +20,12 @@ fn main() -> io::Result<()> {
     }
     let output = env::var("OUT_DIR").map_err(io::Error::other)?;
     let native = env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|arch| arch != "wasm32");
-    for script in ["catalog.py"].into_iter().chain(
-        native
-            .then_some(["rule_catalog.py", "config_catalog.py"])
-            .into_iter()
-            .flatten(),
-    ) {
+    let writer = env::var_os("CARGO_FEATURE_WRITER").is_some();
+    for script in ["catalog.py"]
+        .into_iter()
+        .chain((native || writer).then_some("rule_catalog.py"))
+        .chain(native.then_some("config_catalog.py"))
+    {
         let status = Command::new("python3").args([script, &output]).status()?;
         if !status.success() {
             return Err(io::Error::other(format!("{script} failed")));
