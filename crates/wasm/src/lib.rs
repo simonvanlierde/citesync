@@ -98,3 +98,17 @@ pub fn render_export(
 pub fn rules(version: &str) -> Result<String, JsError> {
     json(&citesync_core::hosted_rules(version))
 }
+
+#[wasm_bindgen]
+pub fn citation(
+    provider: &str,
+    identifier: &str,
+    source: &str,
+    bytes: &[u8],
+    format: &str,
+) -> Result<String, JsError> {
+    json(
+        &citesync_core::hosted_cite(provider, identifier, source, bytes, format)
+            .map_err(|error| JsError::new(&error))?,
+    )
+}
