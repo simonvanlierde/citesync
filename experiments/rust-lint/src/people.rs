@@ -263,7 +263,9 @@ impl AuthorSlots {
         let list = node
             .as_array()
             .map(Vec::as_slice)
-            .or_else(|| (first_only && node.is_object()).then(|| std::slice::from_ref(node)))
+            .or_else(|| {
+                ((first_only || comparison) && node.is_object()).then(|| std::slice::from_ref(node))
+            })
             .filter(|list| !list.is_empty())
             .ok_or("expected a nonempty mapped author array")?;
         let tag = self.kind.ok_or("expected a mapped author type")?;
@@ -282,14 +284,17 @@ impl AuthorSlots {
                     .and_then(crate::orcid)
                     .or_else(|| author.get("id").and_then(crate::orcid));
                 let (given, family) = (name(self.given), name(self.family));
-                if first_only
+                if (first_only || comparison)
                     && matches!(kind, None | Some("Person" | "Organization"))
                     && given.is_none()
                     && family.is_none()
                     && let Some(full) = self.full_name.and_then(name)
                 {
-                    // npm stores one whole name and cannot represent a name split.
-                    return Author::new(None, Some(full), id);
+                    let person = Author::new(None, Some(full), id)?;
+                    #[cfg(not(target_arch = "wasm32"))]
+                    let person =
+                        person.with_entity_kind(comparison && kind == Some("Organization"));
+                    return Ok(person);
                 }
                 if !matches!(kind, None | Some("Person")) {
                     return Err(

@@ -26,6 +26,8 @@ mod julia;
 pub mod lint_output;
 #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
 mod manifest_edit;
+#[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+mod maven;
 #[cfg(feature = "writer")]
 pub mod named_io;
 #[cfg(feature = "writer")]
@@ -34,6 +36,8 @@ pub mod named_repo;
 pub mod new_dataset;
 #[cfg(feature = "writer")]
 mod people;
+#[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+mod r_description;
 #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
 pub mod repo_rules;
 #[cfg(not(target_arch = "wasm32"))]
@@ -199,7 +203,9 @@ pub fn supported_filename(file: &str) -> bool {
     if cfg!(feature = "writer") && format == Some("pkg-info") {
         return true;
     }
-    if cfg!(all(feature = "writer", not(target_arch = "wasm32"))) && format == Some("julia") {
+    if cfg!(all(feature = "writer", not(target_arch = "wasm32")))
+        && matches!(format, Some("julia" | "r-description" | "maven"))
+    {
         return true;
     }
     name.ends_with(".json") && matches!(format, None | Some("codemeta"))
@@ -252,6 +258,20 @@ pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
                 findings: Vec::new(),
             },
             Err(error) => error.report(file, input),
+        };
+    }
+    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+    if format == Some("r-description") {
+        return r_description::lint(file, input);
+    }
+    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+    if format == Some("maven") {
+        return match maven::parse(input) {
+            Ok(_) => Report {
+                file,
+                findings: Vec::new(),
+            },
+            Err(error) => error.report(file),
         };
     }
     if input.starts_with('\u{feff}') {
@@ -704,6 +724,8 @@ mod playground_tests {
 
     #[test]
     fn unsupported_inputs_use_the_existing_engine() {
+        assert!(playground_file("pom.xml", "<project/>").is_none());
+        assert!(playground_file("DESCRIPTION", "Package: lensgauge\n").is_none());
         for file in [
             "CITATION.cff",
             "other.json",

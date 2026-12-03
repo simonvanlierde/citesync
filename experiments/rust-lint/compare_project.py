@@ -506,6 +506,111 @@ def _check_julia_source(native: Path, reference: Path, root: Path) -> None:
         (root / "codemeta.json").unlink()
 
 
+def _check_description(native: Path, reference: Path, root: Path) -> None:
+    root.mkdir()
+    path = root / "DESCRIPTION"
+
+    def run(executable: Path, *args: str) -> tuple[int, list[dict]]:
+        result = subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+            [executable, *args, "--json"], cwd=root, capture_output=True, check=False, timeout=30
+        )
+        assert not result.stderr or args == ("write",), result
+        assert result.returncode in (0, 1), result
+        return result.returncode, [f for f in json.loads(result.stdout)["findings"] if f["file"] is not None]
+
+    fixture = (
+        "Package: lensgauge\nVersion: 1.0\n"
+        "Authors@R: c(person(c('Ada', 'Marie'), 'Example', role = c('aut', 'ctb'),\n"
+        "    comment = c(ORCID = '0000-0002-1825-0097')),\n"
+        "    person('Riley', 'Example', role = 'ctb'))\n"
+    )
+    for text, status in (
+        (fixture, 0),
+        (fixture.replace("\n", "\r\n"), 0),
+        ("Package: a\n", 1),
+        (" stray continuation\n", 1),
+        ("Package: lensgauge\nPackage: other\n", 1),
+        ("Package: lensgauge\n\nVersion: 1.0\n", 1),
+        ("Package: lensgauge\nEncoding: latin1\n", 1),
+        ('Package: lensgauge\nAuthors@R: system("touch marker")\n', 1),
+        ('Package: lensgauge\nAuthors@R: person("Ada", given="Riley")\n', 1),
+        ('Package: lensgauge\nAuthors@R: person(NULL, NULL, role="aut")\n', 1),
+        ('Package: lensgauge\nAuthors@R: c(person("Ada"), "other")\n', 1),
+        ('Package: lensgauge\nAuthors@R: person("\\ud800", "Example", role="aut")\n', 1),
+        ("Package: lensgauge\nURL: https://[example]/a/b\n", 1),
+        ("Package: lensgauge\nDate: yesterday\nAuthor: prose\nLicense: MIT + file LICENSE\n", 0),
+    ):
+        path.write_bytes(text.encode())
+        expected = run(reference, "lint", path.name)
+        assert expected[0] == status, (text, expected)
+        assert run(native, "lint", path.name) == expected, text
+        assert not (root / "marker").exists()
+
+    (root / "citesync.toml").write_text(
+        'source = "DESCRIPTION"\nfiles = ["codemeta.json"]\n'
+        '[required-fields]\nDESCRIPTION = ["author", "contributor"]\n',
+        encoding="utf-8",
+    )
+    path.write_text(fixture, encoding="utf-8")
+    agreeing = {
+        "@type": "Person",
+        "givenName": "Ada Marie",
+        "familyName": "Example",
+        "@id": "https://orcid.org/0000-0002-1825-0097",
+    }
+    for author, status in (
+        ([agreeing], 0),
+        ([agreeing | {"@id": "https://orcid.org/0000-0002-1825-0098"}], 1),
+        (agreeing | {"givenName": "Riley"}, 1),
+        ([{"@type": "Organization", "name": "Another Lab"}], 1),
+    ):
+        (root / "codemeta.json").write_text(
+            json.dumps(
+                {
+                    "@context": "https://w3id.org/codemeta/4.0",
+                    "version": "1.0",
+                    "author": author,
+                }
+            ),
+            encoding="utf-8",
+        )
+        expected = run(reference, "check")
+        assert expected[0] == status, expected
+        assert run(native, "check") == expected
+
+    config = root / "citesync.toml"
+    config.write_text(
+        'source = "DESCRIPTION"\nfiles = ["codemeta.json"]\nwrite-manifests = ["version"]\n',
+        encoding="utf-8",
+    )
+    original = fixture.replace("Version: 1.0", "Version: 2.0").replace("\n", "\r\n").encode()
+    peer = root / "codemeta.json"
+    original_peer = peer.read_bytes()
+    for executable in (reference, native):
+        path.write_bytes(original)
+        peer.write_bytes(original_peer)
+        run(executable, "write")
+        assert path.read_bytes() == original
+
+    path.write_text("Package: lensgauge\nLicense: GPL-2 | MIT\nDate: 2025-02-29\n", encoding="utf-8")
+    (root / "codemeta.json").write_text(
+        '{"@context":"https://w3id.org/codemeta/4.0","license":"MIT"}', encoding="utf-8"
+    )
+    expected = run(reference, "check")
+    assert expected[0] == 1
+    assert run(native, "check") == expected
+
+    path.write_text(
+        r"""Package: lensgauge
+Authors@R: person("Ada", "Exa\u007fmple", role="aut")
+""",
+        encoding="utf-8",
+    )
+    code, report = run(native, "lint", path.name)
+    assert code == 1
+    assert report[0]["rule"] == "unreadable"
+
+
 def _check_lint_positions(native: Path, reference: Path, root: Path) -> None:
     root.mkdir()
     (root / "CITATION.cff").write_text(
@@ -567,6 +672,7 @@ def _main() -> None:
         _check_required_decoding(native, reference, Path(temp) / "required-decoding")
         _check_discovery_reports(native, reference, Path(temp) / "discovery")
         _check_julia_source(native, reference, Path(temp) / "julia")
+        _check_description(native, reference, Path(temp) / "description")
         _check_lint_positions(native, reference, Path(temp) / "lint")
         expected = _run(reference, Path(temp) / "python")
         actual = _run(native, Path(temp) / "rust")

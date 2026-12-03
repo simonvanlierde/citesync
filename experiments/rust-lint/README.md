@@ -163,7 +163,14 @@ scalar fields, keywords, and CFF and CodeMeta person lists, including dataset
 CodeMeta. Dataset licences still compare only with the source or the configured
 dataset licence. PEP 621, Cargo, npm, Composer and Typst author names also
 participate. The Julia reader accepts `Project.toml` and `JuliaProject.toml`
-as read-only inputs. If the source format has no ORCID field, paired names in other
+as read-only inputs. Native checks also read a configured R `DESCRIPTION`
+source and Maven `pom.xml` without changing either file. The R reader accepts
+literal `Authors@R` only. It checks authors, versions, and licences, but does
+not copy authors out to another file or derive a repository URL from `URL`.
+Maven checks local POM fields without resolving a parent or evaluating
+property expressions. Custom and multiple Maven licences stay outside the
+native comparison. The browser and Worker still use Python for both formats.
+If the source format has no ORCID field, paired names in other
 files still have their ORCIDs checked. `write` never uses peer values to
 choose an edit.
 
@@ -189,8 +196,10 @@ metadata inputs leave exports untouched, as do links to export destinations.
 The native binary also has `rules`, `explain`, `lookup`, `config --json`, CFF `init`
 from explicit CodeMeta, and `cite --replay --format csl-json` for a recorded
 Crossref journal response or a supported DataCite response after a recorded
-Crossref 404. Live providers, other capture shapes, and other citation
-formats still need Python. CodeMeta exports support
+Crossref 404. It accepts a capture directory, a portable JSON capture, or a
+JSON report containing a capture. This subset does not replay a bundle
+containing additional provider evidence. Live lookups, replay for other
+providers, and other citation formats still need Python. CodeMeta exports support
 BibTeX, RIS and CSL-JSON for software and datasets, and APA, EndNote, DataCite XML
 and schema.org JSON-LD for software.
 The bibliographic `export` command uses the same repository inputs as `check`.
@@ -221,7 +230,8 @@ node experiments/rust-lint/write-browser-check.mjs experiments/rust-lint/target/
   including ordering and whole-batch fallback. A schema.org `@vocab` can
   still select CodeMeta 4.0. Remote contexts are never fetched.
 - The native CLI lints CodeMeta, CFF, wheel `METADATA`, sdist `PKG-INFO`,
-  npm, Zenodo, Composer, RO-Crate, Croissant, and Julia project documents.
+  npm, Zenodo, Composer, RO-Crate, Croissant, Julia projects, R DESCRIPTION,
+  and Maven POM documents.
   It discovers metadata in directories.
   Pass `--files-from FILE` for one path per line or
   `--files-from -` for stdin. Output defaults to text, with JSON, streaming

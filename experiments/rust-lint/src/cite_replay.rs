@@ -2,17 +2,23 @@
 
 use crate::citation_export::{citation_key, date_parts, family_comma_given};
 use crate::crosswalk::{path, resolve};
-use serde::Deserialize;
-use serde_json::{Map, Value, json};
+use base64::Engine as _;
+use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
+use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
+use serde::{Deserialize, Deserializer};
+use serde_json::{Map, Value, json, value::RawValue};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 use std::ffi::OsString;
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
+use std::marker::PhantomData;
 use std::path::Path;
 
-const HELP: &str = "Usage: citesync-rust cite DOI --replay DIR --format csl-json\nReplay saved Crossref or DataCite DOI responses without the network.";
+const HELP: &str = "Usage: citesync-rust cite DOI --replay PATH --format csl-json\nReplay saved Crossref or DataCite DOI responses offline from a directory or JSON file.";
 const LIMIT: usize = 4_000_000;
+const CAPTURE_LIMIT: usize = 54_000_000;
 const CROSSREF: &str = "https://api.crossref.org/works/";
 const DATACITE: &str = "https://api.datacite.org/dois/";
 
@@ -38,10 +44,10 @@ pub fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
         }
     }
 
-    let (Some(directory), Some(doi), Some("csl-json")) = (replay, doi, format) else {
+    let (Some(source), Some(doi), Some("csl-json")) = (replay, doi, format) else {
         return error(2, HELP);
     };
-    let (citation, invalid_date) = match replay_doi(directory, &doi) {
+    let (citation, invalid_date) = match replay_doi(source, &doi) {
         Ok(citation) => citation,
         Err(message) => return error(3, &message),
     };
@@ -66,8 +72,103 @@ fn error(code: u8, message: &str) -> io::Result<u8> {
 struct Capture {
     schema_version: u32,
     mapping_sha256: String,
-    responses: Vec<Response>,
+    responses: Vec<ResponseObject>,
 }
+
+#[derive(Deserialize)]
+struct PortableCapture {
+    #[serde(deserialize_with = "object")]
+    manifest: Capture,
+    files: HashMap<String, Box<RawValue>>,
+}
+
+#[derive(Deserialize)]
+struct CaptureReport {
+    #[serde(default, deserialize_with = "present_capture")]
+    capture: Option<PortableCapture>,
+}
+
+fn present_capture<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<PortableCapture>, D::Error> {
+    object(deserializer).map(Some)
+}
+
+fn object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(deserializer: D) -> Result<T, D::Error> {
+    struct Object<T>(PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> Visitor<'de> for Object<T> {
+        type Value = T;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a JSON object")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<T, A::Error> {
+            T::deserialize(MapAccessDeserializer::new(map))
+        }
+    }
+    deserializer.deserialize_map(Object(PhantomData))
+}
+
+fn parse_capture<'de, T: Deserialize<'de>>(bytes: &'de [u8]) -> Result<T, String> {
+    let mut deserializer = serde_json::Deserializer::from_slice(bytes);
+    let invalid = |_| "cannot read citation capture".to_owned();
+    let capture = object(&mut deserializer).map_err(invalid)?;
+    deserializer.end().map_err(invalid)?;
+    Ok(capture)
+}
+
+fn capture_utf8(mut bytes: Vec<u8>) -> Result<Vec<u8>, &'static str> {
+    let (input, width, little) = match bytes.as_slice() {
+        [0xff, 0xfe, 0, 0, rest @ ..] => (rest, 4, true),
+        [0, 0, 0xfe, 0xff, rest @ ..] => (rest, 4, false),
+        [0xff, 0xfe, rest @ ..] => (rest, 2, true),
+        [0xfe, 0xff, rest @ ..] => (rest, 2, false),
+        [0xef, 0xbb, 0xbf, ..] => {
+            bytes.drain(..3);
+            return Ok(bytes);
+        }
+        [_, 0, 0, 0, ..] => (bytes.as_slice(), 4, true),
+        [0, 0, ..] => (bytes.as_slice(), 4, false),
+        [0, _, ..] => (bytes.as_slice(), 2, false),
+        [_, 0, ..] => (bytes.as_slice(), 2, true),
+        _ => return Ok(bytes),
+    };
+    let invalid = "cannot read citation capture";
+    if !input.len().is_multiple_of(width) {
+        return Err(invalid);
+    }
+    let utf8 = if width == 2 {
+        let decode = if little {
+            u16::from_le_bytes
+        } else {
+            u16::from_be_bytes
+        };
+        char::decode_utf16(input.as_chunks::<2>().0.iter().copied().map(decode))
+            .collect::<Result<String, _>>()
+            .map_err(|_| invalid)?
+    } else {
+        let decode = if little {
+            u32::from_le_bytes
+        } else {
+            u32::from_be_bytes
+        };
+        input
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(decode)
+            .map(char::from_u32)
+            .collect::<Option<String>>()
+            .ok_or(invalid)?
+    };
+    Ok(utf8.into_bytes())
+}
+
+#[derive(Deserialize)]
+#[serde(transparent)]
+struct ResponseObject(#[serde(deserialize_with = "object")] Response);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -84,10 +185,9 @@ fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn read(directory: &Path, name: &str) -> Result<Vec<u8>, String> {
-    let path = directory.join(name);
-    let read = || -> io::Result<Vec<u8>> {
-        let expected = fs::symlink_metadata(&path)?;
+fn read(path: &Path, limit: usize, too_big: &str) -> Result<Vec<u8>, String> {
+    let read = || -> io::Result<Option<Vec<u8>>> {
+        let expected = fs::symlink_metadata(path)?;
         if !expected.is_file() {
             return Err(io::Error::other("not a regular file"));
         }
@@ -98,7 +198,7 @@ fn read(directory: &Path, name: &str) -> Result<Vec<u8>, String> {
             use std::os::unix::fs::OpenOptionsExt;
             options.custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW);
         }
-        let stream = options.open(&path)?;
+        let stream = options.open(path)?;
         let opened = stream.metadata()?;
         if !opened.is_file() {
             return Err(io::Error::other("not a regular file"));
@@ -112,21 +212,64 @@ fn read(directory: &Path, name: &str) -> Result<Vec<u8>, String> {
                 ));
             }
         }
+        if opened.len() > limit as u64 {
+            return Ok(None);
+        }
         let mut bytes = Vec::new();
-        stream.take(LIMIT as u64 + 1).read_to_end(&mut bytes)?;
-        Ok(bytes)
+        stream.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+        Ok((bytes.len() <= limit).then_some(bytes))
     };
-    let bytes =
-        read().map_err(|_| format!("{name}: expected a regular file in the citation capture"))?;
-    if bytes.len() > LIMIT {
-        return Err(format!("{name}: citation response exceeds 4 MB"));
-    }
-    Ok(bytes)
+    let name = || {
+        path.file_name()
+            .map(Path::new)
+            .map(|name| crate::lint_output::printable(&crate::lint_output::shown(name), false))
+            .unwrap_or_else(|| "capture".into())
+    };
+    read()
+        .map_err(|_| {
+            format!(
+                "{}: expected a regular file in the citation capture",
+                name()
+            )
+        })?
+        .ok_or_else(|| format!("{}: {too_big}", name()))
 }
 
-fn replay_doi(directory: &Path, doi: &str) -> Result<(Value, bool), String> {
-    let manifest: Capture = serde_json::from_slice(&read(directory, "responses.json")?)
+fn read_portable(path: &Path) -> Result<PortableCapture, String> {
+    let bytes = capture_utf8(read(path, CAPTURE_LIMIT, "citation capture exceeds 54 MB")?)?;
+    let report: CaptureReport = parse_capture(&bytes)?;
+    report.capture.map_or_else(|| parse_capture(&bytes), Ok)
+}
+
+fn decode_response(files: &HashMap<String, Box<RawValue>>, name: &str) -> Result<Vec<u8>, String> {
+    let raw = files.get(name).ok_or("cannot read citation capture")?;
+    let invalid = || format!("{name}: expected a base64 citation response up to 4 MB");
+    let encoded: String = serde_json::from_str(raw.get()).map_err(|_| invalid())?;
+    if encoded.len() > 4 * LIMIT.div_ceil(3) {
+        return Err(invalid());
+    }
+    let decoder = GeneralPurpose::new(
+        &base64::alphabet::STANDARD,
+        GeneralPurposeConfig::new().with_decode_allow_trailing_bits(true),
+    );
+    let body = decoder
+        .decode(encoded)
         .map_err(|_| "cannot read citation capture")?;
+    if body.len() > LIMIT {
+        return Err(format!("{name}: citation response exceeds 4 MB"));
+    }
+    Ok(body)
+}
+
+fn replay_doi(source: &Path, doi: &str) -> Result<(Value, bool), String> {
+    let read_response = |file| read(&source.join(file), LIMIT, "citation response exceeds 4 MB");
+    let (manifest, files) = if source.is_dir() {
+        let manifest = parse_capture(&capture_utf8(read_response("responses.json")?)?)?;
+        (manifest, None)
+    } else {
+        let capture = read_portable(source)?;
+        (capture.manifest, Some(capture.files))
+    };
     let mapping = include_bytes!("../../../src/citesync/mapping-local.json");
     if manifest.schema_version != 1 || manifest.mapping_sha256 != sha256(mapping) {
         return Err("citation capture uses a different schema or mapping".into());
@@ -160,14 +303,18 @@ fn replay_doi(directory: &Path, doi: &str) -> Result<(Value, bool), String> {
         if held.url != url {
             return Err(format!("citation capture lacks a response for {provider}"));
         }
-        let body = read(directory, file)?;
+        let body = if let Some(files) = &files {
+            decode_response(files, file)?
+        } else {
+            read_response(file)?
+        };
         if sha256(&body) != held.sha256 {
             return Err(format!("citation capture checksum differs for {file}"));
         }
         Ok(body)
     };
     let (provider, body) = match manifest.responses.as_slice() {
-        [first] if first.status == 200 => (
+        [ResponseObject(first)] if first.status == 200 => (
             "crossref",
             response(
                 first,
@@ -176,7 +323,7 @@ fn replay_doi(directory: &Path, doi: &str) -> Result<(Value, bool), String> {
                 "response-1.bin",
             )?,
         ),
-        [first, second] if first.status == 404 => {
+        [ResponseObject(first), ResponseObject(second)] if first.status == 404 => {
             response(
                 first,
                 "crossref",

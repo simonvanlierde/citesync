@@ -466,6 +466,12 @@ def _validate_cases() -> list[_Case]:
             path="/validate",
         ),
         _Case(
+            "validate DESCRIPTION stays on Python",
+            _validate(files | {"DESCRIPTION": "Package: lensgauge\nDate: yesterday\n"}, format="json"),
+            trace=("declined",),
+            path="/validate",
+        ),
+        _Case(
             "validate malformed record",
             _validate(files | {"broken/codemeta.json": '{\r"oops":\r}'}, format="jsonl"),
             trace=("declined",),

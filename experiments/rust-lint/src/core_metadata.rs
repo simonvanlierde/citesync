@@ -329,7 +329,7 @@ fn project_urls(urls: &[String]) -> Result<Value, String> {
     ))
 }
 
-fn licence(raw: &str) -> Result<String, String> {
+pub(super) fn licence(raw: &str) -> Result<String, String> {
     // Core Metadata folds the case of registered IDs, unlike the default SPDX parser.
     static IDS: LazyLock<HashMap<String, &str>> = LazyLock::new(|| {
         spdx::identifiers::LICENSES

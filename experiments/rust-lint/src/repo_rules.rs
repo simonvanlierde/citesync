@@ -116,6 +116,8 @@ pub fn native_readable(path: &str) -> bool {
                 | "composer"
                 | "pkg-info"
                 | "julia"
+                | "r-description"
+                | "maven"
         )
     )
 }
@@ -371,7 +373,9 @@ pub fn select_required<'a>(
                 Some(required_data(data, fmt, root, file))
             }
             Err(message) => {
-                return julia_problem(file, text).unwrap_or_else(|| unreadable(file, message));
+                return julia_problem(file, text)
+                    .or_else(|| maven_problem(file, text))
+                    .unwrap_or_else(|| unreadable(file, message));
             }
         }
     } else {
@@ -383,6 +387,17 @@ pub fn select_required<'a>(
             let Ok(path) = crosswalk::path(fmt, term) else {
                 continue;
             };
+            if fmt == "maven"
+                && term == "license"
+                && let Err(message) = crate::maven::licence(data, path)
+            {
+                if !ignore.iter().any(|name| name == "not-checked") {
+                    report
+                        .findings
+                        .push(finding(file, Some(term.clone()), "not-checked", message));
+                }
+                continue;
+            }
             if required_present(data, fmt, term, path) {
                 continue;
             }
@@ -406,6 +421,24 @@ pub fn julia_problem<'a>(file: &'a str, text: &str) -> Option<Report<'a>> {
             crate::julia::parse(text)
                 .err()
                 .map(|error| error.report(file, text))
+        })
+        .flatten()
+}
+
+pub fn description_notices<'a>(file: &'a str, text: &str, ignore: &[String]) -> Report<'a> {
+    let mut report = crate::r_description::lint(file, text);
+    report.findings.retain(|finding| {
+        finding.rule == "metadata-omitted" && !ignore.iter().any(|rule| rule == finding.rule)
+    });
+    report
+}
+#[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+pub fn maven_problem<'a>(file: &'a str, text: &str) -> Option<Report<'a>> {
+    (config::format_of(file) == Some("maven"))
+        .then(|| {
+            crate::maven::parse(text)
+                .err()
+                .map(|error| error.report(file))
         })
         .flatten()
 }
@@ -502,13 +535,19 @@ pub fn release_finding<'a>(
 }
 
 /// Place repository findings at the first key held by a mapped CFF path.
-pub fn place_cff<'a>(mut report: Report<'a>, text: &str) -> Report<'a> {
+pub fn place_cff<'a>(report: Report<'a>, text: &str) -> Report<'a> {
     let fmt = "cff-1.2.0";
-    if config::format_of(report.file) != Some(fmt)
-        || !report
-            .findings
-            .iter()
-            .any(|finding| finding.term.is_some() && finding.line.is_none())
+    if config::format_of(report.file) != Some(fmt) {
+        return report;
+    }
+    place_yaml_keys(report, text, fmt)
+}
+
+fn place_yaml_keys<'a>(mut report: Report<'a>, text: &str, fmt: &str) -> Report<'a> {
+    if !report
+        .findings
+        .iter()
+        .any(|finding| finding.term.is_some() && finding.line.is_none())
     {
         return report;
     }
@@ -554,10 +593,42 @@ pub fn place_check_target<'a>(report: Report<'a>, text: &str, dataset: bool) -> 
     };
     match format {
         "cff-1.2.0" => place_cff(report, text),
+        "r-description" => place_yaml_keys(report, text, format),
         "codemeta" | "zenodo" | "npm" | "composer" => place_json_check(report, text, format, false),
         "pep621" | "cargo" | "typst" | "julia" => place_toml_check(report, text, format),
+        "maven" => place_maven_check(report, text),
         _ => report,
     }
+}
+
+fn place_maven_check<'a>(mut report: Report<'a>, text: &str) -> Report<'a> {
+    if !report
+        .findings
+        .iter()
+        .any(|finding| finding.term.is_some() && finding.line.is_none())
+    {
+        return report;
+    }
+    let normalized = text
+        .contains('\r')
+        .then(|| text.replace("\r\n", "\n").replace('\r', "\n"));
+    let text = normalized.as_deref().unwrap_or(text);
+    let Ok((_, offsets)) = crate::maven::project(text) else {
+        return report;
+    };
+    for finding in report
+        .findings
+        .iter_mut()
+        .filter(|finding| finding.line.is_none())
+    {
+        let Some(term) = finding.term.as_deref() else {
+            continue;
+        };
+        let paths = key_paths("maven", term);
+        let offset = find_key(&paths, |path| offsets.get(path).copied());
+        place_offset(finding, text, offset);
+    }
+    report
 }
 
 fn place_json_check<'a>(
@@ -806,6 +877,8 @@ fn parse_required(fmt: &str, text: &str) -> Result<Value, String> {
     match fmt {
         "pkg-info" => crate::core_metadata::parse(text),
         "julia" => crate::julia::parse(text).map_err(|error| error.to_string()),
+        "r-description" => crate::r_description::parse(text),
+        "maven" => crate::maven::parse(text).map_err(|error| error.to_string()),
         "cff-1.2.0" => parse_cff_data(text, false),
         "pep621" | "cargo" | "typst" => {
             let data: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
@@ -944,7 +1017,10 @@ fn required_present(data: &Value, format: &str, term: &str, path: &str) -> bool 
             person_present(data, format, term, path)
         };
     }
-    let decoded = |value: &Value| match term {
+    if format == "maven" && term == "license" {
+        return crate::maven::licence(data, path).is_ok_and(|value| value.is_some());
+    }
+    let decode_value = |value: &Value| match term {
         "identifier" => identifier(Some(value), doi).is_some(),
         "swhid" => identifier(Some(value), swhid).is_some(),
         "codeRepository" => value
@@ -974,6 +1050,10 @@ fn required_present(data: &Value, format: &str, term: &str, path: &str) -> bool 
             .any(|value| value.as_str().is_some_and(|s| !s.trim().is_empty())),
         "datePublished" | "version" if value.is_number() => true,
         _ => value.as_str().is_some_and(|s| !s.trim().is_empty()),
+    };
+    let decoded = |value: &Value| {
+        (format != "maven" || value.as_str().is_none_or(crate::maven::literal))
+            && decode_value(value)
     };
     if path.contains(" + ") && !matches!(term, "name" | "description" | "keywords") {
         return crosswalk::resolve(data, path).is_ok_and(|values| values.into_iter().any(decoded));
@@ -1060,7 +1140,11 @@ fn person_present(data: &Value, format: &str, term: &str, path: &str) -> bool {
                 crosswalk::scalar_at(person, relative.strip_prefix('.')?)
             }
         };
-        let text = |value: &Value| value.as_str().is_some_and(|s| !s.trim().is_empty());
+        let text = |value: &Value| {
+            value.as_str().is_some_and(|s| {
+                !s.trim().is_empty() && (format != "maven" || crate::maven::literal(s))
+            })
+        };
         let given = field("givenName");
         let has_id = if format == "codemeta" {
             field("@id").and_then(crate::orcid).is_some()

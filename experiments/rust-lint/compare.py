@@ -375,7 +375,7 @@ def _main() -> None:
                 json.dumps({"@context": [CONTEXT.replace("3.0", "5.0"), CONTEXT_4, {"@vocab": "https://schema.org/"}]}),
                 "only CodeMeta 2.0, 3.0, 3.1 and 4.0 are supported",
             ),
-            ("pom.xml", "<project/>", "cannot lint this metadata format"),
+            ("build.gradle", "plugins {}", "cannot lint this metadata format"),
         ):
             (root / name).write_text(content, encoding="utf-8")
             code, reports = _run(native, [name], root)

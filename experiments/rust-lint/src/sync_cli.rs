@@ -106,6 +106,13 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 !write,
             ));
         }
+        if automatic && source_readable && config::format_of(source_name) == Some("r-description") {
+            reports.push(repo_rules::description_notices(
+                source_name,
+                &source_text,
+                &config.ignore,
+            ));
+        }
         if automatic
             && source_readable
             && !options.diff
@@ -278,6 +285,13 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                     !write,
                 ));
             }
+            if automatic && config::format_of(name) == Some("r-description") {
+                reports.push(repo_rules::description_notices(
+                    name,
+                    comparison_text,
+                    &config.ignore,
+                ));
+            }
             fixed += plan.fixed;
             if let Some(replacement) = plan.replacement {
                 let verified = plan_repo_sync(
@@ -409,7 +423,12 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 "comparison_terms": citesync_rust::sync::supported_terms(),
                 "export_freshness": "supported citation formats from software CodeMeta, CFF and Zenodo records with printable metadata",
                 "fallback_comparison_terms": GAP_TERMS,
-                "not_covered": ["other metadata readers", "export freshness from other metadata formats", "other manifest author writes", "other author and dataset fields"]
+                "not_covered": [
+                    "other metadata readers", "export freshness from other metadata formats",
+                    "DESCRIPTION repository URLs and source author writes",
+                    "custom and multiple Maven licences",
+                    "other manifest author writes", "other author and dataset fields"
+                ]
             });
         }
         if write && !options.diff {
@@ -516,6 +535,7 @@ fn metadata_problem<'a>(
     Some(
         repo_rules::malformed_json_target(file, text, dataset)
             .or_else(|| repo_rules::julia_problem(file, text))
+            .or_else(|| repo_rules::maven_problem(file, text))
             .unwrap_or_else(|| unreadable(file, error)),
     )
 }

@@ -157,7 +157,10 @@ fn author_lists_agree(
     let manifests = (manifest(left_name), manifest(right_name));
     let names = [left_name, right_name];
     let one_author = names.contains(&"package.json");
-    if names.iter().any(|name| format(name) == "julia") {
+    if names
+        .iter()
+        .any(|name| matches!(format(name), "julia" | "r-description"))
+    {
         people::imported_names_agree(left, right, one_author)
     } else if manifests.0 || manifests.1 {
         people::manifest_names_agree(left, right, manifests, one_author)
@@ -218,6 +221,12 @@ fn read(document: &Document, name: &str, term: &str) -> Result<Option<Held>, Str
             .map(|values| values.map(Held::Keywords));
     }
     if term == "author" {
+        if kind == "r-description"
+            && let Document::Json(data) = document
+        {
+            let authors = crate::r_description::authors(data)?;
+            return Ok((!authors.is_empty()).then_some(Held::Authors(authors)));
+        }
         if kind == "julia"
             && let Document::Json(data) = document
         {
@@ -246,12 +255,18 @@ fn read(document: &Document, name: &str, term: &str) -> Result<Option<Held>, Str
             .repository(kind)?
             .map(|(_, text)| super::fields::repository_decode(&text, kind))
     } else {
-        document.scalar(path)?.map(|(_, text)| text)
+        document
+            .comparable_scalar(kind, path)?
+            .map(|(_, text)| text)
     };
     let Some(raw) = raw.filter(|text| !text.trim().is_empty()) else {
         return Ok(None);
     };
-    let text = normalize(term, &raw)?;
+    let text = if kind == "r-description" && term == "license" {
+        normalize(term, &raw).or_else(|_| crate::core_metadata::licence(&raw))?
+    } else {
+        normalize(term, &raw)?
+    };
     if text.is_empty() || text.chars().any(char::is_control) {
         return Err("unsupported comparison value".into());
     }
@@ -288,7 +303,14 @@ fn manifest_authors(document: &Document, kind: &str, path: &str) -> Result<Optio
     };
     let authors: Vec<_> = names
         .into_iter()
-        .filter_map(|raw| people::manifest_author(raw, kind))
+        .filter_map(|raw| {
+            if kind == "maven" {
+                return crate::maven::literal(raw)
+                    .then(|| Author::new(None, Some(raw.to_owned()), None).ok())
+                    .flatten();
+            }
+            people::manifest_author(raw, kind)
+        })
         .collect();
     Ok((!authors.is_empty()).then_some(Held::Authors(authors)))
 }

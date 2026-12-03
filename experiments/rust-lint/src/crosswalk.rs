@@ -51,6 +51,16 @@ pub(super) fn path(format: &str, term: &str) -> Result<&'static str, String> {
         .ok_or_else(|| format!("{format} has no mapped slot for {term}"))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn mapped_paths(format: &str) -> Result<impl Iterator<Item = &'static str>, String> {
+    let rows = PATHS
+        .as_ref()
+        .map_err(Clone::clone)?
+        .get(format)
+        .ok_or_else(|| format!("{format} has no mapped fields"))?;
+    Ok(rows.values().filter_map(Option::as_deref))
+}
+
 /// Resolve the first present simple-key alternative. Lists, filters and multi-part
 /// paths are refused here rather than collapsed into an arbitrary write slot.
 pub(super) fn scalar_slot<'a>(doc: &Value, path: &'a str) -> Result<Option<&'a str>, String> {

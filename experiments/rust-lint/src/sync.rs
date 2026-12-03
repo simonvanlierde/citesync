@@ -133,6 +133,14 @@ impl Document {
                 .map(Self::Json)
                 .map_err(|error| format!("{name}: {error}")),
             #[cfg(not(target_arch = "wasm32"))]
+            "DESCRIPTION" => crate::r_description::parse(text)
+                .map(Self::Json)
+                .map_err(|error| format!("{name}: {error}")),
+            #[cfg(not(target_arch = "wasm32"))]
+            "pom.xml" => crate::maven::parse(text)
+                .map(Self::Json)
+                .map_err(|error| format!("{name}: {error}")),
+            #[cfg(not(target_arch = "wasm32"))]
             "METADATA" | "PKG-INFO" => crate::core_metadata::parse(text)
                 .map(Self::Json)
                 .map_err(|error| format!("{name}: {error}")),
@@ -229,10 +237,28 @@ impl Document {
         Ok(())
     }
 
+    fn comparable_scalar(
+        &self,
+        format: &str,
+        path: &'static str,
+    ) -> Result<Option<(&'static str, String)>, String> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if format == "maven"
+            && let Self::Json(data) = self
+            && crosswalk::path(format, "license") == Ok(path)
+        {
+            return crate::maven::licence(data, path)
+                .map(|license| license.map(|text| (path, text.to_owned())));
+        }
+        self.scalar(path)
+            .map(|value| value.filter(|(_, text)| format != "maven" || !text.contains("${")))
+    }
+
     fn repository(&self, format: &str) -> Result<Option<(RepositorySlot, String)>, String> {
         let path = crosswalk::path(format, "codeRepository")?;
         match self {
-            Self::Json(data) => fields::json_repository(data, path, format),
+            Self::Json(data) => fields::json_repository(data, path, format)
+                .map(|value| value.filter(|(_, text)| format != "maven" || !text.contains("${"))),
             _ => Ok(self
                 .scalar(path)?
                 .filter(|(_, text)| fields::usable_repo(text))
@@ -488,6 +514,8 @@ fn format(name: &str) -> &str {
         "typst.toml" => "typst",
         "METADATA" | "PKG-INFO" => "pkg-info",
         "Project.toml" | "JuliaProject.toml" => "julia",
+        "DESCRIPTION" => "r-description",
+        "pom.xml" => "maven",
         _ => "codemeta",
     }
 }
@@ -504,6 +532,8 @@ fn manifest(name: &str) -> bool {
             | "PKG-INFO"
             | "Project.toml"
             | "JuliaProject.toml"
+            | "DESCRIPTION"
+            | "pom.xml"
     )
 }
 
@@ -557,7 +587,7 @@ fn author_disagreement(source: &str, left: &[Author], right: &[Author]) -> Strin
     scalar_disagreement(source, &shown(left), &shown(right))
 }
 
-fn licence_id(raw: &str) -> Option<&str> {
+pub(super) fn licence_id(raw: &str) -> Option<&str> {
     let lower = raw.to_ascii_lowercase();
     let mut id = raw;
     for prefix in ["https://spdx.org/licenses/", "http://spdx.org/licenses/"] {
@@ -662,7 +692,11 @@ pub fn plan_repo_sync<'a>(
         filename(target_path)
     };
     // Package imports are read-only even when a write-manifests selection or fill rule names them.
-    let write = write && !matches!(format(target_name), "pkg-info" | "julia");
+    let write = write
+        && !matches!(
+            format(target_name),
+            "pkg-info" | "julia" | "r-description" | "maven"
+        );
     let npm_author =
         target_name == "package.json" && people::supports_author_format(format(source_name));
     let toml_author = cfg!(not(target_arch = "wasm32"))
@@ -927,7 +961,21 @@ pub fn plan_repo_sync<'a>(
             Some(text.to_owned())
         } else {
             match source_key {
-                Ok(path) => source.scalar(path)?.map(|(_, text)| text),
+                Ok(path) => match source.comparable_scalar(format(source_name), path) {
+                    Ok(value) => value.map(|(_, text)| text),
+                    Err(message) if automatic && format(source_name) == "maven" => {
+                        if !rules.ignores("not-checked") {
+                            findings.push(finding(
+                                target_path,
+                                Some((*term).into()),
+                                "not-checked",
+                                format!("{source_path}: {message}"),
+                            ));
+                        }
+                        continue;
+                    }
+                    Err(message) => return Err(message),
+                },
                 Err(_) if automatic => None,
                 Err(error) => return Err(error),
             }
@@ -938,7 +986,21 @@ pub fn plan_repo_sync<'a>(
             }
             return Err(format!("{source_path}: no text for {term}"));
         };
-        let old = target.scalar(target_key)?;
+        let old = match target.comparable_scalar(format(target_name), target_key) {
+            Ok(value) => value,
+            Err(message) if automatic && format(target_name) == "maven" => {
+                if !rules.ignores("not-checked") {
+                    findings.push(finding(
+                        target_path,
+                        Some((*term).into()),
+                        "not-checked",
+                        message,
+                    ));
+                }
+                continue;
+            }
+            Err(message) => return Err(message),
+        };
         let existing_slot = old.as_ref().map(|(slot, _)| *slot);
         let Some((target_slot, b)) = old.filter(|(_, text)| !text.trim().is_empty()) else {
             if fill {
@@ -967,13 +1029,29 @@ pub fn plan_repo_sync<'a>(
             continue;
         };
         let original_target = b.trim().to_owned();
-        let (a, b) = (normalize(term, &a)?, normalize(term, &b)?);
+        let import_licence = *term == "license"
+            && [format(source_name), format(target_name)].contains(&"r-description");
+        let decode = |text: &str| {
+            normalize(term, text).or_else(|error| {
+                if import_licence {
+                    crate::core_metadata::licence(text)
+                } else {
+                    Err(error)
+                }
+            })
+        };
+        let (a, b) = (decode(&a)?, decode(&b)?);
         if a.is_empty() || b.is_empty() || a.chars().chain(b.chars()).any(char::is_control) {
             return Err(format!("{term}: expected non-empty printable text"));
         }
         if same_scalar(term, &a, &b) {
             continue;
         }
+        let edit = edit
+            && (!import_licence
+                || [a.as_str(), b.as_str()]
+                    .iter()
+                    .all(|raw| licence_id(raw).is_some()));
         let edit = if edit && *term == "version" && format(target_name) == "typst" {
             match versions::encode_typst(&a) {
                 Ok(_) => true,
