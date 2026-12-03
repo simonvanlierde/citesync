@@ -154,3 +154,28 @@ fn dynamic_pep621_does_not_infer_missing_fields_from_a_peer() {
     assert_eq!(code, 3, "{report}");
     assert_eq!(fs::read(root.join("codemeta.json")).unwrap(), managed);
 }
+
+#[test]
+fn cli_generation_and_export_use_the_shared_renderers() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("CITATION.cff");
+    fs::write(&source, CFF).unwrap();
+    let command = |arguments: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_citesync"))
+            .args(arguments)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    let bundle = command(&["generate", "--json", "--archive"]);
+    let ris = command(&["export", "--json", "--format", "ris"]);
+    assert_eq!(bundle["files"]["citation.ris"], ris["text"]);
+    assert!(bundle["zip"].as_str().is_some_and(|text| !text.is_empty()));
+    assert_eq!(fs::read(source).unwrap(), CFF);
+}

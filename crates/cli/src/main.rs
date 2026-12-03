@@ -32,6 +32,21 @@ enum Command {
     },
     /// List standalone lint rules and their reference URLs.
     Rules,
+    /// Generate a JSON bundle of citation files from one metadata document.
+    Generate {
+        /// Metadata document, or - for CodeMeta on standard input.
+        file: PathBuf,
+        /// Include a base64 ZIP of the generated citation files.
+        #[arg(long)]
+        archive: bool,
+    },
+    /// Render one citation format from one metadata document.
+    Export {
+        /// Metadata document, or - for CodeMeta on standard input.
+        file: PathBuf,
+        #[arg(long, value_parser = ["apa", "bibtex", "cff", "codemeta", "codemeta-3.0", "codemeta-4.0", "csl-json", "datacite", "endnote", "jsonld", "ris", "zenodo"])]
+        format: String,
+    },
     /// Compare project metadata with the configured authority.
     Check(Project),
     /// Regenerate only paths listed in [managed].
@@ -258,12 +273,54 @@ fn read_document(path: &Path) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+fn run_generation(
+    out: &mut impl Write,
+    file: &Path,
+    archive: bool,
+    format: Option<&str>,
+    json: bool,
+) -> Result<u8, String> {
+    let (label, bytes) = if file == Path::new("-") {
+        let mut bytes = Vec::new();
+        io::stdin()
+            .lock()
+            .take((citesync_core::MAX_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|error| error.to_string())?;
+        ("codemeta.json".into(), bytes)
+    } else {
+        let bytes = read_document(file).map_err(|error| format!("{}: {error}", file.display()))?;
+        (file.to_string_lossy(), bytes)
+    };
+    if let Some(format) = format {
+        let text = citesync_core::export(&label, &bytes, format)?;
+        if json {
+            emit(
+                out,
+                &serde_json::json!({"schema_version": 1, "format": format, "text": text}),
+            )?;
+        } else {
+            out.write_all(text.as_bytes())
+                .map_err(|error| error.to_string())?;
+        }
+    } else {
+        let mut output = citesync_core::generate(&label, &bytes, archive)?;
+        output["schema_version"] = 1.into();
+        emit(out, &output)?;
+    }
+    Ok(0)
+}
+
 fn main() -> ExitCode {
     let Cli { json, command } = Cli::parse();
     let mut out = io::stdout().lock();
     let result = match command {
         Command::Lint { files } => run_lint(&mut out, files, json),
         Command::Rules => run_rules(&mut out, json),
+        Command::Generate { file, archive } => run_generation(&mut out, &file, archive, None, json),
+        Command::Export { file, format } => {
+            run_generation(&mut out, &file, false, Some(&format), json)
+        }
         Command::Check(project) => run_project(&mut out, project, json, false, false),
         Command::Write { project, dry_run } => run_project(&mut out, project, json, true, dry_run),
     }

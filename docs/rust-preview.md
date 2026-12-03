@@ -11,8 +11,8 @@ source = "CITATION.cff"
 ```
 
 Only files listed in `[managed]` can be regenerated. Adopting a file discards
-anything the renderer cannot derive from the authority. Manifests stay
-read-only. Old `files`, `exports`, and `write-manifests` settings do not grant
+anything the renderer cannot derive from the authority. The preview supports
+CodeMeta, CFF, Zenodo, BibTeX, and RIS as managed outputs. Manifests stay read-only. Old `files`, `exports`, and `write-manifests` settings do not grant
 ownership. Replace them with explicit paths, then run `write --dry-run` before
 applying your first write.
 

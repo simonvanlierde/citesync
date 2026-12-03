@@ -1,12 +1,12 @@
 use crate::{Finding, crosswalk, project::text};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
 use yaml_edit::{AnchorRegistry, YamlFile, YamlNode};
 
-const CFF: &str = "cff-1.2.0";
-const CM3: &str = "https://w3id.org/codemeta/3.0";
-const CM4: &str = "https://w3id.org/codemeta/4.0";
+pub(super) const CFF: &str = "cff-1.2.0";
+pub(super) const CM3: &str = "https://w3id.org/codemeta/3.0";
+pub(super) const CM4: &str = "https://w3id.org/codemeta/4.0";
 const SCALARS: &[&str] = &[
     "name",
     "version",
@@ -15,23 +15,37 @@ const SCALARS: &[&str] = &[
     "codeRepository",
     "datePublished",
     "identifier",
+    "swhid",
+];
+const EXTRA: &[&str] = &[
+    "resourceType",
+    "url",
+    "publisher",
+    "containerTitle",
+    "volume",
+    "issue",
+    "arxivId",
+    "primaryCategory",
 ];
 const ROLES: &[&str] = &["author", "contributor"];
 
 #[derive(Debug, Default)]
 pub(super) struct Metadata {
-    scalars: BTreeMap<&'static str, String>,
-    keywords: Option<Vec<String>>,
-    people: BTreeMap<&'static str, Vec<Person>>,
+    pub(super) preferred: Option<Box<Self>>,
+    pub(super) bibliography: BTreeMap<&'static str, String>,
+    pub(super) format: &'static str,
+    pub(super) scalars: BTreeMap<&'static str, String>,
+    pub(super) keywords: Option<Vec<String>>,
+    pub(super) people: BTreeMap<&'static str, Vec<Person>>,
 }
 
 #[derive(Debug)]
-struct Person {
-    given: Option<String>,
-    family: Option<String>,
-    name: Option<String>,
-    orcid: Option<String>,
-    kind: Option<String>,
+pub(super) struct Person {
+    pub(super) given: Option<String>,
+    pub(super) family: Option<String>,
+    pub(super) name: Option<String>,
+    pub(super) orcid: Option<String>,
+    pub(super) kind: Option<String>,
 }
 
 fn normalized(value: &str) -> String {
@@ -59,7 +73,9 @@ fn basename(path: &str) -> &str {
 fn format(path: &str) -> Option<&'static str> {
     match basename(path) {
         "CITATION.cff" | "citation.cff" => Some(CFF),
-        "codemeta.json" => Some("codemeta"),
+        "codemeta.json" | "dataset.codemeta.json" => Some("codemeta"),
+        "arxiv.json" => Some("arxiv"),
+        "PKG-INFO" | "METADATA" => Some("pkg-info"),
         ".zenodo.json" => Some("zenodo"),
         "Cargo.toml" => Some("cargo"),
         "pyproject.toml" => Some("pep621"),
@@ -163,18 +179,40 @@ fn json_doc(raw: &str) -> Result<Value, String> {
     Ok(doc)
 }
 
-fn cm_format(doc: &Value) -> Result<&'static str, String> {
+pub(super) fn cm_format(doc: &Value) -> Result<&'static str, String> {
     let context = doc.get("@context").ok_or("missing CodeMeta context")?;
-    match context.as_str().map(|value| value.trim_end_matches('/')) {
-        Some(CM3 | "https://w3id.org/codemeta/3.1" | "https://w3id.org/codemeta/3.1.0") => {
-            Ok("codemeta")
-        }
-        Some(CM4) => Ok("codemeta-4"),
-        Some("https://doi.org/10.5063/schema/codemeta-2.0" | "https://w3id.org/codemeta/2.0") => {
-            Ok("codemeta-2")
-        }
-        _ => Err("unsupported CodeMeta context".into()),
-    }
+    let entries = context
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_else(|| std::slice::from_ref(context));
+    entries
+        .iter()
+        .rev()
+        .filter_map(Value::as_str)
+        .find_map(|value| match value.trim_end_matches('/') {
+            CM3 | "https://w3id.org/codemeta/3.1" | "https://w3id.org/codemeta/3.1.0" => {
+                Some("codemeta")
+            }
+            CM4 => Some("codemeta-4"),
+            "https://doi.org/10.5063/schema/codemeta-2.0" | "https://w3id.org/codemeta/2.0" => {
+                Some("codemeta-2")
+            }
+            _ => None,
+        })
+        .ok_or_else(|| "unsupported CodeMeta context".into())
+}
+
+pub(super) fn has_codemeta4(doc: &Value) -> bool {
+    doc.get("@context").is_some_and(|context| {
+        let entries = context
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_else(|| std::slice::from_ref(context));
+        entries
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|value| value.trim_end_matches('/') == CM4)
+    })
 }
 
 fn toml_doc(raw: &str) -> Result<Value, String> {
@@ -221,20 +259,67 @@ fn field<'a>(doc: &'a Value, format: &str, term: &str) -> Result<Vec<&'a Value>,
 }
 
 fn scalar(doc: &Value, format: &str, term: &str) -> Result<Option<String>, String> {
-    let Some(value) = field(doc, format, term)?.first().copied() else {
+    let path = crosswalk::slot(format, term)?;
+    let Some(path) = path else {
         return Ok(None);
     };
-    if (format == "zenodo" || format == "pep621") && term == "license" && value.is_object() {
-        return words(
-            value
-                .get(if format == "zenodo" { "id" } else { "text" })
-                .unwrap_or(&Value::Null),
-        );
+    for alternative in path.split(" | ") {
+        for value in crosswalk::resolve(doc, alternative)? {
+            let result = match term {
+                "license" => license(value),
+                "identifier" | "swhid" => identifier(value, term),
+                "resourceType" if value.is_array() => value
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find_map(Value::as_str)
+                    .map(str::to_owned),
+                "datePublished" | "volume" | "issue" if value.is_number() => {
+                    Some(value.to_string())
+                }
+                "codeRepository" => words(value.get("url").unwrap_or(value))?
+                    .map(|value| crate::normalization::repository_decode(&value, format)),
+                _ => words(value).map_err(|error| format!("{term}: {error}"))?,
+            };
+            if result.is_some() {
+                return Ok(result);
+            }
+        }
     }
-    if format == "npm" && term == "codeRepository" && value.is_object() {
-        return words(value.get("url").unwrap_or(&Value::Null));
+    Ok(None)
+}
+
+fn license(value: &Value) -> Option<String> {
+    if let Some(values) = value.as_array() {
+        let items: Vec<_> = values.iter().filter_map(license).collect();
+        return (!items.is_empty()).then(|| items.join(" OR "));
     }
-    words(value).map_err(|error| format!("{term}: {error}"))
+    let raw = value.as_str().or_else(|| {
+        ["id", "@id", "text"]
+            .iter()
+            .find_map(|key| value.get(key).and_then(Value::as_str))
+    })?;
+    let normalized = normalized(raw);
+    let id = normalized
+        .strip_prefix("https://spdx.org/licenses/")
+        .or_else(|| normalized.strip_prefix("http://spdx.org/licenses/"))
+        .unwrap_or(&normalized)
+        .trim_end_matches(".html");
+    (!id.is_empty()).then(|| id.to_owned())
+}
+
+fn identifier(value: &Value, term: &str) -> Option<String> {
+    if let Some(items) = value.as_array() {
+        return items.iter().find_map(|item| identifier(item, term));
+    }
+    let raw = value
+        .as_str()
+        .or_else(|| value.get("value").and_then(Value::as_str))?;
+    if term == "swhid" {
+        crate::citation_export::swhid(raw)
+    } else {
+        crate::citation_export::doi(raw)
+    }
 }
 
 fn person_value(
@@ -253,7 +338,20 @@ fn person_value(
     else {
         return Ok(None);
     };
-    words(person.get(leaf).unwrap_or(&Value::Null))
+    let value = if format.starts_with("codemeta") {
+        jsonld_keyword(person, leaf)
+    } else {
+        person.get(leaf)
+    };
+    words(value.unwrap_or(&Value::Null))
+}
+
+pub(super) fn jsonld_keyword<'a>(object: &'a Value, key: &str) -> Option<&'a Value> {
+    object.get(key).or_else(|| {
+        matches!(key, "@id" | "@type")
+            .then(|| key.trim_start_matches('@'))
+            .and_then(|alias| object.get(alias))
+    })
 }
 
 fn orcid(raw: &str) -> Result<String, String> {
@@ -282,9 +380,22 @@ fn orcid(raw: &str) -> Result<String, String> {
 }
 
 fn read_people(doc: &Value, format: &str, role: &str) -> Result<Option<Vec<Person>>, String> {
-    let nodes = field(doc, format, role)?;
-    if nodes.is_empty() {
+    let Some(mapped) = crosswalk::slot(format, role)? else {
         return Ok(None);
+    };
+    let nodes = if let Some(leaf) = mapped.strip_suffix("[]").filter(|leaf| !leaf.contains(' ')) {
+        let values = crosswalk::resolve(doc, leaf)?;
+        match values.as_slice() {
+            [] | [Value::Null] => return Ok(None),
+            [Value::Array(items)] => items.iter().collect(),
+            [value @ Value::Object(_)] if format.starts_with("codemeta") => vec![*value],
+            _ => return Err(format!("{role}: expected a list of people")),
+        }
+    } else {
+        field(doc, format, role)?
+    };
+    if nodes.is_empty() {
+        return Ok(Some(Vec::new()));
     }
     let people = nodes
         .into_iter()
@@ -303,52 +414,78 @@ fn read_people(doc: &Value, format: &str, role: &str) -> Result<Option<Vec<Perso
             } else {
                 id?
             };
-            let single_name = matches!(format, "zenodo" | "npm" | "pep621" | "cargo");
+            let kind = value("resourceType")?;
+            if kind.as_deref() == Some("Role") {
+                return Ok(None);
+            }
+            let single_name = matches!(format, "zenodo" | "npm" | "pep621" | "cargo" | "pkg-info");
             let (given, family, name) = if single_name {
+                if node.is_null() && format == "npm" {
+                    return Ok(None);
+                }
                 let name = match node.as_str() {
                     Some(raw) => Some(normalized(raw.split(['<', '(']).next().unwrap_or(raw))),
                     None => given.or(family),
                 };
-                (None, None, name)
+                if name.is_none() && format == "pep621" {
+                    return Ok(None);
+                }
+                if format == "zenodo"
+                    && let Some((family, given)) =
+                        name.as_deref().and_then(|name| name.split_once(','))
+                {
+                    (
+                        Some(given.trim().to_owned()),
+                        Some(family.trim().to_owned()),
+                        None,
+                    )
+                } else {
+                    (None, None, name)
+                }
             } else {
                 (given, family, value("name")?)
             };
             if given.is_none() && family.is_none() && name.as_deref().is_none_or(str::is_empty) {
                 return Err(format!("{role}: expected a name"));
             }
-            Ok(Person {
+            Ok(Some(Person {
                 given,
                 family,
                 name,
                 orcid,
-                kind: value("resourceType")?,
-            })
+                kind,
+            }))
         })
-        .collect::<Result<_, String>>()?;
-    Ok(Some(people))
+        .collect::<Result<Vec<_>, String>>()?;
+    let people: Vec<_> = people.into_iter().flatten().collect();
+    Ok((!people.is_empty()).then_some(people))
 }
 
-pub(super) fn read(
+pub(super) fn document(
     path: &str,
     bytes: &[u8],
-    explicit: Option<&str>,
+    explicit: Option<&'static str>,
     workspace: Option<&[u8]>,
-) -> Result<Metadata, String> {
+) -> Result<(Value, &'static str), String> {
     let mut format = explicit
         .or_else(|| format(path))
         .ok_or("unsupported metadata format")?;
     let raw = text(bytes)?;
     let doc = match format {
         CFF => cff(raw)?,
+        "pkg-info" => crate::core_metadata::parse(raw)?,
         "cargo" => cargo(toml_doc(raw)?, workspace)?,
         "pep621" => {
-            let mut doc = toml_doc(raw)?;
+            let doc = toml_doc(raw)?;
             let project = doc
-                .get_mut("project")
-                .and_then(Value::as_object_mut)
+                .get("project")
+                .and_then(Value::as_object)
                 .ok_or("expected a PEP 621 [project] table")?;
-            if let Some(Value::Array(dynamic)) = project.get("dynamic") {
-                for key in dynamic.clone() {
+            if let Some(dynamic) = project.get("dynamic") {
+                for key in dynamic
+                    .as_array()
+                    .ok_or("expected a list of dynamic field names")?
+                {
                     let key = key.as_str().ok_or("expected a dynamic field name")?;
                     if project.contains_key(key) {
                         return Err(format!("field {key:?} is both static and dynamic"));
@@ -362,26 +499,81 @@ pub(super) fn read(
     if format.starts_with("codemeta") {
         format = cm_format(&doc)?;
     }
-    let mut result = Metadata::default();
+    Ok((doc, format))
+}
+
+pub(super) fn read(
+    path: &str,
+    bytes: &[u8],
+    explicit: Option<&'static str>,
+    workspace: Option<&[u8]>,
+) -> Result<Metadata, String> {
+    let (doc, format) = document(path, bytes, explicit, workspace)?;
+    record(&doc, format)
+}
+
+pub(super) fn record(doc: &Value, format: &'static str) -> Result<Metadata, String> {
+    let mut result = Metadata {
+        format,
+        ..Metadata::default()
+    };
     for &term in SCALARS {
-        if let Some(value) = scalar(&doc, format, term)? {
+        if let Some(value) = scalar(doc, format, term)? {
             result.scalars.insert(term, value);
         }
     }
-    if let Some(value) = field(&doc, format, "keywords")?.first() {
-        let values = value.as_array().ok_or("keywords: expected a list")?;
-        result.keywords = Some(
+    for &term in EXTRA {
+        if let Some(value) = scalar(doc, format, term)? {
+            result.bibliography.insert(term, value);
+        }
+    }
+    if format == "cff-preferred" {
+        let pages = field(doc, format, "pagination")?
+            .into_iter()
+            .map(|value| {
+                if value.is_number() {
+                    Ok(Some(value.to_string()))
+                } else {
+                    words(value)
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("–");
+        if !pages.is_empty() {
+            result.bibliography.insert("pagination", pages);
+        }
+    }
+    if format == CFF
+        && let Some(preferred) = field(doc, format, "preferredCitation")?.first()
+    {
+        result.preferred = Some(Box::new(record(preferred, "cff-preferred")?));
+    }
+    if let Some(value) = field(doc, format, "keywords")?.first() {
+        result.keywords = Some(if let Some(values) = value.as_array() {
             values
                 .iter()
                 .map(words)
                 .collect::<Result<Vec<_>, _>>()?
                 .into_iter()
                 .flatten()
-                .collect(),
-        );
+                .collect()
+        } else if format.starts_with("codemeta")
+            && let Some(value) = value.as_str()
+        {
+            value
+                .split([',', '，', '、'])
+                .map(normalized)
+                .filter(|word| !word.is_empty())
+                .collect()
+        } else {
+            return Err("keywords: expected a list".into());
+        });
     }
     for &role in ROLES {
-        if let Some(people) = read_people(&doc, format, role)? {
+        if let Some(people) = read_people(doc, format, role)? {
             result.people.insert(role, people);
         }
     }
@@ -443,7 +635,16 @@ impl Metadata {
         };
         for &term in SCALARS {
             if let (Some(left), Some(right)) = (self.scalars.get(term), peer.scalars.get(term))
-                && !(left == right || term == "license" && left.eq_ignore_ascii_case(right))
+                && !match term {
+                    "version" => crate::versions::equivalent(left, right),
+                    "license" | "identifier" => left.eq_ignore_ascii_case(right),
+                    "swhid" => left
+                        .split(';')
+                        .next()
+                        .zip(right.split(';').next())
+                        .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b)),
+                    _ => left == right,
+                }
             {
                 findings.push(mismatch(term));
             }
@@ -464,100 +665,4 @@ impl Metadata {
     }
 }
 
-pub(super) enum Renderer {
-    Codemeta3,
-    Codemeta4,
-}
-
-impl Renderer {
-    pub(super) fn parse(value: &str) -> Result<Self, String> {
-        match value {
-            "codemeta-3.0" => Ok(Self::Codemeta3),
-            "codemeta-4.0" => Ok(Self::Codemeta4),
-            _ => Err(format!("unsupported managed renderer {value:?}")),
-        }
-    }
-
-    pub(super) fn requires_migration(&self, bytes: &[u8]) -> bool {
-        matches!(self, Self::Codemeta3)
-            && text(bytes)
-                .ok()
-                .and_then(|raw| json_doc(raw).ok())
-                .is_some_and(|doc| cm_format(&doc) == Ok("codemeta-4"))
-    }
-
-    pub(super) fn render(&self, source: &Metadata) -> Result<Vec<u8>, String> {
-        let (context, format) = match self {
-            Self::Codemeta3 => (CM3, "codemeta"),
-            Self::Codemeta4 => (CM4, "codemeta-4"),
-        };
-        if !source.scalars.contains_key("name") || !source.people.contains_key("author") {
-            return Err("CodeMeta requires a source name and authors".into());
-        }
-        let mut doc = json!({"@context": context});
-        let root = doc.as_object_mut().ok_or("invalid renderer root")?;
-        root.insert(
-            crosswalk::path(format, "resourceType")?.into(),
-            "SoftwareSourceCode".into(),
-        );
-        for (&term, value) in &source.scalars {
-            let slot = crosswalk::path(format, term)?
-                .split(" | ")
-                .next()
-                .ok_or("missing primary scalar slot")?;
-            if slot.contains(['.', '[', ']']) {
-                return Err(format!("unsupported write slot for {term}"));
-            }
-            root.insert(slot.into(), value.as_str().into());
-        }
-        if let Some(keywords) = &source.keywords {
-            root.insert(crosswalk::path(format, "keywords")?.into(), json!(keywords));
-        }
-        for (&role, people) in &source.people {
-            let path = crosswalk::path(format, role)?;
-            let list = path
-                .strip_suffix("[]")
-                .ok_or("expected a mapped role list")?;
-            let mut rendered = Vec::new();
-            for person in people {
-                let mut value = Map::new();
-                let mut put = |suffix: &str, text: &str| -> Result<(), String> {
-                    let slot = crosswalk::path(format, &format!("{role}.{suffix}"))?;
-                    let key = slot
-                        .strip_prefix(path)
-                        .and_then(|rest| rest.strip_prefix('.'))
-                        .ok_or("expected a mapped person slot")?;
-                    value.insert(key.into(), text.into());
-                    Ok(())
-                };
-                put("resourceType", person.kind.as_deref().unwrap_or("Person"))?;
-                for (suffix, text) in [
-                    ("givenName", &person.given),
-                    ("familyName", &person.family),
-                    ("name", &person.name),
-                ] {
-                    if let Some(text) = text {
-                        put(suffix, text)?;
-                    }
-                }
-                if let Some(id) = &person.orcid {
-                    let url = if id.contains("://") {
-                        id.clone()
-                    } else {
-                        format!("https://orcid.org/{id}")
-                    };
-                    put("@id", &url)?;
-                }
-                rendered.push(value);
-            }
-            root.insert(list.into(), json!(rendered));
-        }
-        let mut bytes = serde_json::to_vec_pretty(&doc).map_err(|e| e.to_string())?;
-        bytes.push(b'\n');
-        let verified = read("codemeta.json", &bytes, Some(format), None)?;
-        if !source.compare("authority", "output", &verified).is_empty() {
-            return Err("rendered output does not agree with the authority".into());
-        }
-        Ok(bytes)
-    }
-}
+pub(super) use crate::render::Renderer;
