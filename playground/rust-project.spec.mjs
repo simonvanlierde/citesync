@@ -26,8 +26,14 @@ for (const existing of [false, true]) {
       }
       const rejected = await blockUploads(page, baseURL);
       await page.goto("/");
-      await page.locator("#additional-workflows > summary").click();
-      await page.locator("#repository-workflow > summary").click();
+      await expect(page.locator("#output")).toContainText("radiumatlas");
+      const tools = page.locator("#additional-workflows");
+      await tools.locator(":scope > summary").press("Enter");
+      const repository = tools.locator("#repository-workflow");
+      const summary = repository.locator(":scope > summary");
+      await expect(summary).toBeVisible();
+      await summary.press("Enter");
+      await expect(repository.locator("#repository-operation")).toBeVisible();
       await page.locator("#repository-files").setInputFiles(inputs.map((name) => join(dir, name)));
       await page.locator("#repository-operation").selectOption("write");
       await page.locator("#repository-form button[type=submit]").click();

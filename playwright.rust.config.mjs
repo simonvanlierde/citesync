@@ -6,7 +6,7 @@ export default defineConfig({
   testDir: "playground",
   testMatch: "rust-*.spec.mjs",
   outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR ?? join(tmpdir(), "citesync-playground-browser-results"),
-  use: { baseURL: "http://127.0.0.1:8477" },
+  use: { baseURL: "http://127.0.0.1:8477", trace: "retain-on-failure" },
   projects: ["chromium", "firefox", "webkit"].map((browserName) => ({
     name: browserName,
     use: { browserName },
