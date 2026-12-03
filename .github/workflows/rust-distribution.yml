@@ -53,9 +53,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Stage license files for the wheel
+      - name: Prepare the wheel build
         shell: bash
-        run: cp LICENSE NOTICE packaging/native/
+        run: |
+          cp LICENSE NOTICE packaging/native/
+          # Keep the output directory writable by the runner after the manylinux build.
+          mkdir dist
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           maturin-version: v1.16.0
