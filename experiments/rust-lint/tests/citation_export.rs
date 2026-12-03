@@ -127,3 +127,26 @@ fn renders_apa_for_software_only() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn renders_endnote_for_software_byte_for_byte() -> Result<(), String> {
+    for (source, expected) in [
+        (
+            SOFTWARE,
+            include_str!("fixtures/citation-export/software.enw"),
+        ),
+        (
+            include_str!("fixtures/citation-export/endnote.codemeta.json"),
+            include_str!("fixtures/citation-export/endnote.enw"),
+        ),
+    ] {
+        let rendered = render_metadata("codemeta.json", source, "endnote")?;
+        assert_eq!(rendered.text, expected);
+        assert!(rendered.notes.is_empty());
+    }
+    assert_eq!(
+        render_metadata("dataset.codemeta.json", DATASET, "endnote").unwrap_err(),
+        "endnote does not support citation kind 'dataset'",
+    );
+    Ok(())
+}

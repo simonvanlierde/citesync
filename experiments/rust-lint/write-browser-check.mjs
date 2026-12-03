@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import AxeBuilder from "@axe-core/playwright";
 import { chromium, expect, firefox, webkit } from "@playwright/test";
 
 const engine = { chromium, firefox, webkit }[process.env.PLAYWRIGHT_BROWSER ?? "chromium"];
@@ -36,7 +37,7 @@ try {
   context.on("request", (request) => requests.push(request));
 
   const page = await context.newPage();
-  const status = page.getByRole("status");
+  const status = page.getByRole("status", { name: "Edit status" });
   await page.goto(origin);
   await expect(status).toHaveText("Ready");
   assert.deepEqual(
@@ -52,6 +53,11 @@ try {
     [...files.keys()].sort(),
   );
   requests.length = 0;
+  const intercepted = [];
+  await context.route("**/*", async (route) => {
+    intercepted.push(route.request().url());
+    await route.abort();
+  });
   await context.setOffline(true);
 
   const source = JSON.stringify({
@@ -76,7 +82,7 @@ try {
   const plan = page.getByRole("button", { name: "Preview edit" });
   await page.getByLabel("Source format").selectOption("codemeta.json");
   await page.getByLabel("Target format").selectOption("CITATION.cff");
-  await page.getByLabel("Field").selectOption("version");
+  await page.getByLabel("Field", { exact: true }).selectOption("version");
   await page.getByLabel("Source record").fill(source);
   await target.fill(original);
   await plan.click();
@@ -97,9 +103,89 @@ try {
   await expect(status).toHaveText("No replacement proposed.");
   await expect(replacement).toHaveValue("");
   assert.deepEqual(JSON.parse(await report.textContent()), { file: "CITATION.cff", findings: [] });
-  assert.deepEqual(requests, [], "editing must not attempt any requests");
+  await page.getByLabel("Field", { exact: true }).selectOption("codeRepository");
+  await page
+    .getByLabel("Source record")
+    .fill(JSON.stringify({ ...JSON.parse(source), codeRepository: "https://github.com/example/rain-gauge" }));
+  const withRepo = `${original}repository-code: "https://github.com/example/old-gauge" # Keep this note\n`;
+  await target.fill(withRepo);
+  await plan.click();
+  await expect(status).toHaveText("Replacement proposed.");
+  assert.equal(await replacement.inputValue(), withRepo.replace("/old-gauge", "/rain-gauge"));
+  const fixture = (name) => readFile(new URL(`tests/fixtures/citation-export/${name}`, import.meta.url), "utf8");
+  const software = await readFile(
+    new URL("../../tests/fixtures/synthetic-agree/codemeta.json", import.meta.url),
+    "utf8",
+  );
+  const sourceInput = page.getByLabel("Source record");
+  const sourceFormat = page.getByLabel("Source format");
+  const citationFormat = page.getByLabel("Citation format");
+  const citationOutput = page.getByLabel("Citation output");
+  const citationButton = page.getByRole("button", { name: "Export citation" });
+  const exportStatus = page.getByRole("status", { name: "Citation export status" });
+
+  await sourceInput.fill(software);
+  await citationFormat.selectOption("csl-json");
+  await citationButton.click();
+  await expect(exportStatus).toHaveText("Citation generated.");
+  assert.equal(await citationOutput.inputValue(), await fixture("software.csl.json"));
+  await citationFormat.selectOption("endnote");
+  await citationButton.click();
+  await expect(exportStatus).toHaveText("Citation generated.");
+  assert.equal(await citationOutput.inputValue(), await fixture("software.enw"));
+  await expect(sourceInput).toHaveValue(software);
+
+  await page.getByLabel("Dataset CodeMeta version").selectOption("4.0");
+  await page.getByLabel("Dataset licence (optional)").fill("CC-BY-4.0");
+  const createDataset = page.getByRole("button", { name: "Create dataset record" });
+  await createDataset.click();
+  await expect(page.getByRole("status", { name: "Dataset creation status" })).toHaveText("Dataset record generated.");
+  const datasetOutput = await page.getByLabel("Dataset output").inputValue();
+  const dataset = JSON.parse(datasetOutput);
+  assert.equal(dataset["@context"], "https://w3id.org/codemeta/4.0");
+  assert.equal(dataset["@type"], "https://schema.org/Dataset");
+  assert.equal(dataset.name, "synthagree");
+  assert.equal(dataset.license, "https://spdx.org/licenses/CC-BY-4.0");
+  assert.deepEqual(dataset.author, JSON.parse(software).author);
+  assert.equal(dataset.identifier, undefined);
+  await expect(page.getByRole("list", { name: "Fields not copied to the dataset" })).toContainText(
+    "identifier: the software identifier is not assumed to identify the dataset",
+  );
+  await expect(sourceInput).toHaveValue(software);
+
+  await page.getByRole("button", { name: "Use dataset as source" }).click();
+  await expect(sourceFormat).toHaveValue("dataset.codemeta.json");
+  await expect(sourceInput).toHaveValue(datasetOutput);
+  await expect(createDataset).toBeDisabled();
+  await expect(citationFormat).toBeFocused();
+  await citationFormat.selectOption("ris");
+  await citationButton.click();
+  await expect(exportStatus).toHaveText("Citation generated.");
+  const generatedRis = (await fixture("software.ris"))
+    .replace("TY  - COMP", "TY  - DATA")
+    .replace(/^DO {2}- .+\n/m, "");
+  assert.equal(await citationOutput.inputValue(), generatedRis);
+
+  await sourceInput.fill(await fixture("dataset.codemeta.json"));
+  await citationFormat.selectOption("csl-json");
+  await citationButton.click();
+  await expect(exportStatus).toHaveText("Citation generated.");
+  assert.equal(await citationOutput.inputValue(), await fixture("dataset.csl.json"));
+  await expect(page.getByRole("list", { name: "Citation export notes" })).toContainText("leaving out roles");
+  await citationFormat.selectOption("apa");
+  await citationButton.click();
+  await expect(exportStatus).toHaveText("apa does not support citation kind 'dataset'");
+  await expect(citationOutput).toHaveValue("");
+  await expect(page.getByRole("list", { name: "Citation export notes" })).toBeHidden();
+
+  const accessibility = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  assert.deepEqual(accessibility.violations, []);
+
+  assert.deepEqual(intercepted, [], "offline workflows must not attempt requests");
+  assert.deepEqual(requests, [], "offline workflows must not attempt requests");
+  assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
   console.log(
-    `${engine.name()} ${browser.version()}: offline CFF replacement preserves untouched bytes and is idempotent`,
+    `${engine.name()} ${browser.version()}: CFF edit is byte-preserving and idempotent; citation export and dataset creation pass offline`,
   );
 } finally {
   await browser?.close();

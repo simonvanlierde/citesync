@@ -1,37 +1,86 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; form-action 'none'; base-uri 'none'">
-<title>Offline metadata edit preview</title>
-<h1>Offline metadata edit preview</h1>
-<p>Paste two records to preview copying one field from the source to the target. Neither record leaves this tab.</p>
-<p><label>Source format
+<title>Offline metadata workspace</title>
+<main>
+<h1>Offline metadata workspace</h1>
+<p>Preview an edit, export a citation or create a dataset record. Pasted records stay in this tab.</p>
+<p><label for="source-format">Source format</label>
   <select id="source-format">
     <option selected>codemeta.json</option>
+    <option>dataset.codemeta.json</option>
     <option>CITATION.cff</option>
     <option>.zenodo.json</option>
   </select>
-</label></p>
-<p><label>Source record<br><textarea id="source" rows="8" cols="72"></textarea></label></p>
-<p><label>Target format
-  <select id="target-format">
-    <option>codemeta.json</option>
-    <option selected>CITATION.cff</option>
-    <option>.zenodo.json</option>
-  </select>
-</label></p>
-<p><label>Target record<br><textarea id="target" rows="8" cols="72"></textarea></label></p>
-<p><label>Field
-  <select id="term">
-    <option value="name">Name</option>
-    <option value="version" selected>Version</option>
-    <option value="description">Description</option>
-  </select>
-</label></p>
-<button type="button" id="plan" disabled>Preview edit</button>
-<p id="status" role="status">Loading the editor…</p>
-<p><label>Proposed replacement<br><textarea id="replacement" rows="8" cols="72" readonly></textarea></label></p>
-<h2>Findings</h2>
-<pre id="report"></pre>
+</p>
+<p><label>Source record<br><textarea id="source" rows="8" cols="32"></textarea></label></p>
+<section aria-labelledby="edit-heading">
+  <h2 id="edit-heading">Preview an edit</h2>
+  <p><label for="target-format">Target format</label>
+    <select id="target-format">
+      <option>codemeta.json</option>
+      <option selected>CITATION.cff</option>
+      <option>.zenodo.json</option>
+    </select>
+</p>
+  <p><label>Target record<br><textarea id="target" rows="8" cols="32"></textarea></label></p>
+  <p><label for="term">Field</label>
+    <select id="term">
+      <option value="name">Name</option>
+      <option value="version" selected>Version</option>
+      <option value="description">Description</option>
+      <option value="author">Authors</option>
+      <option value="license">Licence</option>
+      <option value="codeRepository">Repository URL</option>
+      <option value="keywords">Keywords</option>
+      <option value="datePublished">Release date</option>
+    </select>
+</p>
+  <button type="button" id="plan" disabled>Preview edit</button>
+  <p id="status" role="status" aria-label="Edit status">Loading the workspace…</p>
+  <p><label>Proposed replacement<br><textarea id="replacement" rows="8" cols="32" readonly></textarea></label></p>
+  <h3>Findings</h3>
+  <pre id="report"></pre>
+</section>
+<section aria-labelledby="export-heading">
+  <h2 id="export-heading">Export a citation</h2>
+  <p>Use a software or dataset CodeMeta source. APA and EndNote are available for software only.</p>
+  <p><label for="citation-format">Citation format</label>
+    <select id="citation-format">
+      <option value="bibtex">BibTeX</option>
+      <option value="ris">RIS</option>
+      <option value="csl-json">CSL-JSON</option>
+      <option value="apa">APA</option>
+      <option value="endnote">EndNote</option>
+    </select>
+</p>
+  <button type="button" id="export" disabled>Export citation</button>
+  <p id="export-status" role="status" aria-label="Citation export status"></p>
+  <p><label>Citation output<br><textarea id="citation-output" rows="8" cols="32" readonly></textarea></label></p>
+  <ul id="citation-notes" aria-label="Citation export notes" hidden></ul>
+</section>
+<section aria-labelledby="dataset-heading">
+  <h2 id="dataset-heading">Create a dataset record</h2>
+  <p>Use software CodeMeta as the source. Software identifiers are not assigned to a dataset.</p>
+  <p><label for="dataset-version">Dataset CodeMeta version</label>
+    <select id="dataset-version">
+      <option value="" selected>Default</option>
+      <option>2.0</option>
+      <option>3.0</option>
+      <option>3.1</option>
+      <option>4.0</option>
+    </select>
+</p>
+  <p><label>Dataset licence (optional) <input id="dataset-licence" aria-describedby="dataset-licence-help"></label></p>
+  <p id="dataset-licence-help">Enter an SPDX identifier, expression or URL. Leave blank to use the source licence when supported.</p>
+  <button type="button" id="create-dataset" disabled>Create dataset record</button>
+  <p id="dataset-status" role="status" aria-label="Dataset creation status"></p>
+  <p><label>Dataset output<br><textarea id="dataset-output" rows="8" cols="32" readonly></textarea></label></p>
+  <ul id="dataset-notes" aria-label="Fields not copied to the dataset" hidden></ul>
+  <button type="button" id="use-dataset" disabled>Use dataset as source</button>
+</section>
+</main>
 <script type="module" src="./write.mjs"></script>
 </html>

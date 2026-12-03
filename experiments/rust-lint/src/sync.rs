@@ -1,19 +1,33 @@
 use crate::people::{self, Author, AuthorEdit, AuthorSlots, YamlAuthorEdit};
-use crate::writer::{CffStep, parse_cff, splice_cff_scalar};
+use crate::writer::{CffListItem, CffStep, edit_cff_keywords, parse_cff, splice_cff_scalar};
 use crate::{Report, crosswalk, dataset, finding, versions};
 use serde::Serialize;
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 use yaml_edit::Document as YamlDocument;
 
+#[path = "sync_fields.rs"]
+mod fields;
+use fields::RepositorySlot;
+#[path = "sync_keywords.rs"]
+mod keywords;
+use keywords::{Edit as KeywordEdit, Keywords};
+
 const TERMS: &[&str] = &[
     "name",
     "version",
     "author",
     "license",
+    "codeRepository",
     "description",
+    "keywords",
     "datePublished",
 ];
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn is_repository(text: &str) -> bool {
+    fields::usable_repo(text)
+}
 
 pub fn supported_terms() -> &'static [&'static str] {
     TERMS
@@ -50,6 +64,8 @@ pub struct SyncRules<'a> {
     pub dataset_license: Option<&'a str>,
     pub codemeta_version: Option<&'a str>,
     pub manifest_write_terms: Option<&'a [String]>,
+    pub keywords_case_sensitive: bool,
+    pub keywords_ignore_separators: bool,
 }
 
 impl SyncRules<'_> {
@@ -68,6 +84,7 @@ enum Document {
 enum CffEdit {
     Scalar(&'static str, String),
     Authors(YamlAuthorEdit),
+    Keywords(&'static str, usize, Vec<KeywordEdit>),
 }
 
 impl Document {
@@ -168,6 +185,122 @@ impl Document {
         Ok(())
     }
 
+    fn repository(&self, format: &str) -> Result<Option<(RepositorySlot, String)>, String> {
+        let path = crosswalk::path(format, "codeRepository")?;
+        match self {
+            Self::Json(data) => fields::json_repository(data, path, format),
+            _ => Ok(self
+                .scalar(path)?
+                .filter(|(_, text)| fields::usable_repo(text))
+                .map(|(slot, text)| (RepositorySlot::Scalar(slot), text))),
+        }
+    }
+
+    fn set_repository(&mut self, slot: &RepositorySlot, value: String) -> Result<(), String> {
+        match (self, slot) {
+            (Self::Json(data), _) => slot.write_json(data, value),
+            (doc, RepositorySlot::Scalar(slot)) => doc.replace(slot, &value),
+            _ => Err("unsupported repository URL slot".into()),
+        }
+    }
+
+    fn keywords(&self, format: &str) -> Result<Option<Vec<String>>, String> {
+        let path = crosswalk::path(format, "keywords")?;
+        let words = match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Manifest(doc) => return doc.keywords(path),
+            Self::Json(data) => match crosswalk::scalar_at(data, path) {
+                None | Some(Value::Null) => return Ok(None),
+                Some(Value::String(text)) => text
+                    .split([',', '，', '、'])
+                    .map(keywords::clean)
+                    .collect::<Vec<_>>(),
+                Some(Value::Array(words)) => words
+                    .iter()
+                    .map(|word| {
+                        word.as_str()
+                            .map(keywords::clean)
+                            .ok_or("expected an array of keyword strings")
+                    })
+                    .collect::<Result<_, _>>()?,
+                _ => return Err("expected text or an array of keyword strings".into()),
+            },
+            Self::Cff(doc, _) => {
+                let Some(node) = doc.get(path) else {
+                    return Ok(None);
+                };
+                let words = node
+                    .as_sequence()
+                    .ok_or("expected a CFF keyword sequence")?;
+                words
+                    .values()
+                    .map(|word| {
+                        word.as_scalar()
+                            .filter(|value| !value.is_null())
+                            .map(|value| keywords::clean(&value.as_string()))
+                            .ok_or("expected a CFF keyword scalar")
+                    })
+                    .collect::<Result<_, _>>()?
+            }
+        };
+        if words
+            .iter()
+            .any(|word| word.is_empty() || word.chars().any(char::is_control))
+        {
+            return Err("keywords must be non-empty printable strings".into());
+        }
+        Ok((!words.is_empty()).then_some(words))
+    }
+
+    fn set_keywords(
+        &mut self,
+        format: &str,
+        old_len: usize,
+        plan: Vec<KeywordEdit>,
+    ) -> Result<(), String> {
+        let path = crosswalk::path(format, "keywords")?;
+        match self {
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::Manifest(_) => {
+                Err("native TOML manifest sync does not write keyword arrays".into())
+            }
+            Self::Json(data) => {
+                let old = crosswalk::scalar_at_mut(data, path)
+                    .and_then(Value::as_array_mut)
+                    .filter(|words| words.len() == old_len)
+                    .ok_or("writing keywords requires an existing JSON string array")?;
+                let replacement = plan
+                    .into_iter()
+                    .map(|edit| match edit {
+                        KeywordEdit::Keep(index) => {
+                            old.get(index).cloned().ok_or("missing keyword index")
+                        }
+                        KeywordEdit::Replace(_, word) | KeywordEdit::Append(word) => {
+                            Ok(word.into())
+                        }
+                    })
+                    .collect::<Result<Vec<_>, _>>()?;
+                *old = replacement;
+                Ok(())
+            }
+            Self::Cff(_, edits) => {
+                edits.push(CffEdit::Keywords(path, old_len, plan));
+                Ok(())
+            }
+        }
+    }
+
+    fn fill_repository(&mut self, key: &str, text: String) -> Result<(), String> {
+        if let Self::Json(data) = self
+            && let Some(value) = data.get(key)
+            && !value.is_null()
+            && !value.as_str().is_some_and(|text| text.trim().is_empty())
+        {
+            return Err("adding a repository URL would overwrite existing data".into());
+        }
+        self.fill_scalar(key, text)
+    }
+
     fn authors(&self, format: &str) -> Result<(AuthorSlots, Vec<Author>), String> {
         let slots = AuthorSlots::load(format)?;
         let authors = match self {
@@ -245,6 +378,31 @@ impl Document {
                                 .map_err(|error| error.to_string())?
                         }
                         CffEdit::Authors(authors) => authors.render(text)?,
+                        CffEdit::Keywords(slot, old_len, edits) => {
+                            let mut order = Vec::new();
+                            for edit in edits {
+                                let item = match edit {
+                                    KeywordEdit::Keep(index) => CffListItem::Existing(index),
+                                    KeywordEdit::Replace(index, word) => {
+                                        text = splice_cff_scalar(
+                                            &text,
+                                            &[CffStep::Key(slot), CffStep::Index(index)],
+                                            &word,
+                                        )
+                                        .map_err(|error| error.to_string())?;
+                                        CffListItem::Existing(index)
+                                    }
+                                    KeywordEdit::Append(word) => CffListItem::InsertScalar(word),
+                                };
+                                order.push(item);
+                            }
+                            if order.len() == old_len && order.iter().enumerate().all(|(index, item)| matches!(item, CffListItem::Existing(held) if *held == index)) {
+                                text
+                            } else {
+                                edit_cff_keywords(&text, &[CffStep::Key(slot)], &order)
+                                    .map_err(|error| error.to_string())?
+                            }
+                        }
                     };
                 }
                 Ok(text)
@@ -364,7 +522,7 @@ pub fn plan_sync<'a>(
 ) -> Result<SyncPlan<'a>, String> {
     if terms.is_empty() || terms.iter().any(|term| !TERMS.contains(term)) {
         return Err(
-            "select one or more supported terms: name, version, author, license, description, datePublished".into(),
+            "select one or more supported terms: name, version, author, license, codeRepository, description, keywords, datePublished".into(),
         );
     }
     plan_repo_sync(
@@ -401,9 +559,12 @@ pub fn plan_repo_sync<'a>(
         && (manifest(source_name) || manifest(target_name))
         && terms
             .iter()
-            .any(|term| !matches!(*term, "version" | "license"))
+            .any(|term| !matches!(*term, "version" | "license" | "codeRepository" | "keywords"))
     {
-        return Err("native sync compares only version and licence from package manifests".into());
+        return Err(
+            "native sync compares only version, licence, repository URLs and keywords from package manifests"
+                .into(),
+        );
     }
     let source = Document::parse(source_name, source_text)?;
     let mut target = Document::parse(target_name, target_text)?;
@@ -445,11 +606,16 @@ pub fn plan_repo_sync<'a>(
         terms.contains(term) || (write && rules.fill.iter().any(|fill| fill == **term))
     }) {
         if (manifest(source_name) || manifest(target_name))
-            && !matches!(*term, "version" | "license")
+            && !matches!(*term, "version" | "license" | "codeRepository" | "keywords")
         {
             continue;
         }
-        let rule = mismatch_rule(term)?;
+        let manifests = (manifest(source_name), manifest(target_name));
+        let rule = if *term == "keywords" && (manifests.0 || manifests.1) {
+            "keywords-not-subset"
+        } else {
+            mismatch_rule(term)?
+        };
         if rules.ignores(rule) {
             continue;
         }
@@ -490,6 +656,99 @@ pub fn plan_repo_sync<'a>(
                 fixed += 1;
             }
             findings.push(finding(target_path, Some("author".into()), rule, message));
+            continue;
+        }
+        if *term == "keywords" {
+            if manifests == (true, true) {
+                continue;
+            }
+            let source_format = format(source_name);
+            let target_format = format(target_name);
+            let Some(left) = source.keywords(source_format)? else {
+                if automatic {
+                    continue;
+                }
+                return Err(format!("{source_path}: no text for {term}"));
+            };
+            let Some(right) = target.keywords(target_format)? else {
+                if automatic {
+                    continue;
+                }
+                return Err(format!("{target_path}: no existing text for {term}"));
+            };
+            let keywords = Keywords {
+                case_sensitive: rules.keywords_case_sensitive,
+                ignore_separators: rules.keywords_ignore_separators
+                    || [source_format, target_format].contains(&"cargo"),
+            };
+            if let Some(message) = keywords.compare(
+                &left,
+                &right,
+                (source_path, target_path),
+                manifests,
+                preview_repr,
+            ) {
+                if edit {
+                    let plan = keywords.edits(&left, &right, !manifests.1, !manifests.0);
+                    target.set_keywords(target_format, right.len(), plan)?;
+                    fixed += 1;
+                }
+                findings.push(finding(target_path, Some((*term).into()), rule, message));
+            }
+            continue;
+        }
+        if *term == "codeRepository" {
+            let source_format = format(source_name);
+            let target_format = format(target_name);
+            let fill = write && rules.fill.iter().any(|held| held == *term);
+            let left = source.repository(source_format)?;
+            let right = target.repository(target_format)?;
+            let Some((_, raw)) = left else {
+                if automatic && !fill {
+                    continue;
+                }
+                return Err(format!("{source_path}: no text for {term}"));
+            };
+            let left = fields::repository_decode(&raw, source_format);
+            if left.is_empty() || left.chars().any(char::is_control) {
+                return Err("repository URL must be non-empty printable text".into());
+            }
+            let Some((slot, raw)) = right else {
+                if fill && edit {
+                    let key = crosswalk::path(target_format, term)?
+                        .split(" | ")
+                        .next()
+                        .ok_or("no repository URL slot")?;
+                    target.fill_repository(key, left)?;
+                    findings.push(finding(
+                        target_path,
+                        Some((*term).into()),
+                        "required-field-missing",
+                        "selected field was missing".into(),
+                    ));
+                    fixed += 1;
+                } else if !automatic {
+                    return Err(format!("{target_path}: no existing text for {term}"));
+                }
+                continue;
+            };
+            let right = fields::repository_decode(&raw, target_format);
+            if left == right || fields::repository_key(&left) == fields::repository_key(&right) {
+                continue;
+            }
+            if edit {
+                let held = raw.trim();
+                let prefix = if held.starts_with("git+") { "git+" } else { "" };
+                let suffix = if held.ends_with(".git") { ".git" } else { "" };
+                target.set_repository(&slot, format!("{prefix}{left}{suffix}"))?;
+                fixed += 1;
+            }
+            let message = format!(
+                "{}, {source_path} has {}",
+                preview_repr(&right),
+                preview_repr(&left)
+            );
+            findings.push(finding(target_path, Some((*term).into()), rule, message));
             continue;
         }
         let source_key = crosswalk::path(format(source_name), term);

@@ -1,5 +1,5 @@
 mod cff;
-pub(crate) use cff::{CffListItem, edit_cff_sequence, parse_one as parse_cff};
+pub(crate) use cff::{CffListItem, edit_cff_keywords, edit_cff_sequence, parse_one as parse_cff};
 pub use cff::{CffSpliceError, CffStep, reorder_cff_sequence, splice_cff_scalar};
 
 use indexmap::IndexMap;

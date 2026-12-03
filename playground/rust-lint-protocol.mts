@@ -3,6 +3,11 @@ export type LintInput = {
   text: string;
 };
 
+export type LintBatchInput = {
+  files: Record<string, string>;
+  format: string;
+};
+
 export type LintReport = {
   file: string;
   findings: {
@@ -18,5 +23,19 @@ export type LintReport = {
   }[];
 };
 
-export type LintRequest = { id: number; input: LintInput };
-export type LintReply = { id: number; report?: LintReport };
+export type LintBatchReport =
+  | { jsonl: string }
+  | {
+      schema_version: number;
+      tool: { name: string; version: string };
+      summary: { files: number; errors: number; warnings: number; info: number };
+      findings: LintReport["findings"];
+      errors: unknown[];
+    };
+
+export type LintOperation = { kind: "single"; input: LintInput } | { kind: "batch"; input: LintBatchInput };
+export type LintRequest = { id: number } & LintOperation;
+export type LintReply = { id: number } & (
+  | { kind: "single"; report?: LintReport }
+  | { kind: "batch"; report?: LintBatchReport }
+);

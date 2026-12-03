@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 pub(super) fn run(args: &[OsString], export: bool, stdout: &mut impl Write) -> io::Result<u8> {
     let help = if export {
-        "Usage: citesync-rust export --format cff|bibtex|ris|csl-json|apa [--root DIR] [--source FILE]"
+        "Usage: citesync-rust export --format cff|bibtex|ris|csl-json|apa|endnote [--root DIR] [--source FILE]"
     } else {
         "Usage: citesync-rust init [--root DIR] [--source FILE] [--diff] [--json]"
     };
@@ -20,7 +20,7 @@ pub(super) fn run(args: &[OsString], export: bool, stdout: &mut impl Write) -> i
         let _ = writeln!(io::stderr(), "{help}");
         return Ok(2);
     };
-    if let Some(format @ ("bibtex" | "ris" | "csl-json" | "apa")) = options.format.as_deref() {
+    if let Some(format) = options.format.as_deref().filter(|format| *format != "cff") {
         let operation = || -> Result<_, String> {
             let root = options
                 .root
@@ -166,7 +166,10 @@ impl Options {
                 "--source" => options.source = args.next()?.to_str()?.into(),
                 "--format" if export => {
                     let value = args.next()?.to_str()?;
-                    if !matches!(value, "cff" | "bibtex" | "ris" | "csl-json" | "apa") {
+                    if !matches!(
+                        value,
+                        "cff" | "bibtex" | "ris" | "csl-json" | "apa" | "endnote"
+                    ) {
                         return None;
                     }
                     options.format = Some(value.into());

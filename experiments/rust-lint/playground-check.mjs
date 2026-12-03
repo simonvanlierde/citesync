@@ -11,6 +11,7 @@ const project = fileURLToPath(new URL("../../", import.meta.url));
 const site = resolve(process.argv[2] ?? "experiments/rust-lint/target/site");
 const pyodide = process.env.PYODIDE_DIR;
 const privateName = "Local draft Zürich";
+const batchOnly = process.env.BATCH_ONLY === "1";
 const cases = [
   { label: "CodeMeta 4.0 uses Wasm without Pyodide or uploads", version: "4.0" },
   { label: "CodeMeta 3.0 uses Wasm without Pyodide or uploads", version: "3.0" },
@@ -58,7 +59,7 @@ assert.ok(/<html\b[^>]*\bdata-wasm-lint\b/.test(preview), "build an opt-in Wasm 
 const expected = new Map();
 const tmp = await mkdtemp(join(tmpdir(), "citesync-wasm-playground-"));
 try {
-  for (const fixture of cases) {
+  for (const fixture of batchOnly ? [] : cases) {
     await writeFile(join(tmp, "codemeta.json"), fixture.input, "utf8");
     try {
       expected.set(
@@ -131,7 +132,7 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 let browser;
 try {
   browser = await engine.launch({ executablePath: engine === chromium ? process.env.CHROME_PATH : undefined });
-  for (const { label, input, summary, denyWasm, python, malformed } of cases) {
+  for (const { label, input, summary, denyWasm, python, malformed } of batchOnly ? [] : cases) {
     const context = await browser.newContext();
     try {
       const requests = [];
@@ -199,6 +200,116 @@ try {
       console.log(`PASS: ${label}`);
     } finally {
       await context.close();
+    }
+  }
+  const context = await browser.newContext();
+  try {
+    const requests = [];
+    context.on("request", (request) => requests.push(request));
+    await context.route(
+      (url) => url.origin !== origin || /\/api\//.test(url.pathname),
+      (route) => route.abort(),
+    );
+    const page = await context.newPage();
+    await page.goto(origin);
+    await page.getByRole("tab", { name: "Validate metadata" }).click();
+    const batch = page.locator("#validate-workflow");
+    await batch.locator("summary").first().click();
+    await batch.getByText("Paste another document").click();
+
+    const document = (fields) => JSON.stringify({ "@context": "https://w3id.org/codemeta/4.0", ...fields });
+    const reportFiles = {
+      "dataset.codemeta.json": document({ "@type": "Dataset", name: privateName, "ex:Maßeinheit": "mm" }),
+      "nested/codemeta.json": document({ author: 1 }),
+    };
+    await batch.getByLabel("Metadata files").setInputFiles({
+      name: "dataset.codemeta.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(reportFiles["dataset.codemeta.json"]),
+    });
+    await batch.getByLabel("Filename").fill("nested/codemeta.json");
+    await batch.getByLabel("Metadata text").fill(reportFiles["nested/codemeta.json"]);
+    const preview = batch.getByRole("region", { name: "Batch validation output preview" });
+    for (const format of ["jsonl", "json"]) {
+      const expected = JSON.parse(
+        execFileSync(
+          "uv",
+          [
+            "run",
+            "--frozen",
+            "--no-sync",
+            "python",
+            "-c",
+            "import json, sys; from citesync.surface import validate; print(json.dumps(validate(json.load(sys.stdin))))",
+          ],
+          { cwd: project, encoding: "utf8", input: JSON.stringify({ files: reportFiles, format }) },
+        ),
+      );
+      await batch.getByLabel("Report format").selectOption(format);
+      await batch.getByRole("button", { name: "Validate local files" }).click();
+      await expect(batch.getByLabel("Output file")).toHaveValue(`validation.${format}`);
+      const actual = await preview.textContent();
+      if (format === "jsonl") {
+        assert.equal(actual, expected.jsonl, "batch JSONL must match the Python bytes");
+        await context.setOffline(true);
+      } else {
+        assert.deepEqual(JSON.parse(actual), expected);
+      }
+    }
+    const paths = requests.map((request) => {
+      const url = new URL(request.url());
+      assert.equal(url.origin, origin);
+      assert.equal(request.method(), "GET");
+      assert.equal(request.postData(), null);
+      assert.ok(!decodeURI(url.href).includes(privateName));
+      assert.ok(!url.pathname.includes("/api/"));
+      return url.pathname;
+    });
+    assert.ok(paths.some((path) => wasmBinary.test(path)));
+    assert.ok(!paths.some((path) => pythonRuntime.test(path)));
+    console.log("PASS: Batch CodeMeta JSON/JSONL matches Python and runs offline after Wasm loads");
+  } finally {
+    await context.close();
+  }
+  if (!batchOnly) {
+    const mixed = await browser.newContext();
+    try {
+      const requests = [];
+      mixed.on("request", (request) => requests.push(request));
+      const page = await mixed.newPage();
+      await page.goto(origin);
+      await page.getByRole("tab", { name: "Validate metadata" }).click();
+      const batch = page.locator("#validate-workflow");
+      await batch.locator("summary").first().click();
+      await batch.getByLabel("Metadata files").setInputFiles([
+        {
+          name: "CITATION.cff",
+          mimeType: "text/plain",
+          buffer: Buffer.from("cff-version: 1.2.0\ntitle: Lens gauge\n"),
+        },
+        {
+          name: "codemeta.json",
+          mimeType: "application/json",
+          buffer: Buffer.from(JSON.stringify({ "@context": "https://w3id.org/codemeta/4.0", name: privateName })),
+        },
+      ]);
+      await batch.getByLabel("Report format").selectOption("jsonl");
+      await batch.getByRole("button", { name: "Validate local files" }).click();
+      const preview = batch.getByRole("region", { name: "Batch validation output preview" });
+      await expect(preview).toContainText('"file": "CITATION.cff"', { timeout: 90000 });
+      assert.match(await preview.textContent(), /"file": "codemeta.json"/);
+      const paths = requests.map((request) => {
+        const url = new URL(request.url());
+        assert.ok(!url.pathname.includes("/api/"));
+        assert.ok(!decodeURI(url.href).includes(privateName));
+        assert.equal(request.postData(), null);
+        return url.pathname;
+      });
+      assert.ok(paths.some((path) => pythonRuntime.test(path)));
+      assert.ok(!paths.some((path) => rustWorker.test(path)));
+      console.log("PASS: A mixed batch stays on the offline Python path");
+    } finally {
+      await mixed.close();
     }
   }
 } finally {

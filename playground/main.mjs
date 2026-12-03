@@ -603,7 +603,11 @@ function transferRequest(payload, operation = "generate") {
     worker.postMessage({ id, operation, payload });
   });
 }
-installWorkflows((operation, payload) => {
+installWorkflows(async (operation, payload) => {
+  if (operation === "validate" && wasmLintPreview) {
+    const report = await tryWasmLint(payload, true);
+    if (report !== undefined) return report;
+  }
   if (blocked) {
     blocked = false;
     $("#retry").hidden = true;
@@ -1071,10 +1075,10 @@ function showFindings(run, line, source, filename) {
   $("#findings-summary").textContent = counts ? `${counts} in ${source}.` : `No findings in ${source}.`;
   settle(run, $("#findings-title"));
 }
-async function tryWasmLint(request) {
+async function tryWasmLint(request, batch = false) {
   try {
-    const { lintInWasm } = await import("./rust-lint-client.mjs");
-    return await lintInWasm(request);
+    const { lintBatchInWasm, lintInWasm } = await import("./rust-lint-client.mjs");
+    return await (batch ? lintBatchInWasm(request) : lintInWasm(request));
   } catch {
     return undefined;
   }

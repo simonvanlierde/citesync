@@ -174,6 +174,180 @@ pub fn select_required<'a>(
     report
 }
 
+/// Keep a malformed target in the report while other files remain eligible for sync.
+pub fn malformed_json_target<'a>(file: &'a str, text: &str, dataset: bool) -> Option<Report<'a>> {
+    if !dataset && !matches!(config::format_of(file), Some("codemeta" | "zenodo" | "npm")) {
+        return None;
+    }
+    if text.starts_with('\u{feff}') {
+        return Some(unreadable(
+            file,
+            "starts with a byte order mark: save it as UTF-8 without one",
+        ));
+    }
+    match serde_json::from_str::<Value>(text) {
+        Ok(value) if value.is_object() => None,
+        Ok(_) => Some(unreadable(file, "the top level is not a mapping")),
+        Err(error) => Some(crate::syntax::report(file, text, &error)),
+    }
+}
+
+/// Report a release tag newer than the source version. This is a check, never an edit.
+pub fn release_finding<'a>(
+    root: &Path,
+    file: &'a str,
+    text: &str,
+    ignore: &[String],
+) -> Option<Report<'a>> {
+    use pep440_rs::Version;
+
+    if ignore.iter().any(|rule| rule == "version-behind-tag") {
+        return None;
+    }
+    let git = git_metadata_dir(root)?;
+    let fmt = config::format_of(file)?;
+    let data = parse_required(fmt, text).ok()?;
+    let path = crosswalk::path(fmt, "version").ok()?;
+    let values = crosswalk::resolve(&data, path).ok()?;
+    let version = values.first()?.as_str()?.trim();
+    let mut newest = version.parse::<Version>().ok()?;
+    let mut newest_tag = None;
+    let mut consider = |tag: &str| {
+        if let Ok(parsed) = tag.parse::<Version>()
+            && parsed > newest
+        {
+            newest = parsed;
+            newest_tag = Some(tag.to_owned());
+        }
+    };
+    let refs = git.join("refs/tags");
+    let mut directories = vec![refs.clone()];
+    while let Some(directory) = directories.pop() {
+        let Ok(entries) = std::fs::read_dir(directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|typ| typ.is_dir()) {
+                directories.push(entry.path());
+            } else if entry.path().is_file()
+                && let Ok(relative) = entry.path().strip_prefix(&refs)
+                && let Some(tag) = relative.to_str()
+            {
+                consider(tag);
+            }
+        }
+    }
+    use std::io::BufRead as _;
+    if let Ok(file) = std::fs::File::open(git.join("packed-refs")) {
+        for line in std::io::BufReader::new(file).lines().map_while(Result::ok) {
+            if let Some((_, name)) = line.split_once(' ')
+                && let Some(tag) = name.strip_prefix("refs/tags/")
+            {
+                consider(tag);
+            }
+        }
+    }
+    let newest_tag = newest_tag?;
+    Some(place_cff(
+        report(
+            file,
+            "version-behind-tag",
+            Some("version".into()),
+            &format!("{version}, the newest tag is {newest_tag}"),
+            ignore,
+        ),
+        text,
+    ))
+}
+
+/// Place repository findings at the first key held by a mapped CFF path.
+pub fn place_cff<'a>(mut report: Report<'a>, text: &str) -> Report<'a> {
+    let fmt = "cff-1.2.0";
+    if config::format_of(report.file) != Some(fmt)
+        || !report
+            .findings
+            .iter()
+            .any(|finding| finding.term.is_some() && finding.line.is_none())
+    {
+        return report;
+    }
+    let Ok(document) = crate::writer::parse_cff(text) else {
+        return report;
+    };
+    let Some(mapping) = document.as_mapping() else {
+        return report;
+    };
+    for finding in &mut report.findings {
+        let Some(term) = &finding.term else { continue };
+        if finding.line.is_some() {
+            continue;
+        }
+        let steps = crosswalk::path(fmt, term)
+            .unwrap_or(term)
+            .split(" | ")
+            .filter_map(|path| path.split(['.', '[']).next());
+        let Some(offset) = steps
+            .filter_map(|step| mapping.entries().find(|entry| entry.key_matches(step)))
+            .filter_map(|entry| Some(entry.key_node()?.as_scalar()?.byte_range().start as usize))
+            .next()
+        else {
+            continue;
+        };
+        let Some(prefix) = text.get(..offset) else {
+            continue;
+        };
+        finding.line = Some(prefix.bytes().filter(|byte| *byte == b'\n').count() + 1);
+        finding.column = Some(prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1);
+    }
+    report
+}
+
+fn git_metadata_dir(root: &Path) -> Option<std::path::PathBuf> {
+    let path = root
+        .ancestors()
+        .map(|directory| directory.join(".git"))
+        .find(|git| git.is_file() || git.join("HEAD").is_file())?;
+    if !path.is_file() {
+        return Some(path);
+    }
+    let reference = read_small(&path)?;
+    let gitdir = path
+        .parent()?
+        .join(reference.strip_prefix("gitdir:")?.trim());
+    if let Some(common) = read_small(&gitdir.join("commondir")) {
+        return Some(gitdir.join(common.trim()));
+    }
+    Some(gitdir)
+}
+
+/// Repository ignores cover parse failures reported by readers as well as comparison rules.
+pub fn apply_ignore(report: &mut Report<'_>, ignore: &[String]) {
+    report
+        .findings
+        .retain(|finding| !ignore.iter().any(|rule| rule == finding.rule));
+}
+
+/// Explain what a repository write left for the caller to fix.
+pub fn write_advice(report: &mut Report<'_>, config: &config::Config) {
+    for finding in &mut report.findings {
+        if finding.severity == "info" {
+            continue;
+        }
+        finding.message.push_str(" (edit it by hand");
+        if let Some(term) = &finding.term
+            && config::comparable_files()
+                .iter()
+                .any(|name| Path::new(finding.file).ends_with(name))
+            && !config.write_manifests.contains(term)
+        {
+            finding
+                .message
+                .push_str(&format!(", or add {term} to write-manifests"));
+        }
+        finding.message.push(')');
+    }
+}
+
 pub fn codemeta_findings<'a>(file: &'a str, text: &str, ignore: &[String]) -> Report<'a> {
     // Configured datasets can use any JSON filename. Use the same lint core and
     // reattach the actual repository path to each finding.

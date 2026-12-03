@@ -104,6 +104,7 @@ pub fn reorder_cff_sequence(
 pub(crate) enum CffListItem {
     Existing(usize),
     Insert(Vec<(&'static str, String)>),
+    InsertScalar(String),
 }
 
 /// Rearrange source blocks and insert new mapped scalars, without reserializing any existing item.
@@ -112,8 +113,26 @@ pub(crate) fn edit_cff_sequence(
     path: &[CffStep<'_>],
     order: &[CffListItem],
 ) -> Result<String, CffSpliceError> {
+    edit_sequence(source, path, order, false)
+}
+
+pub(crate) fn edit_cff_keywords(
+    source: &str,
+    path: &[CffStep<'_>],
+    order: &[CffListItem],
+) -> Result<String, CffSpliceError> {
+    edit_sequence(source, path, order, true)
+}
+
+fn edit_sequence(
+    source: &str,
+    path: &[CffStep<'_>],
+    order: &[CffListItem],
+    allow_drop: bool,
+) -> Result<String, CffSpliceError> {
     let (bom, text) = split_bom(source);
-    let list = find_sequence(&parse_one(text)?, path)?;
+    let doc = parse_one(text)?;
+    let list = find_sequence(&doc, path)?;
     let len = list.len();
     let mut seen = vec![false; len];
     for item in order {
@@ -125,10 +144,28 @@ pub(crate) fn edit_cff_sequence(
             return Err("the order must include each YAML sequence index once".into());
         }
     }
-    if seen.contains(&false) {
+    if !allow_drop && seen.contains(&false) {
         return Err("the order must include each YAML sequence index once".into());
     }
     let (blocks, indent) = sequence_blocks(text, &list)?;
+    if allow_drop {
+        if order.is_empty() {
+            return Err("cannot clear all items from a block YAML sequence".into());
+        }
+        let root = doc.as_node().ok_or("cannot locate YAML comment tokens")?;
+        if root.descendants_with_tokens().any(|token| {
+            if token.kind() != SyntaxKind::COMMENT {
+                return false;
+            }
+            let start = usize::from(token.text_range().start());
+            let i = blocks.partition_point(|block| block.end <= start);
+            blocks
+                .get(i)
+                .is_some_and(|block| block.contains(&start) && !seen[i])
+        }) {
+            return Err("removing this YAML keyword would drop a comment".into());
+        }
+    }
     let first = blocks.first().ok_or("expected a nonempty YAML sequence")?;
     let last = blocks.last().ok_or("expected a nonempty YAML sequence")?;
     let first_block = text
@@ -155,6 +192,25 @@ pub(crate) fn edit_cff_sequence(
                     text.get(span.clone())
                         .ok_or("cannot locate a YAML sequence item")?,
                 );
+            }
+            CffListItem::InsertScalar(value) => {
+                let style = template
+                    .as_ref()
+                    .and_then(YamlNode::as_scalar)
+                    .map(ScalarValue::from_scalar)
+                    .map(|value| value.style());
+                let scalar = match style {
+                    Some(style @ (ScalarStyle::SingleQuoted | ScalarStyle::DoubleQuoted)) => {
+                        ScalarValue::with_style(value, style)
+                    }
+                    _ => ScalarValue::string(value),
+                }
+                .to_yaml_string();
+                if scalar.contains(['\n', '\r']) {
+                    return Err("cannot insert a multiline YAML scalar".into());
+                }
+                edited.push_str(indent);
+                edited.push_str(&format!("- {scalar}{newline}"));
             }
             CffListItem::Insert(fields) => {
                 if fields.is_empty() {
@@ -199,6 +255,9 @@ pub(crate) fn edit_cff_sequence(
             .any(|(node, item)| match item {
                 CffListItem::Existing(index) => {
                     list.get(*index).is_none_or(|old| !old.yaml_eq(&node))
+                }
+                CffListItem::InsertScalar(value) => {
+                    node.as_scalar().map(Scalar::as_string).as_ref() != Some(value)
                 }
                 CffListItem::Insert(fields) => node.as_mapping().is_none_or(|map| {
                     map.len() != fields.len()

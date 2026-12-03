@@ -11,6 +11,7 @@ fn main() -> io::Result<()> {
         "../../src/citesync/export.py",
         "../../src/citesync/mapping.py",
         "../../src/citesync/rules.py",
+        "../../src/citesync/surface.py",
         "../../src/citesync/formats.py",
         "../../src/citesync/mapping-4.0.json",
         "../../src/citesync/mapping-local.json",

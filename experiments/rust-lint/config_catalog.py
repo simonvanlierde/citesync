@@ -46,6 +46,7 @@ def _main() -> None:
         "formats": citations | manifests | imports | datasets,
         "comparable": [*manifests, *datasets, "composer.json", "pom.xml"],
         "manifest_tables": ast.literal_eval(config["_MANIFEST_TABLES"]),
+        "lookup_formats": ast.literal_eval(_assignments(source / "surface.py")["LOOKUP_FORMATS"]),
         "known_keys": [*_keys(config["_OVERRIDES"]), *_keys(config["_PARSE"]), "required-fields", "fill-missing"],
         "terms": terms,
         "write_manifest_terms": ast.literal_eval(config["MANIFEST_TERMS"]),

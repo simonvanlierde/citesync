@@ -7,7 +7,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 const HELP: &str = "Usage: citesync-rust {check|write} [--term TERM ...] [--root DIR] [--source FILE] [--target FILE ...] [--diff] [--format json]
-Compare or update selected citation fields in two existing files.
+Compare or update configured fields across a repository. Use --term to select fields explicitly.
 Exit 0 when clean, 1 for check differences or proposed edits, 2 for invalid usage, 3 if the operation could not run.";
 
 pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io::Result<u8> {
@@ -56,6 +56,13 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 &source_text,
                 &config.ignore,
             ));
+        }
+        if automatic
+            && !options.diff
+            && let Some(report) =
+                repo_rules::release_finding(&root, source_name, &source_text, &config.ignore)
+        {
+            reports.push(report);
         }
         for name in &targets {
             let is_dataset = dataset.as_deref() == Some(name);
@@ -120,8 +127,15 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                     "{name}: each target must be separate from the source and other targets"
                 ));
             }
-            let original = read(&path)?;
             checked_files += 1;
+            let original = match read(&path) {
+                Ok(text) => text,
+                Err(error) if automatic => {
+                    reports.push(unreadable(name, error));
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             let rules = SyncRules {
                 dataset: is_dataset,
                 dataset_license: config.dataset_license.as_deref(),
@@ -129,8 +143,10 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 fill: config.fill_missing.get(name).map_or(&[], Vec::as_slice),
                 ignore: &config.ignore,
                 manifest_write_terms: Some(&config.write_manifests),
+                keywords_case_sensitive: config.keywords_case_sensitive,
+                keywords_ignore_separators: config.keywords_ignore_separators,
             };
-            let plan = plan_repo_sync(
+            let plan = match plan_repo_sync(
                 source_name,
                 &source_text,
                 name,
@@ -138,7 +154,19 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 &options.terms,
                 write,
                 &rules,
-            )?;
+            ) {
+                Ok(plan) => plan,
+                Err(error) => {
+                    if automatic
+                        && let Some(report) =
+                            repo_rules::malformed_json_target(name, &original, is_dataset)
+                    {
+                        reports.push(report);
+                        continue;
+                    }
+                    return Err(error);
+                }
+            };
             if automatic && (is_dataset || config::format_of(name) == Some("codemeta")) {
                 let lint_text = if write && !options.diff {
                     plan.replacement.as_deref().unwrap_or(&original)
@@ -170,9 +198,9 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                     ));
                 }
                 reports.push(if options.diff {
-                    plan.report
+                    repo_rules::place_cff(plan.report, &original)
                 } else {
-                    verified.report
+                    repo_rules::place_cff(verified.report, &replacement)
                 });
                 changes.push(Change {
                     name: name.clone(),
@@ -181,7 +209,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                     replacement,
                 });
             } else {
-                reports.push(plan.report);
+                reports.push(repo_rules::place_cff(plan.report, &original));
             }
         }
         for (name, terms) in &config.required_fields {
@@ -216,13 +244,19 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 reports.push(selection(None));
             }
         }
+        for report in &mut reports {
+            repo_rules::apply_ignore(report, &config.ignore);
+            if automatic && write && !options.diff {
+                repo_rules::write_advice(report, &config);
+            }
+        }
         let failed = reports.iter().any(|report| report.exit_code() != 0);
         let mut report = json_report(reports);
         report["summary"]["files"] = checked_files.into();
         if automatic {
             report["native_scope"] = serde_json::json!({
                 "comparison_terms": citesync_rust::sync::supported_terms(),
-                "not_covered": ["release tags", "other metadata readers", "export freshness", "cross-file comparison without the source value"]
+                "not_covered": ["other metadata readers", "export freshness", "cross-file comparison without the source value"]
             });
         }
         if write && !options.diff {
@@ -246,6 +280,22 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         }
     };
     if options.diff {
+        if let Some(findings) = report["findings"].as_array() {
+            for finding in findings
+                .iter()
+                .filter(|finding| finding["rule"] == "unreadable")
+            {
+                if let (Some(file), Some(message)) =
+                    (finding["file"].as_str(), finding["message"].as_str())
+                {
+                    let location = match (finding["line"].as_u64(), finding["column"].as_u64()) {
+                        (Some(line), Some(column)) => format!("{file}:{line}:{column}"),
+                        _ => file.into(),
+                    };
+                    let _ = writeln!(io::stderr(), "{location}: error[unreadable] {message}");
+                }
+            }
+        }
         for change in changes {
             let left = change
                 .original

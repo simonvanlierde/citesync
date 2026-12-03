@@ -4,7 +4,7 @@ use crate::crosswalk;
 use std::ops::Range;
 use toml_edit::{Document, Item, TableLike, Value};
 
-const TERMS: [&str; 2] = ["version", "license"];
+const TERMS: [&str; 3] = ["version", "license", "codeRepository"];
 
 pub(super) struct Manifest {
     document: Document<String>,
@@ -30,7 +30,7 @@ impl Manifest {
         })
     }
 
-    fn scalar_item<'a>(&'a self, path: &str) -> Result<Option<&'a Value>, String> {
+    fn field_item(&self, path: &str) -> Result<Option<&Value>, String> {
         let (parent, key) = path
             .rsplit_once('.')
             .ok_or_else(|| format!("{path:?}: expected a nested manifest scalar"))?;
@@ -73,9 +73,15 @@ impl Manifest {
             }
         }
 
-        let Some(item) = table.get(key) else {
-            return Ok(None);
-        };
+        let item = table.get(key).or_else(|| {
+            if self.format != "pep621" || parent != "project.urls" {
+                return None;
+            }
+            table
+                .iter()
+                .find_map(|(label, item)| (pep621_label(label) == Some(key)).then_some(item))
+        });
+        let Some(item) = item else { return Ok(None) };
         if self.format == "cargo"
             && item
                 .as_table_like()
@@ -89,9 +95,35 @@ impl Manifest {
         }
         let value = item
             .as_value()
-            .filter(|value| value.is_str())
-            .ok_or_else(|| format!("manifest field {path:?} must be a string"))?;
+            .ok_or_else(|| format!("manifest field {path:?} must be a value"))?;
         Ok(Some(value))
+    }
+
+    fn scalar_item(&self, path: &str) -> Result<Option<&Value>, String> {
+        let item = self.field_item(path)?;
+        if item.is_some_and(|value| !value.is_str()) {
+            return Err(format!("manifest field {path:?} must be a string"));
+        }
+        Ok(item)
+    }
+
+    pub(super) fn keywords(&self, path: &str) -> Result<Option<Vec<String>>, String> {
+        let Some(item) = self.field_item(path)? else {
+            return Ok(None);
+        };
+        let array = item
+            .as_array()
+            .ok_or("manifest keywords must be an array")?;
+        let words = array
+            .iter()
+            .map(|value| {
+                value
+                    .as_str()
+                    .map(str::to_owned)
+                    .ok_or("manifest keywords must contain only strings")
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((!words.is_empty()).then_some(words))
     }
 
     pub(super) fn scalar(
@@ -103,12 +135,16 @@ impl Manifest {
             .any(|term| crosswalk::path(self.format, term) == Ok(path));
         if !mapped {
             return Err(
-                "native TOML manifest sync handles only mapped version and licence fields".into(),
+                "native TOML manifest sync handles only mapped version, licence and repository fields".into(),
             );
         }
         for slot in path.split(" | ") {
-            if let Some(value) = self.scalar_item(slot)? {
-                return Ok(value.as_str().map(|text| (slot, text.to_owned())));
+            if let Some(value) = self.scalar_item(slot)?
+                && let Some(text) = value.as_str()
+                && (crosswalk::path(self.format, "codeRepository") != Ok(path)
+                    || crate::sync::is_repository(text))
+            {
+                return Ok(Some((slot, text.to_owned())));
             }
         }
         Ok(None)
@@ -121,7 +157,7 @@ impl Manifest {
                 crosswalk::path(self.format, term)
                     .is_ok_and(|path| path.split(" | ").any(|part| part == slot))
             })
-            .ok_or("native TOML manifest sync handles only mapped version and licence fields")?;
+            .ok_or("native TOML manifest sync handles only mapped version, licence and repository fields")?;
         if value.is_empty() || value.chars().any(char::is_control) {
             return Err("manifest scalar replacement must be non-empty printable text".into());
         }
@@ -177,6 +213,20 @@ impl Manifest {
     }
 }
 
+fn pep621_label(label: &str) -> Option<&'static str> {
+    let key: String = label
+        .chars()
+        .filter(|ch| ch.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    match key.as_str() {
+        "source" | "sourcecode" => Some("Source"),
+        "repository" => Some("Repository"),
+        "homepage" => Some("Homepage"),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -187,7 +237,14 @@ mod tests {
         for (name, table) in [("pyproject.toml", "project"), ("Cargo.toml", "package")] {
             let target = format!("[{table}]\r\nversion = '1.0' # pin\r\nlicense = \"MIT\"\r\n");
             let run = |held, write| {
-                crate::sync::plan_sync("codemeta.json", source, name, held, &TERMS, write)
+                crate::sync::plan_sync(
+                    "codemeta.json",
+                    source,
+                    name,
+                    held,
+                    &["version", "license"],
+                    write,
+                )
             };
             let check = run(&target, false)?;
             assert_eq!(check.report.exit_code(), 1);

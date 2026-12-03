@@ -52,7 +52,10 @@ ignore = ["name-mismatch"]
     assert_eq!(after["fixed"], 2);
     assert_eq!(after["written_files"], json!(["codemeta.json"]));
     assert_eq!(after["summary"]["errors"], 1);
-    assert_eq!(after["findings"][0]["message"], "required file is missing");
+    assert_eq!(
+        after["findings"][0]["message"],
+        "required file is missing (edit it by hand)"
+    );
     let changed: Value = serde_json::from_slice(&fs::read(&target)?)?;
     assert_eq!(changed["license"], "MIT");
     assert_eq!(changed["version"], "1.2.3");
@@ -225,5 +228,87 @@ write-manifests = ["version"]
         report(&cli(root.path(), &["check"])?, 0)?["summary"]["errors"],
         0
     );
+    Ok(())
+}
+
+#[test]
+fn repository_checks_find_the_newest_tag_without_changing_release_metadata()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let package = root.path().join("package");
+    let loose = root.path().join(".git/refs/tags");
+    fs::create_dir(&package)?;
+    fs::create_dir_all(loose.join("nested"))?;
+    fs::write(root.path().join(".git/HEAD"), "ref: refs/heads/main\n")?;
+    fs::write(
+        root.path().join(".git/packed-refs"),
+        "# pack-refs with: peeled\na refs/tags/v1.9.0\n^peeled\nb refs/tags/v2.0.0rc1\n",
+    )?;
+    fs::write(loose.join("v1.10.0"), "a\n")?;
+    fs::write(loose.join("nested/v99"), "a\n")?;
+    fs::write(package.join("CITATION.cff"), SOURCE)?;
+    let checked = report(&cli(&package, &["check", "--json"])?, 0)?;
+    let finding = &checked["findings"][0];
+    assert_eq!(finding["rule"], "version-behind-tag");
+    assert_eq!(finding["severity"], "warning");
+    assert_eq!(finding["file"], "CITATION.cff");
+    assert_eq!(finding["term"], "version");
+    assert_eq!(finding["message"], "1.2.3, the newest tag is v2.0.0rc1");
+    let written = report(&cli(&package, &["write", "--json"])?, 0)?;
+    assert_eq!(written["findings"][0]["rule"], "version-behind-tag");
+    assert_eq!(
+        written["findings"][0]["message"],
+        "1.2.3, the newest tag is v2.0.0rc1 (edit it by hand)"
+    );
+    assert_eq!(fs::read_to_string(package.join("CITATION.cff"))?, SOURCE);
+    fs::write(
+        package.join("citesync.toml"),
+        "ignore = [\"version-behind-tag\"]\n",
+    )?;
+    let ignored = report(&cli(&package, &["check", "--json"])?, 0)?;
+    assert_eq!(ignored["findings"], json!([]));
+
+    let worktree = root.path().join("worktree");
+    let gitdir = root.path().join(".git/worktrees/example");
+    fs::create_dir(&worktree)?;
+    fs::create_dir_all(&gitdir)?;
+    fs::write(gitdir.join("commondir"), "../..\n")?;
+    fs::write(worktree.join(".git"), "gitdir: ../.git/worktrees/example\n")?;
+    fs::write(worktree.join("CITATION.cff"), SOURCE)?;
+    let checked = report(&cli(&worktree, &["check"])?, 0)?;
+    assert_eq!(checked["findings"][0], *finding);
+    Ok(())
+}
+
+#[test]
+fn a_malformed_package_does_not_prevent_other_repository_edits()
+-> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    fs::write(root.path().join("CITATION.cff"), SOURCE)?;
+    let broken = root.path().join("package.json");
+    fs::write(&broken, "{")?;
+    let codemeta = root.path().join("codemeta.json");
+    fs::write(
+        &codemeta,
+        r#"{"@context":"https://w3id.org/codemeta/4.0","name":"Rain gauge","version":"0.1.0"}"#,
+    )?;
+    let checked = report(&cli(root.path(), &["check", "--json"])?, 1)?;
+    assert!(checked["findings"].as_array().is_some_and(|findings| {
+        findings.iter().any(|finding| {
+            finding["file"] == "package.json"
+                && finding["rule"] == "unreadable"
+                && finding["line"] == 1
+                && finding["column"] == 2
+        })
+    }));
+    let dry = cli(root.path(), &["write", "--diff"])?;
+    assert_eq!(dry.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&dry.stderr).contains("package.json:1:2: error[unreadable]"));
+    assert!(String::from_utf8_lossy(&dry.stdout).contains("+++ b/codemeta.json"));
+    let written = report(&cli(root.path(), &["write", "--json"])?, 1)?;
+    assert_eq!(written["written_files"], json!(["codemeta.json"]));
+    assert_eq!(fs::read_to_string(&broken)?, "{");
+    let data: Value = serde_json::from_slice(&fs::read(codemeta)?)?;
+    assert_eq!(data["version"], "1.2.3");
     Ok(())
 }

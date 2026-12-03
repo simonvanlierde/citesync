@@ -31,7 +31,8 @@ pub fn render_metadata(
         "ris" => ris,
         "csl-json" => csl,
         "apa" => apa,
-        _ => return Err("citation export supports bibtex, ris, csl-json and apa".into()),
+        "endnote" => endnote,
+        _ => return Err("citation export supports bibtex, ris, csl-json, apa and endnote".into()),
     };
     if input.len() > crate::MAX_BYTES {
         return Err("use a metadata file smaller than 1 MB".into());
@@ -560,11 +561,22 @@ fn bibtex(record: &Record, dataset: bool) -> Result<String, String> {
 }
 
 fn ris(record: &Record, dataset: bool) -> Result<String, String> {
+    tagged(record, "ris", if dataset { "DATA" } else { "COMP" })
+}
+
+fn endnote(record: &Record, dataset: bool) -> Result<String, String> {
+    if dataset {
+        return Err("endnote does not support citation kind 'dataset'".into());
+    }
+    tagged(record, "endnote", "Computer Program")
+}
+
+fn tagged(record: &Record, format: &str, kind: &str) -> Result<String, String> {
     let mut output = String::new();
     let mut add = |term, value: &str| -> Result<(), String> {
         let value = clean(value);
         if !value.is_empty() {
-            let path = path("ris", term)?;
+            let path = path(format, term)?;
             let tag = path
                 .split(" | ")
                 .next()
@@ -573,11 +585,16 @@ fn ris(record: &Record, dataset: bool) -> Result<String, String> {
                 .next()
                 .unwrap_or(path);
             let tag = tag.strip_suffix("[]").unwrap_or(tag);
-            let _ = writeln!(output, "{tag}  - {value}");
+            if format == "ris" {
+                let _ = writeln!(output, "{tag}  - {value}");
+            } else {
+                let tag = tag.strip_prefix('_').unwrap_or(tag);
+                let _ = writeln!(output, "%{tag} {value}");
+            }
         }
         Ok(())
     };
-    add("resourceType", if dataset { "DATA" } else { "COMP" })?;
+    add("resourceType", kind)?;
     add("name", &record.title)?;
     add("version", &record.version)?;
     for author in &record.authors {
@@ -595,7 +612,9 @@ fn ris(record: &Record, dataset: bool) -> Result<String, String> {
     }
     add("datePublished", &record.year())?;
     add("publisher", &record.publisher)?;
-    output.push_str("ER  -\n");
+    if format == "ris" {
+        output.push_str("ER  -\n");
+    }
     Ok(output)
 }
 

@@ -1,4 +1,5 @@
 mod init_cli;
+mod lookup_cli;
 mod sync_cli;
 
 use citesync_rust::{MAX_BYTES, Report, json_report, lint, supported_filename, unreadable};
@@ -9,7 +10,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const HELP: &str = "Usage: citesync-rust lint --format jsonl|json FILE...
-       citesync-rust {check|write|init|export|cite|config|rules|explain} --help
+       citesync-rust {check|write|init|export|cite|config|rules|explain|lookup} --help
 Lint explicit CodeMeta JSON files offline.
 Exit 0 for no errors, 1 for error findings, 2 for incorrect usage, 3 for output failure.";
 
@@ -51,6 +52,9 @@ fn run() -> io::Result<u8> {
     }
     if cmd == "cite" {
         return citesync_rust::cite_replay::run(operands, &mut stdout);
+    }
+    if cmd == "lookup" {
+        return lookup_cli::run(operands, &mut stdout);
     }
     if cmd == "config" {
         return citesync_rust::config::run(operands, &mut stdout);

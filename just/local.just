@@ -22,3 +22,4 @@ rust-rewrite-check:
     PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_rules.py experiments/rust-lint/target/release/citesync-rust
     PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_config.py experiments/rust-lint/target/release/citesync-rust
     PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_project.py experiments/rust-lint/target/release/citesync-rust
+    PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_fields.py experiments/rust-lint/target/release/citesync-rust

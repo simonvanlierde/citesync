@@ -1,0 +1,17 @@
+{
+  "@context": "https://w3id.org/codemeta/4.0",
+  "@type": "SoftwareSourceCode",
+  "name": "Réglage: calibration & optics",
+  "description": "Grinds lenses\nby hand.",
+  "version": "2.0rc1",
+  "datePublished": "2024-02",
+  "identifier": "https://doi.org/10.5555/optics",
+  "codeRepository": "https://example.org/optics.git/",
+  "license": "MIT",
+  "publisher": {"@type": "Organization", "name": "Example Press"},
+  "author": [
+    {"@type": "Person", "givenName": "Marie", "familyName": "Skłodowska-Curie", "@id": "https://orcid.org/0000-0002-1825-0097"},
+    {"@type": "Organization", "name": "Example Optics Institute"}
+  ],
+  "keywords": "optics， microscopy、 quality"
+}

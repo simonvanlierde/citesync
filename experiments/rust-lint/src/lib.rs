@@ -88,13 +88,19 @@ impl Report<'_> {
 
 /// Combine file reports into the Python CLI's sorted JSON envelope.
 pub fn json_report(reports: Vec<Report<'_>>) -> Value {
+    aggregate_report(reports, true)
+}
+
+fn aggregate_report(reports: Vec<Report<'_>>, deduplicate: bool) -> Value {
     let files = reports.len();
     let mut findings: Vec<_> = reports
         .into_iter()
         .flat_map(|report| report.findings)
         .collect();
     findings.sort_by(|a, b| (a.file, a.rule, &a.term).cmp(&(b.file, b.rule, &b.term)));
-    findings.dedup_by(|a, b| (a.file, a.rule, &a.term) == (b.file, b.rule, &b.term));
+    if deduplicate {
+        findings.dedup_by(|a, b| (a.file, a.rule, &a.term) == (b.file, b.rule, &b.term));
+    }
     let count = |severity| findings.iter().filter(|f| f.severity == severity).count();
     serde_json::json!({
         "schema_version": env!("CITESYNC_REPORT_SCHEMA").parse::<u64>().unwrap_or(1),
@@ -400,6 +406,53 @@ fn playground_report<'a>(file: &'a str, input: &str) -> Option<Report<'a>> {
     (!report.findings.iter().any(|f| f.rule == "unreadable")).then_some(report)
 }
 
+#[cfg(any(test, target_arch = "wasm32"))]
+fn playground_batch(files: &indexmap::IndexMap<String, String>, format: &str) -> Option<Value> {
+    use std::fmt::Write as _;
+
+    if files.is_empty()
+        || files.len() > 64
+        || files.values().map(String::len).sum::<usize>() > 16_000_000
+        || !matches!(format, "json" | "jsonl")
+    {
+        return None;
+    }
+    let reports = files
+        .iter()
+        .map(|(file, text)| {
+            if !matches!(
+                file.rsplit('/').next(),
+                Some("codemeta.json" | "dataset.codemeta.json")
+            ) || file.contains('\0')
+            {
+                return None;
+            }
+            let report = lint(file, text.as_bytes());
+            (!report.findings.iter().any(|f| f.rule == "unreadable")).then_some(report)
+        })
+        .collect::<Option<Vec<_>>>()?;
+    if format == "json" {
+        return Some(aggregate_report(reports, false));
+    }
+    let mut jsonl = String::new();
+    for report in reports {
+        let data = serde_json::to_value(report).ok()?;
+        writeln!(jsonl, "{}", syntax::display_json(&data)).ok()?;
+    }
+    Some(serde_json::json!({ "jsonl": jsonl }))
+}
+
+/// Validate all records with Wasm or decline the whole request for the Python worker.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn try_lint_batch(files: &str, format: &str) -> Result<Option<String>, wasm_bindgen::JsError> {
+    let files = serde_json::from_str(files).map_err(wasm_bindgen::JsError::from)?;
+    playground_batch(&files, format)
+        .map(|output| serde_json::to_string(&output))
+        .transpose()
+        .map_err(Into::into)
+}
+
 /// Return the playground's report JSON, or None when the existing engine should handle the input.
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen::prelude::wasm_bindgen]
@@ -426,6 +479,36 @@ mod playground_tests {
             serde_json::json!(playground_report(FILE, VALID)),
             serde_json::json!({ "file": FILE, "findings": [] })
         );
+    }
+
+    #[test]
+    fn playground_batch_preserves_submission_order_for_lines_but_sorts_reports() {
+        let typo = r#"{"@context":"https://w3id.org/codemeta/4.0","ex:résumé":"Example"}"#;
+        let wrong_type = r#"{"@context":"https://w3id.org/codemeta/4.0","author":1}"#;
+        let mut files = indexmap::IndexMap::from([
+            ("z/codemeta.json".into(), typo.into()),
+            ("dataset.codemeta.json".into(), wrong_type.into()),
+        ]);
+        let grouped = playground_batch(&files, "json").unwrap_or(Value::Null);
+        assert_eq!(grouped["summary"]["files"], 2);
+        assert_eq!(grouped["summary"]["errors"], 1);
+        assert_eq!(grouped["findings"][0]["file"], "dataset.codemeta.json");
+        let lines = playground_batch(&files, "jsonl").unwrap_or(Value::Null);
+        let lines = lines["jsonl"]
+            .as_str()
+            .unwrap_or("")
+            .lines()
+            .collect::<Vec<_>>();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].starts_with(r#"{"file": "z/codemeta.json", "findings": ["#));
+        assert!(lines[0].contains(r"r\u00e9sum\u00e9"));
+        assert!(lines[1].starts_with(r#"{"file": "dataset.codemeta.json", "findings": ["#));
+        assert!(playground_batch(&files, "sarif").is_none());
+        files.insert("CITATION.cff".into(), VALID.into());
+        assert!(playground_batch(&files, "json").is_none());
+        files.pop();
+        files.insert("codemeta.json".into(), "{".into());
+        assert!(playground_batch(&files, "jsonl").is_none());
     }
 
     #[test]

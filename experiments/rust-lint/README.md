@@ -44,10 +44,10 @@ and outcomes, and fails if lint attempts a request. To try it by hand, serve
 ## Try the rewrite in the playground
 
 The local preview uses the existing Validate tab with a TypeScript module worker
-around the Rust core. It tries Wasm only for pasted or opened CodeMeta JSON.
-The Rust core handles CodeMeta 2.0, 3.0, 3.1 and 4.0. It declines unknown
-versions and input it cannot read or diagnose with parity. Those inputs, non-CodeMeta files and Wasm startup failures use the
-existing Pyodide worker. Conversion, generated-file validation and Fetch keep
+around the Rust core. It tries Wasm for pasted or opened CodeMeta JSON and
+batches of CodeMeta files with JSON or JSONL output. The Rust core handles
+CodeMeta 2.0, 3.0, 3.1 and 4.0. Mixed batches, SARIF, unsupported inputs
+and Wasm startup failures use the existing Pyodide worker. Conversion, generated-file validation and Fetch keep
 their existing paths. The preview loads Pyodide only when it needs it.
 
 With the Rust target and wasm-bindgen version above and TypeScript's `tsc`
@@ -72,7 +72,8 @@ node experiments/rust-lint/playground-check.mjs experiments/rust-lint/target/sit
 The check compares JSONL downloads with the Python CLI, denies the Wasm
 download in one case to exercise recovery, and checks that validation sends
 no requests containing input. Set `PYODIDE_DIR` to the local runtime mirror
-described below to run the fallback cases without CDN access.
+described below to run the fallback cases without CDN access. Set
+`BATCH_ONLY=1` to test the Wasm batch path without starting Pyodide.
 
 ## Check and write files
 
@@ -91,31 +92,37 @@ cs=experiments/rust-lint/target/release/citesync-rust
 
 The check and diff exit 1 if they find changes. Writing stages all plans
 before replacing targets. It exits 1 if any errors remain. Supported project
-checks include configured required fields and ignores, configured CodeMeta
-versions, and a separate dataset licence and resource type. A configured
+checks include required fields, ignores, configured CodeMeta versions, and a
+separate dataset licence and resource type. `check` warns when a local Git tag
+is newer than the source version. `write` never changes the source to match a
+tag. A malformed target JSON file is reported without blocking edits to other
+targets. A configured
 missing dataset can be created from a CodeMeta source without copying software
 identifiers to the dataset. The writer fills
 selected root JSON scalars when `fill-missing` permits it.
 
 Use `--source`, `--target`, and `--term` to narrow a run. Comparison terms
-include `name`, `version`, `description`, `datePublished`, `license`, and
-`author`. The native path compares PEP 440 versions with an exact-text
-fallback, and writes version or single licence fields in PEP 621 and Cargo
-manifests only when `write-manifests` allows them. It refuses to overwrite
+include `name`, `version`, `description`, `datePublished`, `license`, `author`,
+`codeRepository` and `keywords`. The native path compares PEP 440 versions with
+an exact-text fallback. PEP 621 and Cargo writes of versions, single licences
+and repository URLs need `write-manifests`. Keyword comparisons use the
+configured case and separator rules. The writer edits JSON keyword arrays and
+CFF block sequences but refuses edits that would remove comments. It refuses to overwrite
 dynamic or inherited manifest values. CodeMeta and CFF author edits can
 rename authors with matching ORCIDs, insert authors, and reorder lists without
 detaching CFF comments. They refuse ambiguous identities, removals, anchors,
 aliases and unsupported scalar layouts.
 
-The native binary also has `rules`, `explain`, `config --json`, CFF `init` and
+The native binary also has `rules`, `explain`, `lookup`, `config --json`, CFF `init` and
 `export` from explicit CodeMeta, and `cite --replay --format csl-json` for one
 successful recorded Crossref journal response. CodeMeta exports support
-BibTeX, RIS and CSL-JSON for software and datasets, and APA for software.
+BibTeX, RIS and CSL-JSON for software and datasets, and APA and EndNote for software.
 Replaying a citation does not contact the provider. The binary is still built
 from this checkout rather than installed through the shipped Python wheel or
 hooks. Run `just rust-rewrite-check` for the native tests and Python comparisons.
 
-Build the separate writer Wasm and run the offline CFF write check:
+Build the separate writer Wasm and check offline CFF editing, citation export
+and dataset creation:
 
 ```sh
 just wasm-writer-build
@@ -128,7 +135,8 @@ node experiments/rust-lint/write-browser-check.mjs experiments/rust-lint/target/
   term. Comparisons cover decoded JSON, including messages, locations, severity,
   help, URLs and summary counts, and exits 0 and 1.
 - The browser Validate path matches Python's JSONL for all four CodeMeta versions.
-  Malformed input and failed Wasm downloads use the Python checker. A schema.org
+  CodeMeta-only batches match Python JSON and JSONL, including ordering. Mixed
+  formats, malformed input and failed Wasm downloads use Python. A schema.org
   `@vocab` can still select CodeMeta 4.0. Remote contexts are never fetched.
 - The CLI reads explicit JSON paths with `--format json` or `--format jsonl`.
   It does not walk directories or implement file lists, text output or code
@@ -185,8 +193,7 @@ the shipped Python paths. Each replacement still needs its own parity check.
    and Worker reports on the same fixtures, including unsupported formats and
    parser failures. Measure first lint and larger records again in that setup.
 3. Finish repository checks and edits for the remaining fields and formats,
-   including source gaps, more manifest and citation shapes, export freshness
-   and release tags. Port the remaining exports and citation providers. Prove
+   including source gaps, more manifest and citation shapes, and export freshness. Port the remaining exports and citation providers. Prove
    package installation and both hooks before switching the installed command.
 
 - `uv tool install citesync` currently installs a Python wheel with a
