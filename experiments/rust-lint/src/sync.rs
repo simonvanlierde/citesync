@@ -143,6 +143,15 @@ impl Document {
                 if !data.is_object() {
                     return Err(format!("{name}: expected an object"));
                 }
+                if name == "package.json"
+                    && let Ok(author) = crosswalk::path("npm", "author")
+                    && data.get(author).is_some_and(Value::is_array)
+                {
+                    return Err(
+                        "unexpected shape (author holds a list, but this file takes one author)"
+                            .into(),
+                    );
+                }
                 Ok(Self::Json(data))
             }
             "CITATION.cff" => {

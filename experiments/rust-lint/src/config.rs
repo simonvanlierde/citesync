@@ -175,16 +175,20 @@ fn resolve(path: &Path, budget: usize) -> io::Result<PathBuf> {
 
 /// Whether a relative path resolves within the root, allowing not-yet-created files.
 pub fn inside(root: &Path, path: &str) -> bool {
+    resolve_within(root, path).is_some()
+}
+
+/// Return the actual destination of a relative path, including a new file.
+pub fn resolve_within(root: &Path, path: &str) -> Option<PathBuf> {
     if path.contains('\0')
         || Path::new(path).is_absolute()
         || path.split('/').any(|part| part == "..")
     {
-        return false;
+        return None;
     }
-    let Ok(root) = root.canonicalize() else {
-        return false;
-    };
-    resolve(&root.join(path), 40).is_ok_and(|path| path.starts_with(root))
+    let root = root.canonicalize().ok()?;
+    let resolved = resolve(&root.join(path), 40).ok()?;
+    resolved.starts_with(root).then_some(resolved)
 }
 
 fn read_value(root: &Path, name: &str) -> Result<Value, String> {

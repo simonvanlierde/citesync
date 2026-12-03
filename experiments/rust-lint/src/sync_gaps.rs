@@ -46,13 +46,16 @@ enum Held {
 impl<'a> GapCheck<'a> {
     pub fn new(source_path: &'a str, source_text: &str, config: &Config) -> Option<Self> {
         let name = filename(source_path);
-        let source = Document::parse(name, source_text).ok()?;
+        let source = Document::parse(name, source_text).ok();
         let terms = GAP_TERMS
             .iter()
             .copied()
             .filter_map(|term| {
                 let rule = mismatch_rule(term).ok()?;
-                let source_authors = match read(&source, name, term) {
+                let source_authors = match source
+                    .as_ref()
+                    .map_or(Ok(None), |source| read(source, name, term))
+                {
                     Ok(Some(Held::Authors(authors))) => Some(SourceAuthors {
                         path: source_path,
                         authors,

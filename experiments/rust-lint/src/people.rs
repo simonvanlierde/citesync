@@ -141,6 +141,7 @@ pub(crate) struct AuthorSlots {
     family: &'static str,
     id: &'static str,
     kind: Option<&'static str>,
+    full_name: Option<&'static str>,
 }
 
 pub(crate) fn supports_author_format(format: &str) -> bool {
@@ -174,13 +175,18 @@ impl AuthorSlots {
             kind: (format == "codemeta")
                 .then(|| leaf("author.resourceType"))
                 .transpose()?,
+            full_name: (format == "codemeta")
+                .then(|| leaf("author.name"))
+                .transpose()?,
         })
     }
 
     pub(crate) fn read_json(self, doc: &Value, first_only: bool) -> Result<Vec<Author>, String> {
-        let list = doc
-            .get(self.list)
-            .and_then(Value::as_array)
+        let node = doc.get(self.list).ok_or("expected a mapped author")?;
+        let list = node
+            .as_array()
+            .map(Vec::as_slice)
+            .or_else(|| (first_only && node.is_object()).then(|| std::slice::from_ref(node)))
             .filter(|list| !list.is_empty())
             .ok_or("expected a nonempty mapped author array")?;
         let tag = self.kind.ok_or("expected a mapped author type")?;
@@ -188,25 +194,33 @@ impl AuthorSlots {
             .take(if first_only { 1 } else { usize::MAX })
             .map(|author| {
                 let author = author.as_object().ok_or("expected an author mapping")?;
-                if !matches!(
-                    author
-                        .get(tag)
-                        .or_else(|| author.get("type"))
-                        .and_then(Value::as_str),
-                    None | Some("Person")
-                ) {
-                    return Err(
-                        "native author sync requires person entries, not roles or organizations"
-                            .into(),
-                    );
-                }
+                let kind = author
+                    .get(tag)
+                    .or_else(|| author.get("type"))
+                    .and_then(Value::as_str);
                 let name =
                     |field: &str| author.get(field).and_then(Value::as_str).map(str::to_owned);
                 let id = author
                     .get(self.id)
                     .and_then(crate::orcid)
                     .or_else(|| author.get("id").and_then(crate::orcid));
-                Author::new(name(self.given), name(self.family), id)
+                let (given, family) = (name(self.given), name(self.family));
+                if first_only
+                    && matches!(kind, None | Some("Person" | "Organization"))
+                    && given.is_none()
+                    && family.is_none()
+                    && let Some(full) = self.full_name.and_then(name)
+                {
+                    // npm stores one whole name and cannot represent a name split.
+                    return Author::new(None, Some(full), id);
+                }
+                if !matches!(kind, None | Some("Person")) {
+                    return Err(
+                        "native author sync requires person entries, not roles or organizations"
+                            .into(),
+                    );
+                }
+                Author::new(given, family, id)
             })
             .collect()
     }

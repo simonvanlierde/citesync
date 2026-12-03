@@ -40,30 +40,22 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         )?;
         let source_name = config.source.as_str();
         let source = local_file(&root, source_name)?;
-        let source_text = read(&source)?;
-        if automatic {
-            if !repo_rules::native_readable(source_name) {
-                return Err(format!(
-                    "{source_name}: no native metadata reader for this format"
-                ));
-            }
-            if let Err(message) = validate_repo_source(source_name, &source_text) {
-                let mut report =
-                    repo_rules::malformed_json_target(source_name, &source_text, false)
-                        .unwrap_or_else(|| unreadable(source_name, message));
-                repo_rules::apply_ignore(&mut report, &config.ignore);
-                let status = report.exit_code();
-                if write && !options.diff {
-                    repo_rules::write_advice(&mut report, &config);
-                }
-                let mut report = json_report(vec![report]);
-                if write && !options.diff {
-                    report["written_files"] = serde_json::json!([]);
-                    report["fixed"] = 0.into();
-                }
-                return Ok((status, report, Vec::new()));
-            }
+        if automatic && !repo_rules::native_readable(source_name) {
+            return Err(format!(
+                "{source_name}: no native metadata reader for this format"
+            ));
         }
+        let (source_text, source_problem) = match read(&source) {
+            Ok(text) => {
+                let problem = automatic
+                    .then(|| metadata_problem(source_name, &text, false))
+                    .flatten();
+                (text, problem)
+            }
+            Err(error) if automatic => (String::new(), Some(unreadable(source_name, error))),
+            Err(error) => return Err(error),
+        };
+        let source_readable = source_problem.is_none();
         let dataset = repo_rules::dataset_path(&root, &config)?;
         let all_targets = options.targets.is_empty();
         let mut targets = if all_targets {
@@ -87,13 +79,14 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
             None
         };
         let mut seen = std::collections::HashSet::new();
-        let mut reports = Vec::new();
+        let mut reports: Vec<_> = source_problem.into_iter().collect();
         let mut changes = Vec::new();
-        let mut export_inputs = (automatic && all_targets && !config.exports.is_empty())
-            .then(|| repo_rules::ExportInputs::new(source_name, &source_text));
+        let mut export_inputs =
+            (automatic && source_readable && all_targets && !config.exports.is_empty())
+                .then(|| repo_rules::ExportInputs::new(source_name, &source_text));
         let mut fixed = 0;
         let mut checked_files = 1;
-        if automatic && config::format_of(source_name) == Some("codemeta") {
+        if automatic && source_readable && config::format_of(source_name) == Some("codemeta") {
             reports.push(repo_rules::codemeta_findings(
                 source_name,
                 &source_text,
@@ -101,6 +94,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
             ));
         }
         if automatic
+            && source_readable
             && !options.diff
             && let Some(report) =
                 repo_rules::release_finding(&root, source_name, &source_text, &config.ignore)
@@ -133,6 +127,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                     let allowed = !config.ignore.iter().any(|rule| rule == "file-missing");
                     if is_dataset
                         && write
+                        && source_readable
                         && allowed
                         && config::format_of(source_name) == Some("codemeta")
                     {
@@ -149,9 +144,13 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                                 &config.ignore,
                             ));
                         }
+                        let destination = config::resolve_within(&root, name).ok_or_else(|| {
+                            format!("{name}: expected a destination inside the repository")
+                        })?;
                         changes.push(Change {
                             name: name.clone(),
-                            path: root.join(name),
+                            output_name: output_name(&root, &destination)?,
+                            path: destination,
                             original: None,
                             replacement: generated.text,
                             export: false,
@@ -188,6 +187,17 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 }
                 Err(error) => return Err(error),
             };
+            if !source_readable {
+                if let Some(report) = metadata_problem(name, &original, is_dataset) {
+                    reports.push(report);
+                } else if let Some(gaps) = &mut gaps {
+                    reports.push(repo_rules::place_cff(
+                        gaps.observe(name, &original, is_dataset),
+                        &original,
+                    ));
+                }
+                continue;
+            }
             let rules = SyncRules {
                 dataset: is_dataset,
                 dataset_license: config.dataset_license.as_deref(),
@@ -209,9 +219,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
             ) {
                 Ok(plan) => plan,
                 Err(error) => {
-                    if automatic
-                        && let Some(report) =
-                            repo_rules::malformed_json_target(name, &original, is_dataset)
+                    if automatic && let Some(report) = metadata_problem(name, &original, is_dataset)
                     {
                         if let Some(inputs) = &mut export_inputs {
                             inputs.observe(name, None, is_dataset);
@@ -272,6 +280,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 });
                 changes.push(Change {
                     name: name.clone(),
+                    output_name: output_name(&root, &path)?,
                     path,
                     original: Some(original),
                     replacement,
@@ -313,7 +322,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 reports.push(selection(None));
             }
         }
-        if automatic && !config.exports.is_empty() {
+        if automatic && source_readable && !config.exports.is_empty() {
             if let Some(inputs) = &mut export_inputs {
                 inputs.sort_peers();
             }
@@ -326,6 +335,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 if write && let Some((original, replacement)) = plan.replacement {
                     changes.push(Change {
                         name: name.clone(),
+                        output_name: name.clone(),
                         path: root.join(name),
                         original,
                         replacement,
@@ -364,7 +374,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
             report["written_files"] = serde_json::json!(
                 changes
                     .iter()
-                    .map(|change| &change.name)
+                    .map(|change| &change.output_name)
                     .collect::<Vec<_>>()
             );
             report["fixed"] = fixed.into();
@@ -406,11 +416,11 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
             }
         }
         for change in changes {
-            let left = change
-                .original
-                .as_ref()
-                .map_or_else(|| "/dev/null".into(), |_| format!("a/{}", change.name));
-            let right = format!("b/{}", change.name);
+            let left = change.original.as_ref().map_or_else(
+                || "/dev/null".into(),
+                |_| patch_name("a", &change.output_name),
+            );
+            let right = patch_name("b", &change.output_name);
             write!(
                 stdout,
                 "{}",
@@ -433,10 +443,72 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
 
 struct Change {
     name: String,
+    output_name: String,
     path: PathBuf,
     original: Option<String>,
     replacement: String,
     export: bool,
+}
+
+fn metadata_problem<'a>(
+    file: &'a str,
+    text: &str,
+    dataset: bool,
+) -> Option<citesync_rust::Report<'a>> {
+    let name = if dataset {
+        "dataset.codemeta.json"
+    } else {
+        file
+    };
+    let error = validate_repo_source(name, text).err()?;
+    if citesync_rust::config::format_of(file) == Some("cff-1.2.0") {
+        let report = citesync_rust::lint(file, text.as_bytes());
+        if report.exit_code() != 0 {
+            return Some(report);
+        }
+    }
+    Some(
+        repo_rules::malformed_json_target(file, text, dataset)
+            .unwrap_or_else(|| unreadable(file, error)),
+    )
+}
+
+fn output_name(root: &Path, path: &Path) -> Result<String, String> {
+    let relative = path
+        .strip_prefix(root)
+        .map_err(|_| "target must stay in the repository")?;
+    let name = relative.to_str().ok_or("expected a UTF-8 target path")?;
+    Ok(if cfg!(windows) {
+        name.replace('\\', "/")
+    } else {
+        name.to_owned()
+    })
+}
+
+fn patch_name(prefix: &str, path: &str) -> String {
+    use std::fmt::Write as _;
+    let name = format!("{prefix}/{path}");
+    if citesync_rust::lint_output::printable(&name, false) == name
+        && !name.chars().any(|ch| ch != ' ' && ch.is_whitespace())
+        && !name.contains(['"', '\\'])
+    {
+        return name;
+    }
+    let mut quoted = String::from("\"");
+    for byte in name.bytes() {
+        match byte {
+            b'"' | b'\\' => {
+                quoted.push('\\');
+                quoted.push(char::from(byte));
+            }
+            32..=126 => quoted.push(char::from(byte)),
+            _ => {
+                let _ = write!(quoted, "\\{byte:03o}");
+            }
+        }
+    }
+    quoted.push('"');
+    quoted
 }
 
 struct Options<'a> {

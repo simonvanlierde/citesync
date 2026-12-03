@@ -36,6 +36,47 @@ fn replaces_only_the_existing_npm_name_span() -> Result<(), String> {
 }
 
 #[test]
+fn replaces_the_npm_name_from_a_single_codemeta_person_or_organization() -> Result<(), String> {
+    let enabled = [String::from("author")];
+    let rules = SyncRules {
+        manifest_write_terms: Some(&enabled),
+        ..Default::default()
+    };
+    for (author, expected) in [
+        (
+            r#"{"@type":"Person","givenName":"Ada","familyName":"Lovelace"}"#,
+            "Ada Lovelace",
+        ),
+        (
+            r#"[{"@type":"Organization","name":"Lens Laboratory"}]"#,
+            "Lens Laboratory",
+        ),
+        (
+            r#"[{"@type":"Person","name":"Ada Lovelace"}]"#,
+            "Ada Lovelace",
+        ),
+    ] {
+        let source = format!(r#"{{"@context":"https://w3id.org/codemeta/4.0","author":{author}}}"#);
+        let original = r#"{"author":"Jess Example"}"#;
+        let plan = plan_repo_sync(
+            "codemeta.json",
+            &source,
+            "package.json",
+            original,
+            &[],
+            true,
+            &rules,
+        )?;
+        assert_eq!(plan.fixed, 1, "{author}");
+        assert_eq!(
+            plan.replacement,
+            Some(original.replace("Jess Example", expected))
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn refuses_to_move_npm_contact_data_and_requires_opt_in() -> Result<(), String> {
     let enabled = ["author".into()];
     let rules = SyncRules {
