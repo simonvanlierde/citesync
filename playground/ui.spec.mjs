@@ -671,7 +671,8 @@ test("Python distribution metadata examples and uploads generate citation files"
   await page.goto("/");
   await choose(page, "source-format", "METADATA");
   await sourceAction(page, "#example");
-  await expect(page.locator("#output")).toContainText("Skłodowska-Curie", { timeout: 90000 });
+  await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
+  await expect(page.locator("#output")).toContainText("Skłodowska-Curie");
   await choose(page, "source-format", "PKG-INFO");
   await expect(page.locator("#input")).toHaveValue(/Metadata-Version: 2\.6/);
   await page.locator("#file-picker").setInputFiles({
@@ -679,7 +680,7 @@ test("Python distribution metadata examples and uploads generate citation files"
     mimeType: "text/plain",
     buffer: Buffer.from("Metadata-Version: 2.6\nName: optics-kit\nVersion: 2.0.0\nAuthor: Marie Skłodowska-Curie\n"),
   });
-  await expect(page.locator("#output")).toContainText("optics-kit");
+  await expect(page.locator("#output")).toContainText("optics-kit", { timeout: 90000 });
   await choose(page, "output-file", ".zenodo.json");
   await expect(page.locator("#output")).toContainText('"upload_type": "software"');
   await accessible(page);
@@ -689,7 +690,8 @@ test("Maven metadata generates citations from a POM", async ({ page }) => {
   await page.goto("/");
   await choose(page, "source-format", "pom.xml");
   await sourceAction(page, "#example");
-  await expect(page.locator("#output")).toContainText("decayplot", { timeout: 90000 });
+  await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
+  await expect(page.locator("#output")).toContainText("decayplot");
   await choose(page, "source-format", "auto");
   await page
     .locator("#input")
@@ -698,6 +700,7 @@ test("Maven metadata generates citations from a POM", async ({ page }) => {
         "<developers><developer><name>Mira Example</name></developer></developers></project>",
     );
   await expect(page.locator("#detected-format")).toHaveText("Detected pom.xml");
+  await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
   await choose(page, "output-file", "codemeta.json");
   await expect(page.locator("#output")).toContainText("Optics");
   await expect(page.locator("#output")).toContainText("Mira");
@@ -737,12 +740,13 @@ test("R and Julia examples follow the selected format and generate citations", a
   await choose(page, "source-format", "DESCRIPTION");
   await sourceAction(page, "#example");
   await expect(page.locator("#input")).toHaveValue(/Package: decayplot/);
-  await expect(page.locator("#output")).toContainText("Skłodowska-Curie", { timeout: 90000 });
+  await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
+  await expect(page.locator("#output")).toContainText("Skłodowska-Curie");
   for (const filename of ["Project.toml", "JuliaProject.toml"]) {
     await choose(page, "source-format", filename);
     await expect(page.locator("#input")).toHaveValue(/name = "decayplot"/);
+    await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
     await expect(page.locator("#output")).toContainText("Skłodowska-Curie");
-    await expect(page.locator("#copy")).toBeEnabled();
   }
   await choose(page, "source-format", "auto");
   await page
