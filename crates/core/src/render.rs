@@ -242,7 +242,13 @@ fn render_person(
                 return Err("the pinned CFF mapping has no slot for an organization author".into());
             }
             if let Some(name) = &person.name {
-                put("familyName", name)?;
+                let (given, family) = crate::normalization::split_name(name);
+                if given.is_empty() || family.is_empty() {
+                    put("familyName", name)?;
+                } else {
+                    put("givenName", given)?;
+                    put("familyName", family)?;
+                }
             }
         }
     }

@@ -231,3 +231,37 @@ fn static_distribution_metadata_uses_the_mapped_header_values() -> Result<(), St
     assert_eq!(citation["codeRepository"], "https://example.org/ripple");
     Ok(())
 }
+
+#[test]
+fn generation_renders_the_same_name_parts_as_the_review() -> Result<(), String> {
+    let source = b"[project]\nname = 'lensgrind'\nauthors = [{name = 'Ada Example'}]\n";
+    let generated = generate("pyproject.toml", source, false)?;
+    let cff = generated["files"]["CITATION.cff"]
+        .as_str()
+        .ok_or("missing CFF")?;
+    assert_eq!(generated["review"][0]["given"], "Ada");
+    assert_eq!(generated["review"][0]["family"], "Example");
+    assert!(cff.contains("given-names: \"Ada\""), "{cff}");
+    assert!(cff.contains("family-names: \"Example\""), "{cff}");
+    Ok(())
+}
+
+#[test]
+fn generation_keeps_templates_for_a_family_only_form_name() -> Result<(), String> {
+    let details = serde_json::json!({
+        "title": "lensgrind",
+        "authors": [{"given": "", "family": "Example"}],
+    });
+    let draft = citesync_core::draft(&details)?;
+    let generated = generate("codemeta.json", &draft, false)?;
+    let templates = &generated["templates"];
+    let cargo = templates["Cargo.toml"]
+        .as_str()
+        .ok_or("missing Cargo template")?;
+    let package = templates["package.json"]
+        .as_str()
+        .ok_or("missing npm template")?;
+    assert!(cargo.contains("authors = [\"Example\"]"), "{cargo}");
+    assert!(package.contains("\"name\": \"Example\""), "{package}");
+    Ok(())
+}

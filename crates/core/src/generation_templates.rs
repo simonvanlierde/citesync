@@ -37,7 +37,7 @@ const QUARTO_HEADER: &str =
 pub(crate) fn render(record: &TemplateRecord<'_>) -> Option<(Map<String, Value>, Vec<String>)> {
     if !title_or_person(record.name, true)
         || record.authors.iter().any(|p| {
-            !title_or_person(p.given, false)
+            (!p.given.is_empty() && !title_or_person(p.given, false))
                 || !title_or_person(p.family, false)
                 || p.given.chars().count() + p.family.chars().count() > 62
         })
@@ -54,7 +54,13 @@ pub(crate) fn render(record: &TemplateRecord<'_>) -> Option<(Map<String, Value>,
     let names: Vec<_> = record
         .authors
         .iter()
-        .map(|p| format!("{} {}", p.given, p.family))
+        .map(|p| {
+            if p.given.is_empty() {
+                p.family.to_owned()
+            } else {
+                format!("{} {}", p.given, p.family)
+            }
+        })
         .collect();
     let mut notes = Vec::new();
     let mut templates = Map::new();
