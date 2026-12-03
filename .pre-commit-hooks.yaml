@@ -1,17 +1,18 @@
-# citesync reads every file whatever was staged, so the hook takes no file names.
+# Install a pinned citesync binary on PATH before running these hooks.
+# CiteSync reads the project, so neither hook takes file names.
 - id: citesync
   name: citesync
-  description: checks that CITATION.cff, codemeta.json, .zenodo.json and the package manifests agree
+  description: checks metadata against the project authority without writing
   entry: citesync check
-  language: python
+  language: system
   pass_filenames: false
   files: (^|/)(CITATION\.cff|codemeta\.json|dataset\.codemeta\.json|\.zenodo\.json|pyproject\.toml|Cargo\.toml|package\.json|composer\.json|pom\.xml|typst\.toml|_extension\.ya?ml|PKG-INFO|METADATA|DESCRIPTION|Project\.toml|JuliaProject\.toml|ro-crate-metadata\.json|croissant\.json|\.?citesync\.toml|[^/]*\.(bib|csl\.json|apa\.txt|jsonld|datacite\.xml|ris|enw))$
 # Writing changes files, so it runs only when asked: `prek run citesync-write --hook-stage manual --all-files`.
 - id: citesync-write
   name: citesync write
-  description: rewrites the citation files, and the manifest fields listed in write-manifests, to agree with the source
+  description: regenerates only the outputs listed in the project's managed table
   entry: citesync write
-  language: python
+  language: system
   pass_filenames: false
   stages: [manual]
   files: (^|/)(CITATION\.cff|codemeta\.json|dataset\.codemeta\.json|\.zenodo\.json|pyproject\.toml|Cargo\.toml|package\.json|composer\.json|pom\.xml|typst\.toml|_extension\.ya?ml|PKG-INFO|METADATA|DESCRIPTION|Project\.toml|JuliaProject\.toml|ro-crate-metadata\.json|croissant\.json|\.?citesync\.toml|[^/]*\.(bib|csl\.json|apa\.txt|jsonld|datacite\.xml|ris|enw))$

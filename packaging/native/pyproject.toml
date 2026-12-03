@@ -1,11 +1,13 @@
 [build-system]
-requires = ["maturin>=1.9,<2"]
+requires = ["maturin==1.16.0"]
 build-backend = "maturin"
 
 [project]
 name = "citesync"
 description = "Check software metadata and regenerate managed citation files."
 requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 dynamic = ["version"]
 
 [tool.maturin]
@@ -13,3 +15,10 @@ bindings = "bin"
 manifest-path = "../../crates/cli/Cargo.toml"
 locked = true
 strip = false
+auditwheel = "check"
+
+[tool.maturin.target.x86_64-apple-darwin]
+macos-deployment-target = "11.0"
+
+[tool.maturin.target.aarch64-apple-darwin]
+macos-deployment-target = "11.0"
