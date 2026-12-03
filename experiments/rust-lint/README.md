@@ -214,7 +214,7 @@ JSON capture, or a JSON report containing a capture without network access.
 The native output supports CSL-JSON and supported BibTeX and RIS records.
 For a GitHub repository, use `--preferred` to select the mapped CFF reference
 instead of the repository citation. Use Python for non-ASCII DOIs, repository
-records with decomposed Unicode, citation reports, capture or evidence options,
+records with decomposed Unicode, capture or evidence options,
 and CFF and CodeMeta output. Python also handles BibTeX and RIS citations
 with venue, volume, issue, pages or arXiv fields that the pinned output
 mapping does not cover. CodeMeta exports support
@@ -227,6 +227,14 @@ DataCite uses the pinned XML write profile, not the REST field paths.
 Replaying a citation does not contact the provider. The binary is still built
 from this checkout rather than installed through the shipped Python wheel or
 hooks. Run `just rust-rewrite-check` for the native tests and Python comparisons.
+
+Add `--format csl-json --json` to replay an ASCII DOI for a DataCite dataset
+with the Crossref 404 and the DataCite 200 as the only captured responses.
+The report includes the verified manifest rows in capture order. It supports
+titles, simple author names, versions, publishers, dates without timestamps,
+and URLs. Use Python for other reports, including live lookups, captures with
+extra responses, and datasets with mapped ORCIDs, contributors, licences,
+descriptions, keywords, or version relations.
 
 Build the separate writer Wasm and check offline CFF editing, citation export
 and dataset creation:

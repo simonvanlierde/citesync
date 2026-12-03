@@ -2,13 +2,15 @@
 
 mod http;
 pub(crate) mod identifiers;
+mod report;
 
 use crate::citation_export::{CitationExport, provider};
 use base64::Engine as _;
 use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
 use identifiers::Query;
+use indexmap::IndexMap;
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, value::RawValue};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -20,7 +22,7 @@ use std::marker::PhantomData;
 use std::path::Path;
 use std::time::Duration;
 
-const HELP: &str = "Usage: citesync-rust cite IDENTIFIER [--preferred] [--replay PATH] [--format bibtex|ris|csl-json]\nResolve a DOI, arXiv ID, public GitHub URL or OpenAlex work ID. Supply --replay to read a capture offline.";
+const HELP: &str = "Usage: citesync-rust cite IDENTIFIER [--preferred] [--replay PATH] [--format bibtex|ris|csl-json] [--json]\nResolve a DOI, arXiv ID, public GitHub URL or OpenAlex work ID. Supply --replay to read a capture offline.\n--json supports offline DataCite dataset reports in CSL-JSON for supported metadata.";
 const LIMIT: usize = 4_000_000;
 const CAPTURE_LIMIT: usize = 54_000_000;
 const CROSSREF: &str = "https://api.crossref.org/works/";
@@ -35,6 +37,7 @@ pub fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
     let mut args = args.iter();
     let (mut replay, mut format, mut query) = (None, None, None);
     let mut preferred = false;
+    let mut json = false;
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--replay") if replay.is_none() => {
@@ -56,6 +59,7 @@ pub fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
                 replay = text.strip_prefix("--replay=").map(Path::new);
             }
             Some("--preferred") => preferred = true,
+            Some("--json") => json = true,
             Some(text)
                 if matches!(
                     text.split('=').next(),
@@ -87,6 +91,14 @@ pub fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
         return error(2, "--preferred requires a GitHub repository URL");
     }
     let format = format.unwrap_or("bibtex");
+    if json {
+        return match (replay, query, format, preferred) {
+            (Some(source), Query::Doi(doi), "csl-json", false) if doi.is_ascii() => {
+                report::run(source, &doi, out)
+            }
+            _ => error(3, report::FALLBACK),
+        };
+    }
     if matches!(format, "cff" | "codemeta") {
         return error(
             3,
@@ -233,7 +245,7 @@ fn capture_utf8(mut bytes: Vec<u8>) -> Result<Vec<u8>, &'static str> {
 #[serde(transparent)]
 struct ResponseObject(#[serde(deserialize_with = "object")] Response);
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Response {
     provider: String,
@@ -339,7 +351,10 @@ fn endpoint_provider(url: &str) -> Option<&'static str> {
     })
 }
 
-struct Replay(HashMap<String, (u16, Vec<u8>)>);
+struct Replay {
+    mapping_sha256: String,
+    responses: IndexMap<String, (Response, Vec<u8>)>,
+}
 
 impl Replay {
     fn load(source: &Path) -> Result<Self, String> {
@@ -359,7 +374,7 @@ impl Replay {
         if manifest.responses.len() > 10 {
             return Err("citation capture has an invalid response list".into());
         }
-        let mut responses = HashMap::new();
+        let mut responses = IndexMap::new();
         for (index, ResponseObject(held)) in manifest.responses.into_iter().enumerate() {
             let position = index + 1;
             let file = format!("response-{position}.bin");
@@ -393,16 +408,19 @@ impl Replay {
             if sha256(&body) != held.sha256 {
                 return Err(format!("citation capture checksum differs for {file}"));
             }
-            responses.insert(held.url, (held.status, body));
+            responses.insert(held.url.clone(), (held, body));
         }
-        Ok(Self(responses))
+        Ok(Self {
+            mapping_sha256: manifest.mapping_sha256,
+            responses,
+        })
     }
 
     fn get(&self, url: &str) -> Result<Option<&[u8]>, String> {
         let provider = endpoint_provider(url).ok_or("unsupported citation metadata endpoint")?;
-        self.0
+        self.responses
             .get(url)
-            .map(|(status, body)| (*status == 200).then_some(body.as_slice()))
+            .map(|(response, body)| (response.status == 200).then_some(body.as_slice()))
             .ok_or_else(|| format!("citation capture lacks a response for {provider}"))
     }
 }
@@ -610,6 +628,11 @@ fn resolve_doi(get: &mut Lookup<'_>, doi: &str, format: &str) -> Result<Citation
     if !doi.is_ascii() {
         return Err("use the Python citesync command for a DOI with non-ASCII characters".into());
     }
+    let (provider, source, data) = doi_metadata(get, doi)?;
+    provider::render_doi(provider, &source, &data, doi, format)
+}
+
+fn doi_metadata(get: &mut Lookup<'_>, doi: &str) -> Result<(&'static str, String, Value), String> {
     let quoted = quote(doi);
     let crossref = format!("{CROSSREF}{quoted}");
     let datacite = format!("{DATACITE}{quoted}");
@@ -620,15 +643,16 @@ fn resolve_doi(get: &mut Lookup<'_>, doi: &str, format: &str) -> Result<Citation
     } else {
         return Err(format!("DOI {doi:?}: no record at Crossref or DataCite"));
     };
-    let body = json_body(body, &format!("{source}: invalid JSON metadata"))?;
+    let mut body = json_body(body, &format!("{source}: invalid JSON metadata"))?;
     let data = if provider == "crossref" {
-        body.get("message")
+        body.get_mut("message")
     } else {
-        body.get("data").and_then(|data| data.get("attributes"))
+        body.get_mut("data")
+            .and_then(|data| data.get_mut("attributes"))
     }
     .filter(|item| item.is_object())
     .ok_or_else(|| format!("{source}: expected a metadata object"))?;
-    provider::render_doi(provider, &source, data, doi, format)
+    Ok((provider, source, data.take()))
 }
 
 fn quote(value: &str) -> String {

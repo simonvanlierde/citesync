@@ -7,7 +7,7 @@ use super::{
 use crate::cite_replay::identifiers;
 use crate::cite_replay::identifiers::doi as normalise_doi;
 use crate::crosswalk::{path, resolve};
-use serde_json::Value;
+use serde_json::{Value, json};
 use unicode_normalization::{UnicodeNormalization, is_nfc};
 
 fn first<'a>(root: &'a Value, path: &str) -> Result<Option<&'a Value>, String> {
@@ -168,6 +168,16 @@ pub(crate) fn render_doi(
     requested: &str,
     format: &str,
 ) -> Result<CitationExport, String> {
+    let (record, kind, bibliography) = doi_record(provider, source, data, requested)?;
+    render(record, kind, bibliography, format)
+}
+
+fn doi_record(
+    provider: &str,
+    source: &str,
+    data: &Value,
+    requested: &str,
+) -> Result<(Record, CitationKind, Bibliography), String> {
     let field = |term| mapped(provider, data, term);
     let doi = field("identifier")?
         .and_then(Value::as_str)
@@ -221,7 +231,96 @@ pub(crate) fn render_doi(
         pages: text(field("pagination")?).unwrap_or_default(),
         ..Bibliography::default()
     };
-    render(record, kind, bibliography, format)
+    Ok((record, kind, bibliography))
+}
+
+pub(crate) fn datacite_dataset_report(
+    source: &str,
+    data: &Value,
+    requested: &str,
+) -> Result<Option<(CitationExport, Value)>, String> {
+    const PROVIDER: &str = "datacite";
+    let field = |term| mapped(PROVIDER, data, term);
+    let (record, kind, bibliography) = doi_record(PROVIDER, source, data, requested)?;
+    if kind != CitationKind::Dataset
+        || !super::printable_export_metadata(data)
+        || !record.date_source.is_ascii()
+        || record.date_source.contains('T')
+        || field("datePublished")?.is_some_and(|value| !value.is_string() && !value.is_u64())
+        || field("version")?.is_some_and(|value| !value.is_string())
+        || field("publisher")?.is_some_and(|value| !value.as_str().is_some_and(is_nfc))
+    {
+        return Ok(None);
+    }
+    // The bibliography alone cannot show whether a mapped report field was dropped.
+    for term in [
+        "author.@id",
+        "contributor",
+        "license",
+        "description",
+        "keywords",
+        "isVersionOf",
+        "hasVersion",
+    ] {
+        if field(term)?.is_some() {
+            return Ok(None);
+        }
+    }
+    // Complex comma names need a separate comparison of the parsed given and family names.
+    if resolve(data, path(PROVIDER, "author.name")?)?
+        .into_iter()
+        .filter_map(Value::as_str)
+        .any(|name| {
+            name.split_once(',')
+                .is_some_and(|(family, rest)| family.trim().is_empty() || rest.contains(','))
+        })
+    {
+        return Ok(None);
+    }
+    let mut fields = serde_json::Map::new();
+    if !record.version.is_empty() {
+        fields.insert("version".into(), json!(record.version));
+    }
+    if !record.authors.is_empty() {
+        let part = |value: &str| {
+            if value.is_empty() {
+                Value::Null
+            } else {
+                json!(value)
+            }
+        };
+        fields.insert(
+            "author".into(),
+            Value::Array(
+                record
+                    .authors
+                    .iter()
+                    .map(|author| {
+                        json!({
+                            "name": author.name,
+                            "given": part(&author.given),
+                            "family": part(&author.family),
+                            "orcid": null,
+                            "organization": author.organization,
+                        })
+                    })
+                    .collect(),
+            ),
+        );
+    }
+    for (term, value) in [
+        ("identifier", &record.doi),
+        ("publisher", &record.publisher),
+        ("datePublished", &record.date_source),
+        ("name", &record.title),
+        ("url", &bibliography.url),
+    ] {
+        if !value.is_empty() {
+            fields.insert(term.into(), json!(value));
+        }
+    }
+    let citation = render(record, kind, bibliography, "csl-json")?;
+    Ok(Some((citation, Value::Object(fields))))
 }
 
 pub(crate) fn arxiv_id(data: &Value) -> Result<Option<String>, String> {

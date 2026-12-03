@@ -76,6 +76,13 @@ def _compare(
         assert fallback in actual.stderr, actual
         return
     assert expected.returncode == actual.returncode == (status if error else 0), (actual, expected)
+    if options == ("--json",):
+        assert json.loads(actual.stdout) == json.loads(expected.stdout), (actual, expected)
+        assert actual.stderr == expected.stderr, (actual, expected)
+        assert not actual.stderr, actual
+        if error:
+            assert error in expected.stdout, expected
+        return
     assert actual.stdout == expected.stdout, (actual, expected)
     if error:
         assert error in expected.stderr, expected
@@ -127,6 +134,7 @@ def _additional_evidence(rust: Path, fixture: bytes, root: Path) -> None:
     capture["files"]["response-3.bin"] = b64encode(payload).decode("ascii")
     source.write_text(json.dumps(capture), encoding="utf-8")
     _compare(rust, source)
+    _compare(rust, source, options=("--json",), fallback=b"with additional captured responses")
     rows.reverse()
     old_files = capture["files"]
     capture["files"] = {}
@@ -303,6 +311,80 @@ def _preferred_cases(rust: Path, root: Path) -> None:
     _compare(rust, capture, b"no preferred citation", identifier=repo, options=opts)
 
 
+def _reports(rust: Path, fixture: bytes, root: Path) -> None:
+    options = ("--json",)
+    fallback = b"for citation reports outside offline DataCite dataset replay in CSL-JSON"
+    _capture(root, fixture)
+    source = root / "capture.json"
+    for path in (root, source, root / "report.json"):
+        _compare(rust, path, options=options)
+
+    capture = json.loads(source.read_text(encoding="utf-8"))
+    crossref, datacite = capture["manifest"]["responses"]
+    crossref["file"], datacite["file"] = datacite["file"], crossref["file"]
+    datacite["retrieved_at"] = "2026-01-02T03:04:05.123Z"
+    capture["files"]["response-1.bin"], capture["files"]["response-2.bin"] = (
+        capture["files"]["response-2.bin"],
+        capture["files"]["response-1.bin"],
+    )
+    capture["manifest"]["responses"] = [datacite, crossref]
+    source.write_text(json.dumps({"capture": capture, "provenance": {"responses": []}}), encoding="utf-8")
+    _compare(rust, source, options=options)
+
+    capture["manifest"]["responses"] = [datacite]
+    source.write_text(json.dumps(capture), encoding="utf-8")
+    _compare(rust, source, b"capture lacks a response for crossref", options=options)
+    capture["manifest"]["responses"] = [datacite, crossref]
+    capture["files"]["response-1.bin"] = b64encode(b"tampered").decode("ascii")
+    source.write_text(json.dumps(capture), encoding="utf-8")
+    before = source.read_bytes()
+    _compare(rust, source, b"checksum differs for response-1.bin", options=options)
+    assert source.read_bytes() == before
+    capture["manifest"]["mapping_sha256"] = "0" * 64
+    source.write_text(json.dumps(capture), encoding="utf-8")
+    _compare(rust, source, b"citation capture uses a different schema or mapping", options=options)
+
+    minimal = json.loads(fixture)
+    fields = minimal["data"]["attributes"]
+    for key in ("creators", "dates", "publicationYear", "version", "publisher", "url"):
+        fields.pop(key)
+    _capture(root, json.dumps(minimal).encode())
+    _compare(rust, source, options=options)
+    fields["dates"] = [{"dateType": "Issued", "date": "2025-02-29"}]
+    _capture(root, json.dumps(minimal).encode())
+    _compare(rust, source, options=options)
+
+    for extra in (
+        {"types": {"resourceTypeGeneral": "Software"}},
+        {"relatedIdentifiers": [{"relationType": "IsVersionOf", "relatedIdentifier": "10.12345/Series"}]},
+        {
+            "creators": [
+                {
+                    "name": "Ada Example",
+                    "nameIdentifiers": [
+                        {"nameIdentifierScheme": "ORCID", "nameIdentifier": "https://orcid.org/0000-0000-0000-001X"}
+                    ],
+                }
+            ]
+        },
+        {"dates": [{"dateType": "Issued", "date": "2024-02-29T02:03:04Z"}]},
+    ):
+        _capture(root, json.dumps({"data": {"attributes": fields | extra}}).encode())
+        _compare(rust, source, options=options, fallback=fallback)
+
+    from tests.test_cite import provider_responses  # noqa: PLC0415 - reuse the Python provider fixtures
+
+    responses = provider_responses()
+    paper = "https://api.crossref.org/works/10.12345%2FPaper"
+    _compare(
+        rust,
+        _provider_capture(root, [paper], responses),
+        identifier="10.12345/Paper",
+        options=options,
+        fallback=fallback,
+    )
+
+
 def _remaining_fallbacks(rust: Path, root: Path) -> None:
     from citesync.cli import main  # noqa: PLC0415 - exercise Python capture with the same provider fixtures
     from tests.test_cite import provider_responses  # noqa: PLC0415 - reuse the Python provider fixtures
@@ -315,7 +397,7 @@ def _remaining_fallbacks(rust: Path, root: Path) -> None:
     for fmt in ("cff", "codemeta"):
         _compare(rust, source, identifier=DOI, fmt=fmt, fallback=b"for CFF or CodeMeta citation output")
     report_fallback = b"for citation reports, capture or evidence options"
-    _compare(rust, source, identifier=DOI, options=("--json",), fallback=report_fallback)
+    _compare(rust, source, identifier=DOI, fmt="bibtex", options=("--json",), fallback=b"for citation reports outside")
     assert source.read_bytes() == unchanged
 
     for identifier, urls in (
@@ -341,13 +423,16 @@ def _remaining_fallbacks(rust: Path, root: Path) -> None:
     )
 
     saved = root / "saved"
-    for flags in (("--json", "--capture"), ("--json", f"--save-responses={saved}")):
+    for flags in (("--json",), ("--json", "--capture"), ("--json", f"--save-responses={saved}")):
         args = ["cite", DOI, "--format", "csl-json", *flags]
         native = subprocess.run([rust, *args], capture_output=True, check=False, timeout=30)  # noqa: S603
         assert native.returncode == 3, native
         assert not native.stdout, native
-        assert report_fallback in native.stderr, native
+        fallback = report_fallback if len(flags) > 1 else b"for citation reports outside"
+        assert fallback in native.stderr, native
         assert not saved.exists(), "native refusal must not create capture files"
+        if flags == ("--json",):
+            continue
         output = StringIO()
         with patch("citesync.cite_http.fetch", side_effect=fixtures.__getitem__), redirect_stdout(output):
             assert main(args) == 0
@@ -364,6 +449,8 @@ def _remaining_fallbacks(rust: Path, root: Path) -> None:
 
 def _main(rust: Path) -> None:
     fixture = (HERE / "tests/fixtures/citation-export/datacite-response.json").read_bytes()
+    with tempfile.TemporaryDirectory() as temporary:
+        _reports(rust, fixture, Path(temporary))
     for kind in ("Dataset", "Software", "JournalArticle", "ConferencePaper", "Preprint"):
         for variant in ("original", "invalid-date", "blank-date", "no-authors", "personal-single-name"):
             record = json.loads(fixture)
@@ -403,7 +490,7 @@ def _main(rust: Path) -> None:
         _preferred_cases(rust, Path(temporary))
     with tempfile.TemporaryDirectory() as temporary:
         _remaining_fallbacks(rust, Path(temporary))
-    print("287 offline citation cases match Python output or the expected refusal")
+    print("Offline citations and DataCite replay reports match Python output or the expected refusal")
 
 
 if __name__ == "__main__":
