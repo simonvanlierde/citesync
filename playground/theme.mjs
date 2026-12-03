@@ -40,7 +40,11 @@
   system.addEventListener("change", apply);
   document.addEventListener("DOMContentLoaded", () => {
     const toggle = document.querySelector(".theme-toggle");
-    if (toggle) document.querySelector(".md-header__source")?.before(toggle);
+    if (toggle) {
+      const masthead = document.querySelector(".masthead .header-inner");
+      if (masthead) masthead.append(toggle);
+      else document.querySelector(".md-header__source")?.before(toggle);
+    }
     apply();
     toggle?.addEventListener("click", () => {
       preference = root.dataset.theme === "dark" ? "light" : "dark";

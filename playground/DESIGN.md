@@ -163,7 +163,7 @@ keyboard focus. Dark mode uses the lighter `dark-primary` for the same roles.
 
 ### Neutral
 
-Use `ground` for the page and header, `paper` for file sheets and controls, and
+Use `ground` for the page, `paper` for the masthead, file sheets and controls, and
 `wash` for sheet labels, the line gutter and selected tabs. Use `ink` for text and
 major section rules, `muted` for hints, and `line` for minor separators. Use
 `control` for input boundaries with at least 3:1 contrast against the input
@@ -254,10 +254,14 @@ stale, show an explicit notice and disable the old line controls and findings
 exports until a new check completes. Findings refresh automatically after a short
 pause in editing.
 
-### Colophon
+### Masthead and colophon
 
-Use the shared colophon. The theme button names the destination theme and remembers
-an explicit choice. Without JavaScript, the theme follows the system.
+Keep the active page visible in the masthead and put the theme button beside site
+navigation. The theme button names the destination theme and remembers an
+explicit choice. Without JavaScript, the theme follows the system.
+
+Use the shared colophon. Set the wordmark and version above the credits, and keep
+project links in their own group. Stack the two groups on narrow screens.
 
 ## Do's and Don'ts
 

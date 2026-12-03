@@ -27,14 +27,30 @@ test("theme choice overrides the system and follows navigation between both surf
     await expect(page.locator("html")).toHaveCSS("color-scheme", chosen);
     const chrome = page.locator('meta[name="theme-color"]').first();
     await expect(chrome).toHaveAttribute("content", chosen === "dark" ? "#1c2320" : "#f3eddf");
-    await page.getByRole("button", { name: `Switch to ${colorScheme} theme` }).click();
+    const masthead = page.getByRole("banner");
+    const playgroundToggle = masthead.getByRole("button", { name: `Switch to ${colorScheme} theme` });
+    await expect(masthead.getByRole("link", { name: "Playground" })).toHaveAttribute("aria-current", "page");
+    await expect(page.locator("footer .theme-toggle")).toHaveCount(0);
+    await playgroundToggle.focus();
+    await page.keyboard.press("Enter");
     await expect(page.locator("html")).toHaveCSS("color-scheme", colorScheme);
     await expect(chrome).toHaveAttribute("content", colorScheme === "dark" ? "#1c2320" : "#f3eddf");
-    await page.setViewportSize({ width: 390, height: 844 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page
-      .locator("footer")
-      .screenshot({ path: testInfo.outputPath(`playground-footer-${colorScheme}-mobile.png`) });
+    for (const [width, height] of [
+      [1440, 900],
+      [390, 844],
+      [320, 844],
+    ]) {
+      await page.setViewportSize({ width, height });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await expect(masthead.locator(".theme-toggle")).toBeVisible();
+      if (width === 320) continue;
+      for (const [part, locator] of [
+        ["header", masthead],
+        ["footer", page.getByRole("contentinfo")],
+      ]) {
+        await locator.screenshot({ path: testInfo.outputPath(`playground-${part}-${colorScheme}-${width}.png`) });
+      }
+    }
     await page.goto("/docs/");
     await expect(page.locator("html")).toHaveCSS("color-scheme", colorScheme);
     await expect(page.locator("body")).toHaveAttribute(
