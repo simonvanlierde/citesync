@@ -46,6 +46,12 @@ const expectedExports = batchOnly
 const cases = [
   { label: "CFF 1.2.0 uses Wasm without Pyodide or uploads", cff: true },
   { label: "malformed CFF uses Python's diagnostic", cff: true, malformed: true },
+  {
+    label: "out-of-range CFF escape uses Python's diagnostic",
+    cff: true,
+    malformed: true,
+    input: 'cff-version: 1.2.0\ntitle: "\\U00110000"\n',
+  },
   { label: "CodeMeta 4.0 uses Wasm without Pyodide or uploads", version: "4.0" },
   { label: "CodeMeta 3.0 uses Wasm without Pyodide or uploads", version: "3.0" },
   { label: "CodeMeta 3.1 uses Wasm without Pyodide or uploads", version: "3.1" },
@@ -56,7 +62,8 @@ const cases = [
   ...fixture,
   filename: fixture.cff ? "CITATION.cff" : "codemeta.json",
   input:
-    fixture.cff && fixture.malformed
+    fixture.input ??
+    (fixture.cff && fixture.malformed
       ? "cff-version: 1.2.0\ntitle: ["
       : fixture.cff
         ? `cff-version: 1.2.0\nmessage: Cite this.\ntitle: ${privateName}\n`
@@ -66,7 +73,7 @@ const cases = [
               "@context": `https://w3id.org/codemeta/${fixture.version}`,
               name: privateName,
               "ex:Maßeinheit": "mm",
-            }),
+            })),
   summary:
     fixture.cff && fixture.malformed
       ? "1 error in CITATION.cff."

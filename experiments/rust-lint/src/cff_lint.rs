@@ -1,7 +1,9 @@
 use super::{Report, finding, unreadable};
 use std::fmt::Write as _;
 use yaml_edit::validator::{Rule, Severity, Validator};
-use yaml_edit::{AnchorRegistry, AsYaml, ParseErrorKind, Scalar, SyntaxKind, YamlFile, YamlNode};
+use yaml_edit::{
+    AnchorRegistry, AsYaml, Document, ParseErrorKind, Scalar, SyntaxKind, YamlFile, YamlNode,
+};
 
 pub(super) fn lint<'a>(file: &'a str, text: &str, versions: &[&str]) -> Report<'a> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -71,17 +73,8 @@ pub(super) fn lint<'a>(file: &'a str, text: &str, versions: &[&str]) -> Report<'
             |pos| located(file, message.clone(), pos.line, pos.column),
         );
     }
-    if doc.as_node().is_some_and(|root| {
-        root.descendants().any(|node| {
-            node.kind() == SyntaxKind::SCALAR
-                && node.first_token().is_some_and(|token| {
-                    token.kind() == SyntaxKind::STRING
-                        && token.text().starts_with('"')
-                        && has_surrogate(token.text())
-                })
-        })
-    }) {
-        return unreadable(file, "contains an invalid Unicode escape");
+    if let Some(message) = invalid_unicode_escape(&doc) {
+        return unreadable(file, message);
     }
     let Some(map) = doc.as_mapping() else {
         return unreadable(file, "the top level is not a mapping");
@@ -122,8 +115,30 @@ pub(super) fn lint<'a>(file: &'a str, text: &str, versions: &[&str]) -> Report<'
     }
 }
 
-fn has_surrogate(raw: &str) -> bool {
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum EscapeError {
+    Surrogate,
+    OutOfRange,
+}
+
+pub(crate) fn invalid_unicode_escape(doc: &Document) -> Option<&'static str> {
+    doc.as_node()?
+        .descendants()
+        .filter(|node| node.kind() == SyntaxKind::SCALAR)
+        .filter_map(|node| node.first_token())
+        .filter(|token| token.kind() == SyntaxKind::STRING && token.text().starts_with('"'))
+        .filter_map(|token| escape_error(token.text()))
+        // Python rejects out-of-range values during parsing, before checking surrogates.
+        .max()
+        .map(|error| match error {
+            EscapeError::Surrogate => "contains an invalid Unicode escape",
+            EscapeError::OutOfRange => "chr() arg not in range(0x110000)",
+        })
+}
+
+fn escape_error(raw: &str) -> Option<EscapeError> {
     let mut bytes = raw.as_bytes().iter();
+    let mut error = None;
     while let Some(&byte) = bytes.next() {
         if byte != b'\\' {
             continue;
@@ -133,16 +148,22 @@ fn has_surrogate(raw: &str) -> bool {
             Some(b'U') => 8,
             _ => continue,
         };
-        let value = bytes.as_slice().get(..digits).and_then(|hex| {
-            std::str::from_utf8(hex)
-                .ok()
-                .and_then(|text| u32::from_str_radix(text, 16).ok())
-        });
-        if value.is_some_and(|value| (0xd800..=0xdfff).contains(&value)) {
-            return true;
+        if let Some(value) = bytes
+            .as_slice()
+            .get(..digits)
+            .filter(|hex| hex.iter().all(u8::is_ascii_hexdigit))
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u32::from_str_radix(hex, 16).ok())
+        {
+            if value > char::MAX as u32 {
+                return Some(EscapeError::OutOfRange);
+            }
+            if char::from_u32(value).is_none() {
+                error = Some(EscapeError::Surrogate);
+            }
         }
     }
-    false
+    error
 }
 
 fn located(file: &str, message: String, line: usize, column: usize) -> Report<'_> {
@@ -240,11 +261,40 @@ mod tests {
     }
 
     #[test]
-    fn cff_lint_refuses_surrogates_only_in_double_quoted_escapes() {
-        let input = "cff-version: 1.2.0\ntitle: ";
-        for (text, exit) in [(r#""\uD800""#, 1), (r#""\\uD800""#, 0), (r"'\uD800'", 0)] {
-            let report = lint("CITATION.cff", &format!("{input}{text}"), &["1.2.0"]);
-            assert_eq!(report.exit_code(), exit);
+    fn lint_and_splice_reject_invalid_escapes_but_keep_literal_backslashes() {
+        let invalid = "contains an invalid Unicode escape";
+        let too_high = "chr() arg not in range(0x110000)";
+        for (title, expected) in [
+            (r#""\uD800""#, Some(invalid)),
+            (r#""\U00110000""#, Some(too_high)),
+            (r#""\UFFFFFFFF""#, Some(too_high)),
+            (r#""\uD800\U00110000""#, Some(too_high)),
+            ("\"\\uD800\"\nextra: \"\\U00110000\"", Some(too_high)),
+            (r#""\U0001F600""#, None),
+            (r#""\U0010FFFF""#, None),
+            (r#""\\uD800\\U00110000""#, None),
+            (r"'\uD800\U00110000'", None),
+        ] {
+            let input = format!("cff-version: 1.2.0\nversion: 1.0.0\ntitle: {title}\n");
+            let report = lint("CITATION.cff", &input, &["1.2.0"]);
+            let actual = report.findings.first();
+            assert_eq!(actual.map(|item| item.message.as_str()), expected);
+            assert!(actual.is_none_or(|item| item.line.is_none() && item.column.is_none()));
+            let edit = crate::writer::splice_cff_scalar(
+                &input,
+                &[crate::writer::CffStep::Key("version")],
+                "2.0.0",
+            );
+            match expected {
+                Some(message) => assert_eq!(
+                    edit.err().map(|error| error.to_string()),
+                    Some(message.into())
+                ),
+                None => assert_eq!(
+                    edit.ok(),
+                    Some(input.replace("version: 1.0.0", "version: 2.0.0"))
+                ),
+            }
         }
     }
 }

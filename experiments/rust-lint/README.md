@@ -202,9 +202,10 @@ node experiments/rust-lint/write-browser-check.mjs experiments/rust-lint/target/
 
 ## What matches
 
-- The native linter matches Python on 95 CodeMeta and 25 CFF fixtures.
-  Some malformed CFF inputs have different parser diagnostics. JSONL preserves input and finding order. JSON sorts by file, rule and
-  term. Comparisons cover decoded JSON, including messages, locations, severity,
+- The native linter matches Python on 95 CodeMeta and 30 CFF fixtures.
+  CFF lint and edits reject out-of-range Unicode escapes. Some malformed CFF
+  inputs still give different parser diagnostics. JSONL preserves input and
+  finding order. JSON sorts by file, rule and term. Comparisons cover decoded JSON, including messages, locations, severity,
   help, URLs and summary counts, and exits 0 and 1.
 - The browser Validate path matches Python's JSONL for all four CodeMeta versions.
   CFF and CodeMeta batches match Python JSON and JSONL, including ordering.

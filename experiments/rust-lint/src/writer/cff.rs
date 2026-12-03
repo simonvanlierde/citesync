@@ -367,6 +367,9 @@ pub(crate) fn parse_one(source: &str) -> Result<Document, CffSpliceError> {
     {
         return Err(CffSpliceError(error.to_string()));
     }
+    if let Some(message) = crate::cff_lint::invalid_unicode_escape(&doc) {
+        return Err(message.into());
+    }
     Ok(doc)
 }
 
