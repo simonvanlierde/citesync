@@ -2,8 +2,9 @@
 
 import json
 from collections.abc import Callable
+from http.client import HTTPException
 from typing import Any
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -38,7 +39,7 @@ def lint_url(url: str, filename: str | None = None) -> dict:
         with err:
             detail = _problem_detail(err)
         raise CheckError(detail) from err
-    except (OSError, URLError, ValueError, RecursionError) as err:
+    except (HTTPException, OSError, ValueError, RecursionError) as err:
         msg = "the CiteSync API did not return a lint report"
         raise CheckError(msg) from err
     summary = report.get("summary") if isinstance(report, dict) else None
@@ -56,7 +57,7 @@ def lint_url(url: str, filename: str | None = None) -> dict:
 def _problem_detail(error: HTTPError) -> str:
     try:
         document = _read_json(error.read)
-    except (OSError, ValueError, RecursionError):
+    except (HTTPException, OSError, ValueError, RecursionError):
         document = None
     if isinstance(document, dict) and isinstance(detail := document.get("detail"), str) and detail:
         return detail

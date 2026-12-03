@@ -198,6 +198,8 @@ def test_jsonld_is_plain_schema_org() -> None:
         ("MIT", "https://spdx.org/licenses/MIT"),
         ("https://example.org/licence", "https://example.org/licence"),
         ("MIT OR Apache-2.0", [f"{SPDX}MIT", f"{SPDX}Apache-2.0"]),
+        ("MIT  OR  Apache-2.0", [f"{SPDX}MIT", f"{SPDX}Apache-2.0"]),
+        ("( MIT\tOR Apache-2.0 )", [f"{SPDX}MIT", f"{SPDX}Apache-2.0"]),
         ("MIT OR MIT", f"{SPDX}MIT"),
         ("GPL-2.0-only OR GPL-3.0-or-later", [f"{SPDX}GPL-2.0-only", f"{SPDX}GPL-3.0-or-later"]),
         ("(MIT OR Apache-2.0)", [f"{SPDX}MIT", f"{SPDX}Apache-2.0"]),
@@ -218,7 +220,7 @@ def test_jsonld_is_plain_schema_org() -> None:
         ("see LICENSE", None),
     ],
 )
-def test_jsonld_licence_is_a_real_url_or_left_out(licence: str, expected: str | None) -> None:
+def test_jsonld_licence_is_a_real_url_or_left_out(licence: str, expected: str | list[str] | None) -> None:
     assert json.loads(render("jsonld", {"name": "x", "license": licence})[0]).get("license") == expected
 
 

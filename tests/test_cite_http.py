@@ -3,8 +3,11 @@
 import re
 import threading
 from collections.abc import Iterator
+from contextlib import nullcontext
+from http.client import IncompleteRead
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from socket import socket
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pytest
@@ -98,3 +101,15 @@ def test_fetch_reports_a_closed_port() -> None:
         port = probe.getsockname()[1]
     with pytest.raises(CheckError, match=r"^loopback unavailable$"):
         fetch(f"http://127.0.0.1:{port}/200")
+
+
+def test_cite_reports_an_interrupted_transfer(monkeypatch: pytest.MonkeyPatch) -> None:
+    def interrupted(_size: int) -> bytes:
+        partial = b""
+        raise IncompleteRead(partial, 10)
+
+    reply = SimpleNamespace(status=200, read=interrupted)
+    opener = SimpleNamespace(open=lambda *_args, **_kwargs: nullcontext(reply))
+    monkeypatch.setattr(cite_http, "build_opener", lambda *_args: opener)
+    with pytest.raises(cite_http.ProviderError, match="crossref unavailable"):
+        fetch("https://api.crossref.org/works/10.12345%2FPaper")
