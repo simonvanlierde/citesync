@@ -1,5 +1,7 @@
 const runtimeURL = "https://cdn.jsdelivr.net/pyodide/v314.0.7/full/";
 let engine;
+// Run one request at a time because the calls share Python globals.
+let requests = Promise.resolve();
 function load() {
   if (!engine) {
     engine = (async () => {
@@ -36,7 +38,8 @@ for name in json.loads(wheel_names_json):
     with zipfile.ZipFile('/tmp/' + name) as wheel:
         wheel.extractall(site)
 sys.path.insert(0, str(site))
-from citesync.playground import generate, lint
+from citesync.playground import lint
+from citesync.surface import run
 `);
       self.postMessage({ type: "ready", version: manifest.version });
       return python;
@@ -44,7 +47,7 @@ from citesync.playground import generate, lint
   }
   return engine;
 }
-self.onmessage = async ({ data }) => {
+async function respond(data) {
   let python;
   try {
     python = await load();
@@ -58,27 +61,29 @@ self.onmessage = async ({ data }) => {
     return;
   }
   if (data.type === "warmup") return;
+  const fallback = "The operation could not finish. Try a smaller file or check its contents.";
   try {
     python.globals.set("request_json", JSON.stringify(data.payload));
-    python.globals.set("request_type", data.type ?? "generate");
-    const response = python.runPython(`
+    python.globals.set("operation", data.operation ?? "generate");
+    const response = await python.runPythonAsync(`
 try:
-    run = lint if request_type == 'lint' else generate
-    response_json = json.dumps({'result': run(json.loads(request_json))}, ensure_ascii=False)
+    payload = json.loads(request_json)
+    result = lint(payload) if operation == 'lint' else await run(operation, payload)
+    response_json = json.dumps({'result': result}, ensure_ascii=False)
 except Exception as error:
     response_json = json.dumps({'error': str(error)}, ensure_ascii=False)
 response_json
 `);
     const result = JSON.parse(response);
-    self.postMessage({ id: data.id, type: result.error ? "input-error" : "result", ...result });
+    if (Object.hasOwn(result, "error")) {
+      self.postMessage({ id: data.id, type: "input-error", error: result.error || fallback });
+    } else {
+      self.postMessage({ id: data.id, type: "result", result: result.result });
+    }
   } catch {
-    self.postMessage({
-      error:
-        data.type === "lint"
-          ? "The check could not finish. Try a smaller record or check the JSON."
-          : "Conversion could not finish. Try a smaller file or check the metadata.",
-      id: data.id,
-      type: "input-error",
-    });
+    self.postMessage({ id: data.id, type: "input-error", error: fallback });
   }
+}
+self.onmessage = ({ data }) => {
+  requests = requests.then(() => respond(data));
 };

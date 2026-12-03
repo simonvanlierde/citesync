@@ -653,6 +653,7 @@ test("the file lists are grouped, sorted and searchable, and checked names stay 
     "Python",
     "R",
     "Rust",
+    "Other metadata",
   ]);
   await search.fill("python");
   await expect(page.locator('#source-format-list [role="option"]:visible')).toHaveText([
@@ -795,4 +796,18 @@ test("conversion problems announce why exports are blocked", async ({ page }) =>
   await expect(status).toHaveAttribute("role", "status");
   await expect(page.locator("#copy")).toBeDisabled();
   await expect(page.locator("#input")).toBeFocused();
+});
+
+test("every input format has a working example", async ({ page }) => {
+  await page.goto("/");
+  const formats = await page
+    .locator('#source-format option:not([value="auto"])')
+    .evaluateAll((options) => options.map((option) => option.value));
+  for (const filename of formats) {
+    await choose(page, "source-format", filename);
+    await page.getByRole("button", { name: "Try an example" }).click();
+    await expect(page.locator("#input")).not.toHaveValue(/^(?:undefined)?$/);
+    await expect(page.getByRole("button", { name: "Copy file" })).toBeEnabled({ timeout: 90000 });
+    await expect(page.locator("#output")).toContainText("cff-version: 1.2.0");
+  }
 });

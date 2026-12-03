@@ -1,8 +1,8 @@
 # Documentation
 
 Create a `CITATION.cff` from package metadata, then check that it agrees with
-your other citation files and manifests. Use the CLI for repeatable checks or the
-browser to generate files without installing Python.
+your other citation files and manifests. Use the CLI for repeatable checks, the
+Playground for local previews and validation, or the HTTP API for integrations.
 
 ## Start here
 
@@ -20,6 +20,7 @@ browser to generate files without installing Python.
 
 ## Reference
 
+- [What runs where](parity.md) across the CLI, Playground and HTTP API.
 - [Supported files](formats.md) and [configuration](config.md).
 - [Rule IDs and fixes](rules.md) and [report formats](output.md).
 - [How people and roles carry over](contributions.md).

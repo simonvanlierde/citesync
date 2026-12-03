@@ -1,22 +1,31 @@
 """OpenAlex evidence retains source claims without assigning them to citation authors."""
 
 import json
-from collections.abc import Callable
+from asyncio import run
+from collections.abc import Awaitable, Callable
 
 import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from citesync.cite_evidence import openalex_evidence
+from citesync.cite_evidence import openalex_evidence as _openalex_evidence
 from citesync.errors import CheckError
 
 API = "https://api.openalex.org/works/W1234"
 TEXT_OR_NULL = st.text() | st.none()
 
 
-def _request(work: object, references: object) -> Callable[[str], bytes]:
+def _request(work: object, references: object) -> Callable[[str], Awaitable[bytes]]:
     replies = {API: work, f"{API}/references": references}
-    return lambda url: json.dumps(replies[url]).encode()
+
+    async def request(url: str) -> bytes:
+        return json.dumps(replies[url]).encode()
+
+    return request
+
+
+def openalex_evidence(work: str, request: Callable[[str], Awaitable[bytes]]) -> dict[str, object]:
+    return run(_openalex_evidence(work, request))
 
 
 def test_preserves_work_and_author_identity() -> None:
@@ -89,7 +98,7 @@ def test_keeps_reference_lines_in_order(
     ["https://example.org/W1234", "https://openalex.org/W1234?x=1", "W1234/references", "A1234", "W"],
 )
 def test_refuses_other_request_targets(work_id: str) -> None:
-    def no_request(url: str) -> bytes:
+    async def no_request(url: str) -> bytes:
         pytest.fail(f"unexpected request to {url}")
 
     with pytest.raises(CheckError, match="OpenAlex work ID"):
@@ -114,8 +123,11 @@ def test_refuses_an_invalid_role_id() -> None:
 
 
 def test_refuses_invalid_json() -> None:
+    async def bad_json(_url: str) -> bytes:
+        return b"\xff"
+
     with pytest.raises(CheckError, match=r"OpenAlex.*JSON"):
-        openalex_evidence("W1234", lambda _url: b"\xff")
+        openalex_evidence("W1234", bad_json)
 
 
 def test_refuses_an_invalid_reference() -> None:

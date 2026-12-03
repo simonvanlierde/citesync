@@ -86,7 +86,7 @@ def test_fetch_does_not_follow_a_temporary_redirect(loopback: str) -> None:
 
 
 def test_fetch_refuses_a_body_over_the_cap(loopback: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(cite_http, "_MAX_BYTES", 10)
+    monkeypatch.setattr(cite_http, "MAX_RESPONSE_BYTES", 10)
     with pytest.raises(CheckError, match="exceeds"):
         fetch(f"{loopback}/200")
 

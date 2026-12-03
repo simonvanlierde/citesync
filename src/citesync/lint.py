@@ -8,10 +8,11 @@ from citesync.check import Finding
 from citesync.errors import UnreadableError
 from citesync.formats import (
     FORMAT_OF,
+    IMPORTS,
+    MAX_IMPORT_BYTES,
     codemeta_rules,
     detect_version,
     parse_data,
-    read_standalone_doc,
     read_standalone_text,
     read_text,
 )
@@ -116,32 +117,35 @@ def lint_file(path: str) -> list[Finding]:
     A file that can't be read, parsed or used gives one ``unreadable`` finding instead.
     """
     file, name = Path(path), shown(path)
-    fmt = FORMAT_OF.get(file.name, "codemeta")
     try:
-        if fmt == "codemeta":
-            return lint_text(read_text(file, name), name)
-        doc = read_standalone_doc(file, name, load_mapping(), fmt=fmt)
-        found = (*doc.file_rules, *((term, "metadata-omitted", message) for term, message in doc.import_notes))
+        return lint_text(read_text(file, name, size_limited=file.name in IMPORTS), name, filename=file.name)
     except UnreadableError as err:
         return [Finding(err.path, None, "unreadable", err.message, err.line, err.column)]
-    return [Finding(name, key, rule, message) for key, rule, message in found]
 
 
-def lint_text(text: str, name: str, *, filename: str = "codemeta.json") -> list[Finding]:
+def lint_text(text: str, name: str, *, filename: str | None = None, file_input: bool = True) -> list[Finding]:
     """The findings for metadata ``text``, named ``name`` in them, for callers that hold no file.
 
-    Use the format of ``filename``, or CodeMeta if it's unrecognized. Text that can't be parsed
-    gives one ``unreadable`` finding instead.
+    When ``filename`` is omitted, the format is inferred from ``name``'s basename if recognised,
+    or CodeMeta otherwise. Line endings follow the file reader unless ``file_input=False`` keeps
+    the existing URL and raw POST diagnostics. Text that can't be parsed gives an unreadable finding.
     """
-    fmt = FORMAT_OF.get(filename, "codemeta")
+    target = filename or Path(name).name or "codemeta.json"
+    fmt = FORMAT_OF.get(target, "codemeta")
     try:
+        if target in IMPORTS and len(text.encode("utf-8")) > MAX_IMPORT_BYTES:
+            return [Finding(name, None, "unreadable", "use a metadata file smaller than 1 MB")]
+        if file_input:
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
         if fmt == "codemeta":
             # The vocabulary rules don't need to extract a record with the field mapping.
             data = parse_data(text, _CODEMETA, name)
             found = codemeta_rules(data, detect_version("codemeta", data, name, schema_fallback=True) or "", name)
         else:
-            doc = read_standalone_text(text, filename, name, load_mapping(), fmt=fmt)
+            doc = read_standalone_text(text, target, name, load_mapping(), fmt=fmt)
             found = (*doc.file_rules, *((term, "metadata-omitted", message) for term, message in doc.import_notes))
     except UnreadableError as err:
         return [Finding(err.path, None, "unreadable", err.message, err.line, err.column)]
+    except UnicodeEncodeError:
+        return [Finding(name, None, "unreadable", "contains an invalid Unicode escape")]
     return [Finding(name, key, rule, message) for key, rule, message in found]

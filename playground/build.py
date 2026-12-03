@@ -102,6 +102,7 @@ def _site(manifest: dict[str, object], wasm: Path | None, frontend: Path) -> Non
         "theme.mjs",
         "main.mjs",
         "lookup.mjs",
+        "workflows.mjs",
         "lookup.json",
         "worker.mjs",
         "runtime.json",

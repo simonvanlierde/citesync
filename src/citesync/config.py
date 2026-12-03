@@ -109,8 +109,11 @@ def load_config(
     *,
     dataset_codemeta: str | None = None,
     dataset_license: str | None = None,
+    path_limit: int | None = None,
 ) -> Config:
     """The config in use under ``root``, with ``source`` and dataset overrides from the command line on top.
+
+    ``path_limit`` caps entries in each configured path collection before resolving any paths.
 
     Raises:
         CheckError: on an unknown key or a value citesync can't use.
@@ -125,6 +128,12 @@ def load_config(
     if unknown:
         msg = f"{origin}: unknown key {', '.join(unknown)}; known keys: {', '.join(known)}"
         raise CheckError(msg)
+    if path_limit is not None:
+        for key in ("files", "manifests", "exports", *field_tables):
+            value = raw.get(key)
+            if isinstance(value, (list, dict)) and len(value) > path_limit:
+                msg = f"{origin}: {key} can list at most {path_limit} paths; run citesync locally"
+                raise CheckError(msg)
     config = Config(
         origin=origin,
         **{key.replace("-", "_"): _PARSE[key](value, origin) for key, value in raw.items() if key not in field_tables},
