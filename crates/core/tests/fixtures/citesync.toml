@@ -1,0 +1,4 @@
+source = "CITATION.cff"
+
+[managed]
+"codemeta.json" = "codemeta-3.0"

@@ -47,7 +47,7 @@ async function citeOnline(payload) {
   return data;
 }
 
-async function readFiles(files, { paths, pasted, allowEmpty = false } = {}) {
+async function readFiles(files, { paths, pasted, allowEmpty = false, binary = false } = {}) {
   const inputs = [...files];
   const names = inputs.map((file, index) => paths?.[index] ?? file.name);
   if (pasted) names.push(pasted[0]);
@@ -69,7 +69,8 @@ async function readFiles(files, { paths, pasted, allowEmpty = false } = {}) {
   const entries = [];
   for (const [index, file] of inputs.entries()) {
     try {
-      entries.push([names[index], decoder.decode(await file.arrayBuffer())]);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      entries.push([names[index], binary ? bytes : decoder.decode(bytes)]);
     } catch {
       throw new Error(`Could not read ${file.name} as UTF-8.`);
     }
@@ -225,6 +226,7 @@ export function installWorkflows(local, download) {
       const files = await readFiles(selected.values(), {
         paths: [...selected.keys()].map((path) => path.value),
         allowEmpty: operation === "config",
+        binary: operation === "check" || operation === "write",
       });
       const source = value("repository-source");
       const dataset_codemeta = value("repository-dataset-codemeta");

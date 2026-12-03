@@ -597,6 +597,9 @@ function transferRequest(payload, operation = "generate") {
   });
 }
 installWorkflows((operation, payload) => {
+  if (operation === "check" || operation === "write") {
+    return import("./project-wasm.mjs").then(({ planProject }) => planProject(operation, payload));
+  }
   if (blocked) blocked = false;
   return transferRequest(payload, operation);
 }, download);

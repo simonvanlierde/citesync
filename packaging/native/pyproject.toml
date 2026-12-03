@@ -1,0 +1,15 @@
+[build-system]
+requires = ["maturin>=1.9,<2"]
+build-backend = "maturin"
+
+[project]
+name = "citesync"
+description = "Check software metadata and regenerate managed citation files."
+requires-python = ">=3.9"
+dynamic = ["version"]
+
+[tool.maturin]
+bindings = "bin"
+manifest-path = "../../crates/cli/Cargo.toml"
+locked = true
+strip = false

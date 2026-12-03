@@ -1,0 +1,336 @@
+use citesync_core::{Edit, EditKind, Input, MAX_BYTES, Snapshot, project_path};
+use same_file::Handle;
+use std::collections::BTreeMap;
+use std::fs::{self, File, Metadata};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use tempfile::NamedTempFile;
+
+#[derive(Debug)]
+struct Observed {
+    input: Input,
+    file: Option<Handle>,
+    parent: Option<Handle>,
+}
+
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::other(message.into())
+}
+
+fn regular(metadata: &Metadata, directory: bool, path: &Path) -> io::Result<()> {
+    if metadata.file_type().is_symlink()
+        || if directory {
+            !metadata.is_dir()
+        } else {
+            !metadata.is_file()
+        }
+    {
+        return Err(invalid(format!(
+            "refuse symlink or unexpected file type at {}",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+pub fn root(path: &Path) -> io::Result<PathBuf> {
+    let path = std::path::absolute(path)?;
+    for directory in path.ancestors() {
+        regular(&fs::symlink_metadata(directory)?, true, directory)?;
+    }
+    fs::canonicalize(path)
+}
+
+fn parent(root: &Path, relative: &str) -> io::Result<Option<Handle>> {
+    let mut current = root.to_path_buf();
+    regular(&fs::symlink_metadata(&current)?, true, &current)?;
+    if let Some((parents, _)) = relative.rsplit_once('/') {
+        for step in parents.split('/') {
+            current.push(step);
+            match fs::symlink_metadata(&current) {
+                Ok(metadata) => regular(&metadata, true, &current)?,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(error),
+            }
+        }
+    }
+    Handle::from_path(current).map(Some)
+}
+
+fn observe(root: &Path, relative: &str) -> io::Result<Observed> {
+    project_path(relative).map_err(invalid)?;
+    let parent = parent(root, relative)?;
+    let missing = || Observed {
+        input: Input::Missing,
+        file: None,
+        parent: None,
+    };
+    if parent.is_none() {
+        return Ok(missing());
+    }
+    let path = root.join(relative);
+    let metadata = match fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(Observed {
+                parent,
+                ..missing()
+            });
+        }
+        Err(error) => return Err(error),
+    };
+    regular(&metadata, false, &path)?;
+    let mut file = File::open(&path)?;
+    let identity = Handle::from_file(file.try_clone()?)?;
+    let mut data = Vec::new();
+    let result = (&mut file)
+        .take((MAX_BYTES + 1) as u64)
+        .read_to_end(&mut data);
+    let input = match result {
+        Ok(_) if data.len() > MAX_BYTES => {
+            Input::Unreadable(format!("file exceeds {MAX_BYTES} bytes"))
+        }
+        Ok(_) => Input::Present(data),
+        Err(error) => Input::Unreadable(error.to_string()),
+    };
+    Ok(Observed {
+        input,
+        file: Some(identity),
+        parent,
+    })
+}
+
+pub struct ReadSet {
+    root: PathBuf,
+    observations: BTreeMap<String, Observed>,
+}
+
+impl ReadSet {
+    pub fn new(root: PathBuf) -> Self {
+        Self {
+            root,
+            observations: BTreeMap::new(),
+        }
+    }
+
+    pub fn add(&mut self, path: &str) -> Input {
+        self.observations
+            .entry(path.into())
+            .or_insert_with(|| {
+                observe(&self.root, path).unwrap_or_else(|e| Observed {
+                    input: Input::Unreadable(e.to_string()),
+                    file: None,
+                    parent: None,
+                })
+            })
+            .input
+            .clone()
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        self.observations
+            .iter()
+            .map(|(path, observed)| (path.clone(), observed.input.clone()))
+            .collect()
+    }
+
+    pub fn verify_targets<'a>(&self, paths: impl IntoIterator<Item = &'a str>) -> io::Result<()> {
+        for path in paths {
+            let item = self
+                .observations
+                .get(path)
+                .ok_or_else(|| invalid("target was not observed"))?;
+            if let Some(identity) = &item.file {
+                for (other, observation) in &self.observations {
+                    if other != path && observation.file.as_ref() == Some(identity) {
+                        return Err(invalid(format!(
+                            "managed output {path:?} aliases {other:?}"
+                        )));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn verify(&self, path: &str) -> io::Result<()> {
+        let before = self
+            .observations
+            .get(path)
+            .ok_or_else(|| invalid("path was not observed"))?;
+        let after = observe(&self.root, path)
+            .map_err(|e| invalid(format!("{path:?} changed after planning: {e}")))?;
+        if before.file != after.file || before.parent != after.parent || before.input != after.input
+        {
+            return Err(invalid(format!("{path:?} changed after planning")));
+        }
+        Ok(())
+    }
+
+    pub fn apply(&self, edits: &[Edit]) -> ApplyReport {
+        self.apply_with(edits, |_, _| Ok(()))
+    }
+
+    fn prepare(&self, edits: &[Edit]) -> io::Result<Vec<NamedTempFile>> {
+        self.verify_targets(edits.iter().map(|edit| edit.path.as_str()))?;
+        for path in self.observations.keys() {
+            self.verify(path)?;
+        }
+        let mut staged = Vec::new();
+        for edit in edits {
+            self.verify(&edit.path)?;
+            let target = self.root.join(&edit.path);
+            let dir = target
+                .parent()
+                .ok_or_else(|| invalid("expected target directory"))?;
+            let mut file = NamedTempFile::new_in(dir)?;
+            if edit.kind == EditKind::Replace {
+                file.as_file()
+                    .set_permissions(fs::metadata(&target)?.permissions())?;
+            }
+            file.write_all(&edit.bytes)?;
+            file.as_file().sync_all()?;
+            staged.push(file);
+        }
+        for path in self.observations.keys() {
+            self.verify(path)?;
+        }
+        Ok(staged)
+    }
+
+    fn apply_with(
+        &self,
+        edits: &[Edit],
+        mut before: impl FnMut(usize, &Path) -> io::Result<()>,
+    ) -> ApplyReport {
+        let mut report = ApplyReport {
+            applied: Vec::new(),
+            pending: edits.iter().map(|edit| edit.path.clone()).collect(),
+            error: None,
+        };
+        if edits.is_empty() {
+            return report;
+        }
+        let result = self.prepare(edits).and_then(|staged| {
+            for (index, (file, edit)) in staged.into_iter().zip(edits).enumerate() {
+                let target = self.root.join(&edit.path);
+                before(index, &target)?;
+                self.verify(&edit.path)?;
+                match edit.kind {
+                    EditKind::Create => file.persist_noclobber(&target),
+                    EditKind::Replace => file.persist(&target),
+                }
+                .map_err(|e| invalid(format!("cannot install {:?}: {}", edit.path, e.error)))?;
+                report.applied.push(edit.path.clone());
+            }
+            Ok(())
+        });
+        report.pending.drain(..report.applied.len());
+        report.error = result.err().map(|e| e.to_string());
+        report
+    }
+}
+
+#[derive(serde::Serialize)]
+pub struct ApplyReport {
+    pub applied: Vec<String>,
+    pub pending: Vec<String>,
+    pub error: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn edit(path: &str, kind: EditKind) -> Edit {
+        Edit {
+            path: path.into(),
+            kind,
+            bytes: b"new".to_vec(),
+        }
+    }
+
+    #[test]
+    fn stale_authority_or_config_refuses_entire_plan() -> io::Result<()> {
+        for stale in ["CITATION.cff", "citesync.toml"] {
+            let dir = tempfile::tempdir()?;
+            for path in ["CITATION.cff", "citesync.toml", "a.json"] {
+                fs::write(dir.path().join(path), b"old")?;
+            }
+            let mut observed = ReadSet::new(dir.path().to_path_buf());
+            for path in ["CITATION.cff", "citesync.toml", "a.json", "b.json"] {
+                observed.add(path);
+            }
+            fs::write(dir.path().join(stale), b"changed")?;
+            let report = observed.apply(&[
+                edit("a.json", EditKind::Replace),
+                edit("b.json", EditKind::Create),
+            ]);
+            assert_eq!(report.applied, Vec::<String>::new());
+            assert_eq!(report.pending, ["a.json", "b.json"]);
+            assert!(report.error.is_some_and(|e| e.contains(stale)));
+            assert_eq!(fs::read(dir.path().join("a.json"))?, b"old");
+            assert!(!dir.path().join("b.json").exists());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn late_failure_reports_applied_and_pending_without_clobbering_creation() -> io::Result<()> {
+        for competing_file in [false, true] {
+            let dir = tempfile::tempdir()?;
+            fs::write(dir.path().join("a.json"), b"old")?;
+            let mut observed = ReadSet::new(dir.path().to_path_buf());
+            for path in ["a.json", "b.json", "c.json"] {
+                observed.add(path);
+            }
+            let report = observed.apply_with(
+                &[
+                    edit("a.json", EditKind::Replace),
+                    edit("b.json", EditKind::Create),
+                    edit("c.json", EditKind::Create),
+                ],
+                |index, path| {
+                    if index != 1 {
+                        return Ok(());
+                    }
+                    if competing_file {
+                        fs::write(path, b"other")
+                    } else {
+                        Err(invalid("injected replacement failure"))
+                    }
+                },
+            );
+            assert_eq!(report.applied, ["a.json"]);
+            assert_eq!(report.pending, ["b.json", "c.json"]);
+            assert!(report.error.is_some());
+            assert_eq!(fs::read(dir.path().join("a.json"))?, b"new");
+            if competing_file {
+                assert_eq!(fs::read(dir.path().join("b.json"))?, b"other");
+            } else {
+                assert!(!dir.path().join("b.json").exists());
+            }
+            assert!(!dir.path().join("c.json").exists());
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_outputs_and_ancestors_are_not_observed_as_regular_files() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        fs::create_dir(root.join("elsewhere"))?;
+        fs::write(root.join("elsewhere/target"), b"untouched")?;
+        std::os::unix::fs::symlink("elsewhere/target", root.join("link"))?;
+        std::os::unix::fs::symlink("elsewhere", root.join("parent"))?;
+        let mut observed = ReadSet::new(root.to_path_buf());
+        for path in ["link", "parent/target"] {
+            assert!(
+                matches!(observed.add(path), Input::Unreadable(reason) if reason.contains("symlink"))
+            );
+        }
+        assert_eq!(fs::read(root.join("elsewhere/target"))?, b"untouched");
+        Ok(())
+    }
+}

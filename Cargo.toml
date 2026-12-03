@@ -1,0 +1,20 @@
+[workspace]
+members = ["crates/core", "crates/cli", "crates/wasm"]
+default-members = ["crates/cli"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100.1"
+repository = "https://github.com/simonvanlierde/citesync"
+
+[workspace.dependencies]
+citesync-core = { path = "crates/core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+strip = "debuginfo"

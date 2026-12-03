@@ -1,0 +1,218 @@
+mod fs;
+
+use citesync_core::{CONFIG_PATH, Options, discover_paths, lint, plan};
+use clap::{Args, Parser, Subcommand};
+use serde::Serialize;
+use similar::TextDiff;
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+#[derive(Parser)]
+#[command(
+    version,
+    about = "Check software metadata and regenerate explicitly managed files."
+)]
+struct Cli {
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Lint standalone documents without reading project config.
+    Lint {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+    /// Compare project metadata with the configured authority.
+    Check(Project),
+    /// Regenerate only paths listed in [managed].
+    Write {
+        #[command(flatten)]
+        project: Project,
+        /// Preview the exact replacements without writing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
+#[derive(Args)]
+struct Project {
+    /// Project directory. Defaults to the nearest config or Git root.
+    #[arg(long)]
+    root: Option<PathBuf>,
+    /// Project-relative authority path, overriding citesync.toml.
+    #[arg(long)]
+    source: Option<String>,
+    /// Project-relative Cargo workspace manifest for inherited metadata.
+    #[arg(long)]
+    cargo_workspace: Option<String>,
+    /// Permit managed CodeMeta 4.0 to be replaced with 3.0.
+    #[arg(long)]
+    migrate_codemeta: bool,
+}
+
+fn emit(out: &mut impl Write, value: &impl Serialize) -> Result<(), String> {
+    serde_json::to_writer(&mut *out, value).map_err(|e| e.to_string())?;
+    writeln!(out).map_err(|e| e.to_string())
+}
+
+fn show(out: &mut impl Write, findings: &[citesync_core::Finding]) -> Result<(), String> {
+    for finding in findings {
+        writeln!(
+            out,
+            "{:?}: {}: {:?}",
+            finding.path, finding.rule, finding.message
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn project_root(project: &Project) -> io::Result<PathBuf> {
+    if let Some(root) = &project.root {
+        return fs::root(root);
+    }
+    let cwd = std::env::current_dir()?;
+    for path in cwd.ancestors() {
+        if std::fs::symlink_metadata(path.join(CONFIG_PATH)).is_ok() || path.join(".git").exists() {
+            return fs::root(path);
+        }
+    }
+    fs::root(&cwd)
+}
+
+fn run_project(
+    out: &mut impl Write,
+    project: Project,
+    json: bool,
+    write: bool,
+    dry_run: bool,
+) -> Result<u8, String> {
+    let options = Options {
+        source: project.source.as_deref(),
+        write,
+        migrate_codemeta: project.migrate_codemeta,
+        cargo_workspace: project.cargo_workspace.as_deref(),
+    };
+    let root = project_root(&project).map_err(|e| e.to_string())?;
+    let mut observed = fs::ReadSet::new(root);
+    let config = observed.add(CONFIG_PATH);
+    for path in discover_paths(&config, options)? {
+        observed.add(&path);
+    }
+    let snapshot = observed.snapshot();
+    let plan = plan(&snapshot, options)?;
+    observed
+        .verify_targets(
+            citesync_core::managed_paths(&config)?
+                .iter()
+                .map(String::as_str),
+        )
+        .map_err(|e| e.to_string())?;
+    let mut status =
+        u8::from(!plan.authored.is_empty() || !plan.managed.is_empty() && (!write || dry_run));
+    let apply = (write && !dry_run).then(|| observed.apply(&plan.edits));
+    if let Some(report) = &apply
+        && report.error.is_some()
+    {
+        status = 3;
+    }
+    if json {
+        let mut value = serde_json::to_value(&plan).map_err(|e| e.to_string())?;
+        if let Some(report) = &apply {
+            value["apply"] = serde_json::to_value(report).map_err(|e| e.to_string())?;
+        }
+        emit(out, &value)?;
+    } else {
+        show(out, &plan.authored)?;
+        if !write || dry_run {
+            show(out, &plan.managed)?;
+        }
+        if write && dry_run {
+            for edit in &plan.edits {
+                let old = match &snapshot[&edit.path] {
+                    citesync_core::Input::Present(bytes) => String::from_utf8_lossy(bytes),
+                    _ => "".into(),
+                };
+                let new = String::from_utf8_lossy(&edit.bytes);
+                let safe_path = format!("{:?}", edit.path);
+                let old_path = if edit.kind == citesync_core::EditKind::Create {
+                    "/dev/null"
+                } else {
+                    &safe_path
+                };
+                write!(
+                    out,
+                    "{}",
+                    TextDiff::from_lines(&old, &new)
+                        .unified_diff()
+                        .header(old_path, &safe_path)
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+        if let Some(report) = apply {
+            for path in report.applied {
+                writeln!(out, "wrote {path:?}").map_err(|e| e.to_string())?;
+            }
+            if let Some(error) = report.error {
+                return Err(format!("{error}; not written: {:?}", report.pending));
+            }
+        }
+    }
+    Ok(status)
+}
+
+fn run_lint(out: &mut impl Write, paths: Vec<PathBuf>, json: bool) -> Result<u8, String> {
+    let mut findings = Vec::new();
+    for path in paths {
+        let bytes = read_document(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        findings.extend(lint(&path.to_string_lossy(), &bytes));
+    }
+    if json {
+        emit(
+            out,
+            &serde_json::json!({"schema_version": 1, "findings": findings}),
+        )?;
+    } else {
+        show(out, &findings)?;
+    }
+    Ok(u8::from(!findings.is_empty()))
+}
+
+fn read_document(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take((citesync_core::MAX_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn main() -> ExitCode {
+    let Cli { json, command } = Cli::parse();
+    let mut out = io::stdout().lock();
+    let result = match command {
+        Command::Lint { files } => run_lint(&mut out, files, json),
+        Command::Check(project) => run_project(&mut out, project, json, false, false),
+        Command::Write { project, dry_run } => run_project(&mut out, project, json, true, dry_run),
+    }
+    .and_then(|code| out.flush().map(|()| code).map_err(|e| e.to_string()));
+    match result {
+        Ok(code) => ExitCode::from(code),
+        Err(error) => {
+            if json {
+                let _ = emit(
+                    &mut out,
+                    &serde_json::json!({"schema_version": 1, "error": error}),
+                );
+            }
+            let _ = writeln!(io::stderr().lock(), "error: {:?}", error);
+            ExitCode::from(3)
+        }
+    }
+}
