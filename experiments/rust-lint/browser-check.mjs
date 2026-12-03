@@ -96,21 +96,48 @@ try {
   await context.close();
   console.log(`Chromium ${browser.version()}: ${fixtures.length} cases passed offline with zero requests during lint`);
 
-  const samples = { Wasm: [], Python: [] };
   const first = fixtures.find(({ file }) => file === "valid.json");
-  for (let i = 0; i < 18; i++) {
-    const engines = comparePython ? (i % 2 ? ["Python", "Wasm"] : ["Wasm", "Python"]) : ["Wasm"];
-    for (const engine of engines) {
-      const ms = await measure(browser, engine, first);
-      if (i >= 3) samples[engine].push(ms);
+  const record = JSON.parse(first.input);
+  const larger = {
+    ...first,
+    input: JSON.stringify({
+      ...record,
+      author: Array.from({ length: 100 }, (_, i) => ({
+        "@type": "Person",
+        givenName: "Ada",
+        familyName: `Author ${i + 1}`,
+      })),
+    }),
+  };
+  for (const [label, fixture] of [
+    ["one author", first],
+    ["100 authors", larger],
+  ]) {
+    const samples = { Wasm: [], Python: [] };
+    for (let i = 0; i < 18; i++) {
+      const engines = comparePython ? (i % 2 ? ["Python", "Wasm"] : ["Wasm", "Python"]) : ["Wasm"];
+      for (const engine of engines) {
+        const { elapsed, requests } = await measure(browser, engine, fixture);
+        if (i === 0) {
+          const sizes = await Promise.all(
+            requests.map(async (path) => {
+              if (overrides.has(path)) return Buffer.byteLength(overrides.get(path));
+              const [file] = paths.get(path);
+              return (await readFile(new URL(file, import.meta.url))).length;
+            }),
+          );
+          console.log(`${engine} ${label}: ${sizes.reduce((total, size) => total + size, 0)} response body bytes`);
+        }
+        if (i >= 3) samples[engine].push(elapsed);
+      }
     }
-  }
-  for (const [engine, times] of Object.entries(samples)) {
-    if (!times.length) continue;
-    times.sort((a, b) => a - b);
-    console.log(
-      `${engine} navigation to first lint, ms: median ${times[7].toFixed(1)}, p95 ${times[14].toFixed(1)} (n=15)`,
-    );
+    for (const [engine, times] of Object.entries(samples)) {
+      if (!times.length) continue;
+      times.sort((a, b) => a - b);
+      console.log(
+        `${engine} ${label}, navigation to first lint, ms: median ${times[7].toFixed(1)}, p95 ${times[14].toFixed(1)} (n=15)`,
+      );
+    }
   }
 } finally {
   await browser?.close();
@@ -122,6 +149,8 @@ async function measure(browser, engine, { file, input }) {
   try {
     const page = await context.newPage();
     const diagnostics = [];
+    const requests = [];
+    context.on("request", (request) => requests.push([request.method(), request.url()]));
     page.on("console", (message) => {
       if (message.type() === "error") diagnostics.push(message.text());
     });
@@ -136,12 +165,17 @@ async function measure(browser, engine, { file, input }) {
             worker.onmessage = ({ data }) => {
               if (data.type === "result" && data.result.findings.length === 0) {
                 performance.mark("lint-complete");
-              } else if (data.type.endsWith("error")) {
-                document.body.textContent = data.message ?? data.error;
+              } else if (data.type === "result" || data.type.endsWith("error")) {
+                document.body.textContent = data.message ?? data.error ?? JSON.stringify(data.result);
                 performance.mark("lint-failed");
               }
             };
-            worker.postMessage({ id: 1, type: "lint", payload: { filename: "codemeta.json", text: input } });
+            worker.postMessage({
+              id: 1,
+              type: "request",
+              operation: "lint",
+              payload: { filename: "codemeta.json", text: input },
+            });
             return;
           }
           document.querySelector("#filename").value = file;
@@ -170,7 +204,15 @@ async function measure(browser, engine, { file, input }) {
     );
     const elapsed = await sample.jsonValue();
     if (elapsed < 0) throw new Error([await page.locator("body").textContent(), ...diagnostics].join("\n"));
-    return elapsed;
+    if (engine === "Wasm") assert.equal(JSON.parse(await page.locator("#report").textContent()).findings.length, 0);
+    return {
+      elapsed,
+      requests: requests.map(([method, target]) => {
+        assert.equal(method, "GET");
+        assert.ok(target.startsWith(url));
+        return new URL(target).pathname;
+      }),
+    };
   } finally {
     await context.close();
   }

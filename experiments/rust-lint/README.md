@@ -28,7 +28,7 @@ For the browser, use the `wasm32-unknown-unknown` target, the wasm-bindgen
 0.2.130 CLI, and Playwright's Chromium from this repo's locked Node environment.
 
 ```sh
-cargo build --locked --release --target wasm32-unknown-unknown --lib \
+cargo build --locked --release --no-default-features --target wasm32-unknown-unknown --lib \
   --manifest-path experiments/rust-lint/Cargo.toml
 wasm-bindgen --target web --no-typescript --out-dir experiments/rust-lint/browser/pkg \
   experiments/rust-lint/target/wasm32-unknown-unknown/release/citesync_rust.wasm
@@ -253,8 +253,10 @@ To reproduce the native run, execute
 `uv run --locked python experiments/rust-lint/bench.py` after the differential
 check. To compare in Chromium, run `just playground-build`. Mirror the five
 Pyodide assets listed in `browser-check.mjs` from the worker's pinned runtime
-URL into `experiments/rust-lint/target/pyodide/`, then run
-`node experiments/rust-lint/browser-check.mjs --python`.
+URL into `experiments/rust-lint/target/pyodide/`. Build the lint-only Wasm
+as shown above. Run `node experiments/rust-lint/browser-check.mjs --python`.
+The check reports the first clean result and uncompressed response body
+bytes for one-author and 100-author records.
 
 ## Native generation timing
 
@@ -310,6 +312,8 @@ These comparisons do not measure hosted Worker CPU.
 
 ## Before switching a default
 
+See the [cutover and rollback plan](cutover.md) for gates by surface.
+
 The release metadata guide already demonstrates the artifact check on v0.9.0.
 The startup and browser gains justify developing the rewrite in parallel with
 the shipped Python paths. Each replacement still needs its own parity check.
@@ -331,7 +335,11 @@ the shipped Python paths. Each replacement still needs its own parity check.
   platform-tagged binary and keep the entry point as a dispatcher. CI would
   need to build, attest and smoke-test the exact candidate wheels on Linux,
   macOS and Windows without a Rust compiler on the user's machine. This experiment builds from the
-  checkout, using Python to pack local build data, and does not package it.
+  checkout, using Python to pack local build data. The draft's native wheel
+  proof wraps that checkout's binary in a preview wheel and installs it
+  offline under Python 3.13 and 3.14. It also checks both hook entries with
+  separate empty prek caches. It does not publish a wheel or test the
+  hooks' normal remote install path.
 - Both existing hooks use `language: python` and call `citesync check` or
   `citesync write` with `pass_filenames: false`. Neither calls standalone
   lint. Keep both hooks as they are until native repository checks and
