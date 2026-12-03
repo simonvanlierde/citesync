@@ -1,0 +1,363 @@
+"""Compare the Python Worker router with and without local Wasm compute."""
+
+# ruff: noqa: INP001, S101
+
+import asyncio
+import json
+import sys
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from http.client import HTTPConnection, HTTPException
+from typing import Any
+from unittest.mock import patch
+from urllib.parse import urlencode, urlsplit
+
+import lint_api
+
+from citesync.check import Finding
+from citesync.cli import json_report
+from citesync.export import DEFAULT_NAMES
+from citesync.rules import RULES
+
+_INPUT_NAME = "codemeta.json"
+_CONTEXT = "https://w3id.org/codemeta/4.0"
+_SITE = "https://simonvanlierde.com"
+_RECORD_URL = "https://example.org/codemeta.json"
+_JSON = {"content-type": "application/json"}
+_RESPONSE_LIMIT = 16_000_000
+_FALLBACK_ERRORS = (OSError, HTTPException, UnicodeError, ValueError, RecursionError)
+_GENERATED_FIELDS = {"files", "templates", "template_notes", "notes", "findings", "review"}
+_CITATION_FILES = {"CITATION.cff", _INPUT_NAME, ".zenodo.json"} | {
+    name for format_, name in DEFAULT_NAMES.items() if format_ != "datacite"
+}
+_TEMPLATE_FILES = {
+    "pyproject.toml",
+    "Cargo.toml",
+    "package.json",
+    "DESCRIPTION",
+    "Project.toml",
+    "typst.toml",
+    "_extension.yml",
+}
+
+type _Backend = Callable[[dict[str, Any]], tuple[int, bytes]]
+
+
+@dataclass(frozen=True)
+class _Case:
+    label: str
+    body: bytes | None
+    status: int = 200
+    trace: tuple[str, ...] = ("hit",)
+    path: str = "/lint"
+    headers: dict[str, str] = field(default_factory=_JSON.copy)
+    method: str = "POST"
+    allowed: bool = True
+    upstream: lint_api.Upstream | None = None
+    rule: str | None = None
+
+
+async def _route(case: _Case) -> lint_api.Reply:
+    async def read_body() -> bytes | None:
+        return case.body
+
+    async def fetch_one(url: str) -> lint_api.Upstream:
+        assert url == _RECORD_URL
+        assert case.upstream is not None, case.label
+        return case.upstream
+
+    async def allow() -> bool:
+        return case.allowed
+
+    return await lint_api.handle(
+        case.method,
+        _SITE + lint_api.BASE + case.path,
+        case.headers,
+        read_body=read_body,
+        fetch_one=fetch_one,
+        allow=allow,
+    )
+
+
+def _finding(raw: object, file: str | None) -> Finding | None:
+    if not isinstance(raw, dict):
+        return None
+    rule = raw.get("rule")
+    term = raw.get("term")
+    message = raw.get("message")
+    line = raw.get("line")
+    column = raw.get("column")
+    if (
+        not isinstance(rule, str)
+        or rule not in RULES
+        or (term is not None and not isinstance(term, str))
+        or not isinstance(message, str)
+        or (line is not None and (type(line) is not int or line < 1))
+        or (column is not None and (type(column) is not int or column < 1))
+    ):
+        return None
+    finding = Finding(file, term, rule, message, line=line, column=column)
+    return finding if raw == finding.as_dict() else None
+
+
+def _findings(raw: object, file: str | None) -> list[Finding] | None:
+    if not isinstance(raw, list):
+        return None
+    findings = []
+    for item in raw:
+        finding = _finding(item, file)
+        if finding is None:
+            return None
+        findings.append(finding)
+    return findings
+
+
+def _unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    data = dict(pairs)
+    if len(data) != len(pairs):
+        msg = "compute returned a duplicate JSON key"
+        raise ValueError(msg)
+    return data
+
+
+def _strings(raw: object) -> bool:
+    return isinstance(raw, list) and all(isinstance(item, str) for item in raw)
+
+
+def _files(raw: object, names: set[str]) -> bool:
+    return isinstance(raw, dict) and raw.keys() == names and all(isinstance(text, str) for text in raw.values())
+
+
+def _lint_result(raw: object, expected_file: str) -> list[Finding] | None:
+    if not isinstance(raw, dict) or raw.keys() != {"file", "findings"} or raw["file"] != expected_file:
+        return None
+    return _findings(raw["findings"], expected_file)
+
+
+def _generation_result(raw: object) -> dict[str, Any] | None:
+    if (
+        not isinstance(raw, dict)
+        or raw.keys() != _GENERATED_FIELDS
+        or not _files(raw["files"], _CITATION_FILES)
+        or not _files(raw["templates"], _TEMPLATE_FILES)
+        or not _strings(raw["template_notes"])
+        or not _strings(raw["notes"])
+        or raw["review"] != []
+        or _findings(raw["findings"], None) is None
+    ):
+        return None
+    return raw
+
+
+class _Compute:
+    def __init__(self, backend: _Backend) -> None:
+        self.backend = backend
+        self.trace: list[str] = []
+        self.python_lint = lint_api.lint_reply
+        self.python_run = lint_api.run
+
+    def _invoke[T](self, request: dict[str, Any], validate: Callable[[object], T | None]) -> T | None:
+        try:
+            status, body = self.backend(request)
+            if status == 204 and not body:
+                self.trace.append("declined")
+                return None
+            if status == 200 and len(body) <= _RESPONSE_LIMIT:
+                result = validate(json.loads(body.decode("utf-8"), object_pairs_hook=_unique_pairs))
+                if result is not None:
+                    self.trace.append("hit")
+                    return result
+        except _FALLBACK_ERRORS:
+            pass
+        self.trace.append("invalid")
+        return None
+
+    def lint(
+        self, body: bytes, name: str, *, filename: str | None = None, if_none_match: str | None = None
+    ) -> lint_api.Reply:
+        # A URL names the remote record in Python's report and keeps its GET/304 path.
+        if name != (filename or lint_api.POST_NAME):
+            return self.python_lint(body, name, filename=filename, if_none_match=if_none_match)
+        try:
+            text = body.decode("utf-8")
+        except UnicodeDecodeError:
+            return self.python_lint(body, name, filename=filename, if_none_match=if_none_match)
+        target = filename or lint_api.POST_NAME
+        findings = self._invoke(
+            {"operation": "lint", "filename": target, "text": text},
+            lambda raw: _lint_result(raw, target),
+        )
+        if findings is None:
+            return self.python_lint(body, name, filename=filename, if_none_match=if_none_match)
+        report = json_report(sorted(findings, key=Finding.sort_key), 1)
+        return lint_api._json_reply(report, "no-store", if_none_match)  # noqa: SLF001 - use the reference wire serializer
+
+    async def run(
+        self, operation: str, payload: dict[str, Any], *, fetch_one: lint_api.CiteFetchOne | None = None
+    ) -> dict[str, Any]:
+        if operation == "generate":
+            result = self._invoke(
+                {"operation": operation, "payload": payload},
+                lambda raw: None if payload.get("archive") else _generation_result(raw),
+            )
+            if result is not None:
+                return result
+        return await self.python_run(operation, payload, fetch_one=fetch_one)
+
+
+def _http_backend(base_url: str) -> _Backend:
+    url = urlsplit(base_url)
+    if (
+        url.scheme != "http"
+        or url.hostname != "127.0.0.1"
+        or url.port is None
+        or url.netloc != f"127.0.0.1:{url.port}"
+        or url.path not in {"", "/"}
+        or url.query
+        or url.fragment
+    ):
+        msg = "give a local workerd URL as http://127.0.0.1:PORT"
+        raise ValueError(msg)
+    port = url.port
+
+    def compute(request: dict[str, Any]) -> tuple[int, bytes]:
+        connection = HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            connection.request("POST", "/compute", body=json.dumps(request).encode(), headers=_JSON)
+            reply = connection.getresponse()
+            return reply.status, reply.read(_RESPONSE_LIMIT + 1)
+        finally:
+            connection.close()
+
+    return compute
+
+
+def _document(**fields: object) -> bytes:
+    return json.dumps({"@context": _CONTEXT, "@type": "SoftwareSourceCode", "name": "Clock study"} | fields).encode()
+
+
+def _generate(**payload: object) -> bytes:
+    text = _document(
+        name="clock-study",
+        version="2.0.0",
+        description="Local draft Zürich",
+        license="MIT",
+        codeRepository="https://example.org/clock-study",
+        keywords=["Clock study", "Timing"],
+        author=[{"@type": "Person", "givenName": "Jordan", "familyName": "Example"}],
+    ).decode()
+    return json.dumps({"text": text} | payload).encode()
+
+
+def _cases() -> list[_Case]:
+    clean = _document()
+    cff = b"cff-version: 1.2.0\nmessage: Cite this.\ntitle: Clock study\nauthors:\n  - family-names: Example\n"
+    lint_file = "/lint?filename=codemeta.json"
+    return [
+        _Case("clean CodeMeta", clean),
+        _Case(
+            "named CodeMeta with an accepted charset",
+            clean,
+            path=lint_file,
+            headers={"content-type": "application/ld+json; charset=UTF-8"},
+        ),
+        _Case("typo", _document(na_me="Clock study"), rule="unknown-term"),
+        _Case("wrong author type", _document(author=1), rule="wrong-type"),
+        _Case(
+            "unicode typo with named binary body",
+            _document(**{"ex:résumé": "wrong"}),
+            path=lint_file,
+            headers={"content-type": "application/octet-stream"},
+            rule="foreign-term",
+        ),
+        _Case("malformed metadata JSON", b'{"@context":', trace=("declined",)),
+        _Case("CFF stays on Python", cff, path="/lint?filename=CITATION.cff", trace=("declined",)),
+        _Case("older CodeMeta", _document(**{"@context": "https://w3id.org/codemeta/3.0"}), trace=("declined",)),
+        _Case("context array", _document(**{"@context": [_CONTEXT]}), trace=("declined",)),
+        _Case("UTF-8 BOM", b"\xef\xbb\xbf" + clean, trace=("declined",)),
+        _Case("invalid UTF-8 bytes", b"\xff", trace=()),
+        _Case("invalid Unicode escape", _document(name="\ud800"), trace=("declined",)),
+        _Case("duplicate filename", clean, 400, (), "/lint?filename=codemeta.json&filename=codemeta.json"),
+        _Case("unknown request option", clean, 400, (), "/lint?draft=true"),
+        _Case("refused charset", clean, 415, (), headers={"content-type": "application/json; charset=latin-1"}),
+        _Case("lint size gate", clean, 413, (), headers=_JSON | {"content-length": str(lint_api.MAX_BYTES + 1)}),
+        _Case("lint rate limit", clean, 429, (), allowed=False),
+        _Case("lint preflight", clean, 204, (), method="OPTIONS", allowed=False),
+        _Case("generate default filename", _generate(), path="/generate"),
+        _Case("generate named file", _generate(filename=_INPUT_NAME), path="/generate"),
+        _Case("archive stays on Python", _generate(archive=True), trace=("declined",), path="/generate"),
+        _Case("unsupported generation operation", _generate(edit=True), trace=("declined",), path="/generate"),
+        _Case("invalid generation option", _generate(archive=1), 400, ("declined",), "/generate"),
+        _Case("invalid generation UTF-8", b"\xff", 400, (), "/generate"),
+        _Case("malformed generation request JSON", b'{"text":', 400, (), "/generate"),
+        _Case("non-object generation request", b"[]", 400, (), "/generate"),
+        _Case("generation rate limit", _generate(), 429, (), "/generate", allowed=False),
+        _Case("generation preflight", b"", 204, (), "/generate", method="OPTIONS", allowed=False),
+    ]
+
+
+async def _compare(case: _Case, backend: _Backend) -> tuple[lint_api.Reply, str]:
+    baseline = await _route(case)
+    assert baseline.status == case.status, (case.label, baseline.status, case.status)
+    if case.rule:
+        assert case.rule in {item["rule"] for item in json.loads(baseline.body)["findings"]}, (case.label, case.rule)
+    candidate = _Compute(backend)
+    with patch.multiple(lint_api, lint_reply=candidate.lint, run=candidate.run):
+        actual = await _route(case)
+    assert tuple(candidate.trace) == case.trace, (case.label, candidate.trace, case.trace)
+    assert actual.status == baseline.status, (case.label, "status", actual.status, baseline.status)
+    assert actual.headers == baseline.headers, (case.label, "headers", actual.headers, baseline.headers)
+    assert actual.body == baseline.body, (case.label, "body differs")
+    return baseline, case.trace[0] if case.trace else "not called"
+
+
+async def _run(backend: _Backend) -> None:
+    counts: Counter[str] = Counter()
+    for case in _cases():
+        _, event = await _compare(case, backend)
+        counts[event] += 1
+    upstream = lint_api.Upstream(200, content_type="application/json", body=_document(na_me="Clock study"))
+    fetch = _Case(
+        "conditional GET baseline",
+        None,
+        trace=(),
+        upstream=upstream,
+        method="GET",
+        path="/lint?" + urlencode({"url": _RECORD_URL}),
+    )
+    reply, event = await _compare(fetch, backend)
+    counts[event] += 1
+    conditional = replace(
+        fetch,
+        label="conditional GET 304",
+        status=304,
+        headers={
+            "if-none-match": f"W/{reply.headers['etag']}",
+        },
+    )
+    _, event = await _compare(conditional, backend)
+    counts[event] += 1
+
+    def unreachable(_: dict[str, Any]) -> tuple[int, bytes]:
+        raise TimeoutError
+
+    faults: list[tuple[str, _Backend]] = [
+        ("compute timeout", unreachable),
+        ("compute HTTP failure", lambda _: (500, b"")),
+        ("compute invalid UTF-8", lambda _: (200, b"\xff")),
+        ("compute invalid JSON", lambda _: (200, b'{"files":')),
+        ("compute wrong result shape", lambda _: (200, b"{}")),
+        ("compute duplicate JSON key", lambda _: (200, b'{"file":"fake","file":"codemeta.json","findings":[]}')),
+        ("compute invalid finding", lambda _: (200, b'{"file":"codemeta.json","findings":[{"line":true}]}')),
+    ]
+    for label, fault in faults:
+        for path, body in (("/lint", _document(na_me="Clock study")), ("/generate", _generate())):
+            _, event = await _compare(_Case(label + path, body, trace=("invalid",), path=path), fault)
+            counts[event] += 1
+
+    print(f"Worker canary: {sum(counts.values())} identical HTTP responses, {dict(counts)}")  # noqa: T201
+
+
+if __name__ == "__main__":
+    asyncio.run(_run(_http_backend(sys.argv[1])))
