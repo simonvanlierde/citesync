@@ -284,6 +284,57 @@ dataset-codemeta = "archive/data.json"
     assert findings(native) == findings(reference) == expected
 
 
+def _check_lint_positions(native: Path, reference: Path, root: Path) -> None:
+    root.mkdir()
+    (root / "CITATION.cff").write_text(
+        "cff-version: 1.2.0\nmessage: Cite this.\ntitle: Clock study\n", encoding="utf-8"
+    )
+    person = {"@type": "Person", "givenName": "Ada", "familyName": "Lovelace", "na_me": "extra"}
+    record = {
+        "@context": "https://w3id.org/codemeta/4.0",
+        "name": "Clock study",
+        "licence": "MIT",
+        "author": person,
+        "contributor": [person],
+        "wrong.foo": "a literal field",
+    }
+    text = json.dumps(record, indent=2).replace('"na_me":', r'"na_m\u0065":')
+    (root / "codemeta.json").write_bytes(text.replace("\n", "\r\n").encode())
+
+    def findings(executable: Path) -> list[dict]:
+        result = subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+            [executable, "check", "--json"], cwd=root, capture_output=True, check=False, timeout=30
+        )
+        assert result.returncode == 1, (executable, result)
+        return [f for f in json.loads(result.stdout)["findings"] if f["rule"] in {"unknown-term", "foreign-term"}]
+
+    expected = findings(reference)
+    assert {f["term"]: (f["line"], f["column"]) for f in expected} == {
+        "author.na_me": (9, 5),
+        "contributor.na_me": (11, 3),
+        "licence": (4, 3),
+        "wrong.foo": (None, None),
+    }
+    assert findings(native) == expected
+    (root / "citesync.toml").write_text('source = "codemeta.json"\n', encoding="utf-8")
+    assert findings(native) == findings(reference) == expected
+
+    record["author"] = person | {"na[0]": "a bracketed key"}
+    record.update({"ex:plus+variant": 1, "broken]": 2, "foo.bar]": 3})
+    (root / "codemeta.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
+    expected = findings(reference)
+    positions = {f["term"]: (f["line"], f["column"]) for f in expected}
+    assert all(positions[term][0] for term in ("author.na[0]", "ex:plus+variant", "broken]", "foo.bar]"))
+    assert findings(native) == expected
+
+    (root / "codemeta.json").write_text(
+        json.dumps({"@context": record["@context"], "name": record["name"], "": "empty key"}), encoding="utf-8"
+    )
+    expected = findings(reference)
+    assert [(f["term"], f["line"], f["column"]) for f in expected] == [("", None, None)]
+    assert findings(native) == expected
+
+
 def _main() -> None:
     native = Path(sys.argv[1]).resolve()
     reference = Path(sys.executable).absolute().with_name("citesync")
@@ -291,6 +342,7 @@ def _main() -> None:
         _check_position_reports(native, reference, Path(temp) / "positions")
         _check_missing_terms(native, reference, Path(temp) / "absence")
         _check_required_positions(native, reference, Path(temp) / "required")
+        _check_lint_positions(native, reference, Path(temp) / "lint")
         expected = _run(reference, Path(temp) / "python")
         actual = _run(native, Path(temp) / "rust")
         tagged_rust = _tagged_project(native, Path(temp) / "tagged-rust")

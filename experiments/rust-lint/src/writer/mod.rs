@@ -50,7 +50,7 @@ pub fn splice_json(text: &str, new: &Value) -> Result<String, SpliceError> {
         offset: 0,
         exact_integers: true,
     }
-    .node(None)?;
+    .node()?;
     let indent = text.split('\n').skip(1).find_map(|line| {
         let rest = line.trim_start_matches([' ', '\t']);
         if rest.len() < line.len() && !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
@@ -110,6 +110,8 @@ enum Children {
 
 struct Node {
     span: Range<usize>,
+    #[cfg(not(target_arch = "wasm32"))]
+    key_offset: usize,
     children: Children,
     duplicate: bool,
 }
@@ -131,22 +133,38 @@ struct Cursor<'a> {
     exact_integers: bool,
 }
 
-/// Opening-quote byte offsets for the decoded keys of a valid root JSON object.
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn json_key_offsets(text: &str) -> Option<IndexMap<String, usize>> {
+pub(super) struct JsonKeyOffsets(Node);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl JsonKeyOffsets {
+    pub(super) fn get_path(&self, path: &[&str]) -> Option<&usize> {
+        let mut node = &self.0;
+        for key in path {
+            let Children::Object(children) = &node.children else {
+                return None;
+            };
+            node = children.get(*key)?;
+        }
+        (!path.is_empty()).then_some(&node.key_offset)
+    }
+}
+
+/// Opening-quote byte offsets for decoded keys reached through JSON objects only.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn json_key_offsets(text: &str) -> Option<JsonKeyOffsets> {
     if !serde_json::from_str::<Value>(text).ok()?.is_object() {
         return None;
     }
-    let mut keys = IndexMap::new();
-    Cursor {
+    let root = Cursor {
         text,
         offset: 0,
         // Reading key positions never re-encodes a value.
         exact_integers: false,
     }
-    .node(Some(&mut keys))
+    .node()
     .ok()?;
-    Some(keys)
+    Some(JsonKeyOffsets(root))
 }
 
 // serde_json already checked grammar, encoding and nesting depth. The cursor only locates values.
@@ -185,10 +203,7 @@ impl Cursor<'_> {
         }
     }
 
-    fn node(
-        &mut self,
-        mut key_offsets: Option<&mut IndexMap<String, usize>>,
-    ) -> Result<Node, SpliceError> {
+    fn node(&mut self) -> Result<Node, SpliceError> {
         self.whitespace();
         let start = self.offset;
         let children = match self.peek() {
@@ -200,16 +215,17 @@ impl Cursor<'_> {
                     loop {
                         self.whitespace();
                         let name = self.string()?;
+                        #[cfg(not(target_arch = "wasm32"))]
                         let key_start = name.start;
                         let key: String = serde_json::from_str(&self.text[name])?;
                         self.whitespace();
                         if !self.take(b':') {
                             return Err(SpliceError::InvalidSpan);
                         }
-                        let mut child = self.node(None)?;
-                        if let Some(offsets) = &mut key_offsets {
-                            // The decoded object holds the last occurrence of a key.
-                            offsets.insert(key.clone(), key_start);
+                        let mut child = self.node()?;
+                        #[cfg(not(target_arch = "wasm32"))]
+                        {
+                            child.key_offset = key_start;
                         }
                         child.duplicate = children.contains_key(&key);
                         children.insert(key, child);
@@ -230,7 +246,7 @@ impl Cursor<'_> {
                 let mut children = Vec::new();
                 if !self.take(b']') {
                     loop {
-                        children.push(self.node(None)?);
+                        children.push(self.node()?);
                         self.whitespace();
                         if self.take(b']') {
                             break;
@@ -270,6 +286,8 @@ impl Cursor<'_> {
         };
         Ok(Node {
             span: start..self.offset,
+            #[cfg(not(target_arch = "wasm32"))]
+            key_offset: 0,
             children,
             duplicate: false,
         })
@@ -468,5 +486,56 @@ impl ser::Formatter for Inline {
 
     fn begin_object_value<W: Write + ?Sized>(&mut self, writer: &mut W) -> io::Result<()> {
         writer.write_all(b": ")
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn locates_decoded_object_keys_without_reaching_into_arrays() -> Result<(), &'static str> {
+        let text = concat!(
+            "{\r\n",
+            r#""author": {"stale": 1},"#,
+            "\r\n",
+            r#""auth\u006fr": {"na\u006de": "Élie", "a.b": {"key": true}},"#,
+            "\r\n",
+            r#""contributor": [{"name": "Pat"}],"#,
+            "\r\n",
+            r#""identifier": 18446744073709551616"#,
+            "\r\n}",
+        );
+        let keys = json_key_offsets(text).ok_or("expected valid JSON")?;
+        assert_eq!(
+            keys.get_path(&["author"]).copied(),
+            text.find(r#""auth\u006fr""#)
+        );
+        assert_eq!(
+            keys.get_path(&["author", "name"]).copied(),
+            text.find(r#""na\u006de""#)
+        );
+        assert_eq!(
+            keys.get_path(&["author", "a.b", "key"]).copied(),
+            text.find(r#""key""#)
+        );
+        assert!(keys.get_path(&["author", "stale"]).is_none());
+        assert!(keys.get_path(&["author", "a", "b", "key"]).is_none());
+        assert_eq!(
+            keys.get_path(&["contributor"]).copied(),
+            text.find(r#""contributor""#)
+        );
+        assert!(keys.get_path(&["contributor", "name"]).is_none());
+        assert!(keys.get_path(&[]).is_none());
+        assert_eq!(
+            keys.get_path(&["identifier"]).copied(),
+            text.find(r#""identifier""#)
+        );
+        let changed = serde_json::json!({"identifier": "updated"});
+        assert!(matches!(
+            splice_json(text, &changed),
+            Err(SpliceError::IntegerOutOfRange)
+        ));
+        Ok(())
     }
 }

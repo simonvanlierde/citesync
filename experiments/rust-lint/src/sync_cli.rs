@@ -100,6 +100,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 source_name,
                 &source_text,
                 &config.ignore,
+                !write,
             ));
         }
         if automatic
@@ -269,6 +270,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                     name,
                     comparison_text,
                     &config.ignore,
+                    !write,
                 ));
             }
             fixed += plan.fixed;

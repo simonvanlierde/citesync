@@ -517,15 +517,22 @@ pub fn place_cff<'a>(mut report: Report<'a>, text: &str) -> Report<'a> {
 }
 
 /// Place native check findings on mapped target keys without changing write previews.
-pub fn place_check_target<'a>(mut report: Report<'a>, text: &str, dataset: bool) -> Report<'a> {
+pub fn place_check_target<'a>(report: Report<'a>, text: &str, dataset: bool) -> Report<'a> {
     if !dataset && config::format_of(report.file) != Some("codemeta") {
         return place_cff(report, text);
     }
+    place_codemeta_check(report, text, false)
+}
+
+fn place_codemeta_check<'a>(mut report: Report<'a>, text: &str, lint_terms: bool) -> Report<'a> {
     let candidate = |finding: &crate::Finding<'_>| {
         finding.line.is_none()
             && finding.file == report.file
             && finding.term.as_deref().is_some_and(|term| {
-                crate::sync::supports_term(term) || finding.rule == "required-field-missing"
+                !term.is_empty()
+                    && (lint_terms
+                        || crate::sync::supports_term(term)
+                        || finding.rule == "required-field-missing")
             })
     };
     if !report.findings.iter().any(candidate) {
@@ -544,30 +551,63 @@ pub fn place_check_target<'a>(mut report: Report<'a>, text: &str, dataset: bool)
         .iter_mut()
         .filter(|finding| candidate(finding))
     {
-        let Some(path) = finding
-            .term
-            .as_deref()
-            .and_then(|term| crosswalk::path("codemeta", term).ok())
-        else {
+        let Some(term) = finding.term.as_deref() else {
             continue;
         };
-        let keys = || {
-            path.split(" | ")
-                .map(|slot| slot.strip_suffix("[]").unwrap_or(slot))
+        let path = if crate::CATALOG.mismatch.contains_key(term) {
+            let Ok(path) = crosswalk::path("codemeta", term) else {
+                continue;
+            };
+            path
+        } else {
+            // Lint terms name the JSON key or a dotted path into a person record.
+            term
         };
-        if keys().any(|key| key.contains(['.', '[', ']', '+'])) {
-            continue;
-        }
-        let Some(prefix) = keys()
-            .find_map(|key| offsets.get(key))
-            .and_then(|offset| text.get(..*offset))
-        else {
+        let paths: Vec<_> = path.split(" | ").map(codemeta_key_path).collect();
+        let offset = paths
+            .iter()
+            .find_map(|path| offsets.get_path(path))
+            .or_else(|| {
+                paths.iter().find_map(|path| {
+                    (1..path.len())
+                        .rev()
+                        .find_map(|depth| offsets.get_path(&path[..depth]))
+                })
+            });
+        let Some(prefix) = offset.and_then(|offset| text.get(..*offset)) else {
             continue;
         };
         finding.line = Some(prefix.bytes().filter(|byte| *byte == b'\n').count() + 1);
         finding.column = Some(prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1);
     }
     report
+}
+
+fn codemeta_key_path(path: &str) -> Vec<&str> {
+    let mut reversed = Vec::new();
+    let mut end = path.len();
+    let mut next_bracket = None;
+    for (offset, ch) in path.char_indices().rev() {
+        match ch {
+            '[' | ']' => next_bracket = Some(ch),
+            // A dot inside a mapped filter belongs to its value.
+            '.' if next_bracket != Some(']') => {
+                reversed.push(&path[offset + 1..end]);
+                end = offset;
+            }
+            _ => {}
+        }
+    }
+    reversed.push(&path[..end]);
+    let mut keys = Vec::with_capacity(reversed.len());
+    for step in reversed.into_iter().rev() {
+        let key = step.split_once('[').map_or(step, |(key, _)| key);
+        keys.push(key);
+        if step.ends_with("[]") || (step.ends_with(']') && key != "@graph") {
+            break;
+        }
+    }
+    keys
 }
 
 fn git_metadata_dir(root: &Path) -> Option<std::path::PathBuf> {
@@ -622,7 +662,12 @@ pub fn write_advice(report: &mut Report<'_>, config: &config::Config) {
     }
 }
 
-pub fn codemeta_findings<'a>(file: &'a str, text: &str, ignore: &[String]) -> Report<'a> {
+pub fn codemeta_findings<'a>(
+    file: &'a str,
+    text: &str,
+    ignore: &[String],
+    checking: bool,
+) -> Report<'a> {
     // Configured datasets can use any JSON filename. Use the same lint core and
     // reattach the actual repository path to each finding.
     let mut report = lint("codemeta.json", text.as_bytes());
@@ -633,7 +678,11 @@ pub fn codemeta_findings<'a>(file: &'a str, text: &str, ignore: &[String]) -> Re
     report
         .findings
         .retain(|finding| !ignore.iter().any(|rule| rule == finding.rule));
-    report
+    if checking {
+        place_codemeta_check(report, text, true)
+    } else {
+        report
+    }
 }
 
 fn read_small(path: &Path) -> Option<String> {

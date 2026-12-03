@@ -160,9 +160,10 @@ participate. If the source format has no ORCID field, paired names in other
 files still have their ORCIDs checked. `write` never uses peer values to
 choose an edit.
 
-Native repository checks place supported CodeMeta comparison findings on
-the target JSON key, including an escaped key or a mapped alias. When the
-default input is just a supported root CFF and CodeMeta pair, the report also
+Native repository checks point supported CodeMeta comparison, required-field
+and lint findings at the JSON key, including escaped keys and mapped aliases.
+For findings inside an author array, they point to the array's key.
+When the default input is just a supported root CFF and CodeMeta pair, the report also
 lists terms that neither file holds. The experimental scope marker stays in
 native reports.
 
