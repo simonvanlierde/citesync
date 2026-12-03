@@ -158,6 +158,15 @@ pub fn unreadable(file: &str, message: impl Into<String>) -> Report<'_> {
     }
 }
 
+pub fn unreadable_with_help<'a>(file: &'a str, message: &str, help: &'static str) -> Report<'a> {
+    let mut problem = finding(file, None, "unreadable", message.into());
+    problem.help = help;
+    Report {
+        file,
+        findings: vec![problem],
+    }
+}
+
 /// Lint one explicit CodeMeta JSON file. The report holds no raw input.
 pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
     if !supported_filename(file) {

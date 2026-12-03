@@ -126,6 +126,63 @@ def _run(executable: Path, paths: list[str], cwd: Path, *, format_: str = "jsonl
     return result.returncode, reports
 
 
+def _lint_surface(native: Path, reference: Path, root: Path) -> None:
+    corpus = root / "corpus"
+    clean = json.dumps({"@context": CONTEXT_4, "name": "Fixture"})
+    warning = json.dumps({"@context": CONTEXT_4, "author": "Ada"})
+    bad_type = json.dumps({"@context": CONTEXT_4, "author": 1})
+    for path, content in (
+        ("a/codemeta.json", warning),
+        ("a/dataset.codemeta.json", clean),
+        ("b/codemeta.json", bad_type),
+        ("codemeta.json", clean),
+        (".hidden/codemeta.json", "{"),
+        ("node_modules/codemeta.json", "{"),
+        ("venv/pyvenv.cfg", ""),
+        ("venv/codemeta.json", "{"),
+        ("other.json", "{"),
+        ("z\u202e.json", bad_type),
+    ):
+        file = corpus / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(content, encoding="utf-8")
+    (corpus / "empty").mkdir()
+    (corpus / "paths.txt").write_text("a\nb/codemeta.json\n", encoding="utf-8")
+    cases = [
+        [],
+        ["--format", "text", "z\u202e.json", "a/codemeta.json"],
+        ["--quiet", "."],
+        ["--quiet", "a/codemeta.json"],
+        ["--color=always", "."],
+        ["--format=jsonl", "b", "a", "a/codemeta.json", "codemeta.json"],
+        ["--format=json", "--files-from", "paths.txt", "a/dataset.codemeta.json"],
+        ["--format=json", "empty"],
+        ["--format=jsonl", "--quiet", "empty"],
+    ]
+    if sys.platform != "win32":
+        link = corpus / ".links" / "codemeta.json"
+        link.parent.mkdir()
+        link.symlink_to(corpus / "other.json")
+        # A symlink can be described but not opened unless named as an operand.
+        cases += [["--format=jsonl", ".links"], ["--format=jsonl", ".links", ".links/codemeta.json"]]
+    for args in cases:
+        expected, actual = [
+            subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+                [executable, "lint", *args], cwd=corpus, capture_output=True, check=False, timeout=15
+            )
+            for executable in (reference, native)
+        ]
+        if "--format=json" in args:
+            assert json.loads(actual.stdout) == json.loads(expected.stdout)
+        elif "--format=jsonl" in args:
+            assert [json.loads(line) for line in actual.stdout.splitlines()] == [
+                json.loads(line) for line in expected.stdout.splitlines()
+            ]
+        else:
+            assert actual.stdout == expected.stdout, (args, actual, expected)
+        assert (actual.returncode, actual.stderr) == (expected.returncode, expected.stderr), (args, actual, expected)
+
+
 def _main() -> None:
     native = Path(sys.argv[1]).resolve()
     reference = Path(sys.executable).with_name("citesync").absolute()
@@ -145,6 +202,7 @@ def _main() -> None:
         (root / "latin-1.json").write_bytes(b'{"name": "\xe9"}')
         assert _run(native, ["latin-1.json"], root) == _run(reference, ["latin-1.json"], root)
         assert _run(native, ["missing.json"], root) == _run(reference, ["missing.json"], root)
+        _lint_surface(native, reference, root)
         for name, content, message in (
             (
                 "other.json",
@@ -163,6 +221,7 @@ def _main() -> None:
     if len(sys.argv) > 2:
         Path(sys.argv[2]).write_text(json.dumps(browser), encoding="utf-8")
     print(f"{len(browser) - 3} Python parity cases, batch ordering, and 3 scope refusals passed")  # noqa: T201 - test summary
+    print("Default text, quiet, color and directory discovery match Python")  # noqa: T201 - test summary
 
 
 if __name__ == "__main__":

@@ -2,16 +2,23 @@ mod init_cli;
 mod lookup_cli;
 mod sync_cli;
 
-use citesync_rust::{MAX_BYTES, Report, json_report, lint, supported_filename, unreadable};
+use citesync_rust::{
+    MAX_BYTES, Report, json_report, lint, supported_filename, unreadable, unreadable_with_help,
+};
 use std::collections::HashSet;
-use std::fs::{File, OpenOptions};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufRead, BufReader, IsTerminal, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
-const HELP: &str = "Usage: citesync-rust lint --format jsonl|json [--files-from FILE|-] [FILE...]
+const HELP: &str =
+    "Usage: citesync-rust lint [--format text|jsonl|json] [--files-from FILE|-] [PATH...]
        citesync-rust {check|write|init|export|cite|config|rules|explain|lookup} --help
-Lint explicit CodeMeta JSON files offline. --files-from reads one path per line; - reads stdin.
+Lint CodeMeta JSON files offline. Directory scans skip hidden directories, node_modules and virtual
+environments. With no paths or path list, search the current directory.
+--files-from reads one path per line; - reads stdin.
+--quiet shows only errors in text. --color accepts auto, always or never.
+Example: citesync-rust lint corpus --format jsonl
 Exit 0 for no errors, 1 for error findings, 2 for incorrect usage, 3 for list or output failure.";
 
 fn main() -> ExitCode {
@@ -67,8 +74,10 @@ fn run() -> io::Result<u8> {
     }
     let mut paths = Vec::new();
     let mut args = operands.iter();
-    let mut format = None;
+    let mut format = Some("text");
     let mut files_from = None;
+    let mut quiet = false;
+    let mut color = Some("auto");
     while let Some(arg) = args.next() {
         if arg == "--" {
             paths.extend(args.map(PathBuf::from));
@@ -81,6 +90,12 @@ fn run() -> io::Result<u8> {
             format = Some(value);
         } else if text == "--json" {
             format = Some("json");
+        } else if matches!(text, "-q" | "--quiet") {
+            quiet = true;
+        } else if text == "--color" {
+            color = args.next().and_then(|value| value.to_str());
+        } else if let Some(value) = text.strip_prefix("--color=") {
+            color = Some(value);
         } else if text == "--files-from" {
             let Some(value) = args.next().filter(|value| {
                 !value.is_empty() && (value == &"-" || !value.as_encoded_bytes().starts_with(b"-"))
@@ -99,11 +114,14 @@ fn run() -> io::Result<u8> {
             paths.push(PathBuf::from(arg));
         }
     }
-    let Some(format @ ("jsonl" | "json")) = format else {
+    let Some(format @ ("text" | "jsonl" | "json")) = format else {
+        return Ok(usage());
+    };
+    let Some(color @ ("auto" | "always" | "never")) = color else {
         return Ok(usage());
     };
     if paths.is_empty() && files_from.is_none() {
-        return Ok(usage());
+        paths.push(PathBuf::from("."));
     }
 
     let listed = match files_from.map(PathList::open).transpose() {
@@ -111,32 +129,41 @@ fn run() -> io::Result<u8> {
         Err(error) => return list_failure(&mut stdout, format, files_from, &error, true),
     };
     let cwd = std::env::current_dir()?;
+    let explicit: HashSet<_> = paths.iter().map(|path| lint_key(&cwd, path)).collect();
     let mut failed = 0;
     let mut seen = HashSet::new();
     let paths = paths
         .into_iter()
         .map(Ok)
         .chain(listed.into_iter().flatten())
+        .flat_map(|entry| match entry {
+            Ok(path) => LintPaths::new(path),
+            Err(error) => LintPaths::one_error(error),
+        })
         .filter(|entry| match entry {
-            Ok(path) => seen.insert(lint_key(&cwd, path)),
+            Ok((path, problem)) => {
+                let key = lint_key(&cwd, path);
+                !(matches!(problem, Some(WalkProblem::Symlink)) && explicit.contains(&key))
+                    && seen.insert(key)
+            }
             Err(_) => true,
         });
     if format == "jsonl" {
         let mut files = 0;
         for path in paths {
-            let path = match path {
+            let (path, problem) = match path {
                 Ok(path) => path,
                 Err(error) => return list_failure(&mut stdout, format, files_from, &error, false),
             };
             let name = shown(&path);
-            let report = lint_file(&path, &name);
+            let report = lint_entry(&path, &name, problem.as_ref());
             failed |= report.exit_code();
             serde_json::to_writer(&mut stdout, &report)?;
             writeln!(stdout)?;
             stdout.flush()?;
             files += 1;
         }
-        if files == 0 {
+        if files == 0 && !quiet {
             no_lint_paths();
         }
     } else {
@@ -144,24 +171,200 @@ fn run() -> io::Result<u8> {
             Ok(paths) => paths,
             Err(error) => return list_failure(&mut stdout, format, files_from, &error, false),
         };
-        if paths.is_empty() {
+        if paths.is_empty() && !quiet {
             no_lint_paths();
         }
-        let names: Vec<_> = paths.iter().map(|path| shown(path)).collect();
+        let names: Vec<_> = paths.iter().map(|(path, _)| shown(path)).collect();
         let reports = paths
             .iter()
             .zip(&names)
-            .map(|(path, name)| {
-                let report = lint_file(path, name);
+            .map(|((path, problem), name)| {
+                let report = lint_entry(path, name, problem.as_ref());
                 failed |= report.exit_code();
                 report
             })
             .collect();
-        serde_json::to_writer_pretty(&mut stdout, &json_report(reports))?;
-        writeln!(stdout)?;
+        let report = json_report(reports);
+        if format == "json" {
+            serde_json::to_writer_pretty(&mut stdout, &report)?;
+            writeln!(stdout)?;
+        } else {
+            text_report(&mut stdout, &report, quiet, use_color(color))?;
+        }
         stdout.flush()?;
     }
     Ok(failed)
+}
+
+enum WalkProblem {
+    Symlink,
+    CannotList(io::Error),
+}
+
+enum PendingPath {
+    Directory(PathBuf),
+    File(PathBuf, Option<WalkProblem>),
+    InputError(io::Error),
+}
+
+struct LintPaths(Vec<PendingPath>);
+
+impl LintPaths {
+    fn new(path: PathBuf) -> Self {
+        if path.is_dir() {
+            Self(vec![PendingPath::Directory(path)])
+        } else {
+            Self(vec![PendingPath::File(path, None)])
+        }
+    }
+
+    fn one_error(error: io::Error) -> Self {
+        Self(vec![PendingPath::InputError(error)])
+    }
+
+    fn directory(&mut self, path: &Path) -> io::Result<()> {
+        let mut entries = fs::read_dir(path)?.collect::<io::Result<Vec<_>>>()?;
+        if entries.iter().any(|entry| {
+            entry.file_name() == "pyvenv.cfg"
+                && entry
+                    .file_type()
+                    .is_ok_and(|kind| kind.is_file() || kind.is_symlink())
+        }) {
+            return Ok(());
+        }
+        entries.sort_by_cached_key(fs::DirEntry::file_name);
+        for entry in entries.into_iter().rev() {
+            let name = entry.file_name();
+            let kind = entry.file_type();
+            let path = entry
+                .path()
+                .components()
+                .filter(|part| *part != Component::CurDir)
+                .collect();
+            if kind.as_ref().is_ok_and(fs::FileType::is_dir) {
+                if name != "node_modules" && !name.as_encoded_bytes().starts_with(b".") {
+                    self.0.push(PendingPath::Directory(path));
+                }
+            } else if name == "dataset.codemeta.json"
+                || name
+                    .to_str()
+                    .and_then(citesync_rust::config::format_of)
+                    .is_some()
+            {
+                let problem = kind
+                    .is_ok_and(|kind| kind.is_symlink())
+                    .then_some(WalkProblem::Symlink);
+                self.0.push(PendingPath::File(path, problem));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Iterator for LintPaths {
+    type Item = io::Result<(PathBuf, Option<WalkProblem>)>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            match self.0.pop()? {
+                PendingPath::Directory(path) => {
+                    if let Err(error) = self.directory(&path) {
+                        return Some(Ok((path, Some(WalkProblem::CannotList(error)))));
+                    }
+                }
+                PendingPath::File(path, problem) => return Some(Ok((path, problem))),
+                PendingPath::InputError(error) => return Some(Err(error)),
+            }
+        }
+    }
+}
+
+fn lint_entry<'a>(path: &Path, name: &'a str, problem: Option<&WalkProblem>) -> Report<'a> {
+    match problem {
+        Some(WalkProblem::Symlink) => unreadable_with_help(
+            name,
+            "a symlink, not followed in a directory",
+            "Name the symlink explicitly to lint it.",
+        ),
+        Some(WalkProblem::CannotList(error)) => unreadable(
+            name,
+            format!("cannot list: {}", error_reason(&error.to_string())),
+        ),
+        None => lint_file(path, name),
+    }
+}
+
+fn use_color(when: &str) -> bool {
+    if when != "auto" {
+        return when == "always";
+    }
+    let env = |name| std::env::var(name).unwrap_or_default();
+    if !env("NO_COLOR").is_empty() {
+        return false;
+    }
+    let force = env("FORCE_COLOR");
+    if !force.is_empty() {
+        return !matches!(force.to_ascii_lowercase().as_str(), "0" | "false");
+    }
+    if !matches!(env("CLICOLOR_FORCE").as_str(), "" | "0") {
+        return true;
+    }
+    env("CLICOLOR") != "0" && env("TERM") != "dumb" && io::stdout().is_terminal()
+}
+
+fn text_report(
+    output: &mut impl Write,
+    report: &serde_json::Value,
+    quiet: bool,
+    color: bool,
+) -> io::Result<()> {
+    if let Some(findings) = report["findings"].as_array() {
+        for finding in findings {
+            let get = |key| finding[key].as_str().unwrap_or_default();
+            let severity = get("severity");
+            let ansi = match severity {
+                "error" => "1;31",
+                "warning" if !quiet => "1;33",
+                _ => continue,
+            };
+            let file = printable(get("file"));
+            if let Some(line) = finding["line"].as_u64() {
+                let column = finding["column"].as_u64().unwrap_or(1);
+                write!(output, "{file}:{line}:{column}: ")?;
+            } else if !file.is_empty() {
+                write!(output, "{file}: ")?;
+            }
+            if color {
+                write!(output, "\x1b[{ansi}m{severity}\x1b[0m")?;
+            } else {
+                write!(output, "{severity}")?;
+            }
+            write!(output, "[{}] ", get("rule"))?;
+            if let Some(term) = finding["term"].as_str() {
+                write!(output, "{}: ", printable(term))?;
+            }
+            writeln!(
+                output,
+                "{}\n  help: {}",
+                printable(get("message")),
+                get("help")
+            )?;
+        }
+    }
+    if !quiet {
+        let count = |key, singular, plural| {
+            let n = report["summary"][key].as_u64().unwrap_or_default();
+            format!("{n} {}", if n == 1 { singular } else { plural })
+        };
+        writeln!(
+            output,
+            "{}, {} in {}",
+            count("errors", "error", "errors"),
+            count("warnings", "warning", "warnings"),
+            count("files", "file", "files"),
+        )?;
+    }
+    Ok(())
 }
 
 fn usage() -> u8 {
@@ -290,23 +493,27 @@ fn list_failure(
         writeln!(output)?;
         output.flush()?;
     } else {
-        use std::fmt::Write as _;
-        let mut safe = String::with_capacity(message.len());
-        for ch in message.chars() {
-            if ch.is_control() || matches!(ch, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
-                let code = u32::from(ch);
-                if code <= 0xff {
-                    let _ = write!(safe, "\\x{code:02x}");
-                } else {
-                    let _ = write!(safe, "\\u{code:04x}");
-                }
-            } else {
-                safe.push(ch);
-            }
-        }
-        let _ = writeln!(io::stderr(), "citesync: {safe}");
+        let _ = writeln!(io::stderr(), "citesync: {}", printable(&message));
     }
     Ok(3)
+}
+
+fn printable(message: &str) -> String {
+    use std::fmt::Write as _;
+    let mut safe = String::with_capacity(message.len());
+    for ch in message.chars() {
+        if ch.is_control() || matches!(ch, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
+            let code = u32::from(ch);
+            if code <= 0xff {
+                let _ = write!(safe, "\\x{code:02x}");
+            } else {
+                let _ = write!(safe, "\\u{code:04x}");
+            }
+        } else {
+            safe.push(ch);
+        }
+    }
+    safe
 }
 
 fn no_lint_paths() {
