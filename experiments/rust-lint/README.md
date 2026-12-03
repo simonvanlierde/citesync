@@ -119,7 +119,8 @@ aliases and unsupported scalar layouts.
 The native binary also has `rules`, `explain`, `lookup`, `config --json`, CFF `init` and
 `export` from explicit CodeMeta, and `cite --replay --format csl-json` for one
 successful recorded Crossref journal response. CodeMeta exports support
-BibTeX, RIS and CSL-JSON for software and datasets, and APA and EndNote for software.
+BibTeX, RIS and CSL-JSON for software and datasets, and APA, EndNote and DataCite XML for software.
+DataCite uses the pinned XML write profile, not the REST field paths.
 Replaying a citation does not contact the provider. The binary is still built
 from this checkout rather than installed through the shipped Python wheel or
 hooks. Run `just rust-rewrite-check` for the native tests and Python comparisons.

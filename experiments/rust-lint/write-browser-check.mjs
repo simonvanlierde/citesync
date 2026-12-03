@@ -134,6 +134,12 @@ try {
   await expect(exportStatus).toHaveText("Citation generated.");
   assert.equal(await citationOutput.inputValue(), await fixture("software.enw"));
   await expect(sourceInput).toHaveValue(software);
+  await sourceInput.fill(await fixture("datacite.codemeta.json"));
+  await citationFormat.selectOption("datacite");
+  await citationButton.click();
+  await expect(exportStatus).toHaveText("Citation generated.");
+  assert.equal(await citationOutput.inputValue(), await fixture("software.datacite.xml"));
+  await sourceInput.fill(software);
 
   await page.getByLabel("Dataset CodeMeta version").selectOption("4.0");
   await page.getByLabel("Dataset licence (optional)").fill("CC-BY-4.0");

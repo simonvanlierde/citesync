@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 use std::fmt::Write as _;
 use unicode_normalization::UnicodeNormalization;
 
+mod datacite;
+
 const DATE_NOTE: &str = "BibTeX, CSL-JSON, APA, DataCite, RIS and EndNote: release date omitted because it is not a YYYY, YYYY-MM or YYYY-MM-DD date.";
 const ROLE_NOTE: &str = "leaving out roles: no citation export has a field for CodeMeta contribution roles; codemeta.json keeps them";
 
@@ -32,7 +34,12 @@ pub fn render_metadata(
         "csl-json" => csl,
         "apa" => apa,
         "endnote" => endnote,
-        _ => return Err("citation export supports bibtex, ris, csl-json, apa and endnote".into()),
+        "datacite" => datacite::render,
+        _ => {
+            return Err(
+                "citation export supports bibtex, ris, csl-json, apa, endnote and datacite".into(),
+            );
+        }
     };
     if input.len() > crate::MAX_BYTES {
         return Err("use a metadata file smaller than 1 MB".into());
@@ -46,7 +53,7 @@ pub fn render_metadata(
         return Err("expected a supported CodeMeta context".into());
     }
     let dataset = crate::dataset::is_dataset(object);
-    let record = Record::read(&raw)?;
+    let record = Record::read(&raw, format == "datacite")?;
     let mut notes = Vec::new();
     if record.invalid_date {
         notes.push(DATE_NOTE.into());
@@ -73,12 +80,14 @@ struct Person {
     given: String,
     family: String,
     organization: bool,
+    orcid: Option<String>,
 }
 
 struct Record {
     title: String,
     version: String,
     authors: Vec<Person>,
+    contributors: Vec<Person>,
     doi: String,
     swhid: String,
     repo: String,
@@ -87,34 +96,81 @@ struct Record {
     keywords: Vec<String>,
     date: Option<Vec<u32>>,
     invalid_date: bool,
+    date_source: String,
     publisher: String,
+    publisher_unusable: bool,
     roles: bool,
 }
 
 impl Record {
-    fn read(value: &Value) -> Result<Self, String> {
-        let title = ordinary(mapped(value, "name")?);
+    fn read(value: &Value, xml: bool) -> Result<Self, String> {
+        let ordinary = |value| decode_text(value, xml);
+        let number = |value| decode_number(value, xml);
+        let title_value = mapped(value, "name")?;
+        let title = ordinary(title_value);
         if title.is_empty() {
-            return Err("no file gives a title, which a citation needs".into());
+            return Err(if xml
+                && title_value
+                    .and_then(Value::as_str)
+                    .is_some_and(|text| !text.trim().is_empty())
+            {
+                "no file gives a title, which DataCite requires"
+            } else {
+                "no file gives a title, which a citation needs"
+            }
+            .into());
         }
-        let date = string_or_number(mapped(value, "datePublished")?);
+        let date_value = mapped(value, "datePublished")?;
+        let date = if xml {
+            date_value
+                .and_then(Value::as_str)
+                .map_or_else(|| string_or_number(date_value), |text| text.trim().into())
+        } else {
+            string_or_number(date_value)
+        };
         let parsed = date_parts(&date);
         let invalid_date = !date.is_empty() && parsed.is_none();
-        let (authors, roles) = people(value)?;
+        let (authors, author_roles) = people(value, "author", xml)?;
+        let (contributors, contributor_roles) = if xml {
+            people(value, "contributor", true)?
+        } else {
+            (Vec::new(), has_roles(value, "contributor")?)
+        };
+        let publisher_value = mapped(value, "publisher")?;
+        let publisher = publisher(publisher_value, xml);
+        let publisher_unusable = xml
+            && publisher.is_empty()
+            && publisher_value.is_some_and(|value| {
+                let usable = |value: &Value| {
+                    value.is_number() || value.as_str().is_some_and(|text| !text.trim().is_empty())
+                };
+                if let Some(items) = value.as_array() {
+                    !items
+                        .iter()
+                        .all(|item| item.get("name").is_some_and(usable))
+                } else {
+                    !usable(value)
+                }
+            });
         Ok(Self {
             title,
-            version: string_or_number(mapped(value, "version")?),
+            version: number(mapped(value, "version")?),
             authors,
+            contributors,
             doi: identifier(mapped(value, "identifier")?, doi).unwrap_or_default(),
             swhid: identifier(mapped(value, "swhid")?, swhid).unwrap_or_default(),
             repo: repo(mapped(value, "codeRepository")?),
-            license: license(mapped(value, "license")?),
+            license: license(mapped(value, "license")?, xml),
             description: ordinary(mapped(value, "description")?),
-            keywords: keywords(mapped(value, "keywords")?),
+            keywords: keywords(mapped(value, "keywords")?, xml),
             date: parsed,
             invalid_date,
-            publisher: publisher(mapped(value, "publisher")?),
-            roles,
+            date_source: date_value
+                .and_then(Value::as_str)
+                .map_or(date, |text| text.trim().into()),
+            publisher_unusable,
+            publisher,
+            roles: author_roles || contributor_roles,
         })
     }
 
@@ -127,32 +183,38 @@ impl Record {
     }
 }
 
-// CodeMeta exports use the mapped author subrows and keep unsplit organizations whole.
-fn people(value: &Value) -> Result<(Vec<Person>, bool), String> {
-    let parent = path("codemeta", "author")?;
-    let relative = |term| {
-        path("codemeta", term)?
+fn has_roles(value: &Value, term: &str) -> Result<bool, String> {
+    let list = path("codemeta", term)?
+        .strip_suffix("[]")
+        .ok_or("expected a mapped people list")?;
+    let kind = path("codemeta", &format!("{term}.resourceType"))?
+        .rsplit('.')
+        .next()
+        .ok_or("expected a mapped person type")?;
+    Ok(resolve(value, list)?
+        .into_iter()
+        .flat_map(crate::items)
+        .any(|person| person_type(person, kind) == Some("Role")))
+}
+
+// CodeMeta exports use the mapped person subrows and keep unsplit organizations whole.
+fn people(value: &Value, term: &str, xml: bool) -> Result<(Vec<Person>, bool), String> {
+    let parent = path("codemeta", term)?;
+    let relative = |field| {
+        path("codemeta", &format!("{term}.{field}"))?
             .strip_prefix(parent)
             .and_then(|tail| tail.strip_prefix('.'))
-            .ok_or_else(|| format!("unpaired CodeMeta author path for {term}"))
+            .ok_or_else(|| format!("unpaired CodeMeta {term} path for {field}"))
     };
-    let (given, family, name, kind) = (
-        relative("author.givenName")?,
-        relative("author.familyName")?,
-        relative("author.name")?,
-        relative("author.resourceType")?,
+    let (given, family, name, kind, id) = (
+        relative("givenName")?,
+        relative("familyName")?,
+        relative("name")?,
+        relative("resourceType")?,
+        relative("@id")?,
     );
-    let mut authors = Vec::new();
-    let mut roles = false;
-    for list in [path("codemeta", "contributor")?, parent] {
-        let term = list
-            .strip_suffix("[]")
-            .ok_or("expected a mapped people list")?;
-        roles |= resolve(value, term)?
-            .into_iter()
-            .flat_map(crate::items)
-            .any(|person| person_type(person, kind) == Some("Role"));
-    }
+    let mut people = Vec::new();
+    let ordinary = |value| decode_text(value, xml);
     for node in resolve(value, parent)? {
         let kind = person_type(node, kind);
         if kind == Some("Role") {
@@ -163,7 +225,9 @@ fn people(value: &Value) -> Result<(Vec<Person>, bool), String> {
         let whole = ordinary(resolve(node, name)?.first().copied());
         let prefer_whole = given_name.is_empty() != family_name.is_empty() && !whole.is_empty();
         if given_name.is_empty() && family_name.is_empty() {
-            family_name = whole.clone();
+            if !xml || (node.get(given).is_none() && node.get(family).is_none()) {
+                family_name.clone_from(&whole);
+            }
         } else if prefer_whole
             && family_name.is_empty()
             && let Some(part) = remove_name_part(&whole, &given_name, false)
@@ -176,21 +240,32 @@ fn people(value: &Value) -> Result<(Vec<Person>, bool), String> {
         {
             given_name = part.into();
         }
-        let name = if prefer_whole {
+        let name = if prefer_whole || (given_name.is_empty() && family_name.is_empty()) {
             whole
+        } else if xml {
+            datacite::xml_text(&format!("{given_name} {family_name}"))
         } else {
             clean(&format!("{given_name} {family_name}"))
         };
         if !name.is_empty() {
-            authors.push(Person {
+            let orcid = if xml {
+                resolve(node, id)?
+                    .first()
+                    .and_then(|value| crate::orcid(value))
+                    .or_else(|| node.get("id").and_then(crate::orcid))
+            } else {
+                None
+            };
+            people.push(Person {
                 name,
                 family: family_name,
                 given: given_name,
                 organization: kind == Some("Organization"),
+                orcid,
             });
         }
     }
-    Ok((authors, roles))
+    Ok((people, has_roles(value, term)?))
 }
 
 fn person_type<'a>(person: &'a Value, path: &str) -> Option<&'a str> {
@@ -223,18 +298,33 @@ fn clean(text: &str) -> String {
         .join(" ")
 }
 
-fn ordinary(value: Option<&Value>) -> String {
+fn decode_text(value: Option<&Value>, xml: bool) -> String {
     let text = value.and_then(Value::as_str).unwrap_or_default();
-    clean(text).nfc().collect()
+    if xml {
+        datacite::xml_text(text)
+    } else {
+        clean(text).nfc().collect()
+    }
 }
 
 fn string_or_number(value: Option<&Value>) -> String {
-    let number = value.and_then(Value::as_number);
-    number.map_or_else(|| ordinary(value), ToString::to_string)
+    decode_number(value, false)
 }
 
-fn license(value: Option<&Value>) -> String {
-    fn one(text: &str) -> Option<String> {
+fn decode_number(value: Option<&Value>, xml: bool) -> String {
+    let number = value.and_then(Value::as_number);
+    number.map_or_else(|| decode_text(value, xml), ToString::to_string)
+}
+
+fn license(value: Option<&Value>, xml: bool) -> String {
+    let one = |text: &str| -> Option<String> {
+        let clean = |text| {
+            if xml {
+                datacite::xml_text(text)
+            } else {
+                clean(text)
+            }
+        };
         let text = text.trim();
         if text.is_empty() || text.starts_with('#') {
             return None;
@@ -253,7 +343,7 @@ fn license(value: Option<&Value>) -> String {
             }
         }
         Some(clean(text))
-    }
+    };
     match value {
         Some(Value::Array(values)) => values
             .iter()
@@ -376,7 +466,14 @@ fn repo(value: Option<&Value>) -> String {
     clean(&result)
 }
 
-fn keywords(value: Option<&Value>) -> Vec<String> {
+fn keywords(value: Option<&Value>, xml: bool) -> Vec<String> {
+    let clean = |text| {
+        if xml {
+            datacite::xml_text(text)
+        } else {
+            clean(text)
+        }
+    };
     match value {
         Some(Value::Array(items)) => items
             .iter()
@@ -393,18 +490,18 @@ fn keywords(value: Option<&Value>) -> Vec<String> {
     }
 }
 
-fn publisher(value: Option<&Value>) -> String {
+fn publisher(value: Option<&Value>, xml: bool) -> String {
     if let Some(items) = value.and_then(Value::as_array) {
         let names = items
             .iter()
-            .map(|item| string_or_number(item.get("name")))
+            .map(|item| decode_number(item.get("name"), xml))
             .collect::<Vec<_>>();
         if names.iter().all(|name| !name.is_empty()) {
             return names.into_iter().next().unwrap_or_default();
         }
         return String::new();
     }
-    string_or_number(value)
+    decode_number(value, xml)
 }
 
 fn date_parts(text: &str) -> Option<Vec<u32>> {

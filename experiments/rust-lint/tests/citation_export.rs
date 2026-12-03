@@ -150,3 +150,97 @@ fn renders_endnote_for_software_byte_for_byte() -> Result<(), String> {
     );
     Ok(())
 }
+
+const DATACITE: &str = include_str!("fixtures/citation-export/datacite.codemeta.json");
+
+#[test]
+fn renders_datacite_software_byte_for_byte_and_refuses_dataset() -> Result<(), String> {
+    let report = render_metadata("codemeta.json", DATACITE, "datacite")?;
+    assert_eq!(
+        report.text,
+        include_str!("fixtures/citation-export/software.datacite.xml")
+    );
+    assert_eq!(
+        report.notes,
+        [
+            "leaving out roles: no citation export has a field for CodeMeta contribution roles; codemeta.json keeps them"
+        ],
+    );
+    assert_eq!(
+        render_metadata("dataset.codemeta.json", DATASET, "datacite").unwrap_err(),
+        "datacite does not support citation kind 'dataset'",
+    );
+    Ok(())
+}
+
+#[test]
+fn explains_missing_and_unusable_required_datacite_fields() -> Result<(), Box<dyn std::error::Error>>
+{
+    let base: serde_json::Value = serde_json::from_str(DATACITE)?;
+    for (field, replacement, expected) in [
+        (
+            "identifier",
+            serde_json::Value::Null,
+            "no file gives a DOI: set `doi` in CITATION.cff or `identifier` in codemeta.json",
+        ),
+        (
+            "author",
+            serde_json::json!([{"@type": "Role", "name": "No author"}]),
+            "no file gives an author",
+        ),
+        (
+            "publisher",
+            serde_json::Value::Null,
+            "no file gives a publisher: set `publisher` in codemeta.json",
+        ),
+        (
+            "publisher",
+            serde_json::json!({"@type": "Organization", "name": ["not a string"]}),
+            "codemeta.json: publisher can't be used: give a name, or an Organization with a name",
+        ),
+        (
+            "datePublished",
+            serde_json::Value::Null,
+            "no release year: set `date-released` in CITATION.cff or `datePublished` in codemeta.json",
+        ),
+        (
+            "datePublished",
+            serde_json::json!("Jan 2026"),
+            "codemeta.json: datePublished ('Jan 2026') can't be used: write YYYY, YYYY-MM or YYYY-MM-DD",
+        ),
+        (
+            "name",
+            serde_json::json!("\u{0}\u{1}"),
+            "no file gives a title",
+        ),
+    ] {
+        let mut source = base.clone();
+        source[field] = replacement;
+        let err = render_metadata("codemeta.json", &source.to_string(), "datacite").unwrap_err();
+        assert_eq!(
+            err,
+            format!("{expected}, which DataCite requires"),
+            "{field}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn datacite_escapes_licence_attributes_and_preserves_expression_text()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut source: serde_json::Value = serde_json::from_str(DATACITE)?;
+    for (licence, expected) in [
+        (
+            "https://example.org/license?tag=\"x\"&y=1",
+            "<rights rightsURI=\"https://example.org/license?tag=&quot;x&quot;&amp;y=1\" />",
+        ),
+        ("MIT OR Apache-2.0", "<rights>MIT OR Apache-2.0</rights>"),
+        ("LicenseRef-example", "<rights>LicenseRef-example</rights>"),
+    ] {
+        source["license"] = serde_json::json!(licence);
+        let report = render_metadata("codemeta.json", &source.to_string(), "datacite")?;
+        assert!(report.text.contains(expected), "{licence}");
+    }
+    Ok(())
+}

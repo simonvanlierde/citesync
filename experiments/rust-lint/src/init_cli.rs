@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 pub(super) fn run(args: &[OsString], export: bool, stdout: &mut impl Write) -> io::Result<u8> {
     let help = if export {
-        "Usage: citesync-rust export --format cff|bibtex|ris|csl-json|apa|endnote [--root DIR] [--source FILE]"
+        "Usage: citesync-rust export --format cff|bibtex|ris|csl-json|apa|endnote|datacite [--root DIR] [--source FILE]"
     } else {
         "Usage: citesync-rust init [--root DIR] [--source FILE] [--diff] [--json]"
     };
@@ -168,7 +168,7 @@ impl Options {
                     let value = args.next()?.to_str()?;
                     if !matches!(
                         value,
-                        "cff" | "bibtex" | "ris" | "csl-json" | "apa" | "endnote"
+                        "cff" | "bibtex" | "ris" | "csl-json" | "apa" | "endnote" | "datacite"
                     ) {
                         return None;
                     }
