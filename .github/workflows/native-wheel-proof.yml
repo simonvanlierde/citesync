@@ -1,0 +1,102 @@
+name: native wheel proof
+
+on:
+  push:
+    branches: [feat/rust-wasm-rewrite]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    name: wheel and hooks (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            wheel-tag: linux_x86_64
+            binary: citesync-rust
+            python: bin/python
+            prek-asset: prek-x86_64-unknown-linux-gnu.tar.gz
+            prek-sha256: 646c2172a9c8e3b4b33ec803fd027d679ee3319db35a20b53dd2a206f8a15763
+          - os: macos-15
+            target: aarch64-apple-darwin
+            wheel-tag: macosx_11_0_arm64
+            binary: citesync-rust
+            python: bin/python
+            prek-asset: prek-aarch64-apple-darwin.tar.gz
+            prek-sha256: f155453347245a4e41c0142a689ab0ad8a2997d5747b4a5570254286d1a29807
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            wheel-tag: win_amd64
+            binary: citesync-rust.exe
+            python: Scripts/python.exe
+            prek-asset: prek-x86_64-pc-windows-msvc.zip
+            prek-sha256: c077339127e07fea07d645ee25b007e454527b45aa9af1671d7644ce20481c21
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.10"
+          enable-cache: false
+      - name: Set up reference Python and prek
+        env:
+          UV_MANAGED_PYTHON: "1"
+          UV_PROJECT_ENVIRONMENT: ${{ runner.temp }}/native-wheel-run/reference
+          PREK_ASSET: ${{ matrix.prek-asset }}
+          PREK_SHA256: ${{ matrix.prek-sha256 }}
+        run: |
+          uv python install 3.13 3.14
+          uv sync --locked --no-editable --no-dev --python 3.14
+          mkdir -p "$RUNNER_TEMP/native-wheel-run/prek"
+          cd "$RUNNER_TEMP/native-wheel-run/prek"
+          curl --fail --silent --show-error --location --output "$PREK_ASSET" \
+            "https://github.com/j178/prek/releases/download/v0.5.12/$PREK_ASSET"
+          uv run --no-project --python 3.14 python -c \
+            'import hashlib,sys; from pathlib import Path; assert hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest() == sys.argv[2]' \
+            "$PREK_ASSET" "$PREK_SHA256"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            uv run --no-project --python 3.14 python -m zipfile -e "$PREK_ASSET" .
+          else
+            tar -xf "$PREK_ASSET"
+          fi
+      - name: Build and verify the wheel
+        env:
+          TARGET: ${{ matrix.target }}
+          WHEEL_TAG: ${{ matrix.wheel-tag }}
+          BINARY: ${{ matrix.binary }}
+          REFERENCE_PYTHON: ${{ matrix.python }}
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+          UV_MANAGED_PYTHON: "1"
+        run: |-
+          set -x
+          proof="$(cd "$RUNNER_TEMP/native-wheel-run" && pwd)"
+          rustc --version
+          cargo build --locked --release --bin citesync-rust --target "$TARGET" \
+            --manifest-path experiments/rust-lint/Cargo.toml --target-dir "$proof/target"
+          binary="$proof/target/$TARGET/release/$BINARY"
+          python="$proof/reference/$REFERENCE_PYTHON"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            vtool -show-build "$binary" | awk '/^ *minos / { found = 1; valid = ($2 == "11.0") } END { exit !(found && valid) }'
+          fi
+          prek=$(find "$proof/prek" -type f \( -name prek -o -name prek.exe \) -print -quit)
+          test -n "$prek"
+          prek_dir=$(dirname "$prek")
+          export PATH="$prek_dir:$PATH"
+          "$python" experiments/native-wheel-proof/make_wheel.py "$binary" "$WHEEL_TAG" "$proof"
+          wheel="$proof/citesync_native_preview-0.0.0-py3-none-$WHEEL_TAG.whl"
+          "$python" experiments/native-wheel-proof/smoke.py "$GITHUB_SHA" . "$binary" "$wheel" "$proof/consumer"
