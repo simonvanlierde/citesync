@@ -72,7 +72,13 @@ def explain_rule(name: object) -> dict[str, Any]:
 
 
 def validate(payload: dict[str, Any]) -> dict[str, Any]:
-    """Lint explicit named documents without reading from the local filesystem."""
+    """Lint explicit documents and render a batch report."""
+    submitted, fmt = validation_request(payload)
+    return validation_report({path: lint_text(text, path) for path, text in submitted.items()}, fmt)
+
+
+def validation_request(payload: dict[str, Any]) -> tuple[dict[str, str], str]:
+    """Validate the inputs before either lint backend reads them."""
     submitted = payload.get("files")
     if (
         not isinstance(submitted, dict)
@@ -91,7 +97,11 @@ def validate(payload: dict[str, Any]) -> dict[str, Any]:
     if fmt not in ("json", "jsonl", "sarif"):
         msg = "format must be json, jsonl or sarif"
         raise CheckError(msg)
-    per_file = {path: lint_text(text, path) for path, text in submitted.items()}
+    return submitted, fmt
+
+
+def validation_report(per_file: dict[str, list[Finding]], fmt: str) -> dict[str, Any]:
+    """Render the same batch report for Python and Wasm findings."""
     findings = sorted((finding for found in per_file.values() for finding in found), key=Finding.sort_key)
     if fmt == "sarif":
         return _sarif(findings, "")

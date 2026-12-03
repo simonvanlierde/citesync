@@ -1,0 +1,13 @@
+%0 Computer Program
+%T synthagree
+%7 1.2.3
+%A Lovelace, Ada
+%A Turing, Alan
+%R 10.5281/zenodo.1234567
+%U https://github.com/example/synthagree
+%X A made-up package whose metadata files all agree.
+%K alpha
+%K beta
+%K gamma
+%K delta
+%D 2026

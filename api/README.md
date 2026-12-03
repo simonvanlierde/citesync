@@ -70,6 +70,17 @@ uvx --from workers-py@1.17.9 pywrangler sync   # citesync from this checkout int
 pnpm exec wrangler dev                          # http://localhost:8787/citesync/api/v1/
 ```
 
+To exercise the private Wasm binding, build the compute module from the repository root, then start both Workers locally:
+
+```sh
+just wasm-writer-build
+uv run api/build_compute.py experiments/rust-lint/target/writer-wasm
+cd api
+pnpm exec wrangler dev -c wrangler.rust.json -c wrangler.compute.jsonc
+```
+
+The Python Worker still owns HTTP validation, rate limiting, remote fetches, and response bytes. The private Worker tries compatible POST lint, JSON and JSONL batch validation, and generation without an archive. Declined or invalid replies go back to Python.
+
 Run `sync --force` after changing citesync source without changing the Worker lockfile. `pywrangler dev` does both steps, but with the latest Wrangler. Routing in `src/lint_api.py` is tested under CPython (`just py-test tests/test_api.py`). `src/entry.py` adapts Workers requests, streams and fetch. Try the examples above with `http://localhost:8787` before deploying.
 
 ## Measure performance
@@ -100,6 +111,8 @@ The [api workflow](../.github/workflows/api.yml) deploys on every push to `main`
 
 - `CLOUDFLARE_ACCOUNT_ID`: the account that holds the `simonvanlierde.com` zone.
 - `CLOUDFLARE_API_TOKEN`: a custom token with **Account › Workers Scripts › Edit** on that account, and **Zone › Workers Routes › Edit** and **Zone › Zone › Read** on `simonvanlierde.com`, and nothing else. Wrangler looks up the route's `zone_name` with the List Zones API, which needs Zone Read.
+
+Set the repository variable `CITESYNC_RUST_CUTOVER=1` for the coordinated cutover. The workflow tests the Wasm backend and deploys the private Worker before adding its binding to the public API. The compute Worker has no public route or preview URL. Clear the variable and rerun the workflow from `main` to deploy the same API without its binding.
 
 To deploy by hand, run `pnpm exec wrangler deploy` after `pywrangler sync`, with the same two values in the environment or after `wrangler login`.
 

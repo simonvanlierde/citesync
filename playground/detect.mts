@@ -13,7 +13,7 @@ const npmKeys = [
   "license",
 ];
 
-function mavenRoot(text) {
+function mavenRoot(text: string): RegExpExecArray | null {
   let start = 0;
   while (start < text.length) {
     if (/[ \t\r\n]/.test(text[start])) {
@@ -30,7 +30,7 @@ function mavenRoot(text) {
   return /^<(?:([\w.-]+):)?project(?=[\s/>])([^>]*)>/.exec(text.slice(start));
 }
 
-export function detectFormats(text) {
+export function detectFormats(text: string): string[] {
   const value = text.replace(/^\uFEFF/, "");
   const project = mavenRoot(value);
   if (project) {
@@ -40,7 +40,7 @@ export function detectFormats(text) {
     const modelVersion = /<(?:[\w.-]+:)?modelVersion\s*>\s*4\.[01]\.0\s*<\/(?:[\w.-]+:)?modelVersion\s*>/;
     if (Array.from(namespaces).some((match) => match[1] === project[1]) || modelVersion.test(value)) return ["pom.xml"];
   }
-  const found = [];
+  const found: string[] = [];
   if (/^Metadata-Version:\s*\d+\.\d+\s*$/m.test(value) && /^Name:\s*\S/m.test(value)) found.push("METADATA");
   if (/^Package:\s*\S/m.test(value) && /^(?:Title|Version|Authors@R):/m.test(value)) found.push("DESCRIPTION");
   if (
@@ -54,8 +54,9 @@ export function detectFormats(text) {
   if (python.test(value)) found.push("pyproject.toml");
   if (cargo.test(value)) found.push("Cargo.toml");
   try {
-    const data = JSON.parse(value);
-    if (!data || Array.isArray(data) || typeof data !== "object") return found;
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || Array.isArray(parsed) || typeof parsed !== "object") return found;
+    const data = parsed as Record<string, unknown>;
     const contexts = [data["@context"]].flat();
     const codemeta =
       contexts.some(

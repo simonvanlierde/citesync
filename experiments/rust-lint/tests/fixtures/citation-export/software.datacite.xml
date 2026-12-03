@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resource xmlns="http://datacite.org/schema/kernel-4" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://datacite.org/schema/kernel-4 https://schema.datacite.org/meta/kernel-4.7/metadata.xsd">
+  <identifier identifierType="DOI">10.5555/lens</identifier>
+  <creators>
+    <creator>
+      <creatorName nameType="Personal">Vale, Mira</creatorName>
+      <givenName>Mira</givenName>
+      <familyName>Vale</familyName>
+      <nameIdentifier nameIdentifierScheme="ORCID">https://orcid.org/0000-0000-0000-0000</nameIdentifier>
+    </creator>
+    <creator>
+      <creatorName nameType="Organizational">Example "Optics" Network</creatorName>
+    </creator>
+    <creator>
+      <creatorName nameType="Personal">Ari Vale</creatorName>
+      <familyName>Ari Vale</familyName>
+    </creator>
+  </creators>
+  <titles>
+    <title>Lens &amp; "Scale" &lt;toolkit&gt;</title>
+  </titles>
+  <publisher>Example &amp; Press</publisher>
+  <publicationYear>0999</publicationYear>
+  <resourceType resourceTypeGeneral="Software">Software</resourceType>
+  <subjects>
+    <subject>optics</subject>
+    <subject>lens grind</subject>
+  </subjects>
+  <contributors>
+    <contributor contributorType="Other">
+      <contributorName nameType="Personal">Chen, An</contributorName>
+      <givenName>An</givenName>
+      <familyName>Chen</familyName>
+      <nameIdentifier nameIdentifierScheme="ORCID">https://orcid.org/0000-0000-0000-0000</nameIdentifier>
+    </contributor>
+  </contributors>
+  <dates>
+    <date dateType="Issued">0999-02</date>
+  </dates>
+  <relatedIdentifiers>
+    <relatedIdentifier relationType="IsSupplementTo" relatedIdentifierType="URL">https://example.org/lens?a=1&amp;b=2</relatedIdentifier>
+  </relatedIdentifiers>
+  <version>1.2.3</version>
+  <rightsList>
+    <rights rightsIdentifier="MIT" rightsIdentifierScheme="SPDX" schemeURI="https://spdx.org/licenses/" rightsURI="https://spdx.org/licenses/MIT.html" />
+  </rightsList>
+  <descriptions>
+    <description descriptionType="Abstract">Grinds &lt;lenses&gt; &amp; measures &gt; angles</description>
+  </descriptions>
+</resource>

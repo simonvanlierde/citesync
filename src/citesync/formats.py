@@ -951,7 +951,7 @@ def locate(fmt: str, term: str, data: Any, path: str) -> tuple[Any, str] | None:
         for node in resolve(data, parent) if parent else [data]:
             if not isinstance(node, dict):
                 continue
-            label = key if key in node else next((k for k in node if url_label(k) == key), None)
+            label = key if key in node else next((k for k in node if isinstance(k, str) and url_label(k) == key), None)
             if label is None or node[label] in (None, "", []):
                 continue
             if term == "codeRepository" and (codecs.doi_decode(node[label]) or codecs.swhid_decode(node[label])):

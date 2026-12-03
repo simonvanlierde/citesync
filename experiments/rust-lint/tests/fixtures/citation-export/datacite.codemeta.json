@@ -1,0 +1,22 @@
+{
+  "@context": "https://w3id.org/codemeta/4.0",
+  "@type": "SoftwareSourceCode",
+  "name": "Lens\u0000 & \"Scale\" <toolkit>",
+  "description": "Grinds <lenses>\r\n& measures > angles \ufffe",
+  "version": "1.2.3",
+  "datePublished": "0999-02",
+  "identifier": ["https://doi.org/10.5555/lens", "swh:1:rel:0000000000000000000000000000000000000000"],
+  "codeRepository": "https://example.org/lens?a=1&b=2",
+  "license": "https://spdx.org/licenses/MIT",
+  "publisher": [{"@type": "Organization", "name": "Example & Press"}, {"@type": "Organization", "name": "Other Press"}],
+  "author": [
+    {"@type": "Person", "givenName": "Mira", "familyName": "Vale", "@id": "https://orcid.org/0000-0000-0000-0000"},
+    {"@type": "Organization", "name": "Example \"Optics\" Network"},
+    {"@type": "Person", "name": "Ari Vale"},
+    {"@type": "Role", "roleName": "Conceptualization"}
+  ],
+  "contributor": [
+    {"@type": "Person", "givenName": "An", "familyName": "Chen", "id": "https://orcid.org/0000-0000-0000-0000"}
+  ],
+  "keywords": ["optics", "\u0000", "optics\n ", "lens   grind"]
+}

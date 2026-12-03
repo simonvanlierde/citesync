@@ -178,7 +178,7 @@ profile:
 # Fix and format every stack here, as each stack's `fmt` recipe does.
 fmt:
     @just py-fmt
-    @pnpm exec biome check --write playground/*.mjs playwright.config.mjs
+    @pnpm exec biome check --write playground/*.mjs playground/*.mts playwright.config.mjs
 
 # The checks workflow skips the hooks in its SKIP list, which the stack workflows run
 # instead. Here they all run, so this can fail where the checks workflow passes.

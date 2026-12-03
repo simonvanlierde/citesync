@@ -1,14 +1,16 @@
 // A searchable list for a native <select>, as the WAI-ARIA editable combobox pattern describes.
 // The select stays the source of truth: other code reads its value and listens for its change event.
-const setValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
-const key = (text) => text.replace(/^\./, "").toLowerCase();
+const value = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+if (!value?.get || !value.set) throw new Error("Missing native select value accessor");
+const { get: getValue, set: setValue } = value;
+const key = (text: string) => text.replace(/^\./, "").toLowerCase();
 
 /** Sort options by name inside each group, ignoring a leading dot, so `.zenodo.json` sorts as zenodo. */
-export function byName(a, b) {
+export function byName(a: string, b: string): number {
   return key(a).localeCompare(key(b));
 }
 
-export function picker(select) {
+export function picker(select: HTMLSelectElement): HTMLInputElement {
   const input = document.createElement("input");
   const list = document.createElement("ul");
   const wrap = document.createElement("div");
@@ -27,18 +29,19 @@ export function picker(select) {
   wrap.append(input, list);
   select.after(wrap);
   select.hidden = true;
-  for (const label of document.querySelectorAll(`label[for="${select.id}"]`)) {
+  for (const label of document.querySelectorAll<HTMLLabelElement>(`label[for="${select.id}"]`)) {
     label.htmlFor = input.id;
-    list.setAttribute("aria-label", label.textContent);
+    list.setAttribute("aria-label", label.textContent ?? "");
   }
-  const options = () => [...list.querySelectorAll('[role="option"]')].filter((item) => !item.hidden);
+  const choices = () => list.querySelectorAll<HTMLLIElement>('[role="option"]');
+  const options = () => [...choices()].filter((item) => !item.hidden);
   const current = () => select.selectedOptions[0];
   const show = () => {
     input.value = current()?.text ?? "";
   };
-  let active;
+  let active: HTMLLIElement | undefined;
   let query = ""; // what the person typed; a click opens the full list while the input shows the chosen name
-  const activate = (item) => {
+  const activate = (item: HTMLLIElement | undefined) => {
     active?.classList.remove("active");
     active = item;
     if (!item) {
@@ -53,12 +56,12 @@ export function picker(select) {
       list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight;
     }
   };
-  const open = (text) => {
+  const open = (text: string) => {
     query = text;
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-    for (const group of list.children) {
+    for (const group of list.children as HTMLCollectionOf<HTMLLIElement>) {
       let shown = 0;
-      for (const item of group.querySelectorAll('[role="option"]')) {
+      for (const item of group.querySelectorAll<HTMLLIElement>('[role="option"]')) {
         const text = `${item.textContent} ${item.dataset.value} ${group.dataset.label ?? ""}`.toLowerCase();
         item.hidden = !terms.every((term) => text.includes(term));
         shown += item.hidden ? 0 : 1;
@@ -70,7 +73,9 @@ export function picker(select) {
     list.hidden = false;
     input.setAttribute("aria-expanded", "true");
     // a name that starts with the query beats one found through its group, as "py" means pyproject.toml
-    const start = terms.length ? matches.find((item) => key(item.textContent).startsWith(key(terms[0]))) : undefined;
+    const start = terms.length
+      ? matches.find((item) => key(item.textContent ?? "").startsWith(key(terms[0])))
+      : undefined;
     activate(start ?? matches.find((item) => item.dataset.value === select.value) ?? matches[0]);
   };
   const close = () => {
@@ -79,21 +84,26 @@ export function picker(select) {
     activate(undefined);
     show();
   };
-  const choose = (item) => {
+  const choose = (item: HTMLLIElement) => {
     const changed = item.dataset.value !== select.value;
     setValue.call(select, item.dataset.value);
     close();
     if (changed) select.dispatchEvent(new Event("change", { bubbles: true }));
   };
   const syncSelection = () => {
-    for (const item of list.querySelectorAll('[role="option"]')) {
+    for (const item of choices()) {
       item.setAttribute("aria-selected", String(item.dataset.value === select.value));
     }
     if (list.hidden) show();
   };
   const build = () => {
+    const children = [...select.children] as (HTMLOptGroupElement | HTMLOptionElement)[];
     const groups = select.querySelectorAll("optgroup").length
-      ? [...select.children].map((child) => (child.tagName === "OPTGROUP" ? child : { label: "", children: [child] }))
+      ? children.map((child) =>
+          child instanceof HTMLOptGroupElement
+            ? { label: child.label, children: child.children as HTMLCollectionOf<HTMLOptionElement> }
+            : { label: "", children: [child] },
+        )
       : [{ label: "", children: [...select.options] }];
     list.replaceChildren(
       ...groups.map((group, g) => {
@@ -130,8 +140,8 @@ export function picker(select) {
   // code sets select.value directly, which fires no event, so the shown text follows the setter
   Object.defineProperty(select, "value", {
     configurable: true,
-    get: Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").get.bind(select),
-    set(value) {
+    get: getValue.bind(select),
+    set(value: string) {
       setValue.call(select, value);
       syncSelection();
     },
@@ -146,7 +156,7 @@ export function picker(select) {
   });
   input.addEventListener("keydown", (event) => {
     const matches = options();
-    const at = matches.indexOf(active);
+    const at = active === undefined ? -1 : matches.indexOf(active);
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
       if (list.hidden || event.altKey) {
@@ -166,7 +176,7 @@ export function picker(select) {
   input.addEventListener("blur", close);
   list.addEventListener("mousedown", (event) => event.preventDefault()); // keep focus in the input
   list.addEventListener("click", (event) => {
-    const item = event.target.closest('[role="option"]');
+    const item = event.target instanceof Element ? event.target.closest<HTMLLIElement>('[role="option"]') : null;
     if (item) choose(item);
   });
   build();

@@ -145,7 +145,7 @@ def _yaml_keys(text: str) -> Keys:
         if not isinstance(node, dict) or id(node) in seen or not hasattr(node, "lc"):
             return
         seen.add(id(node))
-        for key, (line, column, *_) in node.lc.data.items():
+        for key, (line, column, *_) in (node.lc.data or {}).items():
             keys.setdefault((*parent, str(key)), (line + 1, column + 1))
             walk(node.get(key), (*parent, str(key)))
 

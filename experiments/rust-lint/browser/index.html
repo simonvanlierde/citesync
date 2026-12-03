@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<title>Offline CodeMeta 4.0 lint</title>
+<h1>Offline CodeMeta 4.0 lint</h1>
+<p>Paste CodeMeta JSON. The checker runs in this tab, without uploading the text.</p>
+<p><label>Filename <input id="filename" value="codemeta.json"></label></p>
+<p><label>CodeMeta JSON<br><textarea id="input" rows="12" cols="72"></textarea></label></p>
+<button id="lint" disabled>Lint</button>
+<p id="status" role="status">Loading the checker…</p>
+<pre id="report"></pre>
+<script type="module" src="./lint.mjs"></script>
+</html>

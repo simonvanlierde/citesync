@@ -1,0 +1,16 @@
+{
+    "title": "Lens gauge",
+    "doi": "10.5555/software",
+    "version": "2.0.0",
+    "creators": [
+        {"name": "Carberry, Josiah", "orcid": "0000-0002-1825-0097"},
+        {"name": "Ames, Alix, Jr."}
+    ],
+    "contributors": [{"name": "Example University", "type": "Sponsor"}],
+    "publication_date": "2026-03-19",
+    "related_identifiers": [
+        {"relation":"isSupplementTo","identifier":"https://doi.org/10.5555/paper","scheme":"doi"},
+        {"relation":"isSupplementTo","identifier":"https://example.org/lens-gauge","scheme":"url"},
+        {"relation":"isSupplementTo","identifier":"swh:1:rev:0123456789abcdef0123456789abcdef01234567"}
+    ]
+}

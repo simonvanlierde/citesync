@@ -2,11 +2,13 @@
 
 # ruff: noqa: INP001
 
+import argparse
 import asyncio
 import hashlib
 import json
 import shutil
 import subprocess
+import tempfile
 import tomllib
 from html import escape
 from pathlib import Path
@@ -108,6 +110,13 @@ def _examples() -> tuple[dict[str, str], dict[str, object]]:
 
 def main() -> None:
     """Produce a same-origin wheel bundle and runtime manifest from uv.lock."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--wasm-lint", type=Path, help="stage a local preview using the Wasm assets in this directory")
+    parser.add_argument("--cutover", action="store_true", help="stage the complete Pages candidate in site/")
+    args = parser.parse_args()
+    if args.cutover and args.wasm_lint is None:
+        parser.error("--cutover requires --wasm-lint")
+    local_preview = args.wasm_lint is not None and not args.cutover
     WHEELS.mkdir(exist_ok=True)
     for old in WHEELS.glob("*.whl"):
         old.unlink()
@@ -156,11 +165,17 @@ def main() -> None:
     (OUTPUT / "lookup.json").write_text(json.dumps({"rows": mapping["rows"], **pin}) + "\n", encoding="utf-8")
     examples, preview = _examples()
     (OUTPUT / "example-preview.json").write_text(json.dumps(preview, ensure_ascii=False) + "\n", encoding="utf-8")
-    _site(manifest, examples)
-    build_docs()
+    with tempfile.TemporaryDirectory(prefix="citesync-frontend-") as frontend:
+        command = ["node", str(OUTPUT / "build-frontend.mjs"), frontend]
+        subprocess.run(command, cwd=ROOT, check=True)  # noqa: S603
+        _site(manifest, examples, args.wasm_lint, Path(frontend), preview=local_preview)
+    if not local_preview:
+        build_docs()
 
 
-def _site(manifest: dict[str, object], examples: dict[str, str]) -> None:
+def _site(
+    manifest: dict[str, object], examples: dict[str, str], wasm: Path | None, frontend: Path, *, preview: bool
+) -> None:
     assets = (
         "style.css",
         "fonts/plex.css",
@@ -178,28 +193,33 @@ def _site(manifest: dict[str, object], examples: dict[str, str]) -> None:
         "fonts/newsreader-400-italic-latin-ext.woff2",
         "theme.mjs",
         "main.mjs",
-        "detect.mjs",
-        "picker.mjs",
         "lookup.mjs",
         "locations.mjs",
-        "workflows.mjs",
         "lookup.json",
         "example-preview.json",
         "worker.mjs",
         "runtime.json",
     )
+    sources = {name: OUTPUT / name for name in assets}
+    sources.update((name, frontend / name) for name in ("detect.mjs", "picker.mjs", "workflows.mjs"))
+    if wasm is not None:
+        sources.update(
+            (name, wasm / name)
+            for name in ("rust-lint-client.mjs", "rust-lint-worker.mjs", "citesync_rust.js", "citesync_rust_bg.wasm")
+        )
+        sources.update((name, wasm / name) for name in ("writer/citesync_rust.js", "writer/citesync_rust_bg.wasm"))
     digest = hashlib.sha256(json.dumps(manifest).encode())
-    for name in assets:
-        digest.update((OUTPUT / name).read_bytes())
+    for source in sources.values():
+        digest.update(source.read_bytes())
     folder = "assets/" + digest.hexdigest()[:16]
-    site = ROOT / "site"
+    site = ROOT / ("experiments/rust-lint/target/site" if preview else "site")
     if site.exists():
         shutil.rmtree(site)
     target = site / folder
     target.mkdir(parents=True)
-    for name in assets:
+    for name, source in sources.items():
         (target / name).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(OUTPUT / name, target / name)
+        shutil.copyfile(source, target / name)
     shutil.copytree(WHEELS, target / "wheels")
     html = (
         (OUTPUT / "index.html")
@@ -207,6 +227,9 @@ def _site(manifest: dict[str, object], examples: dict[str, str]) -> None:
         .replace("<!-- examples -->", escape(json.dumps(examples, ensure_ascii=False)))
         .replace("<!-- footer -->", _footer("./", str(manifest["version"])))
     )
+    if wasm is not None:
+        attributes = "data-wasm-lint data-wasm-preview" if preview else "data-wasm-lint"
+        html = html.replace('<html lang="en">', f'<html lang="en" {attributes}>', 1)
     for name in ("theme.mjs", "fonts/plex-sans-latin.woff2", "fonts/plex.css", "style.css", "main.mjs"):
         html = html.replace(f'"{name}"', f'"{folder}/{name}"')
     html = html.replace('href="https://simonvanlierde.com/citesync/docs/', 'href="docs/')

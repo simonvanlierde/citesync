@@ -1,0 +1,65 @@
+[package]
+name    = "citesync-rust"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[features]
+default = ["writer"]
+writer  = [
+  "dep:base64",
+  "dep:pep440_rs",
+  "dep:roxmltree",
+  "dep:spdx",
+  "dep:unicode-normalization",
+  "dep:ureq",
+  "dep:yaml-edit",
+  "dep:zip"
+]
+
+[[bin]]
+name              = "citesync-rust"
+required-features = ["writer"]
+
+[dependencies]
+base64                = { version = "0.22.1", optional = true }
+pep440_rs             = { version = "=0.7.3", optional = true }
+indexmap              = { version = "2", features = ["serde"] }
+serde                 = { version = "1", features = ["derive"] }
+spdx                  = { version = "=0.13.2", optional = true }
+serde_json            = { version = "1", features = ["preserve_order"] }
+unicode-normalization = { version = "0.1.25", optional = true }
+yaml-edit             = { version = "=0.3.6", optional = true }
+zip                   = { version = "=9.9.0", default-features = false, features = [
+  "deflate-flate2-zlib-rs"
+], optional = true }
+toml                  = { version = "=1.2.3", default-features = false, features = [
+  "std",
+  "serde",
+  "parse",
+  "preserve_order"
+] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+roxmltree  = { version = "=0.21.2", optional = true }
+serde_json = { version = "1", features = ["raw_value"] }
+sha2       = "0.10.9"
+similar    = "2"
+tempfile   = "3"
+toml_edit  = { version = "=0.25.21", default-features = false, features = ["parse"] }
+ureq       = { version = "=3.5.2", default-features = false, features = ["rustls"], optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.130"
+
+[target."cfg(unix)".dependencies]
+libc = "0.2"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+strip = "debuginfo"

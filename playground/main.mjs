@@ -7,6 +7,9 @@ import { installWorkflows } from "./workflows.mjs";
 fieldLookup();
 
 const $ = (selector) => document.querySelector(selector);
+const wasmEnabled = document.documentElement.hasAttribute("data-wasm-lint");
+const wasmPreview = wasmEnabled && document.documentElement.hasAttribute("data-wasm-preview");
+let previewConversion = false;
 let mode = "file";
 let selected = "CITATION.cff";
 let result;
@@ -250,14 +253,16 @@ function payload({ check = false } = {}) {
   return { details };
 }
 function syncRuntime() {
-  $("#runtime").hidden = ready || blocked;
+  $("#runtime").hidden = ready || blocked || (wasmEnabled && !worker);
 }
 function startWorker() {
   $("#runtime").textContent = "Loading the converter from cdn.jsdelivr.net… You can keep\u00a0editing.";
+  const current = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
+  worker = current;
+  startupTimeout = setTimeout(failedPythonLoad, 90000);
   syncRuntime();
-  startupTimeout = setTimeout(failedLoad, 90000);
-  worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
-  worker.onmessage = ({ data }) => {
+  current.onmessage = ({ data }) => {
+    if (worker !== current) return;
     if (data.type === "setup") {
       $("#runtime").textContent = "Finishing converter setup… You can keep\u00a0editing.";
       return;
@@ -269,7 +274,7 @@ function startWorker() {
       $("#version-label").textContent = data.version;
       return;
     }
-    if (data.type === "load-error") return failedLoad();
+    if (data.type === "load-error") return failedPythonLoad();
     const transfer = transfers.get(data.id);
     if (transfer) {
       clearTimeout(transfer.timer);
@@ -278,50 +283,66 @@ function startWorker() {
       else transfer.resolve(data.result);
       return;
     }
-    if (!pending || data.id !== pending.id) return;
-    clearTimeout(timeout);
-    busy = false;
-    const request = pending;
-    pending = undefined;
-    if (request.revision !== revision) {
-      if (queued) generate();
-      return;
-    }
-    progress(false);
-    if (data.type === "input-error") {
-      announce(data.error, { error: true, inputError: true });
-      return;
-    }
-    result = data.result;
-    resultRevision = request.revision;
-    render();
-    if (request.archive && result.zip)
-      download(
-        Uint8Array.from(atob(result.zip), (char) => char.charCodeAt(0)),
-        "citesync-files.zip",
-        "application/zip",
-      );
+    finishGeneration(data);
   };
-  worker.onerror = (event) => {
+  current.onerror = (event) => {
     event.preventDefault();
-    failedLoad();
+    if (worker === current) failedPythonLoad();
   };
 }
-function failedLoad(
-  message = "The converter could not load. Your input is still here. Check your connection, then retry.",
-) {
+function finishGeneration(data) {
+  if (!pending || data.id !== pending.id) return;
+  clearTimeout(timeout);
+  busy = false;
+  const request = pending;
+  pending = undefined;
+  if (request.revision !== revision) {
+    if (queued) generate();
+    return;
+  }
   progress(false);
+  if (data.type === "input-error") {
+    announce(data.error, { error: true, inputError: true });
+    return;
+  }
+  result = data.result;
+  resultRevision = request.revision;
+  render();
+  if (request.archive && result.zip)
+    download(
+      Uint8Array.from(atob(result.zip), (char) => char.charCodeAt(0)),
+      "citesync-files.zip",
+      "application/zip",
+    );
+}
+function stopPythonWorker() {
   for (const transfer of transfers.values()) {
     clearTimeout(transfer.timer);
     transfer.reject(new Error("The converter could not load. Your input is still here. Try again."));
   }
   transfers.clear();
-  clearTimeout(timeout);
   clearTimeout(startupTimeout);
-  blocked = true;
   worker?.terminate();
   worker = undefined;
   ready = false;
+  syncRuntime();
+}
+function failedPythonLoad(message) {
+  // A retired Python worker cannot cancel a Wasm request or block a newer draft.
+  if (wasmEnabled && pending && (pending.inWasm || pending.revision !== revision)) {
+    stopPythonWorker();
+    if (!pending.inWasm) finishGeneration({ id: pending.id });
+    return;
+  }
+  failedLoad(message);
+}
+function failedLoad(
+  message = "The converter could not load. Your input is still here. Check your connection, then retry.",
+) {
+  progress(false);
+  clearTimeout(timeout);
+  blocked = true;
+  stopPythonWorker();
   busy = false;
   pending = undefined;
   $("#runtime").hidden = true;
@@ -331,7 +352,7 @@ function failedLoad(
 }
 function generate(archive = false) {
   progress(false);
-  if (blocked) return;
+  if (blocked && !wasmEnabled) return;
   const request = payload();
   if (!request) return;
   request.archive = archive;
@@ -342,6 +363,9 @@ function generate(archive = false) {
     }
     request.names = namesDraft;
   }
+  // Keep the shipped ZIP bytes. The local preview also tests the Rust archive.
+  const inWasm = wasmEnabled && (wasmPreview || !archive) && request.filename === "codemeta.json" && !request.names;
+  if (blocked && !inWasm) return;
   progress(true);
   if (busy) {
     queued = true;
@@ -351,10 +375,33 @@ function generate(archive = false) {
   busy = true;
   exportsEnabled(false);
   $("#retry").hidden = true;
-  pending = { id: ++sequence, revision, archive };
+  pending = { id: ++sequence, revision, archive, inWasm };
   timeout = setTimeout(failedLoad, 90000);
+  void runGeneration(pending.id, request);
+}
+async function runGeneration(id, request) {
+  if (pending.inWasm) {
+    let report;
+    try {
+      const { generateInWasm } = await import("./rust-lint-client.mjs");
+      report = await generateInWasm(request);
+    } catch {
+      // The Python worker still handles unsupported inputs and Wasm load failures.
+    }
+    if (pending?.id !== id) return;
+    if (pending.revision === revision && report !== undefined && blocked) {
+      blocked = false;
+      announce("");
+    }
+    if (pending.revision !== revision || report !== undefined) {
+      finishGeneration({ id, result: report });
+      return;
+    }
+  }
+  if (blocked) return failedLoad();
+  pending.inWasm = false;
   if (!worker) startWorker();
-  worker.postMessage({ id: pending.id, payload: request });
+  worker.postMessage({ id, payload: request });
 }
 function syncExports() {
   if (!result) return exportsEnabled(false);
@@ -590,13 +637,37 @@ function transferRequest(payload, operation = "generate") {
       transfers.delete(id);
       const message = "The converter timed out. Your input is still here. Try again.";
       reject(Object.assign(new Error(message), { timeout: true }));
-      failedLoad(message);
+      failedPythonLoad(message);
     }, 90000);
     transfers.set(id, { resolve, reject, timer });
     worker.postMessage({ id, operation, payload });
   });
 }
-installWorkflows((operation, payload) => {
+installWorkflows(async (operation, payload) => {
+  if (operation === "validate" && wasmEnabled) {
+    const report = await tryWasmLint(payload, true);
+    if (report !== undefined) return report;
+  }
+  if (wasmEnabled && (operation === "export" || (wasmPreview && ["check", "write", "init"].includes(operation)))) {
+    try {
+      const { exportInWasm, planInWasm } = await import("./rust-lint-client.mjs");
+      const result = operation === "export" ? await exportInWasm(payload) : await planInWasm({ operation, payload });
+      if (result !== undefined) return result;
+    } catch {
+      // Other repositories still use the Python worker.
+    }
+  }
+  if ((operation === "rules" || operation === "explain") && wasmEnabled) {
+    let result;
+    try {
+      const { rulesInWasm } = await import("./rust-lint-client.mjs");
+      result = await rulesInWasm(payload);
+    } catch {
+      // If Wasm failed to load, the existing worker still supplies the registry.
+    }
+    if (result?.error) throw new Error(result.error);
+    if (result?.report) return result.report;
+  }
   if (blocked) blocked = false;
   return transferRequest(payload, operation);
 }, download);
@@ -613,6 +684,7 @@ function showMode(entry, resetNames = true) {
   $("#empty-file-hint").hidden = entry !== "file";
   $("#empty-form-hint").hidden = entry !== "form";
   $("#empty-example").hidden = entry !== "file";
+  syncPreviewControl();
   invalidate(resetNames);
 }
 async function setMode(entry) {
@@ -772,8 +844,10 @@ $("#form-panel").addEventListener("submit", (event) => {
 $("#retry").addEventListener("click", () => {
   blocked = false;
   $("#retry").hidden = true;
-  startWorker();
-  worker.postMessage({ type: "warmup" });
+  if (!wasmEnabled) {
+    startWorker();
+    worker.postMessage({ type: "warmup" });
+  }
   refresh();
 });
 $("#add-author").addEventListener("click", () => {
@@ -1133,8 +1207,22 @@ function showFindings(line, { filename, text }) {
   const source = mode === "file" ? filename : "project details";
   $("#findings-summary").textContent = counts ? `${counts} in ${source}.` : `No findings in ${source}.`;
 }
+async function tryWasmLint(request, batch = false) {
+  // The cutover leaves CFF diagnostics with Python until the YAML parsers agree.
+  if (!wasmPreview) {
+    const filenames = batch ? Object.keys(request.files) : [request.filename];
+    if (filenames.some((filename) => /(?:^|\/)CITATION\.cff$/.test(filename))) return undefined;
+  }
+  try {
+    const { lintBatchInWasm, lintInWasm } = await import("./rust-lint-client.mjs");
+    return await (batch ? lintBatchInWasm(request) : lintInWasm(request));
+  } catch {
+    return undefined;
+  }
+}
+
 async function validateDraft() {
-  if (blocked) return;
+  if (blocked && !wasmEnabled) return;
   let request = payload({ check: true });
   if (!request) {
     if (!lintLine) resetFindingsEmpty();
@@ -1151,7 +1239,9 @@ async function validateDraft() {
       if (run !== lintRun) return;
       request = { filename: "codemeta.json", text: draft };
     }
-    const line = await transferRequest(request, "lint");
+    let line = wasmEnabled ? await tryWasmLint(request) : undefined;
+    if (run !== lintRun) return;
+    line ??= await transferRequest(request, "lint");
     if (run === lintRun) showFindings(line, request);
   } catch (error) {
     if (run !== lintRun) return;
@@ -1163,10 +1253,18 @@ async function validateDraft() {
     if (run === lintRun) $("#findings").setAttribute("aria-busy", "false");
   }
 }
+function syncPreviewControl() {
+  $("#preview-generate").hidden = !wasmPreview || previewConversion || mode !== "file";
+}
+$("#preview-generate").addEventListener("click", () => {
+  previewConversion = true;
+  syncPreviewControl();
+  generate();
+});
 function refresh() {
   clearTimeout(debounce);
   validateDraft();
-  generate();
+  if (!wasmPreview || previewConversion || mode !== "file") generate();
 }
 function retryAfter(header) {
   // Retry-After is a number of seconds or an HTTP date
@@ -1304,8 +1402,13 @@ authorRow();
 picker($("#source-format"));
 picker($("#output-file"));
 
-startWorker();
-worker.postMessage({ type: "warmup" });
+if (wasmEnabled) {
+  syncRuntime();
+  syncPreviewControl();
+} else {
+  startWorker();
+  worker.postMessage({ type: "warmup" });
+}
 if (!permalink) {
   loadExample();
   const initialRevision = revision;

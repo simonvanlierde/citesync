@@ -1,0 +1,22 @@
+{
+  "@context": [
+    "https://w3id.org/codemeta/4.0",
+    {
+      "@vocab": "https://schema.org/"
+    }
+  ],
+  "@type": [
+    "https://example.org/MeasuredDataset",
+    "Dataset"
+  ],
+  "name": "Mountaintop records",
+  "datePublished": "2024-02",
+  "publisher": "Example Archive",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "Marie",
+      "givenName": "Marie"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "@context": "https://w3id.org/codemeta/4.0",
+  "@type": "https://schema.org/Dataset",
+  "name": "Skłodowska A\u0301 data: calibration",
+  "description": "Grinds lenses\nby hand. {protocol} & measurement",
+  "version": "1.0",
+  "datePublished": "2024-02-29T12:00:00Z",
+  "identifier": [
+    {
+      "@type": "PropertyValue",
+      "value": "swh:1:dir:0000000000000000000000000000000000000000"
+    },
+    "https://doi.org/10.5555/data_a%7Bv1%7D"
+  ],
+  "codeRepository": "https://example.org/data{v1}.git/",
+  "license": ["https://spdx.org/licenses/MIT", "https://spdx.org/licenses/Apache-2.0"],
+  "publisher": {"@type": "Organization", "name": "Example Press"},
+  "author": [
+    {"@type": "Person", "givenName": "Marie", "familyName": "Skłodowska-Curie", "@id": "https://orcid.org/0000-0002-1825-0097"},
+    {"@type": "Organization", "name": "Example Optics Institute"},
+    {"@type": "Role", "roleName": "Conceptualization", "schema:author": "https://orcid.org/0000-0002-1825-0097"}
+  ],
+  "keywords": "optics， microscopy、 quality"
+}

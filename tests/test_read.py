@@ -312,6 +312,14 @@ def test_lone_surrogate_in_codemeta_is_unreadable(tmp_path: Path, run: "Run") ->
     assert code == 1
 
 
+@pytest.mark.parametrize(
+    ("name", "header"),
+    [("CITATION.cff", "cff-version: 1.2.0\n"), ("_extension.yml", ""), ("_extension.yaml", "")],
+)
+def test_yaml_sequence_keys_do_not_hide_mapped_fields(name: str, header: str, tmp_path: Path) -> None:
+    assert _read(tmp_path, name, f"{header}title: Lens\n? [a, b]\n: thing\n") == {"name": "Lens"}
+
+
 def test_lone_surrogate_in_a_yaml_complex_key_is_unreadable(tmp_path: Path, run: "Run") -> None:
     (tmp_path / "CITATION.cff").write_text(
         'cff-version: 1.2.0\nmessage: Cite it.\ntitle: lens\nauthors:\n  - name: Lens Group\n? ["\\ud800"]\n: x\n',

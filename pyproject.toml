@@ -27,6 +27,7 @@ dependencies = [
 
 [project.scripts]
 citesync = "citesync.cli:entry"
+citesync-hook = "citesync._hook:entry"
 
 [project.urls]
 Homepage = "https://simonvanlierde.com/citesync/"

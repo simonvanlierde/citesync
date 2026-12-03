@@ -1,0 +1,29 @@
+[
+  {
+    "id": "sklodowska-a-data",
+    "type": "dataset",
+    "title": "Skłodowska Á data: calibration",
+    "author": [
+      {
+        "family": "Skłodowska-Curie",
+        "given": "Marie"
+      },
+      {
+        "literal": "Example Optics Institute"
+      }
+    ],
+    "DOI": "10.5555/data_a{v1}",
+    "URL": "https://example.org/data{v1}",
+    "version": "1.0",
+    "publisher": "Example Press",
+    "issued": {
+      "date-parts": [
+        [
+          2024,
+          2,
+          29
+        ]
+      ]
+    }
+  }
+]

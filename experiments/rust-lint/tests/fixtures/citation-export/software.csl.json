@@ -1,0 +1,29 @@
+[
+  {
+    "id": "synthagree",
+    "type": "software",
+    "title": "synthagree",
+    "author": [
+      {
+        "family": "Lovelace",
+        "given": "Ada"
+      },
+      {
+        "family": "Turing",
+        "given": "Alan"
+      }
+    ],
+    "DOI": "10.5281/zenodo.1234567",
+    "URL": "https://github.com/example/synthagree",
+    "version": "1.2.3",
+    "issued": {
+      "date-parts": [
+        [
+          2026,
+          1,
+          15
+        ]
+      ]
+    }
+  }
+]

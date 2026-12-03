@@ -4,11 +4,13 @@ import asyncio
 import json
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 import lint_api
 import pytest
 from lint_api import MAX_BYTES, Reply, Upstream, UpstreamError, check_url, handle, rate_key, wants_body
+from wasm_compute import WasmCompute
 
 from citesync.cli import json_report
 from citesync.lint import lint_text
@@ -42,6 +44,7 @@ def _call(
     fetch_one: Callable | None = None,
     cite_fetch: Callable | None = None,
     allowed: bool = True,
+    compute: WasmCompute | None = None,
 ) -> Reply:
     async def read_body() -> bytes | None:
         return body
@@ -61,8 +64,28 @@ def _call(
             fetch_one=fetch_one or no_fetch,
             cite_fetch=cite_fetch,
             allow=allow,
+            compute=compute,
         )
     )
+
+
+def test_wasm_post_uses_the_backend_and_preserves_wire_output() -> None:
+    calls = []
+
+    async def compute(request: dict[str, Any]) -> tuple[int, bytes]:
+        calls.append(request)
+        return 200, b'{"file":"codemeta.json","findings":[]}'
+
+    expected = _call("POST", BASE + "/lint", headers={"content-type": "application/json"}, body=RECORD)
+    actual = _call(
+        "POST",
+        BASE + "/lint",
+        headers={"content-type": "application/json"},
+        body=RECORD,
+        compute=WasmCompute(compute),
+    )
+    assert actual == expected
+    assert calls == [{"operation": "lint", "filename": "codemeta.json", "text": RECORD.decode()}]
 
 
 def _problem(reply: Reply) -> dict:
