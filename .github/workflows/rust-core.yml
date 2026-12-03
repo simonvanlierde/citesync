@@ -6,6 +6,9 @@ on:
       - "crates/**"
       - "Cargo.*"
       - "rust-toolchain.toml"
+      - "src/citesync/*mapping*"
+      - "src/citesync/*write-*.json"
+      - "src/citesync/MAPPING_SOURCE"
       - ".github/workflows/rust-core.yml"
   workflow_dispatch:
 
@@ -25,6 +28,11 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup show active-toolchain
+      - name: Verify the vendored mapping and write profiles
+        run: |
+          set -o pipefail
+          awk '$1 == "sha256" {print $2 "  src/citesync/" $3}' src/citesync/MAPPING_SOURCE |
+            sha256sum --strict --check -
       - name: Check formatting and lint
         run: |
           cargo fmt --all --check
