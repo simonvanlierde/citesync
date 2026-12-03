@@ -63,6 +63,7 @@ def _run(executable: Path, root: Path) -> list[list[dict]]:
             (CFF.replace("1.4.0", "0.6.0"), 1),
             (CFF.replace("Apache-2.0", "MIT"), 1),
             (CFF.replace("/lensgrind", "/other"), 1),
+            (CFF.replace("family-names: Carberry", "family-names: Example"), 1),
             (CFF, 0),
         ):
             target.write_text(content, encoding="utf-8")

@@ -124,9 +124,16 @@ When the source has no comparable value, repository checks compare other
 holders in the Python format and path order. This covers the supported
 scalar fields, keywords, and CFF and CodeMeta person lists, including dataset
 CodeMeta. Dataset licences still compare only with the source or the configured
-dataset licence. When the source lacks authors, PEP 621, Cargo, npm, Composer
-and Typst author names can also participate. `write` never uses these peer
-values to choose an edit.
+dataset licence. PEP 621, Cargo, npm, Composer and Typst author names also
+participate. If the source format has no ORCID field, paired names in other
+files still have their ORCIDs checked. `write` never uses peer values to
+choose an edit.
+
+The native checker can use extracted wheel `METADATA` and sdist `PKG-INFO`
+as read-only inputs for the [release metadata pilot](../../docs/release-metadata.md).
+With both citation files present, the v0.9.0 artifacts pass, detect a stale
+CFF version, and pass again when it is restored. The production guide still
+uses the installed Python CLI.
 
 With software CodeMeta and CFF metadata, `check` reports missing or stale
 configured exports and `write` regenerates them. Each field comes from the
@@ -160,10 +167,10 @@ node experiments/rust-lint/write-browser-check.mjs experiments/rust-lint/target/
   CodeMeta-only batches match Python JSON and JSONL, including ordering. Mixed
   formats, malformed input and failed Wasm downloads use Python. A schema.org
   `@vocab` can still select CodeMeta 4.0. Remote contexts are never fetched.
-- The CLI reads explicit CodeMeta JSON paths with `--format json` or
-  `--format jsonl`. Pass `--files-from FILE` for one path per line or
-  `--files-from -` for stdin. JSONL emits each result as it is ready.
-  Directory discovery, text output and code scanning reports are not ported.
+- The CLI lints explicit CodeMeta JSON paths and discovers metadata in
+  directories. Pass `--files-from FILE` for one path per line or
+  `--files-from -` for stdin. Output defaults to text, with JSON, streaming
+  JSONL, GitHub annotations and SARIF also available.
   Exit 2 means invalid usage and exit 3 means a list or report I/O failure.
   Native JSON report whitespace and escaping can differ from Python.
 - The core limits input to 1 MB, as the Python playground does. The Python CLI
@@ -210,14 +217,14 @@ The release metadata guide already demonstrates the artifact check on v0.9.0.
 The startup and browser gains justify developing the rewrite in parallel with
 the shipped Python paths. Each replacement still needs its own parity check.
 
-1. Extend lint to the other metadata formats and CLI report modes. Keep the
+1. Extend lint to the other metadata formats. Keep the
    differential corpus for real releases and parser edges, and keep the
    Chromium, Firefox and WebKit preview checks green.
 2. Keep the public URLs and API v1 response contract. Compare native, preview,
    and Worker reports on the same fixtures, including unsupported formats and
    parser failures. Measure first lint and larger records again in that setup.
 3. Finish repository checks and edits for the remaining fields and formats,
-   including source-backed manifest authors, more manifest and citation
+   including manifest author writes, more manifest and citation
    shapes, and export freshness for other metadata formats. Port the remaining exports and citation providers.
    Prove package installation and both hooks before switching the installed command.
 

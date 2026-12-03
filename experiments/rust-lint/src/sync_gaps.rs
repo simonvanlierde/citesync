@@ -273,7 +273,7 @@ fn manifest_authors(document: &Document, kind: &str, path: &str) -> Result<Optio
                 if kind == "npm" && entry.is_array() {
                     return Err("npm takes one author".into());
                 }
-                Ok(if kind == "npm" && entry.is_string() {
+                Ok(if entry.is_string() && (kind == "npm" || leaf.is_none()) {
                     entry.as_str()
                 } else {
                     leaf.and_then(|key| crosswalk::scalar_at(entry, key))
