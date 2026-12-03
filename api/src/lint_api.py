@@ -205,9 +205,14 @@ def lint_reply(body: bytes, name: str, *, filename: str | None = None, if_none_m
 
 
 def warm_lint() -> None:
-    """Load common CodeMeta vocabularies and the typo matcher before the Worker snapshot."""
+    """Load CodeMeta vocabularies and initialize CFF lint before the Worker snapshot."""
     lint_reply(b'{"@context":"https://w3id.org/codemeta/3.0","name":"Example"}', POST_NAME)
     lint_reply(b'{"@context":{"@vocab":"https://schema.org/"},"authors":[]}', POST_NAME)
+    lint_reply(
+        b"cff-version: 1.2.0\nmessage: Cite this.\ntitle: Example\nauthors:\n  - family-names: Carberry\n",
+        "CITATION.cff",
+        filename="CITATION.cff",
+    )
 
 
 def _json_reply(body: str, cache_control: str, if_none_match: str | None) -> Reply:
@@ -396,7 +401,6 @@ def warm() -> None:
     from citesync.cite import _mapping_hash  # noqa: PLC0415 - don't prime the in-process router on import
 
     warm_lint()
-    lint_reply(b"cff-version: 1.2.0\ntitle: Example\n", "CITATION.cff", filename="CITATION.cff")
     load_mapping()
     source_pin()
     _mapping_hash()

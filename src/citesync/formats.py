@@ -569,10 +569,14 @@ def _term(
 
 def _types(node: dict[str, Any]) -> set[str]:
     types = node.get("@type", node.get("type"))
-    return {t for t in (types if isinstance(types, list) else [types]) if isinstance(t, str)}
+    if isinstance(types, str):
+        return {types}
+    return {t for t in types if isinstance(t, str)} if isinstance(types, list) else set()
 
 
-def _off_range(value: object, kinds: tuple[str, ...] | None, vocab: Vocabulary, version: str) -> tuple[str, str] | None:
+def _off_range(  # noqa: C901 - scalar text bypasses the JSON-LD container loop
+    value: object, kinds: tuple[str, ...] | None, vocab: Vocabulary, version: str
+) -> tuple[str, str] | None:
     """``wrong-type`` or ``text-not-object`` with its message, for an item of ``value`` its range ``kinds`` rules out.
 
     An error wins over a warning, since one key gets one finding. A term with no range passes.
@@ -588,8 +592,10 @@ def _off_range(value: object, kinds: tuple[str, ...] | None, vocab: Vocabulary, 
     """
     if not kinds:
         return None
+    if isinstance(value, str):
+        return ("text-not-object", f"text, {_expects(kinds, version)}") if _TEXT_TYPES.isdisjoint(kinds) else None
     text = None
-    for item in (value,) if isinstance(value, str) else _items(value):
+    for item in _items(value):
         if isinstance(item, str):
             if _TEXT_TYPES.isdisjoint(kinds):
                 text = text or ("text-not-object", f"text, {_expects(kinds, version)}")

@@ -89,15 +89,18 @@ jobs:
           jq -e '.totals.percent_statements_covered >= 80' "$RUNNER_TEMP/coverage.json"
       # citesync on its own citation files, as the citesync git hook does.
       - run: uv run citesync check --format github
-      - name: Record API lint CPU and allocations
+      - name: Benchmark the CLI and lint API
         if: matrix.python == '3.14'
         env:
           PYTHONPATH: api/src
         run: |
           uv run --locked python scripts/bench_api.py > "$RUNNER_TEMP/api-benchmark.jsonl"
-          cat "$RUNNER_TEMP/api-benchmark.jsonl"
+          uv run --locked python scripts/bench_cli.py > "$RUNNER_TEMP/cli-benchmark.jsonl"
+          cat "$RUNNER_TEMP/"*-benchmark.jsonl
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.python == '3.14'
         with:
-          name: api-benchmark-${{ matrix.python }}
-          path: ${{ runner.temp }}/api-benchmark.jsonl
+          name: benchmarks-${{ matrix.python }}
+          path: |-
+            ${{ runner.temp }}/api-benchmark.jsonl
+            ${{ runner.temp }}/cli-benchmark.jsonl

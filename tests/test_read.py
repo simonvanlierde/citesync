@@ -19,6 +19,7 @@ from citesync.formats import (
     _off_range,
     _read_term,
     _term,
+    _types,
     _walk,
     dangling_roles,
     format_of,
@@ -785,3 +786,18 @@ def test_role_validation_does_not_decode_ids_when_there_are_no_roles(monkeypatch
 
     monkeypatch.setattr(formats, "codemeta_orcid", unexpected_decode)
     assert dangling_roles({"author": [{"@type": "Person", "@id": "https://example.org/person"}]}) == ()
+
+
+@pytest.mark.parametrize(
+    ("node", "types"),
+    [
+        ({"@type": "Person", "type": "Organization"}, {"Person"}),
+        ({"type": "Organization"}, {"Organization"}),
+        ({"@type": ["Person", "Person", 42, None]}, {"Person"}),
+        ({"@type": None, "type": "Organization"}, set()),
+        ({"@type": 42}, set()),
+        ({}, set()),
+    ],
+)
+def test_types_respects_alias_precedence_and_only_reads_strings(node: dict[str, object], types: set[str]) -> None:
+    assert _types(node) == types

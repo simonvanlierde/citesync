@@ -372,15 +372,17 @@ def test_rate_limited_lint_says_when_to_retry() -> None:
     _problem(reply)
 
 
-def test_lint_warmup_loads_codemeta_4_without_building_static_reports() -> None:
+def test_lint_warmup_loads_vocabularies_and_mapping_without_building_static_reports() -> None:
     from lint_api import _static_report  # noqa: PLC0415 - inspect the metadata cache
 
-    from citesync.mapping import vocabulary  # noqa: PLC0415 - inspect the warmup's cache
+    from citesync.mapping import load_mapping, vocabulary  # noqa: PLC0415 - inspect warmup caches
 
+    load_mapping.cache_clear()
     vocabulary.cache_clear()
     before = _static_report.cache_info()
     lint_api.warm_lint()
     assert _static_report.cache_info() == before
+    assert load_mapping.cache_info().currsize == 1
     cached = vocabulary.cache_info()
     assert vocabulary("4.0") is not None
     assert vocabulary.cache_info().hits == cached.hits + 1

@@ -74,9 +74,23 @@ Run `sync --force` after changing citesync source without changing the Worker lo
 
 ## Measure performance
 
-From the repository root, `just bench-api` reports warm CPU p50 and p95 and peak Python allocations as JSON Lines, one line per workload. It measures the Worker router in-process with fixed inputs and no network calls. Run `just bench-api --cold` to measure the first request after Worker warmup in fresh interpreters. Both modes include dense records and a large citation replay. Earlier benchmark runs timed the lint reply alone, without the router. `just profile-api` profiles the same workloads in `profile/api.html`, and `just profile` includes it with the other profiles.
+From the repository root, `just bench-api` reports warm CPU p50 and p95 and peak Python allocations as JSON Lines. It runs the full HTTP router in-process without network calls. Cases include CodeMeta, CFF with 1, 20 and 100 authors, a Python manifest, dense repository inputs and a large citation replay. Use `--cold` to measure the first request after Worker warmup in a fresh interpreter. With no case selected, `just profile-api` writes `profile/api.html`.
 
-The existing Python 3.14 CI job saves an `api-benchmark-3.14` artifact on ready PRs and pushes to main. Compare runs with the same Python version and runner, or run the two commits back-to-back locally. CI records measurements without failing on timing noise.
+Run `just bench-api cff-100` to time one case. Run `just profile-api cff-100` to write
+`profile/api-cff-100.html`. The profiler samples lint after warmup and does not trace allocations.
+The [contributor guide](../.github/CONTRIBUTING.md#profile) describes CI artifacts
+and how to compare revisions.
+
+To replay the same CFF record against a local Worker, start Wrangler as described above, then
+run these commands from the repository root. Replace the base URL with a Worker Preview URL to
+measure Worker CPU in the profiler. Local HTTP elapsed time includes request handling and
+does not measure Worker CPU.
+
+```sh
+just bench-api-body cff-100 | curl --fail-with-body -sS \
+  -H 'content-type: application/yaml' --data-binary @- \
+  'http://localhost:8787/citesync/api/v1/lint?filename=CITATION.cff'
+```
 
 For a deployed Worker, read `workersInvocationsAdaptive` for script `citesync-api` in [Cloudflare Analytics](https://developers.cloudflare.com/analytics/graphql-api/tutorials/querying-workers-metrics/). Record invocation count, CPU p50 and p95, startup CPU, and errors separately from wall time. Use [Worker Preview profiling](https://developers.cloudflare.com/changelog/post/2026-11-23-previews-profiling/) for runtime comparisons, with POST first to exclude upstream latency and GET as a separate check. Use the same records and compare findings and response status before comparing speed.
 
@@ -91,4 +105,4 @@ To deploy by hand, run `pnpm exec wrangler deploy` after `pywrangler sync`, with
 
 The `global_fetch_strictly_public` compatibility flag sends a fetch to `simonvanlierde.com` through the public path, Workers included, not straight to the origin. The Worker also refuses record URLs on its own route and `workers.dev` host, so it can't call itself.
 
-The deploy-time Worker snapshot warms the lint vocabularies, operation imports, mapping and static descriptions. Local benchmarks measure CPython, not the deployed Worker. Profile a Worker preview before deploying generation to a plan with a 10 ms per-request CPU limit. See [Workers CPU limits](https://developers.cloudflare.com/workers/platform/limits/#cpu-time).
+The deploy-time Worker snapshot warms the lint vocabularies, the CFF reader, operation imports, mapping and static descriptions. Local benchmarks measure CPython, not the deployed Worker. Profile a Worker preview before deploying generation to a plan with a 10 ms per-request CPU limit. See [Workers CPU limits](https://developers.cloudflare.com/workers/platform/limits/#cpu-time).
