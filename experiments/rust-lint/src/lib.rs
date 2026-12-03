@@ -329,3 +329,77 @@ pub fn lint_json(file: &str, input: &str) -> Result<String, wasm_bindgen::JsErro
     serde_json::to_string(&serde_json::json!({ "exit": report.exit_code(), "report": report }))
         .map_err(Into::into)
 }
+
+#[cfg(any(test, target_arch = "wasm32"))]
+fn playground_report<'a>(file: &'a str, input: &str) -> Option<Report<'a>> {
+    if file != "codemeta.json" {
+        return None;
+    }
+
+    let report = lint(file, input.as_bytes());
+    // Let Python diagnose parse and scope errors where the preview is not yet equivalent.
+    (!report.findings.iter().any(|f| f.rule == "unreadable")).then_some(report)
+}
+
+/// Return the playground's report JSON, or None when the existing engine should handle the input.
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn try_lint_playground(
+    file: &str,
+    input: &str,
+) -> Result<Option<String>, wasm_bindgen::JsError> {
+    playground_report(file, input)
+        .map(|report| serde_json::to_string(&report))
+        .transpose()
+        .map_err(Into::into)
+}
+
+#[cfg(test)]
+mod playground_tests {
+    use super::*;
+
+    const FILE: &str = "codemeta.json";
+    const VALID: &str = r#"{"@context":"https://w3id.org/codemeta/4.0","name":"Example"}"#;
+
+    #[test]
+    fn report_matches_the_playground_wire_shape() {
+        assert_eq!(
+            serde_json::json!(playground_report(FILE, VALID)),
+            serde_json::json!({ "file": FILE, "findings": [] })
+        );
+    }
+
+    #[test]
+    fn lint_error_findings_do_not_trigger_fallback() {
+        let input = r#"{"@context":"https://w3id.org/codemeta/4.0","author":1}"#;
+        let result = serde_json::json!(playground_report(FILE, input));
+        assert_eq!(result["findings"][0]["rule"], "wrong-type");
+        assert_eq!(result["findings"][0]["severity"], "error");
+    }
+
+    #[test]
+    fn unsupported_inputs_use_the_existing_engine() {
+        for file in [
+            "CITATION.cff",
+            "package.json",
+            "other.json",
+            "docs/codemeta.json",
+        ] {
+            assert!(playground_report(file, VALID).is_none());
+        }
+        for version in ["2.0", "3.0", "3.1"] {
+            assert!(playground_report(FILE, &VALID.replace("4.0", version)).is_none());
+        }
+        for input in ["{", "[]", "{}", "\u{feff}{}", r#"{"name":"\ud800"}"#] {
+            assert!(playground_report(FILE, input).is_none());
+        }
+        let oversized = format!("{VALID}{}", " ".repeat(MAX_BYTES));
+        let deep = format!(
+            r#"{{"@context":"https://w3id.org/codemeta/4.0","author":{}0{}}}"#,
+            "[".repeat(128),
+            "]".repeat(128),
+        );
+        assert!(playground_report(FILE, &oversized).is_none());
+        assert!(playground_report(FILE, &deep).is_none());
+    }
+}

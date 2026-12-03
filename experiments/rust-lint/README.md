@@ -2,7 +2,7 @@
 
 An unpublished experiment. The native CLI and browser Wasm harness call the
 same lint function. Python still owns the installed CLI, hooks, writer,
-playground, Worker and release.
+shipped playground, Worker and release.
 
 ## Build and check
 
@@ -41,6 +41,38 @@ Chromium's network, fills the form with the same fixtures, compares findings
 and outcomes, and fails if lint attempts a request. To try it by hand, serve
 `experiments/rust-lint/browser` with
 `uv run python -m http.server 8479 --bind 127.0.0.1 --directory experiments/rust-lint/browser`.
+
+## Try the rewrite in the playground
+
+The local preview uses the existing Validate tab with a TypeScript module worker
+around the Rust core. It tries Wasm only for pasted or opened CodeMeta JSON.
+The Rust core declines older contexts and inputs it cannot read or diagnose with
+parity. Those inputs, non-CodeMeta files and Wasm startup failures use the
+existing Pyodide worker. Conversion, generated-file validation and Fetch keep
+their existing paths. The preview loads Pyodide only when it needs it.
+
+With the Rust target and wasm-bindgen version above and TypeScript's `tsc`
+(Tested with 7.0.2), build and serve the separate preview:
+
+```sh
+just playground-wasm-build
+uv run python -m http.server 8479 --bind 127.0.0.1 --directory experiments/rust-lint/target/site
+```
+
+Open <http://127.0.0.1:8479>, choose **Validate**, and paste a CodeMeta 4.0
+record. The adjacent 3.0 example still runs on Python. The normal
+`just playground-build` does not need TypeScript or produce Wasm assets.
+
+Run the preview's integration check from the repository root:
+
+```sh
+node experiments/rust-lint/playground-check.mjs experiments/rust-lint/target/site
+```
+
+The check compares JSONL downloads with the Python CLI, denies the Wasm
+download in one case to exercise recovery, and checks that validation sends
+no requests containing input. Set `PYODIDE_DIR` to the local runtime mirror
+described below to run the fallback cases without CDN access.
 
 ## What matches
 
@@ -93,18 +125,27 @@ Pyodide assets listed in `browser-check.mjs` from the worker's pinned runtime
 URL into `experiments/rust-lint/target/pyodide/`, then run
 `node experiments/rust-lint/browser-check.mjs --python`.
 
-## Next slice
+## Before switching a default
 
-Keep the release metadata pilot first. After it, extend the differential
-corpus to cover parser edge cases and benchmark larger metadata records before
-replacing any lint path. The startup and browser gains justify that work.
-They do not justify moving release checks or writers.
+The release metadata guide already demonstrates the artifact check on v0.9.0.
+The startup and browser gains justify developing the rewrite in parallel with
+the shipped Python paths. Each replacement still needs its own parity check.
+
+1. Extend Rust lint to the CodeMeta versions the shipped renderer emits and the
+   Python CLI accepts. Build the corpus from real release examples plus parser
+   edge cases, and test the TypeScript worker in Firefox and WebKit as well as
+   Chromium before making it the default.
+2. Keep the public URLs and API v1 response contract. Compare native, preview,
+   and Worker reports on the same fixtures, including unsupported formats and
+   parser failures. Measure first lint and larger records again in that setup.
+3. Prove package installation and comment-preserving edits before planning a
+   switch for `citesync check` or `citesync write`.
 
 - `uv tool install citesync` currently installs a Python wheel with a
   `citesync` entry point. To preserve this install, a future wheel could ship a
   platform-tagged binary and keep the entry point as a dispatcher. CI would
-  need to build, attest and smoke-test each supported wheel without requiring
-  a Rust compiler on the user's machine. This experiment builds from the
+  need to build, attest and smoke-test the exact candidate wheels on Linux,
+  macOS and Windows without a Rust compiler on the user's machine. This experiment builds from the
   checkout, using Python to pack local build data, and does not package it.
 - Both existing hooks use `language: python` and call `citesync check` or
   `citesync write` with `pass_filenames: false`. Neither calls standalone
@@ -115,4 +156,6 @@ They do not justify moving release checks or writers.
   CFF writes. Draft [PR #205](https://github.com/simonvanlierde/citesync/pull/205)
   shows comment-preserving edits on a planted CFF fixture and refuses anchors,
   aliases and ambiguous layouts. It is evidence for later writer work. This
-  slice does not depend on its branch or change its refusals.
+  slice does not depend on its branch or change its refusals. Before switching
+  writers, verify untouched bytes, BOM, newlines, comment ownership and
+  idempotence natively and in Chromium, including unchanged bytes on refusal.

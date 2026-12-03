@@ -5,6 +5,7 @@ import { byName, picker } from "./picker.mjs";
 fieldLookup();
 
 const $ = (selector) => document.querySelector(selector);
+const wasmLintPreview = document.documentElement.hasAttribute("data-wasm-lint");
 let mode = "file";
 let selected = "CITATION.cff";
 let result;
@@ -258,13 +259,13 @@ function payload() {
   return { details };
 }
 function syncRuntime() {
-  $("#runtime").hidden = ready || blocked || validating;
+  $("#runtime").hidden = ready || blocked || validating || (wasmLintPreview && !worker);
 }
 function startWorker() {
   $("#runtime").textContent = "Loading the converter… You can keep editing.";
-  syncRuntime();
   startupTimeout = setTimeout(failedLoad, 90000);
   worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
+  syncRuntime();
   worker.onmessage = ({ data }) => {
     if (data.type === "setup") {
       $("#runtime").textContent = "Finishing converter setup… You can keep editing.";
@@ -1026,6 +1027,14 @@ function showFindings(run, line, source, filename) {
   $("#findings-summary").textContent = counts ? `${counts} in ${source}.` : `No findings in ${source}.`;
   settle(run, $("#findings-title"));
 }
+async function tryWasmLint(request) {
+  try {
+    const { lintInWasm } = await import("./rust-lint-client.mjs");
+    return await lintInWasm(request);
+  } catch {
+    return undefined;
+  }
+}
 async function validatePasted() {
   const text = $("#record").value;
   if (!text.trim()) {
@@ -1043,15 +1052,20 @@ async function validatePasted() {
     }
     filename = candidates[0] || "codemeta.json";
   }
-  if (blocked) {
-    blocked = false;
-    $("#retry").hidden = true;
-    startWorker();
-  }
   clearPermalink();
   const run = startLint(ready ? "Checking…" : "Loading the checker…");
   try {
-    const line = await transferRequest({ filename, text }, "lint");
+    const request = { filename, text };
+    let line = wasmLintPreview && filename === "codemeta.json" ? await tryWasmLint(request) : undefined;
+    if (run.id !== lintRun) return;
+    if (!line) {
+      if (blocked) {
+        blocked = false;
+        $("#retry").hidden = true;
+        startWorker();
+      }
+      line = await transferRequest(request, "lint");
+    }
     if (run.id === lintRun) {
       showFindings(run, line, filename === "codemeta.json" ? "the pasted record" : filename, filename);
     }
@@ -1259,5 +1273,9 @@ picker($("#output-file"));
 const validateFormatPicker = picker($("#validate-format"));
 validateFormatPicker.setAttribute("aria-describedby", "validate-message");
 
-startWorker();
-worker.postMessage({ type: "warmup" });
+if (wasmLintPreview) {
+  $("#runtime").hidden = true;
+} else {
+  startWorker();
+  worker.postMessage({ type: "warmup" });
+}

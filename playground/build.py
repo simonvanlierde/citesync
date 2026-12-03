@@ -2,6 +2,7 @@
 
 # ruff: noqa: INP001
 
+import argparse
 import hashlib
 import json
 import shutil
@@ -24,6 +25,9 @@ WHEELS = OUTPUT / "wheels"
 
 def main() -> None:
     """Produce a same-origin wheel bundle and runtime manifest from uv.lock."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--wasm-lint", type=Path, help="stage a local preview using the Wasm assets in this directory")
+    args = parser.parse_args()
     WHEELS.mkdir(exist_ok=True)
     for old in WHEELS.glob("*.whl"):
         old.unlink()
@@ -70,11 +74,12 @@ def main() -> None:
     pin = source_pin()
     mapping = json.loads((package / "mapping-local.json").read_text(encoding="utf-8"))
     (OUTPUT / "lookup.json").write_text(json.dumps({"rows": mapping["rows"], **pin}) + "\n", encoding="utf-8")
-    _site(manifest)
-    build_docs()
+    _site(manifest, args.wasm_lint)
+    if args.wasm_lint is None:
+        build_docs()
 
 
-def _site(manifest: dict[str, object]) -> None:
+def _site(manifest: dict[str, object], wasm: Path | None) -> None:
     assets = (
         "style.css",
         "fonts/plex.css",
@@ -99,24 +104,32 @@ def _site(manifest: dict[str, object]) -> None:
         "worker.mjs",
         "runtime.json",
     )
+    sources = {name: OUTPUT / name for name in assets}
+    if wasm is not None:
+        sources.update(
+            (name, wasm / name)
+            for name in ("rust-lint-client.mjs", "rust-lint-worker.mjs", "citesync_rust.js", "citesync_rust_bg.wasm")
+        )
     digest = hashlib.sha256(json.dumps(manifest).encode())
-    for name in assets:
-        digest.update((OUTPUT / name).read_bytes())
+    for source in sources.values():
+        digest.update(source.read_bytes())
     folder = "assets/" + digest.hexdigest()[:16]
-    site = ROOT / "site"
+    site = ROOT / ("site" if wasm is None else "experiments/rust-lint/target/site")
     if site.exists():
         shutil.rmtree(site)
     target = site / folder
     target.mkdir(parents=True)
-    for name in assets:
+    for name, source in sources.items():
         (target / name).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(OUTPUT / name, target / name)
+        shutil.copyfile(source, target / name)
     shutil.copytree(WHEELS, target / "wheels")
     html = (
         (OUTPUT / "index.html")
         .read_text(encoding="utf-8")
         .replace("<!-- footer -->", _footer("./", str(manifest["version"])))
     )
+    if wasm is not None:
+        html = html.replace('<html lang="en">', '<html lang="en" data-wasm-lint>', 1)
     for name in ("theme.mjs", "fonts/plex-sans-latin.woff2", "fonts/plex.css", "style.css", "main.mjs"):
         html = html.replace(f'"{name}"', f'"{folder}/{name}"')
     html = html.replace('href="https://simonvanlierde.com/citesync/docs/', 'href="docs/')
