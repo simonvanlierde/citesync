@@ -100,9 +100,15 @@ fn observe(root: &Path, relative: &str) -> io::Result<Observed> {
     })
 }
 
+struct External {
+    directory: PathBuf,
+    observed: Observed,
+}
+
 pub struct ReadSet {
     root: PathBuf,
     observations: BTreeMap<String, Observed>,
+    workspaces: BTreeMap<PathBuf, External>,
 }
 
 impl ReadSet {
@@ -110,6 +116,7 @@ impl ReadSet {
         Self {
             root,
             observations: BTreeMap::new(),
+            workspaces: BTreeMap::new(),
         }
     }
 
@@ -127,6 +134,98 @@ impl ReadSet {
             .clone()
     }
 
+    pub fn cargo_workspaces(&mut self) -> io::Result<BTreeMap<String, Vec<u8>>> {
+        let members: Vec<_> = self
+            .observations
+            .iter()
+            .filter_map(|(path, observed)| {
+                if path.rsplit('/').next() != Some("Cargo.toml") {
+                    return None;
+                }
+                let Input::Present(bytes) = &observed.input else {
+                    return None;
+                };
+                let doc: toml::Table = toml::from_str(
+                    std::str::from_utf8(bytes)
+                        .ok()?
+                        .trim_start_matches('\u{feff}'),
+                )
+                .ok()?;
+                if doc.contains_key("workspace") {
+                    return None;
+                }
+                let package = doc.get("package")?.as_table()?;
+                let inherited = package.values().any(|field| {
+                    field.get("workspace").and_then(toml::Value::as_bool) == Some(true)
+                });
+                inherited.then(|| {
+                    (
+                        path.clone(),
+                        package
+                            .get("workspace")
+                            .and_then(toml::Value::as_str)
+                            .map(str::to_owned),
+                    )
+                })
+            })
+            .collect();
+
+        let mut result = BTreeMap::new();
+        for (member, explicit) in members {
+            let manifest = self.root.join(&member);
+            let dir = manifest
+                .parent()
+                .ok_or_else(|| invalid("Cargo member has no directory"))?;
+            let found = if let Some(explicit) = explicit {
+                let target = Path::new(&explicit);
+                if target.is_absolute() {
+                    return Err(invalid("Cargo package.workspace must be relative"));
+                }
+                self.observe_workspace(&root(&dir.join(target))?)?
+            } else {
+                let mut found = None;
+                for ancestor in dir.ancestors().skip(1) {
+                    if let Some(bytes) = self.observe_workspace(ancestor)? {
+                        found = Some(bytes);
+                        break;
+                    }
+                }
+                found
+            };
+            if let Some(bytes) = found {
+                result.insert(member, bytes);
+            }
+        }
+        Ok(result)
+    }
+
+    fn observe_workspace(&mut self, directory: &Path) -> io::Result<Option<Vec<u8>>> {
+        let path = directory.join("Cargo.toml");
+        if !self.workspaces.contains_key(&path) {
+            let observed = observe(directory, "Cargo.toml")?;
+            self.workspaces.insert(
+                path.clone(),
+                External {
+                    directory: directory.to_path_buf(),
+                    observed,
+                },
+            );
+        }
+        match &self.workspaces[&path].observed.input {
+            Input::Present(bytes) => {
+                let doc: toml::Table = toml::from_str(
+                    std::str::from_utf8(bytes)
+                        .map_err(|error| invalid(format!("{}: {error}", path.display())))?
+                        .trim_start_matches('\u{feff}'),
+                )
+                .map_err(|error| invalid(format!("{}: {error}", path.display())))?;
+                Ok(doc.contains_key("workspace").then(|| bytes.clone()))
+            }
+            Input::Unreadable(reason) => Err(invalid(format!("{}: {reason}", path.display()))),
+            Input::Missing => Ok(None),
+        }
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         self.observations
             .iter()
@@ -141,6 +240,15 @@ impl ReadSet {
                 .get(path)
                 .ok_or_else(|| invalid("target was not observed"))?;
             if let Some(identity) = &item.file {
+                if self
+                    .workspaces
+                    .values()
+                    .any(|workspace| workspace.observed.file.as_ref() == Some(identity))
+                {
+                    return Err(invalid(format!(
+                        "managed output {path:?} aliases a Cargo workspace manifest"
+                    )));
+                }
                 for (other, observation) in &self.observations {
                     if other != path && observation.file.as_ref() == Some(identity) {
                         return Err(invalid(format!(
@@ -171,11 +279,29 @@ impl ReadSet {
         self.apply_with(edits, |_, _| Ok(()))
     }
 
-    fn prepare(&self, edits: &[Edit]) -> io::Result<Vec<NamedTempFile>> {
-        self.verify_targets(edits.iter().map(|edit| edit.path.as_str()))?;
+    fn verify_read_set(&self) -> io::Result<()> {
         for path in self.observations.keys() {
             self.verify(path)?;
         }
+        for (path, workspace) in &self.workspaces {
+            let before = &workspace.observed;
+            let after = observe(&workspace.directory, "Cargo.toml")?;
+            if before.file != after.file
+                || before.parent != after.parent
+                || before.input != after.input
+            {
+                return Err(invalid(format!(
+                    "{} changed after planning",
+                    path.display()
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn prepare(&self, edits: &[Edit]) -> io::Result<Vec<NamedTempFile>> {
+        self.verify_targets(edits.iter().map(|edit| edit.path.as_str()))?;
+        self.verify_read_set()?;
         let mut staged = Vec::new();
         for edit in edits {
             self.verify(&edit.path)?;
@@ -192,9 +318,7 @@ impl ReadSet {
             file.as_file().sync_all()?;
             staged.push(file);
         }
-        for path in self.observations.keys() {
-            self.verify(path)?;
-        }
+        self.verify_read_set()?;
         Ok(staged)
     }
 
@@ -214,8 +338,8 @@ impl ReadSet {
         let result = self.prepare(edits).and_then(|staged| {
             for (index, (file, edit)) in staged.into_iter().zip(edits).enumerate() {
                 let target = self.root.join(&edit.path);
-                before(index, &target)?;
                 self.verify(&edit.path)?;
+                before(index, &target)?;
                 match edit.kind {
                     EditKind::Create => file.persist_noclobber(&target),
                     EditKind::Replace => file.persist(&target),

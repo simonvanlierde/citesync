@@ -49,3 +49,75 @@ fn regenerates_only_adopted_output() -> Result<(), String> {
     assert_eq!(rendered[0], rendered[1]);
     Ok(())
 }
+
+#[test]
+fn legacy_paths_and_aliases_do_not_grant_ownership() {
+    for config in [
+        "source = 'CITATION.cff'\nfiles = ['codemeta.json']",
+        "source = 'CITATION.cff'\nexports = ['codemeta.json']",
+        "source = 'CITATION.cff'\nwrite-manifests = true",
+        "source = 'CITATION.cff'\n[managed]\n'../a.json' = 'codemeta-3.0'",
+        "source = 'CITATION.cff'\n[managed]\n'/a.json' = 'codemeta-3.0'",
+        "source = 'CITATION.cff'\n[managed]\n'output/*.json' = 'codemeta-3.0'",
+        "source = 'CITATION.cff'\n[managed]\n'citation.cff' = 'codemeta-3.0'",
+        "source = 'CITATION.cff'\n[managed]\n'Cargo.toml' = 'codemeta-3.0'",
+        "source = 'CITATION.cff'\n[managed]\n'CITESYNC.toml' = 'codemeta-3.0'",
+        "source = 'CITATION.cff'\n[managed]\n'a.json' = 'codemeta-3.0'\n'A.json' = 'codemeta-3.0'",
+    ] {
+        let snapshot = Snapshot::from([
+            (
+                "citesync.toml".into(),
+                Input::Present(config.as_bytes().into()),
+            ),
+            ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+        ]);
+        assert!(
+            plan(
+                &snapshot,
+                Options {
+                    write: true,
+                    ..Options::default()
+                }
+            )
+            .is_err(),
+            "{config}"
+        );
+    }
+}
+
+#[test]
+fn existing_codemeta_four_requires_explicit_adoption_or_migration() -> Result<(), String> {
+    let v4 = br#"{"@context":"https://w3id.org/codemeta/4.0","@type":"SoftwareSourceCode","name":"Earlier name"}"#;
+    let mut snapshot = Snapshot::from([
+        ("citesync.toml".into(), Input::Present(CONFIG.to_vec())),
+        ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+        ("codemeta.json".into(), Input::Present(v4.to_vec())),
+    ]);
+    let opts = Options {
+        write: true,
+        ..Options::default()
+    };
+    assert!(matches!(plan(&snapshot, opts), Err(error) if error.contains("explicitly migrate")));
+    let migrated = plan(
+        &snapshot,
+        Options {
+            migrate_codemeta: true,
+            ..opts
+        },
+    )?;
+    let doc: serde_json::Value =
+        serde_json::from_slice(&migrated.edits[0].bytes).map_err(|e| e.to_string())?;
+    assert_eq!(doc["@context"], "https://w3id.org/codemeta/3.0");
+    let adopted = String::from_utf8_lossy(CONFIG).replace("codemeta-3.0", "codemeta-4.0");
+    snapshot.insert("citesync.toml".into(), Input::Present(adopted.into_bytes()));
+    let updated = plan(&snapshot, opts)?;
+    let doc: serde_json::Value =
+        serde_json::from_slice(&updated.edits[0].bytes).map_err(|e| e.to_string())?;
+    assert_eq!(doc["@context"], "https://w3id.org/codemeta/4.0");
+    snapshot.insert(
+        "codemeta.json".into(),
+        Input::Present(updated.edits[0].bytes.clone()),
+    );
+    assert!(plan(&snapshot, opts)?.edits.is_empty());
+    Ok(())
+}

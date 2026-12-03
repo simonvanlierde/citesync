@@ -4,7 +4,7 @@ mod project;
 
 pub use project::{
     CONFIG_PATH, Edit, EditKind, Finding, Input, Options, Plan, Snapshot, discover_paths,
-    managed_paths, plan, project_path,
+    managed_paths, plan, plan_with_workspaces, project_path,
 };
 
 pub const MAX_BYTES: usize = 1_000_000;

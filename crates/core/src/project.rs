@@ -159,13 +159,22 @@ pub fn managed_paths(input: &Input) -> Result<Vec<String>, String> {
 }
 
 pub fn plan(snapshot: &Snapshot, options: Options<'_>) -> Result<Plan, String> {
-    let proposal = evaluate(snapshot, options)?;
+    plan_with_workspaces(snapshot, options, &BTreeMap::new())
+}
+
+/// Supply native Cargo workspace facts by member path. The manifest is read-only.
+pub fn plan_with_workspaces(
+    snapshot: &Snapshot,
+    options: Options<'_>,
+    workspaces: &BTreeMap<String, Vec<u8>>,
+) -> Result<Plan, String> {
+    let proposal = evaluate(snapshot, options, workspaces)?;
     if !proposal.edits.is_empty() {
         let mut overlay = snapshot.clone();
         for edit in &proposal.edits {
             overlay.insert(edit.path.clone(), Input::Present(edit.bytes.clone()));
         }
-        let after = evaluate(&overlay, options)?;
+        let after = evaluate(&overlay, options, workspaces)?;
         if !after.edits.is_empty()
             || !after.managed.is_empty()
             || after.authored != proposal.authored
@@ -176,7 +185,11 @@ pub fn plan(snapshot: &Snapshot, options: Options<'_>) -> Result<Plan, String> {
     Ok(proposal)
 }
 
-fn evaluate(snapshot: &Snapshot, options: Options<'_>) -> Result<Plan, String> {
+fn evaluate(
+    snapshot: &Snapshot,
+    options: Options<'_>,
+    workspaces: &BTreeMap<String, Vec<u8>>,
+) -> Result<Plan, String> {
     for path in snapshot.keys() {
         project_path(path)?;
     }
@@ -222,6 +235,7 @@ fn evaluate(snapshot: &Snapshot, options: Options<'_>) -> Result<Plan, String> {
             .filter(|(path, value)| {
                 metadata::is_supported(path)
                     && !managed.is_some_and(|m| m.contains_key(*path))
+                    && options.cargo_workspace != Some(path.as_str())
                     && !matches!(value, Input::Missing)
             })
             .map(|(path, _)| path.as_str())
@@ -244,7 +258,7 @@ fn evaluate(snapshot: &Snapshot, options: Options<'_>) -> Result<Plan, String> {
     }) {
         return Err(format!("managed output aliases authority {source:?}"));
     }
-    let workspace = match options.cargo_workspace {
+    let explicit_workspace = match options.cargo_workspace {
         Some(path) => {
             project_path(path)?;
             match input(path) {
@@ -254,8 +268,15 @@ fn evaluate(snapshot: &Snapshot, options: Options<'_>) -> Result<Plan, String> {
         }
         None => None,
     };
+    let workspace = |path: &str| {
+        workspaces.get(path).map(Vec::as_slice).or_else(|| {
+            (path == source || path == "Cargo.toml")
+                .then_some(explicit_workspace)
+                .flatten()
+        })
+    };
     let authority = match input(source) {
-        Input::Present(bytes) => metadata::read(source, bytes, None, workspace)
+        Input::Present(bytes) => metadata::read(source, bytes, None, workspace(source))
             .map_err(|reason| format!("authority {source:?}: {reason}"))?,
         Input::Missing => return Err(format!("authority {source:?} is missing")),
         Input::Unreadable(reason) => return Err(format!("authority {source:?}: {reason}")),
@@ -276,7 +297,7 @@ fn evaluate(snapshot: &Snapshot, options: Options<'_>) -> Result<Plan, String> {
             continue;
         }
         match entry {
-            Input::Present(bytes) => match metadata::read(path, bytes, None, workspace) {
+            Input::Present(bytes) => match metadata::read(path, bytes, None, workspace(path)) {
                 Ok(peer) => result
                     .authored
                     .extend(authority.compare(source, path, &peer)),

@@ -36,3 +36,26 @@ wasm-bindgen --target web --out-dir playground/rust-project \
   target/wasm32-unknown-unknown/debug/citesync_wasm.wasm
 pnpm exec playwright test --config playwright.rust.config.mjs
 ```
+
+## Authority and exit status
+
+Without a configured source, `check` selects an authority only when the
+supplied files contain a single eligible candidate. Use `--source` to select
+one explicitly. The native CLI checks conventional metadata paths at the
+project root. For a nested authority, name its project-relative path in
+`citesync.toml` or with `--source`.
+
+Cargo inheritance reads workspace metadata without making the workspace
+manifest a target. A dynamic PEP 621 field stays absent. A CodeMeta 4.0
+output needs the `codemeta-4.0` renderer or an explicit `--migrate-codemeta`
+to replace it with 3.0.
+
+| Status | Meaning |
+| --- | --- |
+| 0 | No findings |
+| 1 | Findings remain after the command. Managed writes may have succeeded. |
+| 2 | Invalid command-line arguments |
+| 3 | Operation failed. A write reports which files landed and which did not. |
+
+Each file replacement is separate. If a replacement fails after another
+file landed, the CLI does not roll back the file it already wrote.

@@ -1,6 +1,6 @@
 mod fs;
 
-use citesync_core::{CONFIG_PATH, Options, discover_paths, lint, plan};
+use citesync_core::{CONFIG_PATH, Options, discover_paths, lint, plan_with_workspaces};
 use clap::{Args, Parser, Subcommand};
 use serde::Serialize;
 use similar::TextDiff;
@@ -46,14 +46,34 @@ struct Project {
     #[arg(long)]
     root: Option<PathBuf>,
     /// Project-relative authority path, overriding citesync.toml.
-    #[arg(long)]
+    #[arg(long, value_parser = path_argument)]
     source: Option<String>,
     /// Project-relative Cargo workspace manifest for inherited metadata.
-    #[arg(long)]
+    #[arg(long, value_parser = path_argument)]
     cargo_workspace: Option<String>,
     /// Permit managed CodeMeta 4.0 to be replaced with 3.0.
     #[arg(long)]
     migrate_codemeta: bool,
+}
+
+fn path_argument(value: &str) -> Result<String, String> {
+    citesync_core::project_path(value)?;
+    Ok(value.into())
+}
+
+fn terminal_diff(text: &str) -> String {
+    use std::fmt::Write as _;
+    let mut escaped = String::new();
+    for ch in text.chars() {
+        if (ch.is_control() && !matches!(ch, '\n' | '\t'))
+            || matches!(ch, '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        {
+            let _ = write!(escaped, "{}", ch.escape_unicode());
+        } else {
+            escaped.push(ch);
+        }
+    }
+    escaped
 }
 
 fn emit(out: &mut impl Write, value: &impl Serialize) -> Result<(), String> {
@@ -105,8 +125,15 @@ fn run_project(
     for path in discover_paths(&config, options)? {
         observed.add(&path);
     }
+    let workspaces = if options.cargo_workspace.is_some() {
+        Default::default()
+    } else {
+        observed
+            .cargo_workspaces()
+            .map_err(|error| error.to_string())?
+    };
     let snapshot = observed.snapshot();
-    let plan = plan(&snapshot, options)?;
+    let plan = plan_with_workspaces(&snapshot, options, &workspaces)?;
     observed
         .verify_targets(
             citesync_core::managed_paths(&config)?
@@ -149,7 +176,7 @@ fn run_project(
                 write!(
                     out,
                     "{}",
-                    TextDiff::from_lines(&old, &new)
+                    TextDiff::from_lines(&terminal_diff(&old), &terminal_diff(&new))
                         .unified_diff()
                         .header(old_path, &safe_path)
                 )

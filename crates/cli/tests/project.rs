@@ -4,7 +4,7 @@ use std::process::Command;
 fn run(root: &std::path::Path, command: &str, extra: &[&str]) -> (i32, serde_json::Value) {
     let output = Command::new(env!("CARGO_BIN_EXE_citesync"))
         .args([command, "--json", "--root"])
-        .arg(root)
+        .arg(fs::canonicalize(root).unwrap())
         .args(extra)
         .output()
         .unwrap();
@@ -75,4 +75,82 @@ fn cli_rejects_an_identity_alias_even_under_a_different_extension() {
     assert_eq!(code, 3);
     assert!(result["error"].as_str().unwrap().contains("aliases"));
     assert_eq!(fs::read(root.join("codemeta.json")).unwrap(), CFF);
+}
+
+#[test]
+fn nested_cargo_inherits_from_parent_without_adopting_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = directory.path();
+    let root = workspace.join("members/ripple");
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("src/lib.rs"), b"").unwrap();
+    let parent = workspace.join("Cargo.toml");
+    let ancestor = b"# Kept by hand\n[workspace]\nmembers = ['members/ripple']\nresolver = '3'\n[workspace.package]\nversion = '0.5.0'\nauthors = ['Ada Example']\n";
+    let member =
+        b"[package]\nname = 'ripple'\nversion.workspace = true\nauthors.workspace = true\n";
+    fs::write(&parent, ancestor).unwrap();
+    fs::write(root.join("Cargo.toml"), member).unwrap();
+    fs::write(
+        root.join("citesync.toml"),
+        CONFIG
+            .strip_prefix(b"source = \"CITATION.cff\"")
+            .map(|rest| [b"source = \"Cargo.toml\"".as_slice(), rest].concat())
+            .unwrap(),
+    )
+    .unwrap();
+
+    let (code, report) = run(&root, "write", &[]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        report["apply"]["applied"],
+        serde_json::json!(["codemeta.json"])
+    );
+    let actual: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("codemeta.json")).unwrap()).unwrap();
+    assert_eq!(actual["version"], "0.5.0");
+    assert_eq!(actual["author"][0]["name"], "Ada Example");
+    assert_eq!(fs::read(&parent).unwrap(), ancestor);
+    assert_eq!(fs::read(root.join("Cargo.toml")).unwrap(), member);
+    assert!(!workspace.join("codemeta.json").exists());
+
+    let output = root.join("codemeta.json");
+    fs::remove_file(&output).unwrap();
+    fs::hard_link(&parent, &output).unwrap();
+    let (code, report) = run(&root, "write", &[]);
+    assert_eq!(code, 3, "{report}");
+    assert!(report["error"].as_str().unwrap().contains("aliases"));
+    assert_eq!(fs::read(&output).unwrap(), ancestor);
+    assert_eq!(fs::read(&parent).unwrap(), ancestor);
+}
+
+#[test]
+fn dynamic_pep621_does_not_infer_missing_fields_from_a_peer() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fs::write(root.join("Cargo.toml"), CARGO).unwrap();
+    fs::write(root.join("CITATION.cff"), CFF).unwrap();
+    fs::write(
+        root.join("citesync.toml"),
+        b"source = 'pyproject.toml'\n[managed]\n'codemeta.json' = 'codemeta-3.0'\n",
+    )
+    .unwrap();
+    let input =
+        b"[project]\nname = 'ripple'\ndynamic = ['version']\nauthors = [{name = 'Ada Example'}]\n";
+    fs::write(root.join("pyproject.toml"), input).unwrap();
+    let (code, report) = run(root, "write", &[]);
+    assert!(matches!(code, 0 | 1), "{report}");
+    let rendered: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("codemeta.json")).unwrap()).unwrap();
+    assert!(rendered.get("version").is_none());
+    assert_eq!(rendered["author"][0]["name"], "Ada Example");
+    assert_eq!(fs::read(root.join("pyproject.toml")).unwrap(), input);
+    let managed = fs::read(root.join("codemeta.json")).unwrap();
+    fs::write(
+        root.join("pyproject.toml"),
+        b"[project]\nname = 'ripple'\ndynamic = ['authors', 'version']\n",
+    )
+    .unwrap();
+    let (code, report) = run(root, "write", &[]);
+    assert_eq!(code, 3, "{report}");
+    assert_eq!(fs::read(root.join("codemeta.json")).unwrap(), managed);
 }
