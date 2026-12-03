@@ -42,6 +42,7 @@ To upgrade from 0.9.0:
 
 ### Fixed
 
+- Repository [checks](docs/check.md) can locate findings in CFF and Quarto files that contain an empty YAML mapping.
 - DataCite XML uses a dedicated write profile, so it still includes a known source repository even though DataCite REST lookup no longer guesses one from a landing page or supplement link.
 - Local filenames with a question mark or hash keep those characters when `citesync lint` picks the format.
 - `citesync generate -` reads UTF-8 even when the terminal uses another encoding, and reports a closed input stream. Interrupted HTTP responses give a network error in `lint-url` and `cite`.
