@@ -227,6 +227,10 @@ test("a newer draft wins while the runtime loads; ambiguous input needs an overr
 
 test("all built-in examples use the same project and author without the converter", async ({ page }) => {
   await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.route("**/example-preview.json", async (route) => {
+    await page.locator("#retry").waitFor({ state: "visible", timeout: 90000 });
+    await route.continue();
+  });
   await page.goto("/");
   const input = page.locator("#input");
   await expect(page.getByRole("link", { name: "HTTP API" })).toHaveAttribute(
@@ -234,12 +238,15 @@ test("all built-in examples use the same project and author without the converte
     "./docs/playground/#use-the-http-api",
   );
   await expect(input).toHaveValue(/decayplot/);
-  await expect(page.locator("#output")).toContainText("Skłodowska-Curie");
+  await expect(page.locator("#output")).toContainText("Skłodowska-Curie", { timeout: 90000 });
+  await expect(page.locator("#download")).toBeEnabled();
+  await expect(page.locator("#zip")).toBeEnabled();
   const formats = await page
     .locator('#source-format option:not([value="auto"])')
     .evaluateAll((options) => options.map((option) => option.value));
   for (const filename of formats) {
     await choose(page, "source-format", filename);
+    await expect(page.locator("#download")).toBeDisabled();
     const example = await input.inputValue();
     expect(example, filename).toMatch(/decayplot/);
     expect(example, filename).toContain("Marie");

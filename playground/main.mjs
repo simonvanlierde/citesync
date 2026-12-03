@@ -324,7 +324,7 @@ function failedLoad(
   $("#runtime").hidden = true;
   announce(message, { error: true });
   $("#retry").hidden = false;
-  exportsEnabled(false);
+  syncExports();
 }
 function generate(archive = false) {
   progress(false);
@@ -354,10 +354,11 @@ function generate(archive = false) {
   worker.postMessage({ id: pending.id, payload: request });
 }
 function syncExports() {
-  if (!result) return;
+  if (!result) return exportsEnabled(false);
   const errors = result.findings.some((finding) => finding.severity === "error");
   const current = resultRevision === revision && !busy;
-  exportsEnabled(current && !errors && !blocked);
+  // The prebuilt archive is already complete and does not need the converter.
+  exportsEnabled(current && !errors && (!blocked || Boolean(result.zip && !namesDraft)));
   if (!current) return;
   $("#status").dataset.notice = String(errors);
   $("#status").textContent = errors ? "Resolve the conversion problems before exporting." : "";
@@ -1307,7 +1308,7 @@ if (!permalink) {
   fetch(new URL("./example-preview.json", import.meta.url))
     .then((response) => (response.ok ? response.json() : Promise.reject()))
     .then((preview) => {
-      if (revision !== initialRevision || mode !== "file" || blocked || preview.text !== examples.auto) return;
+      if (revision !== initialRevision || mode !== "file" || preview.text !== examples.auto) return;
       result = preview.generate;
       resultRevision = revision;
       render();
