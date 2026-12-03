@@ -10,7 +10,7 @@
 ```json
 {
   "schema_version": 1,
-  "tool": { "name": "citesync", "version": "0.9.0" },
+  "tool": { "name": "citesync", "version": "0.10.0" },
   "summary": { "files": 3, "errors": 1, "warnings": 0, "info": 0 },
   "findings": [
     {

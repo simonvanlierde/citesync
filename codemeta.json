@@ -2,10 +2,10 @@
   "@context": "https://w3id.org/codemeta/3.0",
   "@type": "SoftwareSourceCode",
   "name": "citesync",
-  "version": "0.9.0",
-  "datePublished": "2026-12-02",
+  "version": "0.10.0",
+  "datePublished": "2026-12-03",
   "url": "https://simonvanlierde.com/citesync/",
-  "description": "citesync generates and synchronizes citation metadata across CITATION.cff, CodeMeta, Zenodo and package files using CodeMeta crosswalks. Use the CLI or pre-commit hook to keep repository metadata consistent, or generate citation files in the browser playground. Imports include Python, Rust, npm, PHP Composer, Maven, R, Julia, Typst and Quarto metadata, with citation exports for reference managers and publishing tools. citesync cite turns a DOI, arXiv ID or GitHub repository into BibTeX, RIS, CSL-JSON, CFF or CodeMeta, and can replay the provider responses offline. An opt-in fill copies selected missing fields from the source into existing citation files. Dataset CodeMeta files have their own resource type and licence, separate from the software; citesync also checks RO-Crate and Croissant descriptions. Opt-in required-field checks report missing files and values, and CodeMeta vocabulary checks flag unknown terms. The website includes searchable documentation and a field lookup across six metadata formats.",
+  "description": "citesync generates and checks citation metadata across CITATION.cff, CodeMeta, Zenodo and package files. Run the command line or pre-commit hook to keep repository metadata in sync, or lint individual files without a source or configuration. Use the browser playground or HTTP API to check metadata, preview repository changes and export citations. citesync can look up citations from a DOI, arXiv ID, GitHub repository or OpenAlex work, and checks dataset metadata separately from software metadata.",
   "author": [
     {
       "@type": "Person",
