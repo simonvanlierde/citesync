@@ -158,6 +158,7 @@ fn run_project(
             citesync_core::managed_paths(&config)?
                 .iter()
                 .map(String::as_str),
+            write,
         )
         .map_err(|e| e.to_string())?;
     let mut status =

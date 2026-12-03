@@ -100,6 +100,12 @@ pub(super) fn read_only_path(path: &str) -> bool {
             | "pom.xml"
             | "pkg-info"
             | "metadata"
+            | "typst.toml"
+            | "_extension.yml"
+            | "_extension.yaml"
+            | "composer.json"
+            | "ro-crate-metadata.json"
+            | "croissant.json"
     )
 }
 
@@ -181,38 +187,25 @@ fn json_doc(raw: &str) -> Result<Value, String> {
 
 pub(super) fn cm_format(doc: &Value) -> Result<&'static str, String> {
     let context = doc.get("@context").ok_or("missing CodeMeta context")?;
-    let entries = context
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_else(|| std::slice::from_ref(context));
-    entries
-        .iter()
-        .rev()
-        .filter_map(Value::as_str)
-        .find_map(|value| match value.trim_end_matches('/') {
-            CM3 | "https://w3id.org/codemeta/3.1" | "https://w3id.org/codemeta/3.1.0" => {
-                Some("codemeta")
-            }
-            CM4 => Some("codemeta-4"),
-            "https://doi.org/10.5063/schema/codemeta-2.0" | "https://w3id.org/codemeta/2.0" => {
-                Some("codemeta-2")
-            }
-            _ => None,
-        })
-        .ok_or_else(|| "unsupported CodeMeta context".into())
+    match crate::hosted_lint::codemeta_versions(context).next() {
+        Some("2.0") => Ok("codemeta-2"),
+        Some("3.0" | "3.1") => Ok("codemeta"),
+        Some("4.0") => Ok("codemeta-4"),
+        _ => Err("unsupported CodeMeta context".into()),
+    }
 }
 
 pub(super) fn has_codemeta4(doc: &Value) -> bool {
     doc.get("@context").is_some_and(|context| {
-        let entries = context
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or_else(|| std::slice::from_ref(context));
-        entries
-            .iter()
-            .filter_map(Value::as_str)
-            .any(|value| value.trim_end_matches('/') == CM4)
+        crate::hosted_lint::codemeta_versions(context).any(|version| version == "4.0")
     })
+}
+
+pub(super) fn is_virtual_cargo(path: &str, bytes: &[u8]) -> bool {
+    format(path) == Some("cargo")
+        && text(bytes).and_then(toml_doc).is_ok_and(|value| {
+            value.get("workspace").is_some_and(Value::is_object) && value.get("package").is_none()
+        })
 }
 
 fn toml_doc(raw: &str) -> Result<Value, String> {
@@ -633,7 +626,13 @@ impl Metadata {
                 format!("{term} differs from {source}"),
             )
         };
+        let manifest = |format| matches!(format, "cargo" | "pep621" | "npm" | "pkg-info");
         for &term in SCALARS {
+            if matches!(term, "name" | "description")
+                && (manifest(self.format) || manifest(peer.format))
+            {
+                continue;
+            }
             if let (Some(left), Some(right)) = (self.scalars.get(term), peer.scalars.get(term))
                 && !match term {
                     "version" => crate::versions::equivalent(left, right),
@@ -655,10 +654,16 @@ impl Metadata {
             findings.push(mismatch("keywords"));
         }
         for &role in ROLES {
-            if let (Some(left), Some(right)) = (self.people.get(role), peer.people.get(role))
-                && (left.len() != right.len() || !left.iter().zip(right).all(|(a, b)| a.agrees(b)))
-            {
-                findings.push(mismatch(role));
+            if let (Some(left), Some(right)) = (self.people.get(role), peer.people.get(role)) {
+                let (left, right) =
+                    if role == "author" && (self.format == "npm" || peer.format == "npm") {
+                        (&left[..left.len().min(1)], &right[..right.len().min(1)])
+                    } else {
+                        (left.as_slice(), right.as_slice())
+                    };
+                if left.len() != right.len() || !left.iter().zip(right).all(|(a, b)| a.agrees(b)) {
+                    findings.push(mismatch(role));
+                }
             }
         }
         findings

@@ -179,3 +179,64 @@ fn cli_generation_and_export_use_the_shared_renderers() {
     assert!(bundle["zip"].as_str().is_some_and(|text| !text.is_empty()));
     assert_eq!(fs::read(source).unwrap(), CFF);
 }
+
+#[test]
+fn a_virtual_cargo_root_is_a_read_only_workspace_fact_not_a_peer() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let member = root.join("member");
+    fs::create_dir(&member).unwrap();
+    fs::write(root.join("Cargo.toml"), b"[workspace]\nmembers = ['member']\n[workspace.package]\nversion = '0.5.0'\nauthors = ['Ada Example']\n").unwrap();
+    fs::write(
+        member.join("Cargo.toml"),
+        b"[package]\nname = 'ripple'\nversion.workspace = true\nauthors.workspace = true\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("citesync.toml"),
+        b"source = 'member/Cargo.toml'\n[managed]\n'codemeta.json' = 'codemeta-3.0'\n",
+    )
+    .unwrap();
+    let (code, report) = run(root, "write", &[]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["authored"], serde_json::json!([]));
+}
+
+#[test]
+fn preview_refuses_an_output_whose_directory_does_not_exist() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fixture(root);
+    fs::write(
+        root.join("citesync.toml"),
+        b"source = 'CITATION.cff'\n[managed]\n'refs/software.bib' = 'bibtex'\n",
+    )
+    .unwrap();
+    let (code, report) = run(root, "write", &["--dry-run"]);
+    assert_eq!(code, 3, "{report}");
+    assert!(report["error"].as_str().unwrap().contains("directory"));
+    assert!(!root.join("refs").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unchanged_unreadable_authored_peer_is_not_a_stale_input() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fixture(root);
+    std::os::unix::fs::symlink("missing.json", root.join("package.json")).unwrap();
+    let (code, report) = run(root, "write", &[]);
+    assert_eq!(code, 1, "{report}");
+    assert!(
+        report["authored"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|finding| finding["rule"] == "unreadable")
+    );
+    assert_eq!(
+        report["apply"]["applied"],
+        serde_json::json!(["codemeta.json"])
+    );
+    assert!(root.join("package.json").is_symlink());
+}

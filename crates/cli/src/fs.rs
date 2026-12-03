@@ -100,6 +100,14 @@ fn observe(root: &Path, relative: &str) -> io::Result<Observed> {
     })
 }
 
+fn observe_input(root: &Path, path: &str) -> Observed {
+    observe(root, path).unwrap_or_else(|error| Observed {
+        input: Input::Unreadable(error.to_string()),
+        file: None,
+        parent: None,
+    })
+}
+
 struct External {
     directory: PathBuf,
     observed: Observed,
@@ -123,13 +131,7 @@ impl ReadSet {
     pub fn add(&mut self, path: &str) -> Input {
         self.observations
             .entry(path.into())
-            .or_insert_with(|| {
-                observe(&self.root, path).unwrap_or_else(|e| Observed {
-                    input: Input::Unreadable(e.to_string()),
-                    file: None,
-                    parent: None,
-                })
-            })
+            .or_insert_with(|| observe_input(&self.root, path))
             .input
             .clone()
     }
@@ -233,12 +235,21 @@ impl ReadSet {
             .collect()
     }
 
-    pub fn verify_targets<'a>(&self, paths: impl IntoIterator<Item = &'a str>) -> io::Result<()> {
+    pub fn verify_targets<'a>(
+        &self,
+        paths: impl IntoIterator<Item = &'a str>,
+        write: bool,
+    ) -> io::Result<()> {
         for path in paths {
             let item = self
                 .observations
                 .get(path)
                 .ok_or_else(|| invalid("target was not observed"))?;
+            if write && item.parent.is_none() {
+                return Err(invalid(format!(
+                    "managed output {path:?} has no parent directory"
+                )));
+            }
             if let Some(identity) = &item.file {
                 if self
                     .workspaces
@@ -266,8 +277,7 @@ impl ReadSet {
             .observations
             .get(path)
             .ok_or_else(|| invalid("path was not observed"))?;
-        let after = observe(&self.root, path)
-            .map_err(|e| invalid(format!("{path:?} changed after planning: {e}")))?;
+        let after = observe_input(&self.root, path);
         if before.file != after.file || before.parent != after.parent || before.input != after.input
         {
             return Err(invalid(format!("{path:?} changed after planning")));
@@ -300,7 +310,7 @@ impl ReadSet {
     }
 
     fn prepare(&self, edits: &[Edit]) -> io::Result<Vec<NamedTempFile>> {
-        self.verify_targets(edits.iter().map(|edit| edit.path.as_str()))?;
+        self.verify_targets(edits.iter().map(|edit| edit.path.as_str()), true)?;
         self.verify_read_set()?;
         let mut staged = Vec::new();
         for edit in edits {

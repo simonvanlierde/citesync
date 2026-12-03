@@ -123,12 +123,10 @@ pub(super) fn document(
         let Some(key) = root_slot(format, term)? else {
             continue;
         };
-        let value = if format == "zenodo"
-            && term == "license"
-            && text
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b".-+".contains(&byte))
-        {
+        let value = if format == "zenodo" && term == "license" {
+            if spdx::license_id(text).is_none() {
+                return Err("Zenodo takes one licence ID, not an expression".into());
+            }
             Value::String(text.to_ascii_lowercase())
         } else if format == CFF && term == "swhid" {
             Value::String(text.split(';').next().unwrap_or(text).to_owned())
@@ -303,9 +301,10 @@ impl Renderer {
         }
     }
 
-    pub(super) fn requires_migration(&self, bytes: &[u8]) -> bool {
-        matches!(self, Self::Codemeta3)
-            && serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes))
+    pub(super) fn permits_replacing_existing(&self, bytes: &[u8], migrate: bool) -> bool {
+        matches!(self, Self::Codemeta4)
+            || matches!(self, Self::Codemeta3) && migrate
+            || !serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes))
                 .is_ok_and(|doc| metadata::has_codemeta4(&doc))
     }
 

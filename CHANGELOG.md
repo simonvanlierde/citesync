@@ -27,7 +27,7 @@ To upgrade:
 
 ### Added
 
-- The [Rust integration preview](docs/rust-preview.md) checks authored files and regenerates only explicitly managed CodeMeta outputs.
+- The [Rust integration preview](docs/rust-preview.md) checks authored files and regenerates only explicitly managed citation files. Native archives and wheels contain the same executable. Both hooks use a pinned binary on PATH. The write hook still runs only when requested.
 - The Playground and HTTP API validate metadata batches, check repositories, preview writes and initialization, export citations, show configuration, explain rules and resolve public identifiers. Repository previews return files and patches without modifying a checkout ([interface guide](docs/parity.md)).
 - `citesync generate`, `citesync lookup` and `citesync lint-url` expose the Playground generator, pinned field lookup and public URL lint on the CLI. `POST /generate` returns the same files, notes and review as the Playground.
 - `just bench-suite` measures CLI startup and batch lint as well as API lint and the other HTTP operations. API cases include CodeMeta, CFF and a Python manifest. CI saves both sets of results. Choose a case for `just profile-api`, or emit its request body with `just bench-api-body`.

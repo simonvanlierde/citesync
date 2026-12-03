@@ -226,6 +226,7 @@ fn evaluate(
             metadata::Renderer::parse(renderer)?;
         }
     }
+    let workspace_manifest = |path: &str, entry: &Input| matches!(entry, Input::Present(bytes) if metadata::is_virtual_cargo(path, bytes));
     let source = if let Some(source) = options.source.or(cfg.source.as_deref()) {
         project_path(source)?;
         source
@@ -236,6 +237,7 @@ fn evaluate(
                 metadata::is_supported(path)
                     && !managed.is_some_and(|m| m.contains_key(*path))
                     && options.cargo_workspace != Some(path.as_str())
+                    && !workspace_manifest(path, value)
                     && !matches!(value, Input::Missing)
             })
             .map(|(path, _)| path.as_str())
@@ -291,6 +293,7 @@ fn evaluate(
     for (path, entry) in snapshot {
         if path == source
             || options.cargo_workspace == Some(path.as_str())
+            || workspace_manifest(path, entry)
             || !metadata::is_supported(path)
             || managed.is_some_and(|m| m.contains_key(path))
         {
@@ -323,11 +326,10 @@ fn evaluate(
                 return Err(format!("managed output {path:?}: {reason}"));
             }
             if let Input::Present(bytes) = current
-                && renderer.requires_migration(bytes)
-                && !options.migrate_codemeta
+                && !renderer.permits_replacing_existing(bytes, options.migrate_codemeta)
             {
                 return Err(format!(
-                    "managed output {path:?} is CodeMeta 4.0, use codemeta-4.0 or explicitly migrate"
+                    "managed output {path:?} is CodeMeta 4.0, use codemeta-4.0 or explicitly migrate to codemeta-3.0"
                 ));
             }
             let bytes = renderer

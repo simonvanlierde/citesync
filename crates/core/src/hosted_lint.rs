@@ -234,7 +234,7 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
         return unreadable(file, "has no @context, so it isn't CodeMeta");
     };
     let active = active_context(context);
-    let version = active.iter().find_map(version_of);
+    let version = codemeta_versions(context).next();
     let vocab = active.iter().rev().find_map(|item| item.get("@vocab"));
     let schema = vocab.and_then(Value::as_str).is_some_and(is_schema);
     let vocabulary = match version {
@@ -329,6 +329,10 @@ fn items(value: &Value) -> &[Value] {
 
 fn is_schema(iri: &str) -> bool {
     matches!(iri, "http://schema.org/" | "https://schema.org/")
+}
+
+pub(super) fn codemeta_versions(context: &Value) -> impl Iterator<Item = &str> {
+    active_context(context).iter().filter_map(version_of)
 }
 
 fn active_context(context: &Value) -> &[Value] {

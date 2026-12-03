@@ -121,3 +121,96 @@ fn existing_codemeta_four_requires_explicit_adoption_or_migration() -> Result<()
     assert!(plan(&snapshot, opts)?.edits.is_empty());
     Ok(())
 }
+
+#[test]
+fn every_codemeta_four_context_requires_versioned_adoption() {
+    for context in [
+        serde_json::json!("http://w3id.org/codemeta/4.0"),
+        serde_json::json!("https://w3id.org/codemeta/v4.0"),
+        serde_json::json!(["https://w3id.org/codemeta/4.0/", {"schema": "https://schema.org/"}]),
+    ] {
+        for renderer in ["codemeta-3.0", "bibtex"] {
+            let config =
+                format!("source = 'CITATION.cff'\n[managed]\n'adopted.json' = '{renderer}'");
+            let current = serde_json::to_vec(
+                &serde_json::json!({"@context": context, "name": "Earlier title"}),
+            )
+            .unwrap();
+            let snapshot = Snapshot::from([
+                ("citesync.toml".into(), Input::Present(config.into_bytes())),
+                ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+                ("adopted.json".into(), Input::Present(current)),
+            ]);
+            assert!(
+                matches!(plan(&snapshot, Options { write: true, ..Options::default() }), Err(reason) if reason.contains("explicitly migrate")),
+                "{context}: {renderer}"
+            );
+        }
+    }
+}
+
+#[test]
+fn unsupported_manifest_names_still_cannot_be_adopted() {
+    for path in [
+        "typst.toml",
+        "_extension.yml",
+        "_extension.yaml",
+        "composer.json",
+        "ro-crate-metadata.json",
+        "croissant.json",
+    ] {
+        let config = format!("source = 'CITATION.cff'\n[managed]\n'{path}' = 'codemeta-3.0'");
+        let snapshot = Snapshot::from([
+            ("citesync.toml".into(), Input::Present(config.into_bytes())),
+            ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+            (
+                path.into(),
+                Input::Present(b"# maintained elsewhere\n".to_vec()),
+            ),
+        ]);
+        assert!(
+            plan(
+                &snapshot,
+                Options {
+                    write: true,
+                    ..Options::default()
+                }
+            )
+            .is_err(),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn zenodo_does_not_render_a_license_expression_as_a_single_id() {
+    let source = [CFF, b"license: [MIT, Apache-2.0]\n"].concat();
+    let config = b"source = 'CITATION.cff'\n[managed]\n'.zenodo.json' = 'zenodo'\n";
+    let snapshot = Snapshot::from([
+        ("citesync.toml".into(), Input::Present(config.to_vec())),
+        ("CITATION.cff".into(), Input::Present(source)),
+    ]);
+    assert!(
+        matches!(plan(&snapshot, Options { write: true, ..Options::default() }), Err(reason) if reason.contains("one licence"))
+    );
+}
+
+#[test]
+fn manifest_names_and_singular_author_slots_use_comparable_fields() -> Result<(), String> {
+    let npm = br#"{"name":"ripple-counter","version":"1.2.0","author":"Ada Example"}"#;
+    let snapshot = Snapshot::from([
+        ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+        ("package.json".into(), Input::Present(npm.to_vec())),
+    ]);
+    for source in ["CITATION.cff", "package.json"] {
+        let result = plan(
+            &snapshot,
+            Options {
+                source: Some(source),
+                ..Options::default()
+            },
+        )?;
+        assert!(result.authored.is_empty(), "{:?}", result.authored);
+    }
+    Ok(())
+}
