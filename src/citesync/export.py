@@ -72,7 +72,7 @@ def _spdx_ids(expression: str) -> list[str]:
     `codecs.license_choices`, which matches ``or`` in any case and accepts unbalanced parentheses.
     """
     inner = expression[1:-1] if expression.startswith("(") and expression.endswith(")") else expression
-    ids = inner.split(" OR ")  # SPDX operators are case-sensitive (spec v2.3.1, Annex D.2)
+    ids = codecs.clean(inner).split(" OR ")  # SPDX operators are case-sensitive (spec v2.3.1, Annex D.2)
     if not all(_SPDX_ID.fullmatch(i) for i in ids):
         return []
     return list(dict.fromkeys(ids))

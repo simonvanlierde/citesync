@@ -4,6 +4,7 @@ import asyncio
 import io
 import json
 from email.message import Message
+from http.client import IncompleteRead
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
@@ -68,7 +69,7 @@ _MANIFEST = '{"name":"lensgrind","version":"1.0.0","author":"Carberry Josiah"}'
 def test_generate_parity(payload: dict, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     browser = asyncio.run(run("generate", payload))
     assert _call("generate", payload) == (200, browser)
-    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode()), encoding="utf-8"))
     assert main(["generate", "-"]) == 0
     assert json.loads(capsys.readouterr().out) == browser
 
@@ -178,6 +179,24 @@ def test_remote_lint_handles_transport_errors(
     monkeypatch.setattr("citesync.remote.build_opener", opener)
     with pytest.raises(CheckError, match=message):
         lint_url("https://example.org/metadata")
+
+
+@pytest.mark.parametrize(("status", "message"), [(200, "did not return a lint report"), (502, "answered HTTP 502")])
+def test_url_lint_reports_an_interrupted_transfer(status: int, message: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    class Interrupted(io.BytesIO):
+        def read(self, _size: int | None = -1, /) -> bytes:
+            partial = b""
+            raise IncompleteRead(partial, 10)
+
+    def respond(request: Request, timeout: int) -> io.BytesIO:  # noqa: ARG001
+        body = Interrupted()
+        if status != 200:
+            raise HTTPError(request.full_url, status, "test reply", Message(), body)
+        return body
+
+    monkeypatch.setattr("citesync.remote.build_opener", lambda *_args: SimpleNamespace(open=respond))
+    with pytest.raises(CheckError, match=message):
+        lint_url("https://example.org/codemeta.json")
 
 
 @pytest.mark.parametrize("body", [b'{"unexpected": true}', b"[", b"[" * 1_500, b" " * 4_000_001])

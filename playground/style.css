@@ -1424,12 +1424,6 @@ footer a {
   flex: none;
   font-size: 14px;
 }
-#cancel-fetch {
-  margin-top: 4px;
-  padding-inline: 4px;
-  margin-left: -4px;
-  font-size: 14px;
-}
 #validate-message {
   margin: 12px 0 0;
   max-width: 70ch;

@@ -628,8 +628,12 @@ def _surface_command(args: argparse.Namespace) -> int:
 
 
 def _read_request(path: str) -> dict[str, Any]:
+    if path == "-" and sys.stdin is None:
+        msg = "cannot read generation request: standard input is closed"
+        raise CheckError(msg)
     try:
-        payload = json.loads(sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8"))
+        text = sys.stdin.buffer.read().decode("utf-8") if path == "-" else Path(path).read_text(encoding="utf-8")
+        payload = json.loads(text)
     except (OSError, ValueError, RecursionError) as err:
         msg = f"cannot read generation request: {err}"
         raise CheckError(msg) from err

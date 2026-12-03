@@ -10,8 +10,9 @@ import tempfile
 from base64 import b64decode, b64encode
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
+from http.client import HTTPException
 from pathlib import Path
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -58,7 +59,7 @@ def fetch(url: str) -> tuple[int, bytes]:
     except HTTPError as err:
         with err:
             status, data = err.code, b""
-    except (URLError, OSError) as err:
+    except (HTTPException, OSError) as err:
         timeout = isinstance(getattr(err, "reason", err), TimeoutError)
         msg = f"{provider} timed out" if timeout else f"{provider} unavailable"
         raise ProviderError(msg, timeout=timeout) from err
