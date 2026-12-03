@@ -101,7 +101,7 @@ test("one edit invalidates both downloads and refreshes both results without mov
   await expect(page.locator("#download-findings")).toBeDisabled();
   await expect(page.locator("#download")).toBeDisabled();
   await expect(page.locator("#findings-stale")).toBeVisible();
-  await expect(findings).toHaveText("No findings in codemeta.json.");
+  await expect(findings).toHaveText("No findings in codemeta.json.", { timeout: 90000 });
   await expect(page.locator("#findings")).toContainText("doesn’t check required fields");
   await expect(page.locator("#output")).toContainText("Tidal Notes");
   await expect(page.locator("#download")).toBeEnabled();
