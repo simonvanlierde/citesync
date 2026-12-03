@@ -33,7 +33,7 @@ test("empty preview offers an example only when using a file", async ({ page }) 
   const example = hint.getByRole("button", { name: "Load an example" });
   await expect(hint).toContainText("Your citation files will appear here when you add project metadata.");
   await example.click();
-  await expect(page.locator("#input")).toHaveValue(/Rain Gauge Reader/);
+  await expect(page.locator("#input")).toHaveValue(/decayplot/);
   await sourceAction(page, "#clear-input");
   await page.getByRole("tab", { name: "Enter details" }).click();
   await expect(hint).toBeVisible();
@@ -110,18 +110,20 @@ test("automatic detection, live name corrections, exports, form and parse recove
   await expect(page.locator('#output-file option[value="CITATION.cff"]')).toHaveText("CITATION.cff — GitHub citation");
   await expect(page.locator('#output-file option[value=".zenodo.json"]')).toHaveText(".zenodo.json — Zenodo deposit");
   await expect(page.locator("#copy")).toBeEnabled();
-  await page.locator("#review-0-family").fill("van Leeuwenhoek");
-  await expect(page.locator("#output")).toContainText("family-names: van Leeuwenhoek");
+  await page.locator("#name-review summary").click();
+  await expect(page.locator("#review-0-family")).toHaveValue("Skłodowska-Curie");
+  await page.locator("#review-0-family").fill("Curie");
+  await expect(page.locator("#output")).toContainText("family-names: Curie");
   await expect(page.locator("#review-0-family")).toBeFocused();
   await expect(page.locator("#zip")).toBeEnabled();
   await choose(page, "output-file", "citation.bib");
-  await expect(page.locator("#output")).toContainText("@software{lensgrind,");
+  await expect(page.locator("#output")).toContainText("@software{decayplot,");
   await choose(page, "output-file", "citation.csl.json");
   await expect(page.locator("#output")).toContainText('"type": "software"');
   await choose(page, "output-file", "citation.apa.txt");
   await expect(page.locator("#output")).toContainText("[Computer software]");
   await choose(page, "output-file", "codemeta.json");
-  await expect(page.locator("#output")).toContainText('"familyName": "van Leeuwenhoek"');
+  await expect(page.locator("#output")).toContainText('"familyName": "Curie"');
   await choose(page, "output-file", "CITATION.cff");
   const download = page.waitForEvent("download");
   await page.locator("#zip").click();
@@ -148,7 +150,7 @@ test("automatic detection, live name corrections, exports, form and parse recove
     [1440, "dark"],
   ]) {
     await page.setViewportSize({ height: 1000, width });
-    await page.emulateMedia({ colorScheme: scheme });
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
     await accessible(page);
     await page.screenshot({ fullPage: true, path: testInfo.outputPath(`ready-${width}-${scheme}.png`) });
@@ -189,7 +191,7 @@ test("background runtime failure preserves a draft and retries without a generat
   await accessible(page);
   await page.unroute("https://cdn.jsdelivr.net/**");
   await page.locator("#retry").click();
-  await expect(page.locator("#output")).toContainText("Rain Gauge Reader", { timeout: 90000 });
+  await expect(page.locator("#output")).toContainText("decayplot", { timeout: 90000 });
 });
 
 test("a newer draft wins while the runtime loads; ambiguous input needs an override", async ({ page }) => {
@@ -223,6 +225,28 @@ test("a newer draft wins while the runtime loads; ambiguous input needs an overr
   await expect(page.locator("#zip")).toBeDisabled();
 });
 
+test("all built-in examples use the same project and author without the converter", async ({ page }) => {
+  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.goto("/");
+  const input = page.locator("#input");
+  await expect(page.getByRole("link", { name: "HTTP API" })).toHaveAttribute(
+    "href",
+    "./docs/playground/#use-the-http-api",
+  );
+  await expect(input).toHaveValue(/decayplot/);
+  await expect(page.locator("#output")).toContainText("Skłodowska-Curie");
+  const formats = await page
+    .locator('#source-format option:not([value="auto"])')
+    .evaluateAll((options) => options.map((option) => option.value));
+  for (const filename of formats) {
+    await choose(page, "source-format", filename);
+    const example = await input.inputValue();
+    expect(example, filename).toMatch(/decayplot/);
+    expect(example, filename).toContain("Marie");
+    expect(example, filename).toContain("Skłodowska-Curie");
+  }
+});
+
 test("examples follow the selected format and name editing stays optional", async ({ page }) => {
   await page.goto("/");
   for (const filename of [
@@ -237,7 +261,7 @@ test("examples follow the selected format and name editing stays optional", asyn
     await sourceAction(page, "#example");
     await expect(page.locator("#source-format")).toHaveValue(filename);
     await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
-    await expect(page.locator("#output")).toContainText("lensgrind", { timeout: 90000 });
+    await expect(page.locator("#output")).toContainText("decayplot", { timeout: 90000 });
     await expect(page.locator("#status")).not.toContainText("Updating");
     await expect(page.locator("#message")).toBeEmpty();
     if (filename === ".zenodo.json") {
@@ -254,17 +278,19 @@ test("examples follow the selected format and name editing stays optional", asyn
     const download = await documentBox(page.locator("#download"));
     expect(copy.y + copy.height).toBeLessThanOrEqual(preview.y);
     expect(download.y + download.height).toBeLessThanOrEqual(preview.y);
-    await page.locator("#name-review summary").click();
     await expect(page.locator("#review-0-given")).toBeHidden();
-    expect((await documentBox(page.locator("#output"))).y).toBeCloseTo(preview.y, 0);
-    expect((await documentBox(page.locator("#copy"))).y).toBeCloseTo(copy.y, 0);
     await page.locator("#name-review summary").click();
     await expect(page.locator("#review-0-given")).toBeVisible();
     expect((await documentBox(page.locator("#output"))).y).toBeCloseTo(preview.y, 0);
     expect((await documentBox(page.locator("#copy"))).y).toBeCloseTo(copy.y, 0);
+    await page.locator("#name-review summary").click();
+    await expect(page.locator("#review-0-given")).toBeHidden();
+    expect((await documentBox(page.locator("#output"))).y).toBeCloseTo(preview.y, 0);
+    expect((await documentBox(page.locator("#copy"))).y).toBeCloseTo(copy.y, 0);
   }
-  await page.locator("#review-0-family").fill("van Leeuwenhoek");
-  await expect(page.locator("#output")).toContainText("van Leeuwenhoek");
+  await page.locator("#name-review summary").click();
+  await page.locator("#review-0-family").fill("Curie");
+  await expect(page.locator("#output")).toContainText("family-names: Curie");
   await expect(page.locator("#copy")).toBeEnabled();
   await choose(page, "output-file", "package.json");
   await expect(page.locator("#output")).toContainText('"private": true');
@@ -362,7 +388,7 @@ test("invalid input clears progress", async ({ page }) => {
 test("selecting an output keeps the preview and copy action in place", async ({ page }) => {
   await page.goto("/");
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await expect(page.locator("#output")).toContainText("Rain Gauge Reader", { timeout: 90000 });
+  await expect(page.locator("#output")).toContainText("decayplot", { timeout: 90000 });
   for (const width of [1440, 1024]) {
     await page.setViewportSize({ width, height: 1000 });
     const input = await documentBox(page.locator("#input"));
@@ -541,7 +567,7 @@ test("an arriving preview preserves an output choice being clicked", async ({ pa
     window.holdPreview = true;
   });
   const input = page.locator("#input");
-  await input.fill((await input.inputValue()).replace("lensgrind", "updated optics"));
+  await input.fill((await input.inputValue()).replace("decayplot", "updated optics"));
   await page.waitForFunction(() => window.releasePreview);
   await page.locator("#output-file-search").click();
   const option = page.locator('#output-file-list [role="option"][data-value=".zenodo.json"]');
@@ -663,7 +689,7 @@ test("Maven metadata generates citations from a POM", async ({ page }) => {
   await page.goto("/");
   await choose(page, "source-format", "pom.xml");
   await sourceAction(page, "#example");
-  await expect(page.locator("#output")).toContainText("Lensgrind", { timeout: 90000 });
+  await expect(page.locator("#output")).toContainText("decayplot", { timeout: 90000 });
   await choose(page, "source-format", "auto");
   await page
     .locator("#input")
@@ -681,7 +707,7 @@ test("Composer example, pasted metadata and file upload generate citations", asy
   await page.goto("/");
   await choose(page, "source-format", "composer.json");
   await sourceAction(page, "#example");
-  await expect(page.locator("#output")).toContainText("optics/lensgrind", { timeout: 90000 });
+  await expect(page.locator("#output")).toContainText("radiation/decayplot", { timeout: 90000 });
   await choose(page, "source-format", "auto");
   const text = JSON.stringify({
     name: "optics/measurement",
@@ -710,11 +736,11 @@ test("R and Julia examples follow the selected format and generate citations", a
   await page.goto("/");
   await choose(page, "source-format", "DESCRIPTION");
   await sourceAction(page, "#example");
-  await expect(page.locator("#input")).toHaveValue(/Package: lensgrind/);
+  await expect(page.locator("#input")).toHaveValue(/Package: decayplot/);
   await expect(page.locator("#output")).toContainText("Skłodowska-Curie", { timeout: 90000 });
   for (const filename of ["Project.toml", "JuliaProject.toml"]) {
     await choose(page, "source-format", filename);
-    await expect(page.locator("#input")).toHaveValue(/name = "Lensgrind"/);
+    await expect(page.locator("#input")).toHaveValue(/name = "decayplot"/);
     await expect(page.locator("#output")).toContainText("Skłodowska-Curie");
     await expect(page.locator("#copy")).toBeEnabled();
   }

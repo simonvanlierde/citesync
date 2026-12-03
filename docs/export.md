@@ -40,7 +40,7 @@ repository when reading DataCite REST metadata.
 RIS and EndNote cannot distinguish organizations from people. Review a name
 with a comma after importing it into your reference manager.
 BibTeX and CSL-JSON use the title without its subtitle for the citation key.
-For example, `Lensgrind: Measure microscope optics` gives `lensgrind`.
+For example, `decayplot: Plot radioactive decay` gives `decayplot`.
 
 ## Citation files
 

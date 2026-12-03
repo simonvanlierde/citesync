@@ -7,7 +7,7 @@ Opened files, pasted text and form details stay in the browser and aren't saved 
 
 In **Use a file**, paste, drop or open one metadata file, up to 1 MB.
 If the playground detects the wrong format, select the input filename yourself.
-The playground opens with an editable example you can export. It asks before replacing an edited draft. To start from a blank form, choose **More** then **Clear**. Select **Enter details**.
+The playground opens with an editable example you can export. Each format shows the fictional decayplot project with Marie Skłodowska-Curie as its author. It asks before replacing an edited draft. To start from a blank form, choose **More** then **Clear**. Select **Enter details**.
 
 The playground reads [citation files](../docs/formats.md) and package metadata from Python,
 Rust, JavaScript, R, Julia, PHP, Java, Typst and Quarto, as well as RO-Crate and Croissant records. It doesn't execute package code, follow repository links
@@ -90,10 +90,14 @@ The main workbench reads one source file at a time. Copy the check command to co
 metadata files in your repository. The section also links to [pre-commit](../README.md#pre-commit-hook)
 and [GitHub Actions](../docs/getting-started.md#run-in-github-actions) setup.
 
+## Use the HTTP API
+
+To check metadata or generate citations from a script, use the HTTP API. The [API guide](../api/README.md) has curl examples and limits. The [OpenAPI description](https://simonvanlierde.com/citesync/api/v1/openapi.json) defines the requests and responses.
+
 ## Run locally
 
 From a development checkout, run `just playground` and open <http://127.0.0.1:8468>.
-The build downloads locked Python wheels. It serves the browser tool and documentation from `site/`.
+The build downloads locked Python wheels. It generates the playground samples from one record and uses the same writers as the converter where available. It serves the browser tool and documentation from `site/`.
 The local static server has no API, so run URL validation and online citation on the deployed playground.
 To build only the documentation, run `just docs`. Edit the original Markdown, not the staged copy in `_docs-source/`.
 

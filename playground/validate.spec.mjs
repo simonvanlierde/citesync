@@ -40,7 +40,7 @@ test("the editable example opens in one workspace, and findings select their sou
   await page.goto("/");
   const input = page.locator("#input");
   await expect(page.locator(".workspace textarea:visible")).toHaveCount(1);
-  await expect(input).toHaveValue(/Rain Gauge Reader/);
+  await expect(input).toHaveValue(/decayplot/);
   await expect(page.locator("#example-cue")).toBeVisible();
   await expect(page.locator("#input-hint")).toContainText("Paste or drop a file (1 MB max).");
   await expect(page.locator("#findings-summary")).toHaveText("2 warnings in codemeta.json.", {
@@ -50,7 +50,7 @@ test("the editable example opens in one workspace, and findings select their sou
   await expect(page.locator("#findings-lead")).toContainText("publisher");
   await page.locator("#findings-pane > summary").click();
   await expect(page.locator("#findings h3")).toHaveText(["Warnings (2)"]);
-  await expect(page.locator("#output")).toContainText("Rain Gauge Reader");
+  await expect(page.locator("#output")).toContainText("decayplot");
   const item = page.locator(".findings li").first();
   await expect(item).toContainText("publisher");
   await expect(item.getByRole("link", { name: "text-not-object" })).toHaveAttribute("href", /#text-not-object$/);
@@ -59,19 +59,20 @@ test("the editable example opens in one workspace, and findings select their sou
   expect(
     await input.evaluate((element) => element.value.slice(element.selectionStart, element.selectionEnd)),
   ).toContain('"publisher"');
+  const publisherLine = (await input.inputValue()).split("\n").findIndex((line) => line.includes('"publisher"')) + 1;
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    await item.getByRole("button", { name: "Line 7", exact: true }).click();
-    const gutterOffset = await input.evaluate((element) => {
+    await item.getByRole("button", { name: `Line ${publisherLine}`, exact: true }).click();
+    const gutterOffset = await input.evaluate((element, lineNumber) => {
       const css = getComputedStyle(element);
       const marked = document.querySelector('#line-gutter [data-severity="warning"]');
       const lineTop =
         element.getBoundingClientRect().top +
         Number.parseFloat(css.paddingTop) +
-        6 * Number.parseFloat(css.lineHeight) -
+        (lineNumber - 1) * Number.parseFloat(css.lineHeight) -
         element.scrollTop;
       return Math.abs(marked.getBoundingClientRect().top - lineTop);
-    });
+    }, publisherLine);
     expect(gutterOffset).toBeLessThan(2);
     for (const [colorScheme, forcedColors] of [
       ["light", "none"],
@@ -137,7 +138,7 @@ test("Fetch sends only the URL, and the returned source is editable and checked 
     return route.fulfill({ json: { text: cff, filename: "CITATION.cff" } });
   });
   await page.goto("/");
-  await expect(page.locator("#input")).toHaveValue(/Rain Gauge Reader/);
+  await expect(page.locator("#input")).toHaveValue(/decayplot/);
   expect(calls).toHaveLength(0);
   await openFetch(page);
   await page.getByRole("button", { name: "Fetch", exact: true }).click();
@@ -175,7 +176,7 @@ test("Fetch failures preserve the source and offer a way to paste it", async ({ 
   await page.getByRole("button", { name: "Fetch", exact: true }).click();
   await expect(page.locator("#validate-message")).toContainText("No record found.");
   await expect(page.locator("#validate-message")).toContainText("paste the metadata");
-  await expect(page.locator("#input")).toHaveValue(/Rain Gauge Reader/);
+  await expect(page.locator("#input")).toHaveValue(/decayplot/);
 });
 
 for (const supersede of ["edit", "cancel"]) {
@@ -197,7 +198,7 @@ for (const supersede of ["edit", "cancel"]) {
     else await page.locator("#input").fill(clean);
     await expect(page.locator("#fetch")).toBeEnabled();
     finish();
-    await expect(page.locator("#input")).toHaveValue(supersede === "cancel" ? /Rain Gauge Reader/ : clean);
+    await expect(page.locator("#input")).toHaveValue(supersede === "cancel" ? /decayplot/ : clean);
     expect(new URL(page.url()).hash).toBe("");
   });
 }
@@ -254,7 +255,7 @@ test("the download matches citesync lint --format jsonl byte for byte", async ({
 
 test("the first example can be downloaded without fixing its warnings", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator("#output")).toContainText("Rain Gauge Reader", { timeout: 90000 });
+  await expect(page.locator("#output")).toContainText("decayplot", { timeout: 90000 });
   await expect(page.locator("#download")).toBeEnabled({ timeout: 3000 });
   const download = page.waitForEvent("download");
   await page.locator("#download").click();

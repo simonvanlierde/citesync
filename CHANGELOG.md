@@ -11,6 +11,7 @@ To upgrade:
 
 ### Changed
 
+- Every [playground example](playground/README.md) shows the same fictional project and author. The playground and docs link to the [HTTP API guide](api/README.md).
 - The [playground](playground/README.md) opens with an example you can edit and export. It asks before replacing an edited draft. One source drives expandable findings and a citation preview, with the files beside the editor on wide screens. Jump from a finding to its source line, or fetch a public file to edit and check it in the browser. The theme switch is beside the site navigation. The page explains what it does and invites visitors to edit the example. The field comparison shows one term at a time, with the copyable repository check beside it on wide screens.
 - Help, version and rules commands start without loading the metadata readers. The lint API initializes CFF parsing before the first request. CodeMeta lint checks scalar types without iterating over a one-item list.
 - The lint API warms CodeMeta 4.0 before it starts accepting requests. Lint skips a redundant Unicode scan for ASCII JSON without Unicode escapes and avoids walking scalar values twice.
