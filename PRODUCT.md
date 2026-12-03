@@ -19,7 +19,7 @@ to generate citation files without installing Python.
 
 - Use one source to drive live findings and citation exports. Open on an editable example.
   Offer source links for findings when their locations are known.
-- Keep file and form drafts editable. Preserve unchanged source text. Transfer through the
+- Keep file and form drafts editable. Ask before discarding edits. Preserve unchanged source text. Transfer through the
   engine and retain extra CodeMeta fields when editing a form.
 - Disable stale exports and reject results from superseded requests. Keep name correction
   optional. Put incomplete package templates in their own group, outside the citation ZIP.

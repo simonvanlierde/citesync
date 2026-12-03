@@ -29,6 +29,7 @@ let fileHint;
 let originalFile;
 let fileRead = 0;
 let exampleText;
+let sourceEdited = false;
 let sourceAddress;
 let sourceLineCount = 1;
 const markedLines = new Map();
@@ -517,6 +518,9 @@ function download(content, filename, type) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+function canReplaceSource() {
+  return !sourceEdited || !$("#input").value || window.confirm("Discard your edits to this metadata?");
+}
 async function openFile(file) {
   if (!file) return;
   const read = ++fileRead;
@@ -531,7 +535,7 @@ async function openFile(file) {
     const content = await file.arrayBuffer();
     if (!current()) return;
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
-    loadSource(text, file.name);
+    if (canReplaceSource()) loadSource(text, file.name);
   } catch {
     if (!current()) return;
     announce("The file could not be read as UTF-8 text. Check its encoding, then try again.", { error: true });
@@ -630,7 +634,7 @@ async function setMode(entry) {
   try {
     const response = await transferRequest({ details, draft: true });
     if (!stillCurrent()) return;
-    loadSource(response.draft, "codemeta.json");
+    loadSource(response.draft, "codemeta.json", { edited: true });
     $("#source-format").value = "codemeta.json";
     $("#source-format").dispatchEvent(new Event("change"));
   } catch (error) {
@@ -658,6 +662,7 @@ for (const list of document.querySelectorAll('[role="tablist"]')) {
   });
 }
 $("#input").addEventListener("input", () => {
+  sourceEdited = true;
   $("#source-name").textContent = "Source file";
   originalFile = undefined;
   exampleText = undefined;
@@ -668,6 +673,8 @@ $("#input").addEventListener("input", () => {
   invalidate();
 });
 $("#clear-input").addEventListener("click", () => {
+  if (!canReplaceSource()) return;
+  sourceEdited = false;
   $("#source-name").textContent = "Source file";
   originalFile = undefined;
   exampleText = undefined;
@@ -724,7 +731,8 @@ $("#names-right").addEventListener("click", () => {
   $("#name-review").open = false;
   $("#review-title").focus();
 });
-function loadSource(text, filename, { example = false, address } = {}) {
+function loadSource(text, filename, { example = false, address, edited = false } = {}) {
+  sourceEdited = edited;
   const input = $("#input");
   input.value = text;
   input.setSelectionRange(0, 0);
@@ -741,6 +749,7 @@ function loadSource(text, filename, { example = false, address } = {}) {
   if (mode !== "file") showMode("file");
 }
 function loadExample() {
+  if (!canReplaceSource()) return;
   const chosen = $("#source-format").value;
   const filename = chosen === "auto" ? "codemeta.json" : chosen;
   const text = chosen === "auto" ? lintExample : examples[filename];
@@ -808,7 +817,7 @@ const lintExample = JSON.stringify(
     description: "Read tipping-bucket rain gauge logs.",
     version: "2.1.0",
     publisher: "Example Observatory",
-    programingLanguage: "Python",
+    programmingLanguage: "Python",
     "ex:gaugeModel": "TB-4",
     codeRepository: "https://example.org/rain-gauge-reader",
     license: "https://spdx.org/licenses/Apache-2.0",
@@ -1074,6 +1083,7 @@ async function fetchSource() {
     $("#address").focus();
     return;
   }
+  if (!canReplaceSource()) return;
   const controller = new AbortController();
   lintFetch = { controller, timer: setTimeout(() => controller.abort(), 30000) };
   $("#fetch").disabled = true;

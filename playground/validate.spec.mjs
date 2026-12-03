@@ -31,28 +31,29 @@ test("the editable example opens in one workspace, and findings select their sou
   const input = page.locator("#input");
   await expect(page.locator("textarea")).toHaveCount(1);
   await expect(input).toHaveValue(/Rain Gauge Reader/);
-  await expect(page.locator("#findings-summary")).toHaveText("1 error, 2 warnings in codemeta.json.", {
+  await expect(page.locator("#findings-summary")).toHaveText("2 warnings in codemeta.json.", {
     timeout: 90000,
   });
-  await expect(page.locator("#findings h3")).toHaveText(["Errors (1)", "Warnings (2)"]);
+  await expect(page.locator("#findings h3")).toHaveText(["Warnings (2)"]);
   await expect(page.locator("#output")).toContainText("Rain Gauge Reader");
   const item = page.locator(".findings li").first();
-  await expect(item).toContainText("programingLanguage");
-  await expect(item.getByRole("link", { name: "unknown-term" })).toHaveAttribute("href", /#unknown-term$/);
+  await expect(item).toContainText("publisher");
+  await expect(item.getByRole("link", { name: "text-not-object" })).toHaveAttribute("href", /#text-not-object$/);
   await item.getByRole("button", { name: /Line \d+/ }).click();
   await expect(input).toBeFocused();
   expect(
     await input.evaluate((element) => element.value.slice(element.selectionStart, element.selectionEnd)),
-  ).toContain('"programingLanguage"');
+  ).toContain('"publisher"');
   for (const width of [1440, 390]) {
-    await item.getByRole("button", { name: "Line 8", exact: true }).click();
+    await page.setViewportSize({ width, height: 900 });
+    await item.getByRole("button", { name: "Line 7", exact: true }).click();
     const gutterOffset = await input.evaluate((element) => {
       const css = getComputedStyle(element);
-      const marked = document.querySelector('#line-gutter [data-severity="error"]');
+      const marked = document.querySelector('#line-gutter [data-severity="warning"]');
       const lineTop =
         element.getBoundingClientRect().top +
         Number.parseFloat(css.paddingTop) +
-        7 * Number.parseFloat(css.lineHeight) -
+        6 * Number.parseFloat(css.lineHeight) -
         element.scrollTop;
       return Math.abs(marked.getBoundingClientRect().top - lineTop);
     });
@@ -62,7 +63,6 @@ test("the editable example opens in one workspace, and findings select their sou
       ["dark", "none"],
       ["light", "active"],
     ]) {
-      await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ colorScheme, forcedColors, reducedMotion: "reduce" });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       const audit = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
@@ -80,7 +80,7 @@ test("one edit invalidates both downloads and refreshes both results without mov
   await page.goto("/");
   const input = page.locator("#input");
   const findings = page.locator("#findings-summary");
-  await expect(findings).toContainText("1 error, 2 warnings", { timeout: 90000 });
+  await expect(findings).toContainText("2 warnings", { timeout: 90000 });
   await input.fill(clean);
   await expect(page.locator("#download-findings")).toBeDisabled();
   await expect(page.locator("#download")).toBeDisabled();
@@ -91,6 +91,7 @@ test("one edit invalidates both downloads and refreshes both results without mov
   await expect(page.locator("#download")).toBeEnabled();
   await expect(page.locator("#download-findings")).toBeEnabled();
   await expect(input).toBeFocused();
+  page.once("dialog", (dialog) => dialog.accept());
   await page.locator("#clear-input").click();
   await expect(page.locator("#findings")).toBeEmpty();
   await expect(page.locator("#download")).toBeDisabled();
@@ -228,3 +229,57 @@ test("the download matches citesync lint --format jsonl byte for byte", async ({
     fs.rmSync(directory, { recursive: true });
   }
 });
+
+test("the first example can be downloaded without fixing its warnings", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#output")).toContainText("Rain Gauge Reader", { timeout: 90000 });
+  await expect(page.locator("#download")).toBeEnabled({ timeout: 3000 });
+  const download = page.waitForEvent("download");
+  await page.locator("#download").click();
+  expect((await download).suggestedFilename()).toBe("CITATION.cff");
+});
+
+for (const action of ["clear", "example", "open", "drop", "fetch"]) {
+  test(`a cancelled ${action} keeps the edited source`, async ({ page }) => {
+    await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+    let requests = 0;
+    await page.route(api, (route) => {
+      requests++;
+      return route.fulfill({ json: { text: cff, filename: "CITATION.cff" } });
+    });
+    await page.goto("/");
+    const input = page.locator("#input");
+    await input.fill(clean);
+    if (action === "fetch") await openFetch(page);
+    let prompted = false;
+    page.on("dialog", async (dialog) => {
+      prompted = true;
+      await dialog.dismiss();
+    });
+    if (action === "clear") await page.locator("#clear-input").click();
+    if (action === "example") await page.locator("#example").click();
+    if (action === "open") {
+      await page.locator("#file-picker").setInputFiles({
+        name: "CITATION.cff",
+        mimeType: "text/plain",
+        buffer: Buffer.from(cff),
+      });
+    }
+    if (action === "drop") {
+      const dropped = await page.evaluateHandle(
+        ({ text }) => {
+          const data = new DataTransfer();
+          data.items.add(new File([text], "CITATION.cff", { type: "text/plain" }));
+          return data;
+        },
+        { text: cff },
+      );
+      await input.dispatchEvent("drop", { dataTransfer: dropped });
+      await dropped.dispose();
+    }
+    if (action === "fetch") await page.locator("#fetch").click();
+    await expect.poll(() => prompted, { timeout: 1500 }).toBe(true);
+    await expect(input).toHaveValue(clean);
+    expect(requests).toBe(0);
+  });
+}

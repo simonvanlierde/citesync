@@ -7,7 +7,7 @@ Opened files, pasted text and form details stay in the browser and aren't saved 
 
 In **Use a file**, paste, drop or open one metadata file, up to 1 MB.
 If the playground detects the wrong format, select the input filename yourself.
-The playground opens with an editable example. To start from a blank form, choose **Clear**, then **Enter details**.
+The playground opens with an editable example you can export. It asks before replacing an edited draft. To start from a blank form, choose **Clear**, then **Enter details**.
 
 The playground reads [citation files](../docs/formats.md) and package metadata from Python,
 Rust, JavaScript, R, Julia, PHP and Java. It doesn't execute package code, fetch repository links
