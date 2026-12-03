@@ -380,6 +380,17 @@ try {
           version: "1.0.0",
         }),
       };
+      const authorFiles = {
+        "CITATION.cff": `${files["CITATION.cff"]}authors:\n  - given-names: Ada\n    family-names: Lovelace\n`,
+        "codemeta.json": JSON.stringify(
+          {
+            ...JSON.parse(files["codemeta.json"]),
+            author: [{ "@type": "Person", givenName: "Ada", familyName: "Byron" }],
+          },
+          null,
+          2,
+        ),
+      };
       const config = "ignore = ['version-mismatch']\n";
       const initSource = {
         "codemeta.json": JSON.stringify({
@@ -399,9 +410,9 @@ try {
             "--no-sync",
             "python",
             "-c",
-            "import json,sys; from citesync.surface import run_local; files,config,init=json.load(sys.stdin); print(json.dumps([run_local('check',{'files':files}), run_local('write',{'files':files}), run_local('check',{'files':files|{'citesync.toml':config}}), run_local('init',{'files':init,'source':'codemeta.json'})]))",
+            "import json,sys; from citesync.surface import run_local; files,config,init,authors=json.load(sys.stdin); print(json.dumps([run_local('check',{'files':files}), run_local('write',{'files':files}), run_local('check',{'files':files|{'citesync.toml':config}}), run_local('init',{'files':init,'source':'codemeta.json'}), run_local('check',{'files':authors})]))",
           ],
-          { cwd: project, encoding: "utf8", input: JSON.stringify([files, config, initSource]) },
+          { cwd: project, encoding: "utf8", input: JSON.stringify([files, config, initSource, authorFiles]) },
         ),
       );
       const requests = [];
@@ -443,6 +454,15 @@ try {
       assert.equal(await readFile(await (await download).path(), "utf8"), expected[1].files["codemeta.json"]);
 
       const remove = (name) => repository.getByRole("button", { name: `Remove ${name} (file` }).click();
+      await remove("CITATION.cff");
+      await remove("codemeta.json");
+      await addFiles(authorFiles);
+      await repository.getByLabel("Operation").selectOption("check");
+      await run.click();
+      await expect(preview).toContainText('"author-mismatch"');
+      assert.deepEqual(JSON.parse(await preview.textContent()), expected[4]);
+      assert.equal(requests.length, loaded);
+
       await remove("CITATION.cff");
       await remove("codemeta.json");
       await addFiles(initSource);

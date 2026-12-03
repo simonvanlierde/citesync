@@ -136,11 +136,11 @@ pub(crate) fn manifest_names_agree(
 
 #[derive(Clone, Copy)]
 pub(crate) struct AuthorSlots {
-    list: &'static str,
-    given: &'static str,
-    family: &'static str,
-    id: &'static str,
-    kind: Option<&'static str>,
+    pub(crate) list: &'static str,
+    pub(crate) given: &'static str,
+    pub(crate) family: &'static str,
+    pub(crate) id: &'static str,
+    pub(crate) kind: Option<&'static str>,
     full_name: Option<&'static str>,
 }
 

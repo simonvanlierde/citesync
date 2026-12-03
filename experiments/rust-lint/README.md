@@ -74,7 +74,9 @@ parser. Other export requests use Pyodide.
 
 With one root `CITATION.cff` and one root `codemeta.json`, the preview can
 check or propose updates for title, version and description in Wasm.
-With a single software `codemeta.json` explicitly selected as the source,
+It can also check plain structured author lists with ASCII names and
+optional canonical ORCID URLs. Author writes and other author shapes still
+use Python. With a single software `codemeta.json` explicitly selected as the source,
 it can also create a CFF preview for plain titles and structured authors.
 Repositories with additional metadata, config, tags or shapes this reader
 does not support use Pyodide. The rule list and rule explanations run

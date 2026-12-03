@@ -1,7 +1,11 @@
 //! The in-memory subset of repository check, write and init. Other requests go to the full reader.
 
-use crate::{CATALOG, Report, crosswalk, finding, json_report, lint, sync::plan_sync, writer};
-use serde_json::{Value, json};
+use crate::{
+    CATALOG, Report, crosswalk, finding, json_report, lint, people::AuthorSlots, sync::plan_sync,
+    writer,
+};
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use unicode_normalization::UnicodeNormalization;
@@ -52,11 +56,13 @@ pub fn try_repository_plan(operation: &str, request: &Value) -> Option<Value> {
     }) {
         return None;
     }
-    let left = cff_fields(source)?;
-    let right = json_fields(target)?;
+    let checking = operation == "check";
+    let left = cff_fields(source, checking)?;
+    let right = json_fields(target, checking)?;
     let terms = SCALARS
         .iter()
         .copied()
+        .chain(checking.then_some("author"))
         .filter(|term| left.contains(term) && right.contains_key(term))
         .collect::<Vec<_>>();
     let blank = Report {
@@ -71,7 +77,7 @@ pub fn try_repository_plan(operation: &str, request: &Value) -> Option<Value> {
     };
 
     let is_present = |term: &str| left.contains(term) || right.contains_key(term);
-    if operation == "check" {
+    if checking {
         for finding in &mut findings.findings {
             let offset = *right.get(finding.term.as_deref()?)?;
             let before = target.get(..offset)?;
@@ -97,7 +103,7 @@ pub fn try_repository_plan(operation: &str, request: &Value) -> Option<Value> {
     let errors = result_object.shift_remove("errors")?;
     if let Some(new_text) = replacement {
         // As in the Python preview, compare the proposed bytes again before returning them.
-        json_fields(&new_text)?;
+        json_fields(&new_text, false)?;
         if plan_sync(SOURCE, source, TARGET, &new_text, &terms, false)
             .ok()?
             .report
@@ -272,21 +278,96 @@ fn mapped_term(format: &str, key: &str) -> Option<&'static str> {
     })
 }
 
-fn cff_fields(text: &str) -> Option<HashSet<&'static str>> {
-    if text.starts_with('\u{feff}') || lint(SOURCE, text.as_bytes()).error_count() != 0 {
+fn check_author(slots: AuthorSlots, author: &Map<String, Value>) -> bool {
+    // Both comparators agree on ASCII split names. One given-name token also
+    // keeps distinct splits from looking identical in mismatch messages.
+    let name = |key| {
+        author.get(key).and_then(Value::as_str).filter(|name| {
+            !name.trim().is_empty()
+                && name.bytes().all(|ch| {
+                    ch.is_ascii_alphanumeric() || matches!(ch, b' ' | b'\'' | b'.' | b'-')
+                })
+        })
+    };
+    if !name(slots.given).is_some_and(|given| !given.contains(' ')) || name(slots.family).is_none()
+    {
+        return false;
+    }
+    let kind = slots.kind.and_then(|key| author.get(key));
+    if kind.is_some_and(|value| value.as_str() != Some("Person")) {
+        return false;
+    }
+    let orcid = author.get(slots.id);
+    if let Some(value) = orcid {
+        let bare = value
+            .as_str()
+            .and_then(|id| id.strip_prefix("https://orcid.org/"));
+        if bare.is_none() || crate::orcid(value).as_deref() != bare {
+            return false;
+        }
+    }
+    author.len() == 2 + usize::from(kind.is_some()) + usize::from(orcid.is_some())
+}
+
+fn check_cff_authors(slots: AuthorSlots, node: &yaml_edit::YamlNode) -> Option<()> {
+    let list = node.as_sequence()?;
+    if list.is_empty() || list.is_flow_style() {
+        return None;
+    }
+    for author in list.values() {
+        let mapping = author.as_mapping()?;
+        if mapping.is_flow_style() {
+            return None;
+        }
+        let mut fields = Map::new();
+        for entry in mapping.entries() {
+            let key = entry.key_node()?.as_scalar()?.as_string();
+            let node = entry.value_node()?;
+            let scalar = node.as_scalar()?;
+            if scalar.is_null()
+                || scalar.value().contains(['\\', '\r', '\n'])
+                || fields.insert(key, scalar.as_string().into()).is_some()
+            {
+                return None;
+            }
+        }
+        if !check_author(slots, &fields) {
+            return None;
+        }
+    }
+    Some(())
+}
+
+fn cff_fields(text: &str, check_authors: bool) -> Option<HashSet<&'static str>> {
+    // yaml-edit and ruamel can disagree on what ends a comment or starts a token.
+    if text.chars().any(|ch| match ch {
+        '\r' | '\n' => false,
+        '\u{2028}' | '\u{2029}' | '\u{feff}' => true,
+        _ => ch.is_control(),
+    }) || lint(SOURCE, text.as_bytes()).error_count() != 0
+    {
         return None;
     }
     let document = writer::parse_cff(text).ok()?;
     let mapping = document.as_mapping()?;
+    let authors = check_authors.then(|| AuthorSlots::load(CFF).ok()).flatten();
     let mut fields = HashSet::new();
     let mut keys = HashSet::new();
     for entry in mapping.entries() {
         let key = entry.key_node()?.as_scalar()?.as_string();
         let node = entry.value_node()?;
+        if !keys.insert(key.clone()) {
+            return None;
+        }
+        if let Some(slots) = authors.filter(|slots| key == slots.list) {
+            check_cff_authors(slots, &node)?;
+            fields.insert("author");
+            continue;
+        }
         let scalar = node.as_scalar()?;
         let raw = scalar.value();
         let value = scalar.as_string();
-        if !keys.insert(key.clone()) || raw.contains(['\\', '\r', '\n']) || !plain_text(&value) {
+        if raw.contains(['\\', '\r', '\n']) || !plain_text(&value) {
             return None;
         }
         match key.as_str() {
@@ -316,29 +397,40 @@ fn cff_fields(text: &str) -> Option<HashSet<&'static str>> {
     keys.contains("cff-version").then_some(fields)
 }
 
-fn json_fields(text: &str) -> Option<BTreeMap<&'static str, usize>> {
-    // Only top-level string fields are admitted. The token reader preserves their original key offsets.
+fn json_fields(text: &str, check_authors: bool) -> Option<BTreeMap<&'static str, usize>> {
+    // The token reader preserves the original key offsets, including the author list's key.
     let mut rest = ws(text).strip_prefix('{')?;
+    let authors = check_authors
+        .then(|| AuthorSlots::load(CODEMETA).ok())
+        .flatten();
     let mut fields = BTreeMap::new();
     let mut keys = HashSet::new();
     loop {
         rest = ws(rest);
         let at = text.len() - rest.len();
-        let key = string(&mut rest)?;
+        let key = read_json::<String>(&mut rest)?;
         rest = ws(ws(rest).strip_prefix(':')?);
-        let value = string(&mut rest)?;
         if !keys.insert(key.clone()) {
             return None;
         }
-        match key.as_str() {
-            "@context" if value == "https://w3id.org/codemeta/4.0" => {}
-            "@type" if value == "SoftwareSourceCode" => {}
-            key if plain_text(&value) => {
-                if fields.insert(mapped_term(CODEMETA, key)?, at).is_some() {
-                    return None;
-                }
+        if let Some(slots) = authors.filter(|slots| key == slots.list) {
+            let people: Vec<Map<String, Value>> = read_json(&mut rest)?;
+            if people.is_empty() || !people.iter().all(|person| check_author(slots, person)) {
+                return None;
             }
-            _ => return None,
+            fields.insert("author", at);
+        } else {
+            let value = read_json::<String>(&mut rest)?;
+            match key.as_str() {
+                "@context" if value == "https://w3id.org/codemeta/4.0" => {}
+                "@type" if value == "SoftwareSourceCode" => {}
+                key if plain_text(&value) => {
+                    if fields.insert(mapped_term(CODEMETA, key)?, at).is_some() {
+                        return None;
+                    }
+                }
+                _ => return None,
+            }
         }
         rest = ws(rest);
         if let Some(next) = rest.strip_prefix(',') {
@@ -356,8 +448,8 @@ fn ws(text: &str) -> &str {
     text.trim_start_matches([' ', '\t', '\r', '\n'])
 }
 
-fn string(rest: &mut &str) -> Option<String> {
-    let mut stream = serde_json::Deserializer::from_str(rest).into_iter::<String>();
+fn read_json<T: DeserializeOwned>(rest: &mut &str) -> Option<T> {
+    let mut stream = serde_json::Deserializer::from_str(rest).into_iter::<T>();
     let value = stream.next()?.ok()?;
     *rest = rest.get(stream.byte_offset()..)?;
     Some(value)
