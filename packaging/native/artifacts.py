@@ -272,8 +272,8 @@ def smoke_hooks(binary: Path, sandbox: Path, env: dict[str, str]) -> None:
     need("managed-drift" in check, "default stage did not run the native check")
     need(output.read_bytes() == original_output, "default stage changed managed metadata")
     write = [prek, "run", "citesync-write", "--hook-stage", "manual", "--all-files", "--color", "never"]
-    call(write, cwd=consumer, env=env, code=1)  # prek reports a modified tracked file.
-    need(output.read_bytes() != original_output, "manual hook did not change managed metadata")
+    result = call(write, cwd=consumer, env=env, code=1)  # prek reports a modified tracked file.
+    need(output.read_bytes() != original_output, f"manual hook did not change managed metadata:\n{result}")
     need(authority.read_bytes() == original_authority, "manual hook changed the authority")
     call([git, "add", "codemeta.json"], cwd=consumer, env=env)
     call(write, cwd=consumer, env=env)

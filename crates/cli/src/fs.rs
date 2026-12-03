@@ -285,7 +285,7 @@ impl ReadSet {
         Ok(())
     }
 
-    pub fn apply(&self, edits: &[Edit]) -> ApplyReport {
+    pub fn apply(&mut self, edits: &[Edit]) -> ApplyReport {
         self.apply_with(edits, |_, _| Ok(()))
     }
 
@@ -333,7 +333,7 @@ impl ReadSet {
     }
 
     fn apply_with(
-        &self,
+        &mut self,
         edits: &[Edit],
         mut before: impl FnMut(usize, &Path) -> io::Result<()>,
     ) -> ApplyReport {
@@ -350,6 +350,10 @@ impl ReadSet {
                 let target = self.root.join(&edit.path);
                 self.verify(&edit.path)?;
                 before(index, &target)?;
+                // Windows can refuse to replace a destination while its identity handle is open.
+                if let Some(observed) = self.observations.get_mut(&edit.path) {
+                    observed.file = None;
+                }
                 match edit.kind {
                     EditKind::Create => file.persist_noclobber(&target),
                     EditKind::Replace => file.persist(&target),
