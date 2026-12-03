@@ -45,7 +45,12 @@ impl From<serde_json::Error> for SpliceError {
 pub fn splice_json(text: &str, new: &Value) -> Result<String, SpliceError> {
     let old: Value = serde_json::from_str(text)?;
     check_depth(new, 0)?;
-    let document = Cursor { text, offset: 0 }.node()?;
+    let document = Cursor {
+        text,
+        offset: 0,
+        exact_integers: true,
+    }
+    .node(None)?;
     let indent = text.split('\n').skip(1).find_map(|line| {
         let rest = line.trim_start_matches([' ', '\t']);
         if rest.len() < line.len() && !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
@@ -123,6 +128,25 @@ impl Node {
 struct Cursor<'a> {
     text: &'a str,
     offset: usize,
+    exact_integers: bool,
+}
+
+/// Opening-quote byte offsets for the decoded keys of a valid root JSON object.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn json_key_offsets(text: &str) -> Option<IndexMap<String, usize>> {
+    if !serde_json::from_str::<Value>(text).ok()?.is_object() {
+        return None;
+    }
+    let mut keys = IndexMap::new();
+    Cursor {
+        text,
+        offset: 0,
+        // Reading key positions never re-encodes a value.
+        exact_integers: false,
+    }
+    .node(Some(&mut keys))
+    .ok()?;
+    Some(keys)
 }
 
 // serde_json already checked grammar, encoding and nesting depth. The cursor only locates values.
@@ -161,7 +185,10 @@ impl Cursor<'_> {
         }
     }
 
-    fn node(&mut self) -> Result<Node, SpliceError> {
+    fn node(
+        &mut self,
+        mut key_offsets: Option<&mut IndexMap<String, usize>>,
+    ) -> Result<Node, SpliceError> {
         self.whitespace();
         let start = self.offset;
         let children = match self.peek() {
@@ -173,12 +200,17 @@ impl Cursor<'_> {
                     loop {
                         self.whitespace();
                         let name = self.string()?;
+                        let key_start = name.start;
                         let key: String = serde_json::from_str(&self.text[name])?;
                         self.whitespace();
                         if !self.take(b':') {
                             return Err(SpliceError::InvalidSpan);
                         }
-                        let mut child = self.node()?;
+                        let mut child = self.node(None)?;
+                        if let Some(offsets) = &mut key_offsets {
+                            // The decoded object holds the last occurrence of a key.
+                            offsets.insert(key.clone(), key_start);
+                        }
                         child.duplicate = children.contains_key(&key);
                         children.insert(key, child);
                         self.whitespace();
@@ -198,7 +230,7 @@ impl Cursor<'_> {
                 let mut children = Vec::new();
                 if !self.take(b']') {
                     loop {
-                        children.push(self.node()?);
+                        children.push(self.node(None)?);
                         self.whitespace();
                         if self.take(b']') {
                             break;
@@ -224,7 +256,8 @@ impl Cursor<'_> {
                     .text
                     .get(start..self.offset)
                     .ok_or(SpliceError::InvalidSpan)?;
-                if (initial == b'-' || initial.is_ascii_digit())
+                if self.exact_integers
+                    && (initial == b'-' || initial.is_ascii_digit())
                     && !token.contains(['.', 'e', 'E'])
                     && token.parse::<i64>().is_err()
                     && token.parse::<u64>().is_err()

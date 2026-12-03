@@ -176,7 +176,7 @@ impl Document {
             #[cfg(not(target_arch = "wasm32"))]
             Self::Manifest(doc) => doc.scalar(path),
             Self::Json(data) => {
-                let Some(slot) = crosswalk::scalar_slot(data, path)? else {
+                let Some(slot) = crosswalk::populated_scalar_slot(data, path)? else {
                     return Ok(None);
                 };
                 Ok(crosswalk::scalar_at(data, slot)
@@ -190,10 +190,20 @@ impl Document {
                         return Err(format!("the path {slot:?} is not a top-level CFF scalar"));
                     }
                     if let Some(node) = root.get(slot) {
-                        return Ok(node
-                            .as_scalar()
-                            .filter(|value| !value.is_null())
-                            .map(|value| (slot, value.as_string())));
+                        if let Some(value) = node.as_scalar() {
+                            let text = value.as_string();
+                            if value.is_null() || text.is_empty() {
+                                continue;
+                            }
+                            return Ok(Some((slot, text)));
+                        }
+                        if node
+                            .as_sequence()
+                            .is_some_and(|items| items.values().next().is_none())
+                        {
+                            continue;
+                        }
+                        return Ok(None);
                     }
                 }
                 Ok(None)
@@ -943,7 +953,9 @@ pub fn plan_repo_sync<'a>(
                 match format(target_name) {
                     "zenodo" if !a.eq_ignore_ascii_case("proprietary") => a.to_ascii_lowercase(),
                     "zenodo" => return Err("Zenodo needs a specific licence identifier".into()),
-                    "cff-1.2.0" if original_target.contains("://") || a.eq_ignore_ascii_case("proprietary") =>
+                    "cff-1.2.0" if target_key.split(" | ").next() != Some(target_slot)
+                        || original_target.contains("://")
+                        || a.eq_ignore_ascii_case("proprietary") =>
                         return Err("native CFF sync will not rewrite a licence URL or a proprietary licence".into()),
                     "codemeta" if original_target.starts_with("http") && !a.starts_with("LicenseRef-")
                         && !a.eq_ignore_ascii_case("proprietary") => format!("https://spdx.org/licenses/{a}"),
@@ -1072,4 +1084,83 @@ pub fn plan_sync_json(request: &str) -> Result<String, wasm_bindgen::JsError> {
     )
     .map_err(|message| wasm_bindgen::JsError::new(&message))?;
     serde_json::to_string(&plan).map_err(Into::into)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blank_primary_json_version_does_not_move_the_selected_alias() -> Result<(), String> {
+        let source = "cff-version: 1.2.0\nversion: 2.0.0\n";
+        for blank in [r#""""#, "null", "[]"] {
+            let target = format!(
+                r#"{{"@context":"https://w3id.org/codemeta/4.0","softwareVersion": "1.0.0", "version": {blank}}}"#
+            );
+            let write = plan_sync(
+                "CITATION.cff",
+                source,
+                "codemeta.json",
+                &target,
+                &["version"],
+                true,
+            )?;
+            assert_eq!(write.fixed, 1);
+            let expected = target.replace("1.0.0", "2.0.0");
+            assert_eq!(write.replacement.as_deref(), Some(expected.as_str()));
+            let repeat = plan_sync(
+                "CITATION.cff",
+                source,
+                "codemeta.json",
+                &expected,
+                &["version"],
+                true,
+            )?;
+            assert_eq!(repeat.report.exit_code(), 0);
+            assert!(repeat.replacement.is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn blank_primary_cff_licence_does_not_hide_or_overwrite_the_url() -> Result<(), String> {
+        let source = r#"{"@context":"https://w3id.org/codemeta/4.0","license":"https://spdx.org/licenses/Apache-2.0"}"#;
+        for (blank, alias) in [
+            ("''", "MIT"),
+            ("''", "'https://spdx.org/licenses/MIT'"),
+            ("null", "'https://spdx.org/licenses/MIT'"),
+            ("[]", "'https://spdx.org/licenses/MIT'"),
+        ] {
+            let target = format!(
+                "cff-version: 1.2.0\nlicense: {blank}\nlicense-url: {alias} # provenance\n"
+            );
+            let check = plan_sync(
+                "codemeta.json",
+                source,
+                "CITATION.cff",
+                &target,
+                &["license"],
+                false,
+            )?;
+            assert_eq!(check.report.findings.len(), 1);
+            assert_eq!(check.report.findings[0].rule, "license-mismatch");
+            assert_eq!(
+                check.report.findings[0].message,
+                "'MIT', codemeta.json has 'Apache-2.0'"
+            );
+            assert!(check.replacement.is_none());
+            let write = plan_sync(
+                "codemeta.json",
+                source,
+                "CITATION.cff",
+                &target,
+                &["license"],
+                true,
+            );
+            assert!(
+                matches!(write, Err(error) if error.contains("will not rewrite a licence URL"))
+            );
+        }
+        Ok(())
+    }
 }

@@ -486,6 +486,61 @@ pub fn place_cff<'a>(mut report: Report<'a>, text: &str) -> Report<'a> {
     report
 }
 
+/// Place native check findings on mapped target keys without changing write previews.
+pub fn place_check_target<'a>(mut report: Report<'a>, text: &str, dataset: bool) -> Report<'a> {
+    if !dataset && config::format_of(report.file) != Some("codemeta") {
+        return place_cff(report, text);
+    }
+    let candidate = |finding: &crate::Finding<'_>| {
+        finding.line.is_none()
+            && finding.file == report.file
+            && finding
+                .term
+                .as_deref()
+                .is_some_and(crate::sync::supports_term)
+    };
+    if !report.findings.iter().any(candidate) {
+        return report;
+    }
+    // Python reads repository files with universal newlines before locating keys.
+    let normalized = text
+        .contains('\r')
+        .then(|| text.replace("\r\n", "\n").replace('\r', "\n"));
+    let text = normalized.as_deref().unwrap_or(text);
+    let Some(offsets) = crate::writer::json_key_offsets(text) else {
+        return report;
+    };
+    for finding in report
+        .findings
+        .iter_mut()
+        .filter(|finding| candidate(finding))
+    {
+        let Some(path) = finding
+            .term
+            .as_deref()
+            .and_then(|term| crosswalk::path("codemeta", term).ok())
+        else {
+            continue;
+        };
+        let keys = || {
+            path.split(" | ")
+                .map(|slot| slot.strip_suffix("[]").unwrap_or(slot))
+        };
+        if keys().any(|key| key.contains(['.', '[', ']', '+'])) {
+            continue;
+        }
+        let Some(prefix) = keys()
+            .find_map(|key| offsets.get(key))
+            .and_then(|offset| text.get(..*offset))
+        else {
+            continue;
+        };
+        finding.line = Some(prefix.bytes().filter(|byte| *byte == b'\n').count() + 1);
+        finding.column = Some(prefix.rsplit('\n').next().unwrap_or("").chars().count() + 1);
+    }
+    report
+}
+
 fn git_metadata_dir(root: &Path) -> Option<std::path::PathBuf> {
     let path = root
         .ancestors()

@@ -111,10 +111,78 @@ def _package_project(executable: Path, root: Path, name: str, *, prerelease: boo
     return written
 
 
+def _positioned_mismatches(executable: Path, root: Path) -> list[dict]:
+    result = subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+        [executable, "check", "--json"], cwd=root, capture_output=True, check=False, timeout=30
+    )
+    assert result.returncode == 1, (executable, result)
+    return [
+        f
+        for f in json.loads(result.stdout)["findings"]
+        if f["file"] == "codemeta.json" and f["rule"] in {"name-mismatch", "version-mismatch", "author-mismatch"}
+    ]
+
+
+def _check_position_reports(native: Path, reference: Path, root: Path) -> None:
+    root.mkdir()
+    (root / "CITATION.cff").write_text(
+        "cff-version: 1.2.0\nmessage: Cite this.\ntitle: Clock study\nversion: 2.0.0\n"
+        "authors:\n  - given-names: Ada\n    family-names: Lovelace\n",
+        encoding="utf-8",
+    )
+    ordinary = """{
+  "@context": "https://w3id.org/codemeta/4.0",
+  "@type": "SoftwareSourceCode",
+  "name": "Old clocks",
+  "softwareVersion": "1.0.0",
+  "author": [{"@type": "Person", "givenName": "Ada", "familyName": "Byron"}]
+}
+"""
+    inline = ordinary.replace(
+        '  "name": "Old clocks",',
+        r'  "ex:extra": {"name": "Measuring Zürich"}, "na\u006de": "Old clocks",',
+    )
+    repeated = ordinary.replace('  "name": "Old clocks",', r'  "name": "First", "na\u006de": "Old clocks",')
+    for label, text in (
+        ("aliases and author list", ordinary),
+        ("nested and Unicode before escaped key", inline),
+        ("equivalent duplicate keys", repeated),
+        ("unrelated large integer", ordinary.replace('  "name":', '  "ex:count": 18446744073709551616, "name":')),
+        *(
+            (
+                f"blank preferred alias {blank}",
+                ordinary.replace('"softwareVersion":', f'"version": {blank}, "softwareVersion":'),
+            )
+            for blank in ('""', "null", "[]")
+        ),
+        ("CRLF", ordinary.replace("\n", "\r\n")),
+        ("lone CR", ordinary.replace("\n", "\r")),
+    ):
+        (root / "codemeta.json").write_bytes(text.encode())
+        expected = _positioned_mismatches(reference, root)
+        actual = _positioned_mismatches(native, root)
+        assert {f["term"] for f in expected} == {"name", "version", "author"}, (label, expected)
+        assert all(f["line"] and f["column"] for f in expected), (label, expected)
+        assert actual == expected, (label, actual, expected)
+
+    # If the source has no version, the two peers still compare and place the target's finding.
+    cff = root / "CITATION.cff"
+    cff.write_text(cff.read_text(encoding="utf-8").replace("version: 2.0.0\n", ""), encoding="utf-8")
+    (root / "a").mkdir()
+    (root / "citesync.toml").write_text('files = ["a/codemeta.json", "codemeta.json"]\n', encoding="utf-8")
+    peer = json.loads(ordinary) | {"name": "Clock study", "author": [], "softwareVersion": "2.0.0"}
+    (root / "a" / "codemeta.json").write_text(json.dumps(peer), encoding="utf-8")
+    (root / "codemeta.json").write_text(json.dumps(peer | {"softwareVersion": "1.0.0"}, indent=2), encoding="utf-8")
+    expected = _positioned_mismatches(reference, root)
+    assert [f["term"] for f in expected] == ["version"], expected
+    assert _positioned_mismatches(native, root) == expected
+
+
 def _main() -> None:
     native = Path(sys.argv[1]).resolve()
     reference = Path(sys.executable).absolute().with_name("citesync")
     with tempfile.TemporaryDirectory() as temp:
+        _check_position_reports(native, reference, Path(temp) / "positions")
         expected = _run(reference, Path(temp) / "python")
         actual = _run(native, Path(temp) / "rust")
         tagged_rust = _tagged_project(native, Path(temp) / "tagged-rust")
@@ -127,7 +195,7 @@ def _main() -> None:
             assert native_bytes == python_bytes
     assert tagged_rust == tagged_python, (tagged_rust[:2], tagged_python[:2])
     assert actual == expected, [name for name in FILES if actual[name] != expected[name]]
-    print("Repository writes, release tags and package diagnostics match Python on the project fixtures")  # noqa: T201
+    print("Repository writes, release tags, CodeMeta locations and package diagnostics match Python")  # noqa: T201
 
 
 if __name__ == "__main__":

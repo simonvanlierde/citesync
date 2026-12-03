@@ -103,6 +103,13 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         }
         for name in &targets {
             let is_dataset = dataset.as_deref() == Some(name);
+            let place_target = |report, text| {
+                if write {
+                    repo_rules::place_cff(report, text)
+                } else {
+                    repo_rules::place_check_target(report, text, is_dataset)
+                }
+            };
             if automatic && !is_dataset && !repo_rules::native_readable(name) {
                 if let Some(inputs) = &mut export_inputs
                     && root.join(name).exists()
@@ -191,7 +198,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 if let Some(report) = metadata_problem(name, &original, is_dataset) {
                     reports.push(report);
                 } else if let Some(gaps) = &mut gaps {
-                    reports.push(repo_rules::place_cff(
+                    reports.push(place_target(
                         gaps.observe(name, &original, is_dataset),
                         &original,
                     ));
@@ -243,7 +250,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 );
             }
             if let Some(gaps) = &mut gaps {
-                reports.push(repo_rules::place_cff(
+                reports.push(place_target(
                     gaps.observe(name, comparison_text, is_dataset),
                     comparison_text,
                 ));
@@ -287,7 +294,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                     export: false,
                 });
             } else {
-                reports.push(repo_rules::place_cff(plan.report, &original));
+                reports.push(place_target(plan.report, &original));
             }
         }
         for (name, terms) in &config.required_fields {

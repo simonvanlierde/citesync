@@ -54,11 +54,32 @@ pub(super) fn path(format: &str, term: &str) -> Result<&'static str, String> {
 /// Resolve the first present simple-key alternative. Lists, filters and multi-part
 /// paths are refused here rather than collapsed into an arbitrary write slot.
 pub(super) fn scalar_slot<'a>(doc: &Value, path: &'a str) -> Result<Option<&'a str>, String> {
+    scalar_slot_if(doc, path, |_| true)
+}
+
+/// Find the first alternative with a value, even if its type is unsupported.
+pub(super) fn populated_scalar_slot<'a>(
+    doc: &Value,
+    path: &'a str,
+) -> Result<Option<&'a str>, String> {
+    scalar_slot_if(doc, path, |value| match value {
+        Value::Null => false,
+        Value::String(text) => !text.is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        _ => true,
+    })
+}
+
+fn scalar_slot_if<'a>(
+    doc: &Value,
+    path: &'a str,
+    accept: impl Fn(&Value) -> bool,
+) -> Result<Option<&'a str>, String> {
     for alternative in path.split(" | ") {
         if alternative.contains(['[', ']', '+']) {
             return Err(format!("the path {alternative:?} is not a scalar slot"));
         }
-        if scalar_at(doc, alternative).is_some() {
+        if scalar_at(doc, alternative).is_some_and(&accept) {
             return Ok(Some(alternative));
         }
     }
@@ -160,6 +181,31 @@ pub(super) fn resolve<'a>(root: &'a Value, path: &str) -> Result<Vec<&'a Value>,
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blank_primary_json_scalar_leaves_the_populated_alias() -> Result<(), String> {
+        let version = path("codemeta", "version")?;
+        for blank in [
+            serde_json::json!(null),
+            serde_json::json!(""),
+            serde_json::json!([]),
+        ] {
+            let doc = serde_json::json!({"version": blank, "softwareVersion": "1.0.0"});
+            assert_eq!(
+                populated_scalar_slot(&doc, version)?,
+                Some("softwareVersion")
+            );
+        }
+        for nonblank in [
+            serde_json::json!(" "),
+            serde_json::json!(false),
+            serde_json::json!([null]),
+        ] {
+            let doc = serde_json::json!({"version": nonblank, "softwareVersion": "1.0.0"});
+            assert_eq!(populated_scalar_slot(&doc, version)?, Some("version"));
+        }
+        Ok(())
+    }
 
     #[test]
     fn resolves_the_pinned_mapping_vectors() -> Result<(), Box<dyn std::error::Error>> {
