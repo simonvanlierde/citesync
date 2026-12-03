@@ -112,7 +112,11 @@ def main() -> None:
     """Produce a same-origin wheel bundle and runtime manifest from uv.lock."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wasm-lint", type=Path, help="stage a local preview using the Wasm assets in this directory")
+    parser.add_argument("--cutover", action="store_true", help="stage the complete Pages candidate in site/")
     args = parser.parse_args()
+    if args.cutover and args.wasm_lint is None:
+        parser.error("--cutover requires --wasm-lint")
+    local_preview = args.wasm_lint is not None and not args.cutover
     WHEELS.mkdir(exist_ok=True)
     for old in WHEELS.glob("*.whl"):
         old.unlink()
@@ -164,12 +168,14 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="citesync-frontend-") as frontend:
         command = ["node", str(OUTPUT / "build-frontend.mjs"), frontend]
         subprocess.run(command, cwd=ROOT, check=True)  # noqa: S603
-        _site(manifest, examples, args.wasm_lint, Path(frontend))
-    if args.wasm_lint is None:
+        _site(manifest, examples, args.wasm_lint, Path(frontend), preview=local_preview)
+    if not local_preview:
         build_docs()
 
 
-def _site(manifest: dict[str, object], examples: dict[str, str], wasm: Path | None, frontend: Path) -> None:
+def _site(
+    manifest: dict[str, object], examples: dict[str, str], wasm: Path | None, frontend: Path, *, preview: bool
+) -> None:
     assets = (
         "style.css",
         "fonts/plex.css",
@@ -206,7 +212,7 @@ def _site(manifest: dict[str, object], examples: dict[str, str], wasm: Path | No
     for source in sources.values():
         digest.update(source.read_bytes())
     folder = "assets/" + digest.hexdigest()[:16]
-    site = ROOT / ("site" if wasm is None else "experiments/rust-lint/target/site")
+    site = ROOT / ("experiments/rust-lint/target/site" if preview else "site")
     if site.exists():
         shutil.rmtree(site)
     target = site / folder
@@ -222,7 +228,8 @@ def _site(manifest: dict[str, object], examples: dict[str, str], wasm: Path | No
         .replace("<!-- footer -->", _footer("./", str(manifest["version"])))
     )
     if wasm is not None:
-        html = html.replace('<html lang="en">', '<html lang="en" data-wasm-lint>', 1)
+        attributes = "data-wasm-lint data-wasm-preview" if preview else "data-wasm-lint"
+        html = html.replace('<html lang="en">', f'<html lang="en" {attributes}>', 1)
     for name in ("theme.mjs", "fonts/plex-sans-latin.woff2", "fonts/plex.css", "style.css", "main.mjs"):
         html = html.replace(f'"{name}"', f'"{folder}/{name}"')
     html = html.replace('href="https://simonvanlierde.com/citesync/docs/', 'href="docs/')

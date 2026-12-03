@@ -7,7 +7,8 @@ import { installWorkflows } from "./workflows.mjs";
 fieldLookup();
 
 const $ = (selector) => document.querySelector(selector);
-const wasmLintPreview = document.documentElement.hasAttribute("data-wasm-lint");
+const wasmEnabled = document.documentElement.hasAttribute("data-wasm-lint");
+const wasmPreview = wasmEnabled && document.documentElement.hasAttribute("data-wasm-preview");
 let previewConversion = false;
 let mode = "file";
 let selected = "CITATION.cff";
@@ -252,7 +253,7 @@ function payload({ check = false } = {}) {
   return { details };
 }
 function syncRuntime() {
-  $("#runtime").hidden = ready || blocked || (wasmLintPreview && !worker);
+  $("#runtime").hidden = ready || blocked || (wasmEnabled && !worker);
 }
 function startWorker() {
   $("#runtime").textContent = "Loading the converter from cdn.jsdelivr.net… You can keep\u00a0editing.";
@@ -328,7 +329,7 @@ function stopPythonWorker() {
 }
 function failedPythonLoad(message) {
   // A retired Python worker cannot cancel a Wasm request or block a newer draft.
-  if (wasmLintPreview && pending && (pending.inWasm || pending.revision !== revision)) {
+  if (wasmEnabled && pending && (pending.inWasm || pending.revision !== revision)) {
     stopPythonWorker();
     if (!pending.inWasm) finishGeneration({ id: pending.id });
     return;
@@ -351,7 +352,7 @@ function failedLoad(
 }
 function generate(archive = false) {
   progress(false);
-  if (blocked && !wasmLintPreview) return;
+  if (blocked && !wasmEnabled) return;
   const request = payload();
   if (!request) return;
   request.archive = archive;
@@ -362,7 +363,7 @@ function generate(archive = false) {
     }
     request.names = namesDraft;
   }
-  const inWasm = wasmLintPreview && request.filename === "codemeta.json" && !request.names;
+  const inWasm = wasmEnabled && request.filename === "codemeta.json" && !request.names;
   if (blocked && !inWasm) return;
   progress(true);
   if (busy) {
@@ -642,11 +643,11 @@ function transferRequest(payload, operation = "generate") {
   });
 }
 installWorkflows(async (operation, payload) => {
-  if (operation === "validate" && wasmLintPreview) {
+  if (operation === "validate" && wasmEnabled) {
     const report = await tryWasmLint(payload, true);
     if (report !== undefined) return report;
   }
-  if (wasmLintPreview && ["check", "write", "init", "export"].includes(operation)) {
+  if (wasmEnabled && (operation === "export" || (wasmPreview && ["check", "write", "init"].includes(operation)))) {
     try {
       const { exportInWasm, planInWasm } = await import("./rust-lint-client.mjs");
       const result = operation === "export" ? await exportInWasm(payload) : await planInWasm({ operation, payload });
@@ -655,7 +656,7 @@ installWorkflows(async (operation, payload) => {
       // Other repositories still use the Python worker.
     }
   }
-  if ((operation === "rules" || operation === "explain") && wasmLintPreview) {
+  if ((operation === "rules" || operation === "explain") && wasmEnabled) {
     let result;
     try {
       const { rulesInWasm } = await import("./rust-lint-client.mjs");
@@ -842,7 +843,7 @@ $("#form-panel").addEventListener("submit", (event) => {
 $("#retry").addEventListener("click", () => {
   blocked = false;
   $("#retry").hidden = true;
-  if (!wasmLintPreview) {
+  if (!wasmEnabled) {
     startWorker();
     worker.postMessage({ type: "warmup" });
   }
@@ -1206,6 +1207,11 @@ function showFindings(line, { filename, text }) {
   $("#findings-summary").textContent = counts ? `${counts} in ${source}.` : `No findings in ${source}.`;
 }
 async function tryWasmLint(request, batch = false) {
+  // The cutover leaves CFF diagnostics with Python until the YAML parsers agree.
+  if (!wasmPreview) {
+    const filenames = batch ? Object.keys(request.files) : [request.filename];
+    if (filenames.some((filename) => /(?:^|\/)CITATION\.cff$/.test(filename))) return undefined;
+  }
   try {
     const { lintBatchInWasm, lintInWasm } = await import("./rust-lint-client.mjs");
     return await (batch ? lintBatchInWasm(request) : lintInWasm(request));
@@ -1215,7 +1221,7 @@ async function tryWasmLint(request, batch = false) {
 }
 
 async function validateDraft() {
-  if (blocked && !wasmLintPreview) return;
+  if (blocked && !wasmEnabled) return;
   let request = payload({ check: true });
   if (!request) {
     if (!lintLine) resetFindingsEmpty();
@@ -1232,7 +1238,7 @@ async function validateDraft() {
       if (run !== lintRun) return;
       request = { filename: "codemeta.json", text: draft };
     }
-    let line = wasmLintPreview ? await tryWasmLint(request) : undefined;
+    let line = wasmEnabled ? await tryWasmLint(request) : undefined;
     if (run !== lintRun) return;
     line ??= await transferRequest(request, "lint");
     if (run === lintRun) showFindings(line, request);
@@ -1247,7 +1253,7 @@ async function validateDraft() {
   }
 }
 function syncPreviewControl() {
-  $("#preview-generate").hidden = !wasmLintPreview || previewConversion || mode !== "file";
+  $("#preview-generate").hidden = !wasmPreview || previewConversion || mode !== "file";
 }
 $("#preview-generate").addEventListener("click", () => {
   previewConversion = true;
@@ -1257,7 +1263,7 @@ $("#preview-generate").addEventListener("click", () => {
 function refresh() {
   clearTimeout(debounce);
   validateDraft();
-  if (!wasmLintPreview || previewConversion || mode !== "file") generate();
+  if (!wasmPreview || previewConversion || mode !== "file") generate();
 }
 function retryAfter(header) {
   // Retry-After is a number of seconds or an HTTP date
@@ -1395,7 +1401,7 @@ authorRow();
 picker($("#source-format"));
 picker($("#output-file"));
 
-if (wasmLintPreview) {
+if (wasmEnabled) {
   syncRuntime();
   syncPreviewControl();
 } else {

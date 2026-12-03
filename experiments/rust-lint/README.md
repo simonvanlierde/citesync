@@ -50,7 +50,7 @@ supported wheel `METADATA` and sdist `PKG-INFO`, and both Julia project
 filenames. Julia files with syntax the two TOML readers handle differently,
 including inline tables, use Pyodide. Batches can return JSON or
 JSONL. One unsupported or unreadable file sends the whole batch to Pyodide.
-SARIF and Wasm startup failures also use Pyodide. In the preview, choose
+SARIF, ambiguous CodeMeta contexts and Wasm startup failures also use Pyodide. In the preview, choose
 **Generate citation files** to convert a file. Wasm generates the citation
 files, seven incomplete package templates and the optional citation ZIP
 for plain CodeMeta 4.0 software records with structured personal authors.

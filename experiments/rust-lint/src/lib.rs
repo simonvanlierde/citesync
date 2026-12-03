@@ -232,6 +232,10 @@ pub fn unreadable_with_help<'a>(file: &'a str, message: &str, help: &'static str
 /// Lint one metadata file in a supported format.
 /// The report holds no raw input.
 pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
+    lint_inner(file, input, false)
+}
+
+fn lint_inner<'a>(file: &'a str, input: &[u8], browser: bool) -> Report<'a> {
     if !supported_filename(file) {
         return unreadable(file, "cannot lint this metadata format");
     }
@@ -308,8 +312,10 @@ pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
     let Some(context) = data.get("@context") else {
         return unreadable(file, "has no @context, so it isn't CodeMeta");
     };
-    let active = items(context);
-    let active = &active[active.iter().rposition(Value::is_null).map_or(0, |i| i + 1)..];
+    let active = active_context(context);
+    if browser && non_ascii_context_version(active) {
+        return unreadable(file, "context version requires Python");
+    }
     let version = active.iter().find_map(version_of);
     let vocab = active.iter().rev().find_map(|item| item.get("@vocab"));
     let schema = vocab.and_then(Value::as_str).is_some_and(is_schema);
@@ -358,6 +364,10 @@ pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
             ),
         };
         let message = if !valid {
+            // Python and serde_json can parse or spell the same JSON number differently.
+            if browser && contains_json_number(iri) {
+                return unreadable(file, "numeric context binding requires Python");
+            }
             let expected = if prefix == "schema" {
                 "schema.org"
             } else {
@@ -465,21 +475,46 @@ fn is_schema(iri: &str) -> bool {
     matches!(iri, "http://schema.org/" | "https://schema.org/")
 }
 
+fn contains_json_number(value: &Value) -> bool {
+    match value {
+        Value::Number(_) => true,
+        Value::Array(values) => values.iter().any(contains_json_number),
+        Value::Object(values) => values.values().any(contains_json_number),
+        _ => false,
+    }
+}
+
+fn active_context(context: &Value) -> &[Value] {
+    let items = items(context);
+    &items[items.iter().rposition(Value::is_null).map_or(0, |i| i + 1)..]
+}
+
+fn non_ascii_context_version(active: &[Value]) -> bool {
+    active.iter().filter_map(Value::as_str).any(|iri| {
+        // Python's context regex accepts non-ASCII decimal digits.
+        !iri.is_ascii() && codemeta_path(iri).is_some()
+    })
+}
+
 fn version_of(item: &Value) -> Option<&str> {
     let context = item.as_str()?;
     if context == "https://doi.org/10.5063/schema/codemeta-2.0" {
         return Some("2.0");
     }
+    let path = codemeta_path(context)?;
+    let (major, minor) = path.split_once('.')?;
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|ch| ch.is_ascii_digit());
+    (digits(major) && digits(minor)).then_some(path)
+}
+
+fn codemeta_path(context: &str) -> Option<&str> {
     let context = context.strip_suffix('\n').unwrap_or(context);
     let path = context
         .strip_prefix("https://")
         .or_else(|| context.strip_prefix("http://"))?
         .strip_prefix("w3id.org/codemeta/")?;
     let path = path.strip_prefix('v').unwrap_or(path);
-    let path = path.strip_suffix('/').unwrap_or(path);
-    let (major, minor) = path.split_once('.')?;
-    let digits = |part: &str| !part.is_empty() && part.bytes().all(|ch| ch.is_ascii_digit());
-    (digits(major) && digits(minor)).then_some(path)
+    Some(path.strip_suffix('/').unwrap_or(path))
 }
 
 fn ld<'a>(node: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
@@ -611,7 +646,7 @@ fn playground_file<'a>(file: &'a str, input: &str) -> Option<Report<'a>> {
     let report = match format {
         #[cfg(feature = "writer")]
         Some("cff-1.2.0") => cff_lint::lint(file, input, &CATALOG.cff_versions, true),
-        _ => lint(file, input.as_bytes()),
+        _ => lint_inner(file, input.as_bytes(), true),
     };
     // Let Python diagnose parse and scope errors where the preview is not yet equivalent.
     (!report.findings.iter().any(|f| f.rule == "unreadable")).then_some(report)
@@ -758,6 +793,26 @@ mod playground_tests {
         );
         assert!(playground_report(FILE, &oversized).is_none());
         assert!(playground_report(FILE, &deep).is_none());
+    }
+
+    #[test]
+    fn ambiguous_codemeta_contexts_use_python_for_the_whole_batch() {
+        for input in [
+            r#"{"@context":["https://w3id.org/codemeta/4.0",{"schema":{"@id":[1e-7]}}]}"#,
+            r#"{"@context":["https://w3id.org/codemeta/٤.٠","https://w3id.org/codemeta/4.0"]}"#,
+        ] {
+            assert!(playground_report(FILE, input).is_none(), "{input}");
+            let files = IndexMap::from([
+                (FILE.into(), VALID.into()),
+                ("other/codemeta.json".into(), input.into()),
+            ]);
+            for format in ["json", "jsonl"] {
+                assert!(
+                    playground_batch(&files, format).is_none(),
+                    "{input} {format}"
+                );
+            }
+        }
     }
 
     #[test]

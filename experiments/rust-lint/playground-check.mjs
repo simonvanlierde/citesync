@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, relative, resolve } from "node:path";
@@ -13,6 +13,12 @@ const site = resolve(process.argv[2] ?? "experiments/rust-lint/target/site");
 const pyodide = process.env.PYODIDE_DIR;
 const privateName = "Local draft Zürich";
 const batchOnly = process.env.BATCH_ONLY === "1";
+const html = await readFile(join(site, "index.html"), "utf8");
+const wasm = /<html\b[^>]*\sdata-wasm-lint[\s>]/.test(html);
+const preview = /<html\b[^>]*\sdata-wasm-preview[\s>]/.test(html);
+const mode = process.argv[3] ?? "preview";
+assert.equal(preview ? "preview" : wasm ? "cutover" : "python", mode, "unexpected artifact mode");
+
 const julia = 'name = "LensGauge"\nversion = "1.0.0"\nauthors = ["A. Example"]\n';
 const exportRecord = JSON.stringify({
   "@context": "https://w3id.org/codemeta/4.0",
@@ -27,24 +33,25 @@ const exportRecord = JSON.stringify({
   codeRepository: "git+ssh://git@github.com/example/lens-gauge.git",
 });
 const exportFormats = ["csl-json", "bibtex", "ris", "endnote", "apa", "datacite", "jsonld"];
-const expectedExports = batchOnly
-  ? {}
-  : JSON.parse(
-      execFileSync(
-        "uv",
-        [
-          "run",
-          "--frozen",
-          "--no-sync",
-          "python",
-          "-c",
-          "import json, sys; from citesync.surface import run_local; files=json.load(sys.stdin); print(json.dumps({f:run_local('export', {'files':files, 'source':'codemeta.json', 'format':f}) for f in sys.argv[1:]}))",
-          ...exportFormats,
-          "cff",
-        ],
-        { cwd: project, encoding: "utf8", input: JSON.stringify({ "codemeta.json": exportRecord }) },
-      ),
-    );
+const expectedExports =
+  !preview || batchOnly
+    ? {}
+    : JSON.parse(
+        execFileSync(
+          "uv",
+          [
+            "run",
+            "--frozen",
+            "--no-sync",
+            "python",
+            "-c",
+            "import json, sys; from citesync.surface import run_local; files=json.load(sys.stdin); print(json.dumps({f:run_local('export', {'files':files, 'source':'codemeta.json', 'format':f}) for f in sys.argv[1:]}))",
+            ...exportFormats,
+            "cff",
+          ],
+          { cwd: project, encoding: "utf8", input: JSON.stringify({ "codemeta.json": exportRecord }) },
+        ),
+      );
 const cases = [
   { label: "CFF 1.2.0 uses Wasm without Pyodide or uploads", cff: true },
   { label: "malformed CFF uses Python's diagnostic", cff: true, malformed: true },
@@ -59,6 +66,19 @@ const cases = [
   { label: "CodeMeta 3.1 uses Wasm without Pyodide or uploads", version: "3.1" },
   { label: "CodeMeta 2.0 uses Wasm without Pyodide or uploads", version: "2.0" },
   { label: "malformed JSON uses Python's diagnostic", version: "4.0", malformed: true },
+  {
+    label: "a numeric context binding uses Python's exact diagnostic",
+    filename: "codemeta.json",
+    input: '{"@context":["https://w3id.org/codemeta/4.0",{"schema":{"@id":[1e-7]}}]}',
+    summary: "1 warning in codemeta.json.",
+    python: true,
+  },
+  {
+    label: "a non-ASCII context version uses Python's diagnostic",
+    version: "4.0",
+    input: '{"@context":["https://w3id.org/codemeta/٤.٠","https://w3id.org/codemeta/4.0"]}',
+    malformed: true,
+  },
   { label: "a failed Wasm load falls back to the existing Python checker", version: "4.0", denyWasm: true },
   {
     label: "npm manifest lint uses Wasm without Pyodide",
@@ -162,13 +182,11 @@ const mime = {
   ".woff2": "font/woff2",
   ".zip": "application/zip",
 };
-const preview = await readFile(join(site, "index.html"), "utf8");
-assert.ok(/<html\b[^>]*\bdata-wasm-lint\b/.test(preview), "build an opt-in Wasm playground first");
 
 const expected = new Map();
 const tmp = await mkdtemp(join(tmpdir(), "citesync-wasm-playground-"));
 try {
-  for (const fixture of batchOnly ? [] : cases) {
+  for (const fixture of !preview || batchOnly ? [] : cases) {
     await writeFile(join(tmp, fixture.filename), fixture.input, "utf8");
     try {
       expected.set(
@@ -257,11 +275,106 @@ function pythonValidation(files, format) {
 async function openDisclosure(section) {
   if ((await section.getAttribute("open")) === null) await section.locator(":scope > summary").click();
 }
-let browser;
-try {
-  browser = process.env.PW_TEST_CONNECT_WS_ENDPOINT
-    ? await engine.connect(process.env.PW_TEST_CONNECT_WS_ENDPOINT)
-    : await engine.launch({ executablePath: engine === chromium ? process.env.CHROME_PATH : undefined });
+async function checkPages() {
+  const name = "Lens Gauge cutover";
+  const record = JSON.stringify({
+    "@context": "https://w3id.org/codemeta/4.0",
+    "@type": "SoftwareSourceCode",
+    name,
+    author: [{ "@type": "Person", givenName: "Ada", familyName: "Lovelace" }],
+  });
+  const expected = JSON.parse(
+    execFileSync(
+      "uv",
+      [
+        "run",
+        "--frozen",
+        "--no-sync",
+        "python",
+        "-c",
+        "import json,sys; from citesync.surface import run_local; print(json.dumps(run_local('generate', json.load(sys.stdin))))",
+      ],
+      { cwd: project, encoding: "utf8", input: JSON.stringify({ filename: "codemeta.json", text: record }) },
+    ),
+  );
+  for (const denyWasm of wasm ? [false, true] : [false]) {
+    const context = await browser.newContext();
+    try {
+      const requests = [];
+      context.on("request", (request) => requests.push(request));
+      if (denyWasm)
+        await context.route(
+          (url) => wasmBinary.test(url.pathname),
+          (route) => route.abort(),
+        );
+      const page = await context.newPage();
+      const start = performance.now();
+      await page.goto(origin);
+      await expect(page.getByRole("button", { name: "Generate citation files" })).toBeHidden();
+      await page.locator("#input").fill(record);
+      await page.locator("#input").press("Control+Enter");
+      await expect(page.locator("#output")).toContainText(name, { timeout: 90000 });
+      const elapsed = Math.round(performance.now() - start);
+      assert.equal((await context.request.get(`${origin}/docs/index.html`)).status(), 200);
+      await expect(page.locator("#findings-summary")).toHaveText("No findings in codemeta.json.");
+      await openDisclosure(page.locator("#findings-pane"));
+      const findings = page.waitForEvent("download");
+      await page.getByRole("button", { name: "Download findings (.jsonl)" }).click();
+      assert.equal(
+        await streamText(await (await findings).createReadStream()),
+        pythonValidation({ "codemeta.json": record }, "jsonl").jsonl,
+      );
+      const download = page.waitForEvent("download");
+      await page.getByRole("button", { name: "Download file", exact: true }).click();
+      const file = await download;
+      assert.equal(await streamText(await file.createReadStream()), expected.files[file.suggestedFilename()]);
+      const paths = requests.map((request) => {
+        const url = new URL(request.url());
+        assert.equal(request.method(), "GET");
+        assert.equal(request.postData(), null);
+        assert.ok(!url.pathname.includes("/api/"));
+        assert.ok(!decodeURI(url.href).includes(name));
+        return url.pathname;
+      });
+      assert.equal(
+        paths.some((path) => wasmBinary.test(path)),
+        wasm,
+      );
+      assert.equal(
+        paths.some((path) => pythonRuntime.test(path)),
+        !wasm || denyWasm,
+      );
+      const enginePaths = [...new Set(paths)].filter(
+        (path) =>
+          pythonRuntime.test(path) ||
+          path.startsWith(mirrorPrefix) ||
+          /\/(?:rust-lint-[^/]+\.mjs|citesync_rust\.js)$/.test(path) ||
+          (!denyWasm && wasmBinary.test(path)),
+      );
+      const sizes = await Promise.all(
+        enginePaths.map((path) =>
+          stat(path.startsWith(mirrorPrefix) ? join(pyodide, path.slice(mirrorPrefix.length)) : join(site, path)),
+        ),
+      );
+      const bytes = sizes.reduce((sum, file) => sum + file.size, 0);
+      const measured = pyodide || (wasm && !denyWasm) ? `, ${bytes} uncompressed engine asset bytes from loopback` : "";
+      console.log(
+        `PASS: ${wasm ? (denyWasm ? "failed Wasm download → Pyodide" : "Wasm") : "Python-only rebuild"}: automatic Pages preview and exact download (${elapsed} ms${measured})`,
+      );
+      if (wasm && !denyWasm) {
+        const cff = "cff-version: 1.2.0\nmessage: Cite this.\ntitle: Lens Gauge\n";
+        await page.locator("#input").fill(cff);
+        await page.locator("#input").press("Control+Enter");
+        await expect(page.locator("#findings-summary")).toHaveText("No findings in CITATION.cff.", { timeout: 90000 });
+        assert.ok(requests.some((request) => pythonRuntime.test(new URL(request.url()).pathname)));
+      }
+    } finally {
+      await context.close();
+    }
+  }
+}
+
+async function checkPreview() {
   if (!batchOnly) {
     const context = await browser.newContext();
     try {
@@ -899,6 +1012,15 @@ try {
       await mixed.close();
     }
   }
+}
+
+let browser;
+try {
+  browser = process.env.PW_TEST_CONNECT_WS_ENDPOINT
+    ? await engine.connect(process.env.PW_TEST_CONNECT_WS_ENDPOINT)
+    : await engine.launch({ executablePath: engine === chromium ? process.env.CHROME_PATH : undefined });
+  if (preview) await checkPreview();
+  else await checkPages();
 } finally {
   await browser?.close();
   server.close();

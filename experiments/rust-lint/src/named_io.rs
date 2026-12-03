@@ -21,7 +21,11 @@ pub fn try_repository_export(request: &Value) -> Option<Value> {
         return None;
     }
     let data: Value = serde_json::from_str(input).ok()?;
-    if dataset::is_dataset(data.as_object()?) || !citation_export::printable_export_metadata(&data)
+    if data
+        .get("@context")
+        .is_some_and(|context| crate::non_ascii_context_version(crate::active_context(context)))
+        || dataset::is_dataset(data.as_object()?)
+        || !citation_export::printable_export_metadata(&data)
     {
         return None;
     }
@@ -79,6 +83,14 @@ mod tests {
                 .and_then(|output| output["format"].as_str()),
             Some("csl-json")
         );
+        let mut ambiguous = record.clone();
+        ambiguous["@context"] = json!([
+            "https://w3id.org/codemeta/٤.٠",
+            "https://w3id.org/codemeta/4.0"
+        ]);
+        let mut declined = request.clone();
+        declined["files"]["codemeta.json"] = json!(ambiguous.to_string());
+        assert!(try_repository_export(&declined).is_none());
         for (key, value) in [
             ("source", Value::Null),
             ("dataset_license", json!("CC0-1.0")),

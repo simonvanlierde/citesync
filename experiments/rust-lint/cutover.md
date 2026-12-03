@@ -8,8 +8,39 @@ the tested inputs, and any request that still uses Python.
 | --- | --- | --- |
 | Installed CLI | Compare all shipped commands, supported inputs, reports, and exit codes. Build and install the intended distribution on Linux, macOS, and Windows without a compiler. Keep `uv tool install citesync`. | Publish a corrective release with the previous Python entry point. Keep the last Python release available for version-pinned installs. |
 | Hooks | Run both hook IDs from empty caches using the actual consumer configuration and install source. Check the stage, file filters, exit status, and write bytes. The draft proof runs both Git hooks against a private candidate wheel from the exact checkout. | Revert the hook definitions and recommend pinning the last Python hook revision until the corrected revision is available. |
-| Playground | Run the offline suite in Chromium, Firefox, and WebKit. Verify exact files and reports, including fallback after a failed Wasm load. Compare first result and bytes against the same Pyodide build. | Rebuild with the existing Python-only playground build. Verify the same URLs and downloads. |
+| Playground | Check the opt-in Pages candidate and its Python-only rebuild in Chromium, Firefox, and WebKit. Compare the first result and asset bytes with the same Pyodide build. | Rebuild with `just playground-build`. Verify the same URLs and download bytes. |
 | Worker v1 | Compare status, headers, body bytes, and ETags against the real local Python Worker. Prove successful Wasm execution, declines, and no compute egress. Before deployment, measure Worker CPU on an approved preview. | Disable the Wasm compute route and use the unchanged Python router and engine. Compare the same HTTP cases after rollback. |
+
+## Build the Playground candidate
+
+`just playground-cutover-build` builds the complete `site/` artifact, including
+the docs, Pyodide worker and locked wheels. Unlike the local Wasm preview,
+it updates citation files automatically on edit. The Pages workflow still
+uses the Python-only build. Neither local build uploads anything.
+
+The candidate tries Wasm for supported lint, generation, export and rule requests.
+Pyodide still handles CFF lint, R, Maven, Quarto, SARIF, repository consistency
+checks and write or init previews. If Wasm declines one batch member, Pyodide
+validates the whole batch. Unsupported generation and export requests use
+Pyodide, as do Wasm load failures. Fetch and online citation lookup are unchanged.
+
+Run the existing [offline preview suite](README.md#try-the-rewrite-in-the-playground)
+for detailed comparisons. Use the same local `PYODIDE_DIR` mirror to check the
+full artifact, then rebuild and check rollback:
+
+```sh
+just playground-cutover-build
+PYODIDE_DIR=experiments/rust-lint/target/pyodide node experiments/rust-lint/playground-check.mjs site cutover
+just playground-build
+PYODIDE_DIR=experiments/rust-lint/target/pyodide node experiments/rust-lint/playground-check.mjs site python
+```
+
+Set `PLAYWRIGHT_BROWSER=firefox` or `PLAYWRIGHT_BROWSER=webkit` to repeat each
+check before replacing the artifact. The check compares a fresh automatic
+preview and downloaded citation with Python and denies the Wasm binary to
+exercise Pyodide fallback. Its timings and asset sizes are loopback samples.
+
+## CLI, hooks and Worker
 
 The draft builds one candidate wheel per platform from the normal Python wheel
 and the Rust executable. The install proof runs `uv tool install citesync`
