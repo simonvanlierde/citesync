@@ -43,8 +43,8 @@ citesync.formats.x_codemeta_is_dataset__mutmut_69  None and False are both read 
 citesync.formats.x_codemeta_type_key__mutmut_11  the alias is only compared with "@type", which "" and None both fail
 citesync.formats.x_locate__mutmut_12  a workspace with no package gives {"package": None} or {}, and neither has a value for any Cargo term
 citesync.formats.x_locate__mutmut_14  a workspace with no package gives {"package": None} or {}, and neither has a value for any Cargo term
-citesync.formats.x_parse_data__mutmut_65  the TOML error position has both groups or neither
-citesync.formats.x_parse_data__mutmut_90  ruamel sets a problem on every error it raises, so str(err) is never the fallback
+citesync.formats.x_parse_data__mutmut_63  the TOML error position has both groups or neither
+citesync.formats.x_parse_data__mutmut_88  ruamel sets a problem on every error it raises, so str(err) is never the fallback
 citesync.formats.x_person__mutmut_98  a fallback that is no ORCID reads as None either way, since codemeta_orcid follows
 citesync.formats.x_person__mutmut_109  a fallback that is no ORCID reads as None either way, since codemeta_orcid follows
 citesync.formats.x_person__mutmut_112  a fallback that is no ORCID reads as None either way, since codemeta_orcid follows
