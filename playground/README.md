@@ -7,7 +7,7 @@ Opened files, pasted text and form details stay in the browser and aren't saved 
 
 In **Use a file**, paste, drop or open one metadata file, up to 1 MB.
 If the playground detects the wrong format, select the input filename yourself.
-The playground opens with an editable example you can export. Each format shows the fictional decayplot project with Marie Skłodowska-Curie as its author. It asks before replacing an edited draft. To start from a blank form, choose **More** then **Clear**. Select **Enter details**.
+The playground opens with Radium Atlas, a fictional project credited to Marie Skłodowska-Curie. Each example uses the package name `radiumatlas`. You can edit and export the example. The playground asks before replacing a draft. To start from a blank form, choose **More** then **Clear**. Select **Enter details**.
 
 The playground reads [citation files](../docs/formats.md) and package metadata from Python,
 Rust, JavaScript, R, Julia, PHP, Java, Typst and Quarto, as well as RO-Crate and Croissant records. It doesn't execute package code, follow repository links

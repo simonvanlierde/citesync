@@ -19,6 +19,20 @@ test("repository setup links open the hook and Actions instructions without Java
   await context.close();
 });
 
+test("local docs link to the hosted API description", async ({ page }) => {
+  const endpoint = "https://simonvanlierde.com/citesync/api/v1/openapi.json";
+  await page.goto("/");
+  await page.getByRole("link", { name: "HTTP API", exact: true }).click();
+  await expect(page.locator("#use-the-http-api")).toBeVisible();
+  for (const route of ["docs/playground/", "docs/", "docs/parity/"]) {
+    await page.goto(route);
+    await expect(page.getByRole("link", { name: "OpenAPI description", exact: true })).toHaveAttribute(
+      "href",
+      endpoint,
+    );
+  }
+});
+
 test("the playground and docs share one website and retain native anchors", async ({
   browser,
   browserName,

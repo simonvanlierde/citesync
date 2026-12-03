@@ -33,7 +33,7 @@ test("empty preview offers an example only when using a file", async ({ page }) 
   const example = hint.getByRole("button", { name: "Load an example" });
   await expect(hint).toContainText("Your citation files will appear here when you add project metadata.");
   await example.click();
-  await expect(page.locator("#input")).toHaveValue(/decayplot/);
+  await expect(page.locator("#input")).toHaveValue(/radiumatlas/);
   await sourceAction(page, "#clear-input");
   await page.getByRole("tab", { name: "Enter details" }).click();
   await expect(hint).toBeVisible();
@@ -117,7 +117,7 @@ test("automatic detection, live name corrections, exports, form and parse recove
   await expect(page.locator("#review-0-family")).toBeFocused();
   await expect(page.locator("#zip")).toBeEnabled();
   await choose(page, "output-file", "citation.bib");
-  await expect(page.locator("#output")).toContainText("@software{decayplot,");
+  await expect(page.locator("#output")).toContainText("@software{radiumatlas,");
   await choose(page, "output-file", "citation.csl.json");
   await expect(page.locator("#output")).toContainText('"type": "software"');
   await choose(page, "output-file", "citation.apa.txt");
@@ -183,15 +183,17 @@ test("automatic detection, live name corrections, exports, form and parse recove
 test("background runtime failure preserves a draft and retries without a generate button", async ({ page }) => {
   await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
   await page.goto("/");
-  await sourceAction(page, "#example");
-  const draft = await page.locator("#input").inputValue();
+  const input = page.locator("#input");
+  const draft = JSON.stringify({ ...JSON.parse(await input.inputValue()), name: "Pocket Observatory" }, null, 2);
+  await input.fill(draft);
   await expect(page.locator("#retry")).toBeVisible();
   await expect(page.locator("#message")).toContainText("could not load");
   await expect(page.locator("#input")).toHaveValue(draft);
   await accessible(page);
   await page.unroute("https://cdn.jsdelivr.net/**");
   await page.locator("#retry").click();
-  await expect(page.locator("#output")).toContainText("decayplot", { timeout: 90000 });
+  await expect(page.locator("#output")).toContainText("title: Pocket Observatory", { timeout: 90000 });
+  await expect(page.locator("#download")).toBeEnabled();
 });
 
 test("a newer draft wins while the runtime loads; ambiguous input needs an override", async ({ page }) => {
@@ -237,7 +239,7 @@ test("all built-in examples use the same project and author without the converte
     "href",
     "./docs/playground/#use-the-http-api",
   );
-  await expect(input).toHaveValue(/decayplot/);
+  await expect(input).toHaveValue(/radiumatlas/);
   await expect(page.locator("#output")).toContainText("Skłodowska-Curie", { timeout: 90000 });
   await expect(page.locator("#download")).toBeEnabled();
   await expect(page.locator("#zip")).toBeEnabled();
@@ -248,7 +250,7 @@ test("all built-in examples use the same project and author without the converte
     await choose(page, "source-format", filename);
     await expect(page.locator("#download")).toBeDisabled();
     const example = await input.inputValue();
-    expect(example, filename).toMatch(/decayplot/);
+    expect(example, filename).toMatch(/radiumatlas/);
     expect(example, filename).toContain("Marie");
     expect(example, filename).toContain("Skłodowska-Curie");
   }
@@ -268,7 +270,7 @@ test("examples follow the selected format and name editing stays optional", asyn
     await sourceAction(page, "#example");
     await expect(page.locator("#source-format")).toHaveValue(filename);
     await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
-    await expect(page.locator("#output")).toContainText("decayplot", { timeout: 90000 });
+    await expect(page.locator("#output")).toContainText("radiumatlas", { timeout: 90000 });
     await expect(page.locator("#status")).not.toContainText("Updating");
     await expect(page.locator("#message")).toBeEmpty();
     if (filename === ".zenodo.json") {
@@ -395,7 +397,7 @@ test("invalid input clears progress", async ({ page }) => {
 test("selecting an output keeps the preview and copy action in place", async ({ page }) => {
   await page.goto("/");
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await expect(page.locator("#output")).toContainText("decayplot", { timeout: 90000 });
+  await expect(page.locator("#output")).toContainText("radiumatlas", { timeout: 90000 });
   for (const width of [1440, 1024]) {
     await page.setViewportSize({ width, height: 1000 });
     const input = await documentBox(page.locator("#input"));
@@ -574,14 +576,14 @@ test("an arriving preview preserves an output choice being clicked", async ({ pa
     window.holdPreview = true;
   });
   const input = page.locator("#input");
-  await input.fill((await input.inputValue()).replace("decayplot", "updated optics"));
+  await input.fill((await input.inputValue()).replace("radiumatlas", "updated readings"));
   await page.waitForFunction(() => window.releasePreview);
   await page.locator("#output-file-search").click();
   const option = page.locator('#output-file-list [role="option"][data-value=".zenodo.json"]');
   await option.hover();
   await page.mouse.down();
   await page.evaluate(() => window.releasePreview());
-  await expect(page.locator("#output")).toContainText("updated optics");
+  await expect(page.locator("#output")).toContainText("updated readings");
   await page.mouse.up();
   await expect(page.locator("#output-file")).toHaveValue(".zenodo.json");
   await expect(page.locator("#output")).toContainText('"upload_type": "software"');
@@ -698,7 +700,7 @@ test("Maven metadata generates citations from a POM", async ({ page }) => {
   await choose(page, "source-format", "pom.xml");
   await sourceAction(page, "#example");
   await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
-  await expect(page.locator("#output")).toContainText("decayplot");
+  await expect(page.locator("#output")).toContainText("radiumatlas");
   await choose(page, "source-format", "auto");
   await page
     .locator("#input")
@@ -713,11 +715,22 @@ test("Maven metadata generates citations from a POM", async ({ page }) => {
   await expect(page.locator("#output")).toContainText("Mira");
 });
 
+test("automatic detection keeps the selected example's format", async ({ page }) => {
+  await page.goto("/");
+  for (const filename of ["pom.xml", "JuliaProject.toml"]) {
+    await choose(page, "source-format", filename);
+    await choose(page, "source-format", "auto");
+    await expect(page.locator("#detected-format")).toHaveText(`Detected ${filename}`);
+    await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
+    await expect(page.locator("#findings-summary")).toHaveText(`No findings in ${filename}.`, { timeout: 90000 });
+  }
+});
+
 test("Composer example, pasted metadata and file upload generate citations", async ({ page }) => {
   await page.goto("/");
   await choose(page, "source-format", "composer.json");
   await sourceAction(page, "#example");
-  await expect(page.locator("#output")).toContainText("radiation/decayplot", { timeout: 90000 });
+  await expect(page.locator("#output")).toContainText("radiation/radiumatlas", { timeout: 90000 });
   await choose(page, "source-format", "auto");
   const text = JSON.stringify({
     name: "optics/measurement",
@@ -746,12 +759,12 @@ test("R and Julia examples follow the selected format and generate citations", a
   await page.goto("/");
   await choose(page, "source-format", "DESCRIPTION");
   await sourceAction(page, "#example");
-  await expect(page.locator("#input")).toHaveValue(/Package: decayplot/);
+  await expect(page.locator("#input")).toHaveValue(/Package: radiumatlas/);
   await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
   await expect(page.locator("#output")).toContainText("Skłodowska-Curie");
   for (const filename of ["Project.toml", "JuliaProject.toml"]) {
     await choose(page, "source-format", filename);
-    await expect(page.locator("#input")).toHaveValue(/name = "decayplot"/);
+    await expect(page.locator("#input")).toHaveValue(/name = "radiumatlas"/);
     await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
     await expect(page.locator("#output")).toContainText("Skłodowska-Curie");
   }
@@ -937,6 +950,9 @@ test("every input format has a working example", async ({ page }) => {
     await sourceAction(page, "#example");
     await expect(page.locator("#input")).not.toHaveValue(/^(?:undefined)?$/);
     await expect(page.getByRole("button", { name: "Copy file" })).toBeEnabled({ timeout: 90000 });
-    await expect(page.locator("#output")).toContainText("cff-version: 1.2.0");
+    const name = filename === "composer.json" ? "radiation/radiumatlas" : "radiumatlas";
+    await expect(page.locator("#output")).toContainText(`title: ${name}\n`);
+    await expect(page.locator("#output")).toContainText("family-names: Skłodowska-Curie");
+    await expect(page.locator("#findings-summary")).toHaveText(`No findings in ${filename}.`, { timeout: 90000 });
   }
 });

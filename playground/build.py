@@ -27,8 +27,8 @@ WHEELS = OUTPUT / "wheels"
 
 def _examples() -> tuple[dict[str, str], dict[str, object]]:
     """Build the input samples and the ready-to-download landing preview from one record."""
-    name = "decayplot"
-    description = "Plot radioactive decay."
+    name = "radiumatlas"
+    description = "Turn lab radiation readings into maps and charts."
     version = "1.4.0"
     creator = {"@type": "Person", "givenName": "Marie", "familyName": "Skłodowska-Curie"}
     author = f"{creator['givenName']} {creator['familyName']}"
@@ -39,7 +39,6 @@ def _examples() -> tuple[dict[str, str], dict[str, object]]:
         "description": description,
         "version": version,
         "programmingLanguage": "Python",
-        "codeRepository": f"https://example.org/{name}",
         "license": "https://spdx.org/licenses/Apache-2.0",
         "author": [creator],
     }
@@ -60,7 +59,7 @@ def _examples() -> tuple[dict[str, str], dict[str, object]]:
         f"Metadata-Version: 2.6\nName: {name}\nVersion: {version}\nSummary: {description}\n"
         f"Author: {author}\nLicense-Expression: Apache-2.0\n"
     )
-    dataset = {"name": name, "description": "Radioactive decay measurements.", "version": version}
+    dataset = {"name": name, "description": "Lab radiation readings.", "version": version}
     examples.update(
         {
             "METADATA": metadata,

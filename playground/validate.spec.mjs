@@ -40,7 +40,7 @@ test("the editable example opens in one workspace, and findings select their sou
   await page.goto("/");
   const input = page.locator("#input");
   await expect(page.locator(".workspace textarea:visible")).toHaveCount(1);
-  await expect(input).toHaveValue(/decayplot/);
+  await expect(input).toHaveValue(/radiumatlas/);
   await expect(page.locator("#example-cue")).toBeVisible();
   await expect(page.locator("#input-hint")).toContainText("Paste or drop a file (1 MB max).");
   await expect(page.locator("#findings-summary")).toHaveText("2 warnings in codemeta.json.", {
@@ -50,7 +50,7 @@ test("the editable example opens in one workspace, and findings select their sou
   await expect(page.locator("#findings-lead")).toContainText("publisher");
   await page.locator("#findings-pane > summary").click();
   await expect(page.locator("#findings h3")).toHaveText(["Warnings (2)"]);
-  await expect(page.locator("#output")).toContainText("decayplot");
+  await expect(page.locator("#output")).toContainText("radiumatlas");
   const item = page.locator(".findings li").first();
   await expect(item).toContainText("publisher");
   await expect(item.getByRole("link", { name: "text-not-object" })).toHaveAttribute("href", /#text-not-object$/);
@@ -138,7 +138,7 @@ test("Fetch sends only the URL, and the returned source is editable and checked 
     return route.fulfill({ json: { text: cff, filename: "CITATION.cff" } });
   });
   await page.goto("/");
-  await expect(page.locator("#input")).toHaveValue(/decayplot/);
+  await expect(page.locator("#input")).toHaveValue(/radiumatlas/);
   expect(calls).toHaveLength(0);
   await openFetch(page);
   await page.getByRole("button", { name: "Fetch", exact: true }).click();
@@ -176,7 +176,7 @@ test("Fetch failures preserve the source and offer a way to paste it", async ({ 
   await page.getByRole("button", { name: "Fetch", exact: true }).click();
   await expect(page.locator("#validate-message")).toContainText("No record found.");
   await expect(page.locator("#validate-message")).toContainText("paste the metadata");
-  await expect(page.locator("#input")).toHaveValue(/decayplot/);
+  await expect(page.locator("#input")).toHaveValue(/radiumatlas/);
 });
 
 for (const supersede of ["edit", "cancel"]) {
@@ -198,7 +198,7 @@ for (const supersede of ["edit", "cancel"]) {
     else await page.locator("#input").fill(clean);
     await expect(page.locator("#fetch")).toBeEnabled();
     finish();
-    await expect(page.locator("#input")).toHaveValue(supersede === "cancel" ? /decayplot/ : clean);
+    await expect(page.locator("#input")).toHaveValue(supersede === "cancel" ? /radiumatlas/ : clean);
     expect(new URL(page.url()).hash).toBe("");
   });
 }
@@ -255,7 +255,7 @@ test("the download matches citesync lint --format jsonl byte for byte", async ({
 
 test("the first example can be downloaded without fixing its warnings", async ({ page }) => {
   await page.goto("/");
-  await expect(page.locator("#output")).toContainText("decayplot", { timeout: 90000 });
+  await expect(page.locator("#output")).toContainText("radiumatlas", { timeout: 90000 });
   await expect(page.locator("#download")).toBeEnabled({ timeout: 3000 });
   const download = page.waitForEvent("download");
   await page.locator("#download").click();

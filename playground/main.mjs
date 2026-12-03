@@ -755,6 +755,7 @@ $("#source-format").addEventListener("change", () => {
   const filename = $("#source-format").value;
   if (exampleText !== undefined && $("#input").value === exampleText && filename !== "auto" && filename in examples) {
     originalFile = undefined;
+    fileHint = filename;
     exampleText = examples[filename];
     $("#input").value = exampleText;
   }
