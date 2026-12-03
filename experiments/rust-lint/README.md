@@ -44,15 +44,16 @@ and outcomes, and fails if lint attempts a request. To try it by hand, serve
 ## Try the rewrite in the playground
 
 The local preview runs a TypeScript module worker in the metadata workbench.
-It tries Rust/Wasm for pasted or opened CodeMeta 2.0, 3.0, 3.1 and 4.0, and
-for CodeMeta-only batches with JSON or JSONL output. Unsupported files, mixed
-batches, SARIF and Wasm startup failures use Pyodide. In the preview, choose
+It tries Rust/Wasm for pasted or opened CodeMeta 2.0, 3.0, 3.1 and 4.0 and
+CFF 1.2.0, including batches with JSON or JSONL output. Unsupported files,
+SARIF and Wasm startup failures use Pyodide. In the preview, choose
 **Generate citation files** to start local conversion for file inputs. Form
 conversion and Fetch keep their existing paths.
 
-The repository workflow can export BibTeX, CSL-JSON, APA, DataCite XML, RIS
-and EndNote in Wasm when you add only `codemeta.json` and name it as the source.
-The renderer loads separately from lint. Other export requests use Pyodide.
+The repository workflow can export BibTeX, CSL-JSON, APA, DataCite XML, RIS,
+EndNote and schema.org JSON-LD in Wasm when you add only `codemeta.json` and
+name it as the source. CodeMeta lint does not load the renderer or YAML
+parser. Other export requests use Pyodide.
 
 With the Rust target and wasm-bindgen version above and TypeScript's `tsc`
 (Tested with 7.0.2), build and serve the separate preview:
@@ -112,7 +113,10 @@ an exact-text fallback. PEP 621, Cargo, npm and Typst writes of versions, single
 and repository URLs need `write-manifests`. Typst prereleases and build
 versions are reported without changing the manifest. The writer preserves
 existing string quotes and comments in TOML. Composer checks are read-only
-and need an explicit `manifests` entry. Keyword comparisons use the
+and need an explicit `manifests` entry. With `write-manifests = ["author"]`,
+npm can take the first citation author when its existing entry is a plain
+name or a name-only object. An entry with contact details stays unchanged.
+Keyword comparisons use the
 configured case and separator rules. The writer edits JSON keyword arrays and
 CFF block sequences but refuses edits that would remove comments. It refuses to overwrite
 dynamic or inherited manifest values. CodeMeta and CFF author edits can
@@ -161,14 +165,15 @@ node experiments/rust-lint/write-browser-check.mjs experiments/rust-lint/target/
 
 ## What matches
 
-- The native CodeMeta linter matches Python on 93 fixtures and checks native scope refusals. JSONL preserves input and finding order. JSON sorts by file, rule and
+- The native linter matches Python on 93 CodeMeta and 25 CFF fixtures.
+  Some malformed CFF inputs have different parser diagnostics. JSONL preserves input and finding order. JSON sorts by file, rule and
   term. Comparisons cover decoded JSON, including messages, locations, severity,
   help, URLs and summary counts, and exits 0 and 1.
 - The browser Validate path matches Python's JSONL for all four CodeMeta versions.
-  CodeMeta-only batches match Python JSON and JSONL, including ordering. Mixed
-  formats, malformed input and failed Wasm downloads use Python. A schema.org
+  CFF and CodeMeta batches match Python JSON and JSONL, including ordering.
+  Other formats, malformed input and failed Wasm downloads use Python. A schema.org
   `@vocab` can still select CodeMeta 4.0. Remote contexts are never fetched.
-- The CLI lints explicit CodeMeta JSON paths and discovers metadata in
+- The CLI lints explicit CodeMeta JSON and CFF paths and discovers metadata in
   directories. Pass `--files-from FILE` for one path per line or
   `--files-from -` for stdin. Output defaults to text, with JSON, streaming
   JSONL, GitHub annotations and SARIF also available.

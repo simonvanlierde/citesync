@@ -21,20 +21,26 @@ worker.onmessage = async ({ data }: MessageEvent<LintRequest>) => {
       const report = try_repository_export_json(JSON.stringify(input));
       if (report !== undefined) reply = { id, kind, report: JSON.parse(report) as ExportReport };
     } else {
-      runtime ??= init();
-      await runtime;
+      const needsYaml =
+        kind === "single"
+          ? input.filename === "CITATION.cff"
+          : Object.keys(input.files).some((name) => name.split("/").at(-1) === "CITATION.cff");
+      if (needsYaml) writer ??= loadWriter();
+      else runtime ??= init();
+      const api = needsYaml ? await writer : undefined;
+      if (!needsYaml) await runtime;
       // The Rust boundary declines inputs whose Python diagnostics it cannot preserve.
       if (kind === "single") {
-        const report = try_lint_playground(input.filename, input.text);
+        const report = (api?.try_lint_playground ?? try_lint_playground)(input.filename, input.text);
         if (report !== undefined) reply = { id, kind, report: JSON.parse(report) as LintReport };
       } else {
-        const report = try_lint_batch(JSON.stringify(input.files), input.format);
+        const report = (api?.try_lint_batch ?? try_lint_batch)(JSON.stringify(input.files), input.format);
         if (report !== undefined) reply = { id, kind, report: JSON.parse(report) as LintBatchReport };
       }
     }
   } catch {
-    if (kind === "export") writer = undefined;
-    else runtime = undefined;
+    writer = undefined;
+    runtime = undefined;
   }
   worker.postMessage(reply);
 };

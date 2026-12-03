@@ -23,7 +23,7 @@ const exportRecord = JSON.stringify({
   identifier: "https://doi.org/10.12345/lens-gauge",
   publisher: { "@type": "Organization", name: "Lens Laboratory" },
 });
-const exportFormats = ["csl-json", "bibtex", "ris", "endnote", "apa", "datacite"];
+const exportFormats = ["csl-json", "bibtex", "ris", "endnote", "apa", "datacite", "jsonld"];
 const expectedExports = batchOnly
   ? {}
   : JSON.parse(
@@ -37,12 +37,14 @@ const expectedExports = batchOnly
           "-c",
           "import json, sys; from citesync.surface import run_local; files=json.load(sys.stdin); print(json.dumps({f:run_local('export', {'files':files, 'source':'codemeta.json', 'format':f}) for f in sys.argv[1:]}))",
           ...exportFormats,
-          "jsonld",
+          "cff",
         ],
         { cwd: project, encoding: "utf8", input: JSON.stringify({ "codemeta.json": exportRecord }) },
       ),
     );
 const cases = [
+  { label: "CFF 1.2.0 uses Wasm without Pyodide or uploads", cff: true },
+  { label: "malformed CFF uses Python's diagnostic", cff: true, malformed: true },
   { label: "CodeMeta 4.0 uses Wasm without Pyodide or uploads", version: "4.0" },
   { label: "CodeMeta 3.0 uses Wasm without Pyodide or uploads", version: "3.0" },
   { label: "CodeMeta 3.1 uses Wasm without Pyodide or uploads", version: "3.1" },
@@ -51,18 +53,29 @@ const cases = [
   { label: "a failed Wasm load falls back to the existing Python checker", version: "4.0", denyWasm: true },
 ].map((fixture) => ({
   ...fixture,
-  input: fixture.malformed
-    ? "{"
-    : JSON.stringify({
-        "@context": `https://w3id.org/codemeta/${fixture.version}`,
-        name: privateName,
-        "ex:Maßeinheit": "mm",
-      }),
-  summary: fixture.malformed
-    ? "1 error in codemeta.json."
-    : fixture.version === "2.0"
-      ? "No findings in codemeta.json."
-      : "1 warning in codemeta.json.",
+  filename: fixture.cff ? "CITATION.cff" : "codemeta.json",
+  input:
+    fixture.cff && fixture.malformed
+      ? "cff-version: 1.2.0\ntitle: ["
+      : fixture.cff
+        ? `cff-version: 1.2.0\nmessage: Cite this.\ntitle: ${privateName}\n`
+        : fixture.malformed
+          ? "{"
+          : JSON.stringify({
+              "@context": `https://w3id.org/codemeta/${fixture.version}`,
+              name: privateName,
+              "ex:Maßeinheit": "mm",
+            }),
+  summary:
+    fixture.cff && fixture.malformed
+      ? "1 error in CITATION.cff."
+      : fixture.cff
+        ? "No findings in CITATION.cff."
+        : fixture.malformed
+          ? "1 error in codemeta.json."
+          : fixture.version === "2.0"
+            ? "No findings in codemeta.json."
+            : "1 warning in codemeta.json.",
   python: Boolean(fixture.malformed || fixture.denyWasm),
 }));
 const engine = { chromium, firefox, webkit }[process.env.PLAYWRIGHT_BROWSER ?? "chromium"];
@@ -90,7 +103,7 @@ const expected = new Map();
 const tmp = await mkdtemp(join(tmpdir(), "citesync-wasm-playground-"));
 try {
   for (const fixture of batchOnly ? [] : cases) {
-    await writeFile(join(tmp, "codemeta.json"), fixture.input, "utf8");
+    await writeFile(join(tmp, fixture.filename), fixture.input, "utf8");
     try {
       expected.set(
         fixture.label,
@@ -104,7 +117,7 @@ try {
             project,
             "citesync",
             "lint",
-            "codemeta.json",
+            fixture.filename,
             "--format",
             "jsonl",
           ],
@@ -192,6 +205,7 @@ try {
         "citation.enw",
         "citation.apa.txt",
         "citation.datacite.xml",
+        "schema.jsonld",
       ];
       for (const [index, format] of exportFormats.entries()) {
         await repository.getByLabel("Export format").selectOption(format);
@@ -219,14 +233,14 @@ try {
         assert.ok(!url.pathname.includes("/api/"));
         assert.ok(!decodeURI(url.href).includes(privateName));
       }
-      console.log("PASS: Six repository citation exports match Python downloads and work offline after Wasm loads");
+      console.log("PASS: Seven repository citation exports match Python downloads and work offline after Wasm loads");
       await context.setOffline(false);
       const requestCount = requests.length;
-      await repository.getByLabel("Export format").selectOption("jsonld");
+      await repository.getByLabel("Export format").selectOption("cff");
       await repository.getByRole("button", { name: "Run repository operation" }).click();
-      await expect(repository.getByLabel("Output file")).toHaveValue("schema.jsonld", { timeout: 90000 });
+      await expect(repository.getByLabel("Output file")).toHaveValue("CITATION.cff", { timeout: 90000 });
       await repository.getByLabel("Output file").selectOption("repository-report.json");
-      assert.deepEqual(JSON.parse(await preview.textContent()), expectedExports.jsonld);
+      assert.deepEqual(JSON.parse(await preview.textContent()), expectedExports.cff);
       const fallback = requests.slice(requestCount);
       assert.ok(fallback.some((request) => pythonRuntime.test(new URL(request.url()).pathname)));
       for (const request of fallback) {
@@ -242,7 +256,7 @@ try {
       await context.close();
     }
   }
-  for (const { label, input, summary, version, denyWasm, python, malformed } of batchOnly ? [] : cases) {
+  for (const { label, input, summary, filename, cff, version, denyWasm, python, malformed } of batchOnly ? [] : cases) {
     const context = await browser.newContext();
     try {
       const requests = [];
@@ -259,7 +273,7 @@ try {
       }
       const page = await context.newPage();
       await page.goto(origin);
-      if (malformed) await page.locator("#source-format").selectOption("codemeta.json", { force: true });
+      if (malformed) await page.locator("#source-format").selectOption(filename, { force: true });
       await page.locator("#input").fill(input);
       await page.locator("#input").press("Control+Enter");
       await expect(page.locator("#findings-summary")).toHaveText(summary, { timeout: 90000 });
@@ -292,7 +306,11 @@ try {
       assert.equal(usedPython, python, label);
       if (denyWasm) assert.ok(denied > 0, label);
       if (!usedPython) {
-        assert.ok(!paths.some((path) => path.includes("/writer/")), "lint does not load the citation renderer");
+        assert.equal(
+          paths.some((path) => path.includes("/writer/")),
+          Boolean(cff),
+          "only CFF needs the writer build",
+        );
         assert.ok(
           paths.every((path) => path === "/" || (!path.startsWith(mirrorPrefix) && extname(path) in mime)),
           label,
@@ -300,19 +318,21 @@ try {
         const requestCount = requests.length;
         await context.setOffline(true);
         await page.locator("#file-picker").setInputFiles({
-          name: "codemeta.json",
-          mimeType: "application/json",
+          name: filename,
+          mimeType: cff ? "text/plain" : "application/json",
           buffer: Buffer.from(
-            JSON.stringify({
-              "@context": "https://w3id.org/codemeta/4.0",
-              "@type": "SoftwareSourceCode",
-              name: privateName,
-              author: [{ "@type": "Person", givenName: "Ada", familyName: "Lovelace" }],
-            }),
+            cff
+              ? input.replace(privateName, "Revised local title")
+              : JSON.stringify({
+                  "@context": "https://w3id.org/codemeta/4.0",
+                  "@type": "SoftwareSourceCode",
+                  name: privateName,
+                  author: [{ "@type": "Person", givenName: "Ada", familyName: "Lovelace" }],
+                }),
           ),
         });
         await page.getByRole("button", { name: "Discard edits" }).click();
-        await expect(page.locator("#findings-summary")).toHaveText("No findings in codemeta.json.");
+        await expect(page.locator("#findings-summary")).toHaveText(`No findings in ${filename}.`);
         assert.equal(requests.length, requestCount, "opening a file after Wasm loads requires no network requests");
         assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
         if (version === "4.0") {
@@ -337,74 +357,91 @@ try {
       await context.close();
     }
   }
-  const context = await browser.newContext();
-  try {
-    const requests = [];
-    context.on("request", (request) => requests.push(request));
-    await context.route(
-      (url) => url.origin !== origin || /\/api\//.test(url.pathname),
-      (route) => route.abort(),
-    );
-    const page = await context.newPage();
-    await page.goto(origin);
-    await openDisclosure(page.locator("#additional-workflows"));
-    const batch = page.locator("#validate-workflow");
-    await openDisclosure(batch);
-    await batch.getByText("Paste another document").click();
-
-    const document = (fields) => JSON.stringify({ "@context": "https://w3id.org/codemeta/4.0", ...fields });
-    const reportFiles = {
-      "dataset.codemeta.json": document({ "@type": "Dataset", name: privateName, "ex:Maßeinheit": "mm" }),
-      "nested/codemeta.json": document({ author: 1 }),
-    };
-    await batch.getByLabel("Metadata files").setInputFiles({
-      name: "dataset.codemeta.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(reportFiles["dataset.codemeta.json"]),
-    });
-    await batch.getByLabel("Filename").fill("nested/codemeta.json");
-    await batch.getByLabel("Metadata text").fill(reportFiles["nested/codemeta.json"]);
-    const preview = batch.getByRole("region", { name: "Batch validation output preview" });
-    for (const format of ["jsonl", "json"]) {
-      const expected = JSON.parse(
-        execFileSync(
-          "uv",
-          [
-            "run",
-            "--frozen",
-            "--no-sync",
-            "python",
-            "-c",
-            "import json, sys; from citesync.surface import validate; print(json.dumps(validate(json.load(sys.stdin))))",
-          ],
-          { cwd: project, encoding: "utf8", input: JSON.stringify({ files: reportFiles, format }) },
-        ),
+  for (const addCff of [false, true]) {
+    const context = await browser.newContext();
+    try {
+      const requests = [];
+      context.on("request", (request) => requests.push(request));
+      await context.route(
+        (url) => url.origin !== origin || /\/api\//.test(url.pathname),
+        (route) => route.abort(),
       );
-      await batch.getByLabel("Report format").selectOption(format);
-      await batch.getByRole("button", { name: "Validate local files" }).click();
-      await expect(batch.getByLabel("Output file")).toHaveValue(`validation.${format}`);
-      const actual = await preview.textContent();
-      if (format === "jsonl") {
-        assert.equal(actual, expected.jsonl, "batch JSONL must match the Python bytes");
-        await context.setOffline(true);
-      } else {
-        assert.deepEqual(JSON.parse(actual), expected);
+      const page = await context.newPage();
+      await page.goto(origin);
+      await openDisclosure(page.locator("#additional-workflows"));
+      const batch = page.locator("#validate-workflow");
+      await openDisclosure(batch);
+      await batch.getByText("Paste another document").click();
+
+      const document = (fields) => JSON.stringify({ "@context": "https://w3id.org/codemeta/4.0", ...fields });
+      const cffFile = {
+        name: "CITATION.cff",
+        mimeType: "text/plain",
+        buffer: Buffer.from(`cff-version: 1.2.0\ntitle: ${privateName}\n`),
+      };
+      const reportFiles = {
+        "dataset.codemeta.json": document({ "@type": "Dataset", name: privateName, "ex:Maßeinheit": "mm" }),
+        ...(addCff && { "CITATION.cff": cffFile.buffer.toString("utf8") }),
+        "nested/codemeta.json": document({ author: 1 }),
+      };
+      await batch.getByLabel("Metadata files").setInputFiles([
+        {
+          name: "dataset.codemeta.json",
+          mimeType: "application/json",
+          buffer: Buffer.from(reportFiles["dataset.codemeta.json"]),
+        },
+        ...(addCff ? [cffFile] : []),
+      ]);
+      await batch.getByLabel("Filename").fill("nested/codemeta.json");
+      await batch.getByLabel("Metadata text").fill(reportFiles["nested/codemeta.json"]);
+      const preview = batch.getByRole("region", { name: "Batch validation output preview" });
+      for (const format of ["jsonl", "json"]) {
+        const expected = JSON.parse(
+          execFileSync(
+            "uv",
+            [
+              "run",
+              "--frozen",
+              "--no-sync",
+              "python",
+              "-c",
+              "import json, sys; from citesync.surface import validate; print(json.dumps(validate(json.load(sys.stdin))))",
+            ],
+            { cwd: project, encoding: "utf8", input: JSON.stringify({ files: reportFiles, format }) },
+          ),
+        );
+        await batch.getByLabel("Report format").selectOption(format);
+        await batch.getByRole("button", { name: "Validate local files" }).click();
+        await expect(batch.getByLabel("Output file")).toHaveValue(`validation.${format}`);
+        const actual = await preview.textContent();
+        if (format === "jsonl") {
+          assert.equal(actual, expected.jsonl, "batch JSONL must match the Python bytes");
+          await context.setOffline(true);
+        } else {
+          assert.deepEqual(JSON.parse(actual), expected);
+        }
       }
+      const paths = requests.map((request) => {
+        const url = new URL(request.url());
+        assert.equal(url.origin, origin);
+        assert.equal(request.method(), "GET");
+        assert.equal(request.postData(), null);
+        assert.ok(!decodeURI(url.href).includes(privateName));
+        assert.ok(!url.pathname.includes("/api/"));
+        return url.pathname;
+      });
+      assert.ok(paths.some((path) => wasmBinary.test(path)));
+      assert.ok(!paths.some((path) => pythonRuntime.test(path)));
+      assert.equal(
+        paths.some((path) => path.includes("/writer/")),
+        addCff,
+      );
+      console.log(
+        `PASS: Batch ${addCff ? "CFF and " : ""}CodeMeta JSON/JSONL matches Python and runs offline after Wasm loads`,
+      );
+    } finally {
+      await context.close();
     }
-    const paths = requests.map((request) => {
-      const url = new URL(request.url());
-      assert.equal(url.origin, origin);
-      assert.equal(request.method(), "GET");
-      assert.equal(request.postData(), null);
-      assert.ok(!decodeURI(url.href).includes(privateName));
-      assert.ok(!url.pathname.includes("/api/"));
-      return url.pathname;
-    });
-    assert.ok(paths.some((path) => wasmBinary.test(path)));
-    assert.ok(!paths.some((path) => pythonRuntime.test(path)));
-    console.log("PASS: Batch CodeMeta JSON/JSONL matches Python and runs offline after Wasm loads");
-  } finally {
-    await context.close();
   }
   if (!batchOnly) {
     const mixed = await browser.newContext();
@@ -427,6 +464,7 @@ try {
           mimeType: "application/json",
           buffer: Buffer.from(JSON.stringify({ "@context": "https://w3id.org/codemeta/4.0", name: privateName })),
         },
+        { name: "package.json", mimeType: "application/json", buffer: Buffer.from('{"name":"lens-gauge"}') },
       ]);
       await batch.getByLabel("Report format").selectOption("jsonl");
       await batch.getByRole("button", { name: "Validate local files" }).click();

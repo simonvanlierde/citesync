@@ -26,7 +26,9 @@ export async function lintBatchInWasm(input: LintBatchInput): Promise<LintBatchR
   if (
     files.some(
       ([name, text]) =>
-        !/(?:^|\/)(?:dataset\.)?codemeta\.json$/.test(name) || !name.isWellFormed() || !text.isWellFormed(),
+        !/(?:^|\/)(?:(?:dataset\.)?codemeta\.json|CITATION\.cff)$/.test(name) ||
+        !name.isWellFormed() ||
+        !text.isWellFormed(),
     )
   )
     return undefined;

@@ -1292,7 +1292,10 @@ async function validateDraft() {
       if (run !== lintRun) return;
       request = { filename: "codemeta.json", text: draft };
     }
-    let line = wasmLintPreview && request.filename === "codemeta.json" ? await tryWasmLint(request) : undefined;
+    let line =
+      wasmLintPreview && ["codemeta.json", "CITATION.cff"].includes(request.filename)
+        ? await tryWasmLint(request)
+        : undefined;
     if (run !== lintRun) return;
     line ??= await transferRequest(request, "lint");
     if (run === lintRun) showFindings(line, request);
