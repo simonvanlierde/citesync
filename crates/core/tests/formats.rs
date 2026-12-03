@@ -265,3 +265,25 @@ fn generation_keeps_templates_for_a_family_only_form_name() -> Result<(), String
     assert!(package.contains("\"name\": \"Example\""), "{package}");
     Ok(())
 }
+
+#[test]
+fn zenodo_regenerates_its_own_lowercase_license() -> Result<(), String> {
+    for id in ["Apache-2.0", "MIT"] {
+        let cff = format!("{}\nlicense: {id}\n", String::from_utf8_lossy(CFF));
+        let zenodo = export("CITATION.cff", cff.as_bytes(), "zenodo")?;
+        assert!(zenodo.contains(&format!("\"license\": \"{}\"", id.to_lowercase())));
+        assert_eq!(export(".zenodo.json", zenodo.as_bytes(), "zenodo")?, zenodo);
+    }
+    Ok(())
+}
+
+#[test]
+fn zenodo_refuses_license_syntax_beyond_one_id() {
+    for value in ["MIT+", "MIT OR Apache-2.0"] {
+        let cff = format!("{}\nlicense: {value}\n", String::from_utf8_lossy(CFF));
+        assert_eq!(
+            export("CITATION.cff", cff.as_bytes(), "zenodo"),
+            Err("Zenodo takes one licence ID, not an expression".into())
+        );
+    }
+}

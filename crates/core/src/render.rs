@@ -124,7 +124,10 @@ pub(super) fn document(
             continue;
         };
         let value = if format == "zenodo" && term == "license" {
-            if spdx::license_id(text).is_none() {
+            if !spdx::identifiers::LICENSES
+                .iter()
+                .any(|license| license.name.eq_ignore_ascii_case(text))
+            {
                 return Err("Zenodo takes one licence ID, not an expression".into());
             }
             Value::String(text.to_ascii_lowercase())
