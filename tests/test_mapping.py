@@ -50,6 +50,8 @@ def test_loads() -> None:
     mapping = load_mapping()
     assert mapping["cff-1.2.0", "identifier"] == "doi | identifiers[type=doi].value"
     assert mapping["cargo", "identifier"] is None
+    assert check_mapping(_json("mapping-local.json"), "mapping-local.json")["r-description", "codeRepository"] is None
+    assert mapping["r-description", "codeRepository"] == "_repository"
     assert mapping["codemeta", "swhid"] == mapping["codemeta", "identifier"] == "identifier"
 
 

@@ -125,7 +125,10 @@ def load_mapping() -> Mapping:
     # NOTE: read beside this module, not through importlib.resources, whose imports cost 5 ms a run.
     # That needs an install on disk; switch back if citesync ever runs from a zip.
     data = json.loads(Path(__file__).with_name(name).read_text(encoding="utf-8"))
-    return check_mapping(data, name)
+    rows = check_mapping(data, name)
+    # This is the DESCRIPTION parser's result, not a path in an input file.
+    rows["r-description", "codeRepository"] = "_repository"
+    return rows
 
 
 def check_mapping(data: dict[str, Any], name: str) -> Mapping:  # noqa: C901 - one check per way a row is unusable

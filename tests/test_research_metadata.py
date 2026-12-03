@@ -518,7 +518,6 @@ def test_description_reads_through_the_r_description_rows(tmp_path: Path):
     assert at("author.@id") == ["https://orcid.org/0000-0002-1825-0097"]
     assert at("contributor.familyName") == ["Hopper"]
     assert at("license") == ["GPL-2.0-or-later"]
-    assert mapping["r-description", "codeRepository"] is None
     doc = read_doc(tmp_path, "DESCRIPTION", mapping)
     assert doc.record["codeRepository"] == "https://github.com/simonvanlierde/citesync"
     assert at("datePublished") == ["2026-10-31"]
