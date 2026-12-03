@@ -128,8 +128,9 @@ def test_a_codemeta_prefixed_term_is_range_checked() -> None:
     assert [(key, rule) for key, rule, _ in found] == [("codemeta:author", "text-not-object")]
 
 
-def test_text_not_object_names_the_expected_classes() -> None:
-    [(_, _, message)] = codemeta_rules(json.loads(_codemeta(author="Ada")), "3.0", "codemeta.json")
+@pytest.mark.parametrize("author", ["Ada", ["Ada"], {"@list": ["Ada"]}, {"@set": ["Ada"]}, {"@value": "Ada"}])
+def test_text_not_object_names_the_expected_classes(author: object) -> None:
+    [(_, _, message)] = codemeta_rules(json.loads(_codemeta(author=author)), "3.0", "codemeta.json")
     assert message == "text, CodeMeta 3.0 expects Organization or Person"
 
 

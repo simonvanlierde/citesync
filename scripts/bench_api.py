@@ -14,10 +14,13 @@ from base64 import b64encode
 from collections.abc import Iterator
 from importlib.resources import files as resource_files
 from pathlib import Path
+from urllib.parse import urlencode
 
-from lint_api import BASE, Reply, Upstream, handle, warm
+from lint_api import BASE, POST_NAME, Reply, Upstream, handle, request_bytes, warm
 
 _SAMPLES = 60
+_CFF_SIZES = {f"cff-{count}": count for count in (1, 20, 100)}
+_LINT_FILENAMES = dict.fromkeys(_CFF_SIZES, "CITATION.cff") | {"pyproject": "pyproject.toml"}
 
 
 def _json(data: dict) -> bytes:
@@ -25,7 +28,7 @@ def _json(data: dict) -> bytes:
 
 
 def records() -> Iterator[tuple[str, bytes]]:
-    """Deterministic small, catalogue-shaped and dense CodeMeta workloads."""
+    """CodeMeta at three sizes, CFF at three sizes, and a Python manifest."""
     core = {"@context": "https://w3id.org/codemeta/4.0", "name": "Example Toolkit"}
     person = {
         "@type": "Person",
@@ -45,6 +48,15 @@ def records() -> Iterator[tuple[str, bytes]]:
     dense = {**core, "author": [{**person, "name": f"Example Contributor {i}"} for i in range(500)]}
     for name, record in (("small", core), ("catalogue", catalogue), ("dense-authors", dense)):
         yield name, _json(record)
+
+    header = "cff-version: 1.2.0\nmessage: Cite this software.\ntitle: Example Toolkit\nauthors:\n"
+    for name, count in _CFF_SIZES.items():
+        authors = "".join(
+            f"  - family-names: Contributor {i}\n    given-names: Example\n    affiliation: Example Institute\n"
+            for i in range(count)
+        )
+        yield name, (header + authors).encode()
+    yield "pyproject", b'[project]\nname = "example-toolkit"\nversion = "1.0.0"\n'
 
 
 def _citation_replay(*, abstract_size: int = 0) -> bytes:
@@ -125,12 +137,28 @@ async def _request(route: str, name: str, body: bytes | None) -> Reply:
 
     method = "GET" if body is None else "POST"
     url = f"{BASE}/{route}"
-    headers = {"content-type": "application/json", "content-length": str(len(body))} if body is not None else {}
+    media = "application/json"
+    if route == "lint" and (filename := _LINT_FILENAMES.get(name)):
+        url += "?" + urlencode({"filename": filename})
+        media = "text/plain"
+    headers = {"content-type": media, "content-length": str(len(body))} if body is not None else {}
     reply = await handle(method, url, headers, read_body=read_body, fetch_one=_no_fetch, allow=_allow)
     if reply.status != 200:
         msg = f"{method} {url} ({name}) failed with HTTP {reply.status}: {reply.body}"
         raise ValueError(msg)
     return reply
+
+
+def _verify(route: str, name: str, body: bytes | None, reply: Reply) -> None:
+    if body is not None and len(body) > request_bytes(f"{BASE}/{route}"):
+        msg = f"{name}: request exceeds the API body limit"
+        raise ValueError(msg)
+    if route == "lint":
+        summary = json.loads(reply.body).get("summary")
+        expected = {"files": 1, "errors": 0, "warnings": 2 if name == "catalogue" else 0, "info": 0}
+        if summary != expected:
+            msg = f"{name}: unexpected lint summary {summary}"
+            raise ValueError(msg)
 
 
 def _metrics(route: str, name: str, body: bytes | None, samples: list[int], *, cold: bool) -> dict[str, object]:
@@ -139,6 +167,7 @@ def _metrics(route: str, name: str, body: bytes | None, samples: list[int], *, c
         "method": "GET" if body is None else "POST",
         "case": name,
         "phase": "cold-after-warmup" if cold else "warm",
+        **({"filename": _LINT_FILENAMES.get(name, POST_NAME)} if route == "lint" else {}),
         "body_bytes": len(body) if body is not None else 0,
         "samples": len(samples),
         "cpu_p50_ms": round(statistics.median(samples) / 1e6, 3),
@@ -150,7 +179,7 @@ def _metrics(route: str, name: str, body: bytes | None, samples: list[int], *, c
 
 async def measure(route: str, name: str, body: bytes | None, count: int) -> dict[str, object]:
     """Report warm CPU quantiles and a separately measured peak of traced Python allocations."""
-    await _request(route, name, body)
+    _verify(route, name, body, await _request(route, name, body))
     samples = []
     for _ in range(count):
         start = time.process_time_ns()
@@ -167,22 +196,53 @@ async def measure(route: str, name: str, body: bytes | None, count: int) -> dict
 async def _first_request(route: str, name: str, body: bytes | None) -> int:
     warm()
     start = time.process_time_ns()
-    await _request(route, name, body)
-    return time.process_time_ns() - start
+    reply = await _request(route, name, body)
+    elapsed = time.process_time_ns() - start
+    _verify(route, name, body, reply)
+    return elapsed
 
 
-async def _warm(count: int) -> None:
+async def _warm(cases: list[tuple[str, str, bytes | None]], count: int) -> None:
     warm()
-    for route, name, body in workloads():
+    for route, name, body in cases:
         print(json.dumps(await measure(route, name, body, count)), flush=True)
+
+
+async def _profile(route: str, name: str, body: bytes | None, output: Path) -> None:
+    from pyinstrument import Profiler  # noqa: PLC0415 - not needed for timings
+
+    warm()
+    _verify(route, name, body, await _request(route, name, body))
+    with Profiler() as profiler:
+        for _ in range(150):
+            await _request(route, name, body)
+    output.write_text(profiler.output_html(), encoding="utf-8")  # noqa: ASYNC240 - writes once after sampling
+
+
+def _cold(cases: list[tuple[str, str, bytes | None]], count: int) -> None:
+    script = str(Path(__file__).resolve())
+    for route, name, body in cases:
+        command = [sys.executable, script, "--cold-sample", route, name]
+        samples = [int(subprocess.check_output(command)) for _ in range(count)]  # noqa: S603 - local harness
+        print(json.dumps(_metrics(route, name, body, samples, cold=True)), flush=True)
 
 
 def main() -> None:
     """Compare warm requests with a first request in a fresh interpreter after Worker warmup."""
-    parser = argparse.ArgumentParser(description=__doc__)
+    cases = list(workloads())
+    choices = {f"{route}/{name}": (route, name, body) for route, name, body in cases}
+    for case in cases:
+        choices.setdefault(case[1], case)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
+        "case", nargs="?", choices=tuple(choices), help="time one case (use route/case to disambiguate)"
+    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--cold", action="store_true", help="time the first request after Worker warmup in fresh processes"
     )
+    mode.add_argument("--body", action="store_true", help="write the selected case's raw request body")
+    mode.add_argument("--profile", type=Path, metavar="HTML", help="profile the selected case into an HTML file")
     parser.add_argument("--samples", type=int, help="samples per case (default: 5 cold, 60 warm)")
     parser.add_argument("--cold-sample", nargs=2, help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -190,16 +250,23 @@ def main() -> None:
     if count < 2:
         parser.error("--samples must be at least 2")
     if args.cold_sample:
-        route, name, body = next(item for item in workloads() if list(item[:2]) == args.cold_sample)
-        print(asyncio.run(_first_request(route, name, body)))
+        print(asyncio.run(_first_request(*choices["/".join(args.cold_sample)])))
+        return
+    if (args.body or args.profile) and args.case is None:
+        parser.error("--body and --profile require a case")
+    if args.case is not None:
+        cases = [choices[args.case]]
+    if args.body:
+        body = cases[0][2]
+        if body is None:
+            parser.error("this case has no request body")
+        sys.stdout.buffer.write(body)
+    elif args.profile:
+        asyncio.run(_profile(*cases[0], args.profile))
     elif args.cold:
-        script = str(Path(__file__).resolve())
-        for route, name, body in workloads():
-            command = [sys.executable, script, "--cold-sample", route, name]
-            samples = [int(subprocess.check_output(command)) for _ in range(count)]  # noqa: S603 - local harness
-            print(json.dumps(_metrics(route, name, body, samples, cold=True)), flush=True)
+        _cold(cases, count)
     else:
-        asyncio.run(_warm(count))
+        asyncio.run(_warm(cases, count))
 
 
 if __name__ == "__main__":

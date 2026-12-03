@@ -25,8 +25,6 @@ from typing import TYPE_CHECKING, Any, NoReturn
 
 from citesync import CITATION_FORMATS
 from citesync._text import UNSAFE
-from citesync.check import Finding, check
-from citesync.config import Config, as_dict, find_root, git_top, load_config, parse_override, render
 from citesync.errors import CheckError, did_you_mean
 from citesync.repository import CITATION_FILES, EXPORT_FORMATS, patch, target
 from citesync.rules import DOCS_URL, RULES, explain, url
@@ -37,7 +35,9 @@ if TYPE_CHECKING:
 
     from _typeshed import SupportsWrite
 
+    from citesync.check import Finding
     from citesync.cite_sources import Identifier
+    from citesync.config import Config
 
 JSON_SCHEMA_VERSION = 1
 EXIT_COULD_NOT_RUN = 3
@@ -81,10 +81,6 @@ def _flush(stream: TextIO) -> None:
         stream.flush()
     except OSError as err:
         raise _OutputError(err, stderr=stream is sys.stderr) from err
-
-
-# Imports that only `write`, `--version` or the JSON report need wait until they're used:
-# importlib.metadata and the writer's tomlkit cost check about a quarter of its run.
 
 
 @cache  # the lint API builds a report per request, and each metadata lookup scans sys.path
@@ -193,6 +189,8 @@ def _directory(value: str) -> Path:
 
 
 def _override(key: str, value: str) -> str:
+    from citesync.config import parse_override  # noqa: PLC0415
+
     try:
         return parse_override(key, value)
     except CheckError as err:
@@ -577,6 +575,9 @@ def _run(args: argparse.Namespace) -> int:
     """Run the parsed command; :func:`main` turns what it raises into an exit code."""
     if args.command in {"rules", "explain"}:
         return _rules(args)
+    from citesync.check import check  # noqa: PLC0415
+    from citesync.config import find_root, load_config  # noqa: PLC0415
+
     args.root = args.root or find_root(Path.cwd())
     config = load_config(
         args.root,
@@ -663,10 +664,11 @@ def _lint_names(args: argparse.Namespace) -> Iterator[str]:
 
 def _lint(args: argparse.Namespace) -> int:
     """Lint each file in ``args.paths`` and ``--files-from``; exit 1 on any error finding."""
+    from citesync.check import Finding  # noqa: PLC0415
     from citesync.lint import lint, scan_path, shown  # noqa: PLC0415
 
     cwd = Path.cwd() if args.format in {"github", "sarif"} else None
-    top = (git_top(cwd) or cwd) if cwd is not None else None
+    top = _git_top_or_cwd(cwd) if cwd is not None else None
     args.root = top  # each artifact is located against it as it is found, so the scanning prefix is empty
     failed, files, findings = False, 0, []
     for path, found in lint(_lint_names(args), explicit=args.paths, raw_paths=top is not None):
@@ -701,6 +703,8 @@ def _sarif_note(results: int) -> str | None:
 
 
 def _config(args: argparse.Namespace, config: Config) -> int:
+    from citesync.config import as_dict, render  # noqa: PLC0415
+
     if args.format == "json":
         _print(_envelope(root=args.root.as_posix(), origin=config.origin, config=as_dict(config)))
     else:
@@ -935,11 +939,17 @@ def _report(
         _print(total)
 
 
+def _git_top_or_cwd(directory: Path) -> Path:
+    from citesync.config import git_top  # noqa: PLC0415
+
+    return git_top(directory) or directory
+
+
 def _scanning_prefix(args: argparse.Namespace) -> str:
     """Code scanning uses paths relative to the git root, not to the check root."""
     root = args.root.resolve()
-    top = git_top(root)
-    return f"{root.relative_to(top).as_posix()}/" if top and top != root else ""
+    top = _git_top_or_cwd(root)
+    return f"{root.relative_to(top).as_posix()}/" if top != root else ""
 
 
 def _total(counts: dict[str, int], files: int, command: str, fixed: int | None) -> str:
