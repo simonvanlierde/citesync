@@ -7,6 +7,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+import tempfile
 import tomllib
 from html import escape
 from pathlib import Path
@@ -74,12 +75,15 @@ def main() -> None:
     pin = source_pin()
     mapping = json.loads((package / "mapping-local.json").read_text(encoding="utf-8"))
     (OUTPUT / "lookup.json").write_text(json.dumps({"rows": mapping["rows"], **pin}) + "\n", encoding="utf-8")
-    _site(manifest, args.wasm_lint)
+    with tempfile.TemporaryDirectory(prefix="citesync-frontend-") as frontend:
+        command = ["node", str(OUTPUT / "build-frontend.mjs"), frontend]
+        subprocess.run(command, cwd=ROOT, check=True)  # noqa: S603
+        _site(manifest, args.wasm_lint, Path(frontend))
     if args.wasm_lint is None:
         build_docs()
 
 
-def _site(manifest: dict[str, object], wasm: Path | None) -> None:
+def _site(manifest: dict[str, object], wasm: Path | None, frontend: Path) -> None:
     assets = (
         "style.css",
         "fonts/plex.css",
@@ -97,14 +101,13 @@ def _site(manifest: dict[str, object], wasm: Path | None) -> None:
         "fonts/newsreader-400-italic-latin-ext.woff2",
         "theme.mjs",
         "main.mjs",
-        "detect.mjs",
-        "picker.mjs",
         "lookup.mjs",
         "lookup.json",
         "worker.mjs",
         "runtime.json",
     )
     sources = {name: OUTPUT / name for name in assets}
+    sources.update((name, frontend / name) for name in ("detect.mjs", "picker.mjs"))
     if wasm is not None:
         sources.update(
             (name, wasm / name)

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { detectFormats } from "./detect.mjs";
+import { detectFormats } from "./detect.mts";
 
 test("identifies all supported metadata formats without a filename", () => {
   for (const [text, expected] of [
@@ -88,4 +88,18 @@ test("detects a Maven POM whose namespace supplies the model version", () => {
   );
   assert.deepEqual(detectFormats("<!-- unfinished comment"), []);
   assert.deepEqual(detectFormats('<outer><project xmlns="http://maven.apache.org/POM/4.1.0"/></outer>'), []);
+});
+
+test("CodeMeta 4.0 markers work in JSON-LD arrays and with types alone", () => {
+  assert.deepEqual(
+    detectFormats(JSON.stringify({ "@context": [{ custom: "https://example.org" }, "https://w3id.org/codemeta/4.0"] })),
+    ["codemeta.json"],
+  );
+  assert.deepEqual(detectFormats(JSON.stringify({ type: ["SoftwareSourceCode"], name: "lensgrind" })), [
+    "codemeta.json",
+  ]);
+});
+
+test("incomplete JSON retains earlier filename candidates", () => {
+  assert.deepEqual(detectFormats('{"name":\n[project]'), ["pyproject.toml"]);
 });
