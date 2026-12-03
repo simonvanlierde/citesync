@@ -19,7 +19,9 @@ import lint_api
 from citesync.check import Finding
 from citesync.cli import json_report
 from citesync.export import DEFAULT_NAMES
+from citesync.repository import MAX_INPUT_FILES
 from citesync.rules import RULES
+from citesync.surface import validate
 
 _INPUT_NAME = "codemeta.json"
 _CONTEXT = "https://w3id.org/codemeta/4.0"
@@ -98,6 +100,9 @@ def _finding(raw: object, file: str | None) -> Finding | None:
         or (column is not None and (type(column) is not int or column < 1))
     ):
         return None
+    # Reject surrogate escapes in backend data before Python builds an HTTP report.
+    (term or "").encode("utf-8")
+    message.encode("utf-8")
     finding = Finding(file, term, rule, message, line=line, column=column)
     return finding if raw == finding.as_dict() else None
 
@@ -134,6 +139,18 @@ def _lint_result(raw: object, expected_file: str) -> list[Finding] | None:
     if not isinstance(raw, dict) or raw.keys() != {"file", "findings"} or raw["file"] != expected_file:
         return None
     return _findings(raw["findings"], expected_file)
+
+
+def _batch_result(raw: object, files: dict[str, str]) -> dict[str, list[Finding]] | None:
+    if not isinstance(raw, list) or len(raw) != len(files):
+        return None
+    result = {}
+    for name, item in zip(files, raw, strict=True):
+        findings = _lint_result(item, name)
+        if findings is None or any(finding.rule == "unreadable" for finding in findings):
+            return None
+        result[name] = findings
+    return result
 
 
 def _generation_result(raw: object) -> dict[str, Any] | None:
@@ -194,9 +211,17 @@ class _Compute:
         report = json_report(sorted(findings, key=Finding.sort_key), 1)
         return lint_api._json_reply(report, "no-store", if_none_match)  # noqa: SLF001 - use the reference wire serializer
 
+    def validate_batch(self, files: dict[str, str], fmt: str) -> dict[str, list[Finding]] | None:
+        return self._invoke(
+            {"operation": "validate", "files": list(files.items()), "format": fmt},
+            lambda raw: _batch_result(raw, files),
+        )
+
     async def run(
         self, operation: str, payload: dict[str, Any], *, fetch_one: lint_api.CiteFetchOne | None = None
     ) -> dict[str, Any]:
+        if operation == "validate":
+            return validate(payload, lint_batch=self.validate_batch)
         if operation == "generate":
             result = self._invoke(
                 {"operation": operation, "payload": payload},
@@ -322,6 +347,118 @@ def _cases() -> list[_Case]:
     ]
 
 
+def _validate(files: dict[str, object], **options: object) -> bytes:
+    return json.dumps({"files": files} | options).encode()
+
+
+def _validate_cases() -> list[_Case]:
+    files = {
+        "zürich/nested/codemeta.json": _document(zz_typo="first", aa_typo="second", author=1).decode(),
+        "a/codemeta.json": _document(author=1, **{"@context": "https://w3id.org/codemeta/3.0"}).decode(),
+    }
+    clean = _document().decode()
+    maximum = lint_api.REQUEST_BYTES["validate"]
+    exact = _validate({"codemeta.json": clean})
+    exact += b" " * (maximum - len(exact))
+    return [
+        _Case("validate default JSON findings order", _validate(files), path="/validate"),
+        _Case(
+            "validate JSONL submission and finding order",
+            _validate(files, format="jsonl"),
+            path="/validate",
+            headers=_JSON | {"if-none-match": "*"},
+        ),
+        _Case(
+            "validate mixed CFF batch",
+            _validate(files | {"CITATION.cff": "cff-version: 1.2.0\nmessage: Cite this.\ntitle: Clock study\n"}),
+            trace=("declined",),
+            path="/validate",
+        ),
+        _Case("validate SARIF", _validate(files, format="sarif"), trace=(), path="/validate"),
+        _Case(
+            "validate mixed unsupported batch",
+            _validate(files | {"package.json": '{"name":"clock-study"}'}, format="jsonl"),
+            trace=("declined",),
+            path="/validate",
+        ),
+        _Case(
+            "validate malformed record",
+            _validate(files | {"broken/codemeta.json": '{\r"oops":\r}'}, format="jsonl"),
+            trace=("declined",),
+            path="/validate",
+        ),
+        _Case(
+            "validate divergent context diagnostic",
+            _validate({"codemeta.json": _document(**{"@context": [_CONTEXT, {"schema": 1e-7}]}).decode()}),
+            trace=("declined",),
+            path="/validate",
+        ),
+        _Case(
+            "validate compound context with Unicode version",
+            _validate(
+                {
+                    "codemeta.json": _document(
+                        author=1, **{"@context": [_CONTEXT, "https://w3id.org/codemeta/\u0664.\u0660"]}
+                    ).decode()
+                }
+            ),
+            trace=("declined",),
+            path="/validate",
+        ),
+        _Case(
+            "validate JSON-LD graph",
+            _validate({"codemeta.json": _document(**{"@graph": [{"name": "Clock study"}]}).decode()}),
+            trace=("declined",),
+            path="/validate",
+        ),
+        _Case("validate unknown filename", _validate(files | {"1": clean}), trace=("declined",), path="/validate"),
+        _Case(
+            "validate lone surrogate path",
+            _validate({"\ud800/codemeta.json": clean}),
+            trace=("declined",),
+            path="/validate",
+        ),
+        _Case("validate malformed request", b'{"files":', 400, (), "/validate"),
+        _Case("validate invalid UTF-8 request", b"\xff", 400, (), "/validate"),
+        _Case("validate empty files", _validate({}), 400, (), "/validate"),
+        _Case("validate nontext file", _validate({"codemeta.json": False}), 400, (), "/validate"),
+        _Case("validate NUL filename", _validate({"bad\0/codemeta.json": clean}), 400, (), "/validate"),
+        _Case("validate invalid format", _validate(files, format=[]), 400, (), "/validate"),
+        _Case(
+            "validate file count limit",
+            _validate({f"{i}/codemeta.json": clean for i in range(MAX_INPUT_FILES)}),
+            path="/validate",
+        ),
+        _Case(
+            "validate one too many files",
+            _validate({f"{i}/codemeta.json": clean for i in range(MAX_INPUT_FILES + 1)}),
+            400,
+            (),
+            "/validate",
+        ),
+        _Case("validate byte limit", exact, path="/validate"),
+        _Case("validate body over byte limit", exact + b" ", 413, (), "/validate"),
+        _Case(
+            "validate declared body size gate",
+            exact,
+            413,
+            (),
+            "/validate",
+            headers=_JSON | {"content-length": str(maximum + 1)},
+        ),
+        _Case(
+            "validate refuses charset",
+            _validate(files),
+            415,
+            (),
+            "/validate",
+            headers={"content-type": "application/json; charset=latin-1"},
+        ),
+        _Case("validate rate limit", _validate(files), 429, (), "/validate", allowed=False),
+        _Case("validate preflight", b"", 204, (), "/validate", method="OPTIONS", allowed=False),
+    ]
+
+
 async def _compare(case: _Case, backend: _Backend) -> tuple[lint_api.Reply, str]:
     baseline = await _route(case)
     assert baseline.status == case.status, (case.label, baseline.status, case.status)
@@ -342,11 +479,20 @@ async def _run(backend: _Backend) -> None:
     reference = os.environ.get("CITESYNC_CANARY_PYTHON_URL")
     reference_port = _loopback_port(reference) if reference else None
     checked = 0
-    for case in _cases():
+    live_validate = {
+        "validate default JSON findings order",
+        "validate JSONL submission and finding order",
+        "validate SARIF",
+        "validate mixed unsupported batch",
+        "validate malformed record",
+        "validate one too many files",
+    }
+    for case in _cases() + _validate_cases():
         baseline, event = await _compare(case, backend)
         counts[event] += 1
         if reference_port is not None and (
-            event == "hit"
+            (event == "hit" and case.path != "/validate")
+            or case.label in live_validate
             or case.label
             in {"raw CR diagnostics", "named CR diagnostics", "invalid generation option", "CFF stays on Python"}
         ):
@@ -377,6 +523,7 @@ async def _run(backend: _Backend) -> None:
     def unreachable(_: dict[str, Any]) -> tuple[int, bytes]:
         raise TimeoutError
 
+    batch = _validate({"z/codemeta.json": _document(na_me="Clock study").decode(), "a/codemeta.json": "{}"})
     faults: list[tuple[str, _Backend]] = [
         ("compute timeout", unreachable),
         ("compute HTTP failure", lambda _: (500, b"")),
@@ -387,9 +534,37 @@ async def _run(backend: _Backend) -> None:
         ("compute invalid finding", lambda _: (200, b'{"file":"codemeta.json","findings":[{"line":true}]}')),
     ]
     for label, fault in faults:
-        for path, body in (("/lint", _document(na_me="Clock study")), ("/generate", _generate())):
+        for path, body in (("/lint", _document(na_me="Clock study")), ("/generate", _generate()), ("/validate", batch)):
             _, event = await _compare(_Case(label + path, body, trace=("invalid",), path=path), fault)
             counts[event] += 1
+
+    first = {"file": "z/codemeta.json", "findings": []}
+    second = {"file": "a/codemeta.json", "findings": []}
+    for label, broken in (
+        ("omitted group", [first]),
+        ("repeated group", [first, first]),
+        ("reordered groups", [second, first]),
+        ("invalid second finding", [first, second | {"findings": [{"line": True}]}]),
+        (
+            "unreadable batch member",
+            [first, second | {"findings": [Finding("a/codemeta.json", None, "unreadable", "bad").as_dict()]}],
+        ),
+        (
+            "finding names a different file",
+            [first, second | {"findings": [Finding("z/codemeta.json", None, "unreadable", "bad").as_dict()]}],
+        ),
+        (
+            "finding contains a lone surrogate",
+            [first, second | {"findings": [Finding("a/codemeta.json", None, "unreadable", "\ud800").as_dict()]}],
+        ),
+    ):
+        result = json.dumps(broken).encode()
+
+        def respond(_: dict[str, Any], response: bytes = result) -> tuple[int, bytes]:
+            return 200, response
+
+        _, event = await _compare(_Case(label, batch, trace=("invalid",), path="/validate"), respond)
+        counts[event] += 1
 
     print(f"Worker canary: {sum(counts.values())} identical HTTP responses, {dict(counts)}")  # noqa: T201
 

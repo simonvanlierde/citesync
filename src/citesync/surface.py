@@ -71,8 +71,12 @@ def explain_rule(name: object) -> dict[str, Any]:
     return output_data(rule=_rule_json(name) | {"details": rule.details, "help": rule.help})
 
 
-def validate(payload: dict[str, Any]) -> dict[str, Any]:
-    """Lint explicit named documents without reading from the local filesystem."""
+def validate(
+    payload: dict[str, Any],
+    *,
+    lint_batch: Callable[[dict[str, str], str], dict[str, list[Finding]] | None] | None = None,
+) -> dict[str, Any]:
+    """Lint explicit documents, optionally trying a batch backend before Python for JSON and JSONL."""
     submitted = payload.get("files")
     if (
         not isinstance(submitted, dict)
@@ -91,7 +95,9 @@ def validate(payload: dict[str, Any]) -> dict[str, Any]:
     if fmt not in ("json", "jsonl", "sarif"):
         msg = "format must be json, jsonl or sarif"
         raise CheckError(msg)
-    per_file = {path: lint_text(text, path) for path, text in submitted.items()}
+    per_file = lint_batch(submitted, fmt) if lint_batch is not None and fmt != "sarif" else None
+    if per_file is None:
+        per_file = {path: lint_text(text, path) for path, text in submitted.items()}
     findings = sorted((finding for found in per_file.values() for finding in found), key=Finding.sort_key)
     if fmt == "sarif":
         return _sarif(findings, "")

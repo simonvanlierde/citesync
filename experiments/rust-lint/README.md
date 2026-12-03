@@ -261,9 +261,9 @@ lint-only Wasm stayed at 368 kB, so lint does not download the generator.
 
 The Python v1 router still validates requests, applies rate limits and
 serializes responses. The canary replaces only the computation for supported
-`POST /lint` and `POST /generate` cases with the same Wasm used by the
-playground. It starts an ephemeral loopback workerd process via the API's
-pinned Wrangler dependencies. It does not change or deploy the shipped Worker.
+`POST /lint`, `POST /generate` and `POST /validate` cases with the same
+Wasm used by the playground. The API's pinned Wrangler dependencies start a
+workerd process on a temporary loopback port. It does not change or deploy the shipped Worker.
 
 ```sh
 pnpm --dir api install --frozen-lockfile
@@ -272,11 +272,20 @@ just worker-canary-check
 
 The check compares status, headers, body bytes and ETags with the
 unmodified Python router. It verifies which requests reached Wasm and which
-fell back. Lint with malformed JSON, unsupported contexts or carriage
+fell back. For CodeMeta records with supported named inputs and a single
+context URL, the validate canary uses the browser batch core's per-file
+findings and renders JSON and JSONL in Python. JSON sorts the findings. JSONL
+preserves both file submission order and finding order. Malformed records,
+unsupported filenames or contexts, and a bad backend response send the
+whole batch to Python. CFF still uses Python because the Wasm parser can
+accept records that Python reports as unreadable. SARIF bypasses Wasm.
+
+Single-record lint with malformed JSON, unsupported contexts or carriage
 returns uses Python. So do GET requests and ZIP generation. The Rust ZIP
 contains the same ordered entries, but its compressed bytes and ETag can
 differ from Python's.
 
+The canary fails if the compute Worker attempts an outbound request.
 The router runs under CPython for the full check. To compare a subset with
 the actual Python Worker entrypoint too, start a fresh local Worker using
 the [API setup](../../api/README.md#run-locally). Pass its loopback URL to

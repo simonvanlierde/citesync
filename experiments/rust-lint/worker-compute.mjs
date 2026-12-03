@@ -1,7 +1,17 @@
-import { initSync, try_generate_json, try_lint_playground } from "./citesync_rust.js";
+import { initSync, try_generate_json, try_lint_batch, try_lint_playground } from "./citesync_rust.js";
 import module from "./citesync_rust_bg.wasm";
 
 initSync({ module });
+
+function scalarContext(text) {
+  const record = JSON.parse(text);
+  const context = record?.["@context"];
+  // Compound contexts can produce different prefix diagnostics. Python also
+  // recognizes non-ASCII decimal digits in its context-version pattern.
+  if (typeof context === "string" && /^\p{ASCII}*$/u.test(context) && !("@graph" in record)) {
+    return context;
+  }
+}
 
 function lint({ filename, text }) {
   if (
@@ -13,11 +23,40 @@ function lint({ filename, text }) {
   ) {
     return undefined;
   }
-  const record = JSON.parse(text);
-  if (record?.["@context"] !== "https://w3id.org/codemeta/4.0" || "@graph" in record) {
+  if (scalarContext(text) !== "https://w3id.org/codemeta/4.0") {
     return undefined;
   }
   return try_lint_playground(filename, text);
+}
+
+function batchFile(entry) {
+  if (!Array.isArray(entry) || entry.length !== 2) return false;
+  const [file, text] = entry;
+  // The CFF parser can accept YAML that Python reports as unreadable.
+  if (
+    typeof file !== "string" ||
+    !file.endsWith(".json") ||
+    !file.isWellFormed() ||
+    typeof text !== "string" ||
+    !text.isWellFormed()
+  ) {
+    return false;
+  }
+  return scalarContext(text) !== undefined;
+}
+
+function validate({ files, format }) {
+  if ((format !== "json" && format !== "jsonl") || !Array.isArray(files) || !files.every(batchFile)) {
+    return undefined;
+  }
+  // Use per-file findings in submission order so Python can render either format.
+  const report = try_lint_batch(JSON.stringify(Object.fromEntries(files)), "jsonl");
+  if (report === undefined) return undefined;
+  const results = JSON.parse(report)
+    .jsonl.trimEnd()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  return JSON.stringify(results);
 }
 
 export default {
@@ -30,6 +69,8 @@ export default {
       let report;
       if (body.operation === "lint") {
         report = lint(body);
+      } else if (body.operation === "validate") {
+        report = validate(body);
       } else if (body.operation === "generate" && body.payload?.archive !== true) {
         // ZIP compressors can produce different bytes even for identical entries.
         report = try_generate_json(JSON.stringify(body.payload));
