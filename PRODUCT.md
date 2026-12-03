@@ -12,7 +12,8 @@ to generate citation files without installing Python.
   it at build time. Field locations come from the pinned codemeta-drift mapping. Keep
   CRediT roles intact and never infer Zenodo contributor types from them.
 - Use the same Python engine in the CLI and the browser. The browser keeps drafts in
-  memory, without uploads or tracking. Only **Fetch** sends an input to the citesync service: the public address.
+  memory, without uploads or tracking. **Fetch** sends a public address and online citation lookup sends
+  public identifiers to the citesync service. Neither sends a local draft or file.
   The browser needs a network connection to load the converter.
 
 ## Playground

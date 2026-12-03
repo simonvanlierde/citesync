@@ -1,7 +1,7 @@
 # Check metadata and generate citations in the browser
 
 [Open the playground](https://simonvanlierde.com/citesync/) to check project metadata and make citation files without installing Python.
-Opened files, pasted text and form details stay in the browser and aren't saved between visits. **Fetch** sends the address you enter to the citesync service. You need a network connection to load the converter.
+Opened files, pasted text and form details stay in the browser and aren't saved between visits. **Fetch** sends a public address and online citation lookup sends a public identifier to the citesync service. You need a network connection to load the converter.
 
 ## Paste a file or enter project details
 
@@ -10,7 +10,7 @@ If the playground detects the wrong format, select the input filename yourself.
 The playground opens with an editable example you can export. It asks before replacing an edited draft. To start from a blank form, choose **More** then **Clear**. Select **Enter details**.
 
 The playground reads [citation files](../docs/formats.md) and package metadata from Python,
-Rust, JavaScript, R, Julia, PHP and Java. It doesn't execute package code, fetch repository links
+Rust, JavaScript, R, Julia, PHP, Java, Typst and Quarto, as well as RO-Crate and Croissant records. It doesn't execute package code, follow repository links
 or use settings embedded in your input file.
 
 ## Review author names
@@ -58,9 +58,27 @@ the playground only when a location is known and do not change the report.
 
 A local build has no Fetch service. Browser tests simulate it.
 
-## Look up a field
+Under **More metadata tools**, open **Validate a batch** for multiple files. Choose JSON, JSON Lines or SARIF and select
+**Validate local files**. The batch also runs in your browser.
 
-Open **Field lookup** to search for a CodeMeta term or field path across six formats.
+## Check or update a repository
+
+Open **Check or update a repository** and add files, including your citesync config if you use one.
+You can add files from multiple folders. Edit each path relative to the repository root.
+Check consistency, preview updates, create a `CITATION.cff`, export a citation, or inspect the effective config.
+Add tag names for release-version checks. Download replacement files or a patch after previewing updates.
+Nothing writes back to the checkout. Use the [CLI or pre-commit hook](../docs/getting-started.md) to check the whole checkout or apply changes in place.
+
+## Cite an identifier
+
+Open **Cite a public identifier** to look up a DOI, arXiv ID, OpenAlex work ID or public GitHub URL. The citesync API contacts the providers.
+Select **Include source responses** to download a capture. To repeat a lookup without contacting a provider, choose the saved capture or a report from `citesync cite --json --capture` and enter the same identifier.
+
+## Browse rules and fields
+
+Open **Browse rules** to list all rules, or enter an ID to see what the rule checks and how to fix the finding.
+
+Open **Find a field in another format** to search for a CodeMeta term or field path across six formats.
 The table lists paths by filename. If several terms match, select one to see its paths.
 The lookup uses the pinned mapping
 and works even when the converter hasn't loaded.
@@ -68,7 +86,7 @@ See [supported files](../docs/formats.md) for what citesync can write.
 
 ## Use citesync in a repository
 
-The playground reads one source file at a time. Copy the check command to compare
+The main workbench reads one source file at a time. Copy the check command to compare
 metadata files in your repository. The section also links to [pre-commit](../README.md#pre-commit-hook)
 and [GitHub Actions](../docs/getting-started.md#run-in-github-actions) setup.
 
@@ -76,6 +94,7 @@ and [GitHub Actions](../docs/getting-started.md#run-in-github-actions) setup.
 
 From a development checkout, run `just playground` and open <http://127.0.0.1:8468>.
 The build downloads locked Python wheels. It serves the browser tool and documentation from `site/`.
+The local static server has no API, so run URL validation and online citation on the deployed playground.
 To build only the documentation, run `just docs`. Edit the original Markdown, not the staged copy in `_docs-source/`.
 
 ## Check

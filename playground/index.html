@@ -56,7 +56,7 @@
 <div class="panehead"><h2><label for="input">Project metadata</label></h2><p class="hint" id="input-hint"><span id="example-cue" hidden>Edit the title to see the citation update. </span>Paste or drop a file (1 MB max).</p></div>
 <p id="validate-message" role="status"></p>
 <div class="editor-sheet">
-<div class="sheet-label"><div class="source-label"><span id="source-name">Source file</span><span class="hint" id="detected-format" role="status"></span></div><label for="source-format" class="sr-only">Input filename</label><select id="source-format"><option value="auto">Detect automatically</option><optgroup label="Citation files"><option>CITATION.cff</option><option>codemeta.json</option><option>.zenodo.json</option></optgroup><optgroup label="Java"><option>pom.xml</option></optgroup><optgroup label="JavaScript"><option>package.json</option></optgroup><optgroup label="Julia"><option>JuliaProject.toml</option><option>Project.toml</option></optgroup><optgroup label="PHP"><option>composer.json</option></optgroup><optgroup label="Python"><option>METADATA</option><option>PKG-INFO</option><option>pyproject.toml</option></optgroup><optgroup label="R"><option>DESCRIPTION</option></optgroup><optgroup label="Rust"><option>Cargo.toml</option></optgroup></select></div>
+<div class="sheet-label"><div class="source-label"><span id="source-name">Source file</span><span class="hint" id="detected-format" role="status"></span></div><label for="source-format" class="sr-only">Input filename</label><select id="source-format"><option value="auto">Detect automatically</option><optgroup label="Citation files"><option>CITATION.cff</option><option>codemeta.json</option><option>.zenodo.json</option></optgroup><optgroup label="Java"><option>pom.xml</option></optgroup><optgroup label="JavaScript"><option>package.json</option></optgroup><optgroup label="Julia"><option>JuliaProject.toml</option><option>Project.toml</option></optgroup><optgroup label="PHP"><option>composer.json</option></optgroup><optgroup label="Python"><option>METADATA</option><option>PKG-INFO</option><option>pyproject.toml</option></optgroup><optgroup label="R"><option>DESCRIPTION</option></optgroup><optgroup label="Rust"><option>Cargo.toml</option></optgroup><optgroup label="Other metadata"><option>typst.toml</option><option>_extension.yml</option><option>_extension.yaml</option><option>ro-crate-metadata.json</option><option>croissant.json</option></optgroup></select></div>
 <div class="editor-body"><div id="line-gutter" aria-hidden="true"></div><textarea id="input" wrap="off" spellcheck="false" aria-describedby="input-hint message"></textarea></div>
 </div>
 </div>
@@ -136,6 +136,70 @@
 </ul>
 </section>
 </div>
+<details id="additional-workflows">
+<summary>More metadata tools</summary>
+<details class="workflow" id="validate-workflow">
+<summary>Validate a batch</summary>
+<p>Validate individual documents without comparing them. Local files and pasted text stay in your browser.</p>
+<form id="validate-form" class="workflow-form">
+<label for="validate-files">Metadata files</label><input id="validate-files" type="file" multiple aria-describedby="batch-limit">
+<p class="hint" id="batch-limit">Up to 64 files, 1 MB per file and 16 MB in total.</p>
+<details class="field-help"><summary>Paste another document</summary>
+<label for="validate-name">Filename</label><input id="validate-name" placeholder="codemeta.json" spellcheck="false">
+<label for="validate-text">Metadata text</label><textarea id="validate-text" rows="6" spellcheck="false"></textarea>
+</details>
+<label for="validate-report-format">Report format</label><select id="validate-report-format"><option value="json">JSON</option><option value="jsonl">JSON Lines</option><option value="sarif">SARIF</option></select>
+<button type="submit" class="primary">Validate local files</button>
+</form>
+<div data-workflow-result="validate"></div>
+</details>
+<details class="workflow" id="repository-workflow">
+<summary>Check or update a repository</summary>
+<p>Add the files you want to check, including the project’s citesync config if it has one. You can add files from multiple folders. Edit paths relative to the repository root. Files stay in your browser and previews never overwrite them.</p>
+<form id="repository-form" class="workflow-form">
+<label for="repository-files">Add repository files</label><input id="repository-files" type="file" multiple aria-describedby="repository-limit">
+<p class="hint" id="repository-limit">Up to 64 files, 1 MB per file and 16 MB in total.</p>
+<div id="repository-paths"></div>
+<label for="repository-operation">Operation</label><select id="repository-operation"><option value="check">Check consistency</option><option value="write">Preview updates</option><option value="init">Create CITATION.cff</option><option value="export">Export a citation</option><option value="config">Show effective config</option></select>
+<div id="repository-export" hidden><label for="repository-format">Export format</label><select id="repository-format"><option>bibtex</option><option>csl-json</option><option>apa</option><option>jsonld</option><option>datacite</option><option>ris</option><option>endnote</option><option>cff</option><option>codemeta</option><option>zenodo</option></select></div>
+<div id="repository-report"><label for="repository-report-format">Report format</label><select id="repository-report-format"><option value="json">JSON</option><option value="sarif">SARIF</option></select></div>
+<details class="field-help"><summary>Source, dataset and release tags</summary>
+<label for="repository-source">Source path (optional)</label><input id="repository-source" spellcheck="false">
+<label for="repository-dataset-codemeta">Dataset CodeMeta path (optional)</label><input id="repository-dataset-codemeta" spellcheck="false">
+<label for="repository-dataset-license">Dataset licence (optional)</label><input id="repository-dataset-license" spellcheck="false" aria-describedby="repository-licence-hint"><p id="repository-licence-hint" class="hint">Use an SPDX ID, expression or URL.</p>
+<label for="repository-tags">Git tags (optional, one per line)</label><textarea id="repository-tags" rows="3" spellcheck="false"></textarea>
+</details>
+<button type="submit" class="primary">Run repository operation</button>
+</form>
+<div data-workflow-result="repository"></div>
+</details>
+<details class="workflow" id="cite-workflow">
+<summary>Cite a public identifier</summary>
+<p>Look up a DOI, arXiv ID, OpenAlex work ID or GitHub repository. An online lookup sends the public identifier to the citesync API. To work offline, choose a saved capture. Capture files stay in your browser.</p>
+<form id="cite-form" class="workflow-form">
+<label for="cite-identifier">Public identifier</label><input id="cite-identifier" required placeholder="10.12345/example" spellcheck="false">
+<label for="cite-format">Citation format</label><select id="cite-format"><option>bibtex</option><option>ris</option><option>csl-json</option><option>cff</option><option>codemeta</option></select>
+<label for="cite-openalex">OpenAlex work ID (optional)</label><input id="cite-openalex" placeholder="W1234" spellcheck="false">
+<label class="workflow-check"><input id="cite-preferred" type="checkbox"> Use the preferred citation in CITATION.cff</label>
+<label for="cite-replay">Replay a capture (optional)</label><input id="cite-replay" type="file" accept=".json,application/json" aria-describedby="replay-limit">
+<p class="hint" id="replay-limit">Choose a JSON capture up to 54 MB.</p>
+<button type="button" class="link" id="cite-clear-replay" hidden>Clear capture</button>
+<label class="workflow-check"><input id="cite-capture" type="checkbox"> Include source responses in a downloadable capture</label>
+<button type="submit" class="primary">Get citation</button>
+</form>
+<div data-workflow-result="cite"></div>
+</details>
+<details class="workflow" id="rules-workflow">
+<summary>Browse rules</summary>
+<p>See what citesync checks and how to fix each finding.</p>
+<form id="rules-form" class="workflow-form">
+<button type="button" id="list-rules" class="primary">List rules</button>
+<label for="rule-name">Rule ID</label><input id="rule-name" placeholder="name-mismatch" spellcheck="false" required>
+<button type="submit">Explain rule</button>
+</form>
+<div data-workflow-result="rules"></div>
+</details>
+</details>
 </main>
 <footer aria-label="About citesync"><!-- footer --></footer>
 <noscript>This playground needs JavaScript and WebAssembly. You can also run citesync from the command line.</noscript>

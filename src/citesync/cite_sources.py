@@ -194,14 +194,14 @@ def _given_family(p: Person, structured: dict[str, Person] | None = None) -> Per
     return replace(p, given=given, family=family)
 
 
-def _datacite_names(arxiv: str, http: Responses, mapping: Mapping) -> dict[str, Person]:
+async def _datacite_names(arxiv: str, http: Responses, mapping: Mapping) -> dict[str, Person]:
     """The given and family names arXiv's DataCite record keeps apart, keyed by the full name arXiv gives.
 
     A creator without both parts gives nothing: DataCite can mark a group as Personal with a family name alone.
     """
     source = f"https://api.datacite.org/dois/{quote(f'10.48550/arXiv.{arxiv}', safe='')}"
     try:  # an extra, so a DataCite outage or odd reply leaves the arXiv record as it was
-        body = http.get(source)
+        body = await http.get(source)
         if body is None:  # registered a few days after the preprint appears
             return {}
         data = _object(_object(_object(_json(body, source), source).get("data"), source).get("attributes"), source)
@@ -268,16 +268,16 @@ def _require_title(record: dict[str, Any], source: str) -> None:
         raise CheckError(msg)
 
 
-def _doi_work(value: str, http: Responses, mapping: Mapping) -> Work:
+async def _doi_work(value: str, http: Responses, mapping: Mapping) -> Work:
     quoted = quote(value, safe="")
     crossref = f"https://api.crossref.org/works/{quoted}"
     datacite = f"https://api.datacite.org/dois/{quoted}"
-    if (body := http.get(crossref)) is not None:
+    if (body := await http.get(crossref)) is not None:
         provider, source = "crossref", crossref
         data = _object(_object(_json(body, source), source).get("message"), source)
     else:
         provider, source = "datacite", datacite
-        body = http.get(source)
+        body = await http.get(source)
         if body is None:
             msg = f"DOI {value!r}: no record at Crossref or DataCite"
             raise CheckError(msg)
@@ -345,9 +345,9 @@ def _atom_object(entry: ET.Element) -> dict[str, Any]:
     return data
 
 
-def _arxiv_work(value: str, http: Responses, mapping: Mapping) -> Work:
+async def _arxiv_work(value: str, http: Responses, mapping: Mapping) -> Work:
     source = f"https://export.arxiv.org/api/query?id_list={quote(value, safe='')}"
-    body = http.required(source)
+    body = await http.required(source)
     try:
         xml = body.decode("utf-8")
         if "<!DOCTYPE" in xml or "<!ENTITY" in xml:
@@ -373,7 +373,7 @@ def _arxiv_work(value: str, http: Responses, mapping: Mapping) -> Work:
         ):
             record = _record("arxiv", data, mapping)
             record.update(arxiv=canonical, url=f"https://arxiv.org/abs/{canonical}")
-            structured = _datacite_names(resolved["id"], http, mapping)
+            structured = await _datacite_names(resolved["id"], http, mapping)
             for term in ("author", "contributor"):
                 if people := record.get(term):
                     record[term] = tuple(_given_family(p, structured) for p in people)
@@ -422,10 +422,10 @@ def _preferred(data: dict[str, Any], source: str, revision: str, mapping: Mappin
     return Work(kind, record, source, revision), None
 
 
-def _github_work(value: str, http: Responses, mapping: Mapping) -> Work:
+async def _github_work(value: str, http: Responses, mapping: Mapping) -> Work:
     url = f"https://github.com/{value}"
     source = f"https://api.github.com/repos/{value}/commits?per_page=1"
-    history = _json(http.required(source), source)
+    history = _json(await http.required(source), source)
     first = _object(history[0], source) if isinstance(history, list) and history else {}
     revision = first.get("sha")
     if not isinstance(revision, str) or not _SHA.fullmatch(revision):
@@ -434,7 +434,7 @@ def _github_work(value: str, http: Responses, mapping: Mapping) -> Work:
     prefix = f"https://raw.githubusercontent.com/{value}/{revision}"
     for path, fmt in (("CITATION.cff", "cff-1.2.0"), ("codemeta.json", "codemeta")):
         source = f"{prefix}/{path}"
-        if (body := http.get(source)) is None:
+        if (body := await http.get(source)) is None:
             continue
         data, record = _repo_record(fmt, body, path, source, mapping)
         raw_kind = _value(mapping, fmt, "resourceType", data)
@@ -463,24 +463,24 @@ def _software_codemeta_type(raw: object) -> str | None:
     return "SoftwareSourceCode" if any(isinstance(t, str) and t in known for t in types) else None
 
 
-def resolve_work(query: Identifier, http: Responses, mapping: Mapping) -> Work:
+async def resolve_work(query: Identifier, http: Responses, mapping: Mapping) -> Work:
     """Resolve the requested work and keep any alternate citation separate."""
     if query.provider == "doi":
-        return _doi_work(query.value, http, mapping)
+        return await _doi_work(query.value, http, mapping)
     if query.provider == "arxiv":
-        return _arxiv_work(query.value, http, mapping)
+        return await _arxiv_work(query.value, http, mapping)
     if query.provider == "openalex":
-        return _openalex_identifier(query.value, http, mapping)
-    return _github_work(query.value, http, mapping)
+        return await _openalex_identifier(query.value, http, mapping)
+    return await _github_work(query.value, http, mapping)
 
 
-def _openalex_identifier(value: str, http: Responses, mapping: Mapping) -> Work:
-    record = openalex_work(value, http.required)
+async def _openalex_identifier(value: str, http: Responses, mapping: Mapping) -> Work:
+    record = await openalex_work(value, http.required)
     if canonical := doi(record.get("doi")):
-        return _doi_work(canonical, http, mapping)
+        return await _doi_work(canonical, http, mapping)
     location = record.get("primary_location")
     landing = location.get("landing_page_url") if isinstance(location, dict) else None
     if isinstance(landing, str) and (canonical := arxiv_id(landing)):
-        return _arxiv_work(canonical, http, mapping)
+        return await _arxiv_work(canonical, http, mapping)
     msg = f"OpenAlex {value}: no DOI or arXiv identifier to resolve"
     raise CheckError(msg)

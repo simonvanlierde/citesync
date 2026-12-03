@@ -1,50 +1,64 @@
-# citesync lint API
+# citesync API
 
-A Cloudflare Worker that runs [`citesync lint`](../docs/check.md#lint-many-files) over HTTP, so a catalogue can check citation and package metadata without installing anything. It serves `https://simonvanlierde.com/citesync/api/v1/`, next to the playground, and runs the citesync of the commit it was deployed from.
+The Cloudflare Worker at `https://simonvanlierde.com/citesync/api/v1/` runs the same Python engine as the CLI and Playground. See [what runs where](../docs/parity.md) for workflow equivalents.
 
 ## Endpoints
 
-| Request | Answer |
+Paths are relative to `/citesync/api/v1/`. The [OpenAPI description](https://simonvanlierde.com/citesync/api/v1/openapi.json) defines the request and response fields.
+
+| Request | Input and result |
 | --- | --- |
-| `GET /citesync/api/v1/lint?url=<https URL>` | Fetches and lints the record. URL-encode the address. If its path has no supported filename, pass `&filename=<supported-file>` to select the format. Findings name the URL. |
-| `POST /citesync/api/v1/lint` | Lints a UTF-8 body up to 100 kB. Pass `?filename=<supported-file>` to select the format. The filename defaults to `codemeta.json` and appears in findings. |
-| `GET /citesync/api/v1/source?url=<https URL>` | Returns the fetched UTF-8 text and a supported filename hint, or null when the path provides none. The playground uses this route to check the file locally. |
-| `GET /citesync/api/v1/rules` | The rules, as `citesync rules --format json` prints them. |
-| `GET /citesync/api/v1/` or `/openapi.json` | The OpenAPI 3.1 description. |
+| `POST /generate` | A `filename` and `text`, or `details` with a title and authors. Returns files, templates, review, notes and findings. Set `archive` for a base64 ZIP. |
+| `POST /validate` | A `files` map of names to UTF-8 text. Returns a JSON lint report, or choose `format: "jsonl"` for a `jsonl` string or `format: "sarif"` for a SARIF object. |
+| `GET /lint?url=…` | Fetches and lints a public HTTPS record. URL-encode the URL. Uses the filename in the URL or defaults to CodeMeta. An optional `filename` overrides that choice. Findings name the URL. |
+| `POST /lint` | Lints a UTF-8 metadata body, defaulting to CodeMeta. Pass `?filename=` to select another format and name it in findings. |
+| `GET /source?url=…` | Returns the public record as UTF-8 text with a supported filename hint, or null if none is known. The playground checks the returned file locally. |
+| `POST /check`, `/config` | Supply repository files. Returns the findings report or effective configuration. |
+| `POST /write`, `/init` | Supply repository files. Returns the changed files, a unified diff and a report. Does not change a checkout. |
+| `POST /export` | Supply repository files and a `format`. Returns citation `text` and `notes`. |
+| `POST /cite` | An `identifier` and optional `format`, `preferred`, `openalex`, `capture` or `replay`. Returns the citation and provenance. |
+| `GET /rules`, `POST /explain` | List rules or explain a single rule ID (`{"rule":"name-mismatch"}`). |
+| `POST /lookup` | Search terms and paths with a `query`. Returns matching fields and the mapping pin. |
+| `GET /`, `GET /openapi.json` | Read the OpenAPI 3.1 description. |
 
-Both methods accept JSON, JSON-LD, YAML, TOML, XML and plain text. GET also accepts media types ending in `+json` or `+xml`, except XHTML. See the [OpenAPI description](https://simonvanlierde.com/citesync/api/v1/openapi.json) for the request types.
+The source route uses the same URL, file-size and rate limits as lint. Its response is not cached.
 
-When GET has no filename override, it uses the filename in the URL if supported and falls back to CodeMeta otherwise.
+Both `/lint` methods accept JSON, JSON-LD, YAML, TOML, XML and plain text.
+GET also accepts media types ending in `+json` or `+xml`, except XHTML.
+`application/octet-stream` is accepted when the filename is supplied or inferred from the URL.
 
-The source route uses the same URL, size and rate limits as lint. A lint answers 200 with the report `citesync lint --format json` prints, even when it holds error findings. A record that can't be parsed as the selected format gives an `unreadable` finding. When no lint ran, the answer is an RFC 9457 `application/problem+json`:
-
-| Status | When |
-| ---: | --- |
-| 400 | Missing `url` on GET, an invalid or repeated parameter, or an unknown parameter. Fetch requires HTTPS on port 443 and a public ASCII DNS hostname. It rejects user names, IP addresses, non-ASCII characters, backslashes, and the API's own address. |
-| 405 | A method the path doesn't take. `Allow` lists the ones it does. |
-| 413 | The POST body is larger than 100 kB. |
-| 415 | The POST body has an unsupported media type or names a charset other than UTF-8. |
-| 429 | Over 20 lint or source requests a minute from one IPv4 address or IPv6 /64. `Retry-After` says when to try again. |
-| 500 | The lint failed. The answer holds no details, and nothing is logged. |
-| 502 | The record URL failed, answered a non-2xx status, redirected more than 3 times or to a URL that may not be fetched, returned HTML or another unsupported media type, or exceeded 100 kB. |
-| 504 | The record URL took longer than 10 seconds, redirects and body included. |
+Except for raw `/lint`, send JSON POST bodies with `Content-Type: application/json`. Use a file map such as `{"files":{"CITATION.cff":"…","src/package.json":"…"}}` for repository operations. Supply `tags` for version checks. Validation and repository requests accept at most 64 supplied files. Each configured file, manifest, export, required-field or fill-missing collection may name up to 50 paths. Repository results are limited to 1 MB. `source`, `dataset_codemeta` and `dataset_license` can override config values. Add `report_format: "sarif"` to check or write for an accompanying SARIF report. For a private repository, fetch the files with your normal authenticated client and supply only the required content. The API does not accept or use repository credentials.
 
 ```sh
 curl -sG https://simonvanlierde.com/citesync/api/v1/lint \
   --data-urlencode 'url=https://hssi.hsdcloud.org/api/view/software/geospacelab/?view=jsonld'
+curl -s -H 'content-type: application/json' --data-binary @codemeta.json \
+  https://simonvanlierde.com/citesync/api/v1/lint
 curl -s -H 'content-type: application/yaml' --data-binary @CITATION.cff \
   'https://simonvanlierde.com/citesync/api/v1/lint?filename=CITATION.cff'
+curl -s -H 'content-type: application/json' \
+  --data-binary '{"details":{"title":"Lensgrind","authors":[{"given":"Antonie","family":"van Leeuwenhoek"}]}}' \
+  https://simonvanlierde.com/citesync/api/v1/generate
 ```
 
-The API accepts records up to 100 kB. It uses LibYAML for simple block-style CFF and ruamel.yaml for other CFF, including parse errors. Send a record you already have with POST to skip the upstream fetch. Use the CLI for larger records or batches. Record structure as well as size affects CPU time.
+A successful operation returns 200 even if its findings include errors. HTTP request or operation failures use `application/problem+json`.
 
-Lint reports and fetched metadata use `Cache-Control: no-store`. The rules and OpenAPI description can be cached for one hour.
-GET responses for lint, rules and OpenAPI have an `ETag`. Send `If-None-Match` to get 304 when the response is unchanged.
-For a lint request, the Worker still fetches the source before comparing the tag.
+Lint uses LibYAML for simple block-style CFF and ruamel.yaml for other CFF, including parse errors.
 
-Any origin may call the API from a browser without credentials. The API exposes `ETag` and `Retry-After`,
-and allows `Content-Type` and `If-None-Match` in preflight requests.
-Workers invocation logs and traces are off.
+| Status | When |
+| ---: | --- |
+| 400 | A request is malformed or an operation cannot use its inputs. URL lint requires one HTTPS URL on a public DNS host with the default port and no credentials. |
+| 405 | The method is unsupported. `Allow` lists supported methods. |
+| 413 | A body exceeds 100 kB, 2 MB for generate or 6 MB for cite. The generation input file itself may be up to 1 MB. |
+| 415 | The body has an unsupported media type or charset. Use UTF-8. |
+| 429 | Over 20 operations a minute from one IPv4 address or IPv6 /64. `Retry-After` says when to retry. |
+| 500 | The operation failed unexpectedly. The answer does not contain a traceback. |
+| 502 | Lint could not use the fetched record, or a citation provider failed, rate-limited the service, or returned too much data. |
+| 504 | The lint fetch or citation lookup exceeded its 10-second network deadline. |
+
+Online citation fetches use the existing public providers only, with no redirects. The Worker reads up to 4 MB of provider responses in a request. To replay a citation, submit the returned `capture` object as `replay` with the original identifier. Replay checks the mapping and response hashes. Cite returns the same versioned report as `citesync cite --json`. The [citation guide](../docs/cite.md) describes the equivalent CLI commands.
+
+Operations use `Cache-Control: no-store`. The rules and OpenAPI can be cached for one hour. Send `If-None-Match` with a GET to receive 304 if the `ETag` is unchanged. For URL lint, the Worker still fetches the source before comparing the tag. Any origin can call the API without credentials and read `ETag` and `Retry-After`. Invocation logs and traces are off.
 
 ## Run locally
 
@@ -56,11 +70,11 @@ uvx --from workers-py@1.17.9 pywrangler sync   # citesync from this checkout int
 pnpm exec wrangler dev                          # http://localhost:8787/citesync/api/v1/
 ```
 
-Run `sync --force` after changing citesync source without changing the Worker lockfile. `pywrangler dev` does both steps, but with the latest Wrangler. The logic in `src/lint_api.py` is tested under CPython by `tests/test_api.py` (`just py-test tests/test_api.py`); `src/entry.py` holds the Workers runtime glue.
+Run `sync --force` after changing citesync source without changing the Worker lockfile. `pywrangler dev` does both steps, but with the latest Wrangler. Routing in `src/lint_api.py` is tested under CPython (`just py-test tests/test_api.py`). `src/entry.py` adapts Workers requests, streams and fetch. Try the examples above with `http://localhost:8787` before deploying.
 
 ## Measure performance
 
-From the repository root, `just bench-api` prints JSON Lines with warm CPU p50 and p95 and separately measured peak Python allocations. It runs the same reply function as the Worker on small, catalogue-shaped and dense author records. It makes no HTTP requests. `just profile-api` writes a CPU profile to `profile/api.html`, and `just profile` includes it with the other profiles.
+From the repository root, `just bench-api` reports warm CPU p50 and p95 and peak Python allocations as JSON Lines, one line per workload. It measures the Worker router in-process with fixed inputs and no network calls. Run `just bench-api --cold` to measure the first request after Worker warmup in fresh interpreters. Both modes include dense records and a large citation replay. Earlier benchmark runs timed the lint reply alone, without the router. `just profile-api` profiles the same workloads in `profile/api.html`, and `just profile` includes it with the other profiles.
 
 The existing Python 3.14 CI job saves an `api-benchmark-3.14` artifact on ready PRs and pushes to main. Compare runs with the same Python version and runner, or run the two commits back-to-back locally. CI records measurements without failing on timing noise.
 
@@ -77,4 +91,4 @@ To deploy by hand, run `pnpm exec wrangler deploy` after `pywrangler sync`, with
 
 The `global_fetch_strictly_public` compatibility flag sends a fetch to `simonvanlierde.com` through the public path, Workers included, not straight to the origin. The Worker also refuses record URLs on its own route and `workers.dev` host, so it can't call itself.
 
-The Worker warms the common CodeMeta vocabularies and typo matcher in its deploy-time memory snapshot. The Free plan's 10 ms CPU limit is a useful performance target, not a guarantee for every accepted record.
+The deploy-time Worker snapshot warms the lint vocabularies, operation imports, mapping and static descriptions. Local benchmarks measure CPython, not the deployed Worker. Profile a Worker preview before deploying generation to a plan with a 10 ms per-request CPU limit. See [Workers CPU limits](https://developers.cloudflare.com/workers/platform/limits/#cpu-time).

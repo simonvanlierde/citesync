@@ -3,6 +3,7 @@
 import asyncio
 import json
 from collections.abc import Callable
+from pathlib import Path
 from urllib.parse import quote
 
 import lint_api
@@ -39,6 +40,7 @@ def _call(
     headers: dict[str, str] | None = None,
     body: bytes | None = b"",
     fetch_one: Callable | None = None,
+    cite_fetch: Callable | None = None,
     allowed: bool = True,
 ) -> Reply:
     async def read_body() -> bytes | None:
@@ -51,7 +53,15 @@ def _call(
         raise AssertionError
 
     return asyncio.run(
-        handle(method, url, headers or {}, read_body=read_body, fetch_one=fetch_one or no_fetch, allow=allow)
+        handle(
+            method,
+            url,
+            headers or {},
+            read_body=read_body,
+            fetch_one=fetch_one or no_fetch,
+            cite_fetch=cite_fetch,
+            allow=allow,
+        )
     )
 
 
@@ -141,16 +151,23 @@ def test_check_url_accepts(url: str) -> None:
 
 
 @pytest.mark.parametrize(
-    ("target", "filename"),
-    [(GOOD, None), ("https://example.org/CITATION.cff", "CITATION.cff")],
+    ("target", "filename", "content_type"),
+    [
+        (GOOD, None, "text/plain"),
+        ("https://example.org/CITATION.cff", "CITATION.cff", "text/plain"),
+        ("https://example.org/CITATION%2Ecff", "CITATION.cff", "application/octet-stream"),
+    ],
 )
-def test_source_returns_utf8_for_local_editing_without_caching(target: str, filename: str | None) -> None:
+def test_source_returns_utf8_for_local_editing_without_caching(
+    target: str, filename: str | None, content_type: str
+) -> None:
     content = b"example\r\n"
-    fetch_one, asked = _hops(Upstream(200, content_type="text/plain", body=content))
-    reply = _call("GET", f"{BASE}/source?url={target}", fetch_one=fetch_one)
+    fetch_one, asked = _hops(Upstream(200, content_type=content_type, body=content))
+    reply = _call("GET", f"{BASE}/source?url={quote(target, safe='')}", fetch_one=fetch_one)
     assert (reply.status, asked) == (200, [target])
     assert reply.headers["cache-control"] == "no-store"
     assert reply.headers["content-type"] == "application/json"
+    assert "etag" not in reply.headers
     assert json.loads(reply.body) == {"text": content.decode(), "filename": filename}
 
 
@@ -158,6 +175,9 @@ def test_source_shares_fetch_guards_and_rejects_non_utf8() -> None:
     assert _call("GET", f"{BASE}/source?url={GOOD}", allowed=False).status == 429
     assert _call("GET", f"{BASE}/source?url=http://example.org/").status == 400
     assert _call("POST", f"{BASE}/source?url={GOOD}").status == 405
+    fetch_one, asked = _hops(Upstream(200, content_type="text/plain", body=b"example"))
+    assert _call("GET", f"{BASE}/source?url={GOOD}&filename=CITATION.cff", fetch_one=fetch_one).status == 400
+    assert asked == []
     fetch_one, _ = _hops(Upstream(200, content_type="text/plain", body=b"\xff"))
     assert _call("GET", f"{BASE}/source?url={GOOD}", fetch_one=fetch_one).status == 502
 
@@ -221,6 +241,20 @@ def test_unusable_upstreams_are_problems(hops: list, status: int, detail: str) -
     assert detail in _problem(reply)["detail"]
 
 
+def test_named_lint_reads_supported_non_json_content() -> None:
+    assert not wants_body(200, "application/octet-stream")
+    assert wants_body(200, "application/octet-stream", named=True)
+    assert not wants_body(200, "text/html", named=True)
+    reply = _call(
+        "POST",
+        f"{BASE}/lint?filename=pom.xml",
+        headers={"content-type": "application/xml"},
+        body=b"<project><name>Lensgrind</name></project>",
+    )
+    assert reply.status == 200
+    assert not json.loads(reply.body)["findings"]
+
+
 @pytest.mark.parametrize("query", ["", "?url=", f"?url={GOOD}&url={GOOD}", "?url=http://example.org/"])
 def test_get_needs_one_https_url(query: str) -> None:
     assert _call("GET", f"{BASE}/lint{query}").status == 400
@@ -238,6 +272,9 @@ def test_get_refuses_other_parameters_so_an_unencoded_url_is_not_cut_short(query
     [
         (200, "application/ld+json; charset=utf-8", True),
         (200, "application/vnd.api+json", True),
+        (200, "application/xml", True),
+        (200, "application/vnd.citation+xml", True),
+        (200, "application/xhtml+xml", False),
         (200, "text/html", False),
         (404, "application/json", False),
         (302, "application/json", False),
@@ -360,7 +397,23 @@ def test_rules_is_the_cli_rules_report() -> None:
 def test_openapi_inlines_the_report_schema(path: str) -> None:
     doc = json.loads(_call("GET", f"{BASE}{path}").body)
     assert doc["openapi"].startswith("3.1")
-    assert set(doc["paths"]) == {"/lint", "/rules", "/source", "/", "/openapi.json"}
+    assert set(doc["paths"]) == {
+        "/lint",
+        "/source",
+        "/rules",
+        "/",
+        "/openapi.json",
+        "/generate",
+        "/validate",
+        "/check",
+        "/write",
+        "/init",
+        "/config",
+        "/export",
+        "/cite",
+        "/lookup",
+        "/explain",
+    }
     schemas = doc["components"]["schemas"]
     assert "findings" in schemas["Output"]["properties"]
     assert schemas["Output"]["properties"]["findings"]["items"] == {"$ref": "#/components/schemas/Output/$defs/finding"}
@@ -403,17 +456,183 @@ def test_lint_supports_yaml_via_post() -> None:
 
 
 @pytest.mark.parametrize(
-    ("url_path", "override"),
+    ("url_path", "override", "content_type"),
     [
-        ("/repo/pyproject.toml?rev=v1", ""),
-        ("/repo/pyproject.toml/?rev=v1", ""),
-        ("/repo/download?rev=v1", "&filename=pyproject.toml"),
+        ("/repo/pyproject.toml?rev=v1", "", "application/toml"),
+        ("/repo/pyproject.toml/?rev=v1", "", "application/toml"),
+        ("/repo/pyproject%2Etoml?rev=v1", "", "application/octet-stream"),
+        ("/repo/download?rev=v1", "&filename=pyproject.toml", "application/octet-stream"),
+        ("/repo/CITATION.cff?rev=v1", "&filename=pyproject.toml", "application/toml"),
     ],
 )
-def test_fetch_selects_the_format_from_the_url_path_or_override(url_path: str, override: str) -> None:
+def test_fetch_selects_the_format_from_the_url_path_or_override(
+    url_path: str, override: str, content_type: str
+) -> None:
     toml = b'[project]\nname = "lensgrind"\n'
-    fetch_one, _ = _hops(Upstream(200, content_type="application/toml", body=toml))
+    fetch_one, _ = _hops(Upstream(200, content_type=content_type, body=toml))
     target = quote(f"https://example.org{url_path}", safe="")
     got = _call("GET", f"{BASE}/lint?url={target}{override}", fetch_one=fetch_one)
     assert got.status == 200
     assert json.loads(got.body)["findings"] == []
+
+
+@pytest.mark.parametrize("filename", ["", "&filename=codemeta.json"])
+def test_get_preserves_raw_codemeta_positions_until_named(filename: str) -> None:
+    body = b'{\r  "@context": "https://w3id.org/codemeta/3.0",\r  "name": @\r}'
+    target = quote("https://example.org/codemeta.json", safe="")
+    fetch_one, _ = _hops(Upstream(200, content_type="text/plain", body=body))
+    reply = _call("GET", f"{BASE}/lint?url={target}{filename}", fetch_one=fetch_one)
+    assert reply.status == 200
+    finding = json.loads(reply.body)["findings"][0]
+    assert finding["line"] == (3 if filename else 1)
+    assert finding["file"] == "https://example.org/codemeta.json"
+
+
+def test_post_refuses_unknown_query_parameter() -> None:
+    reply = _call("POST", f"{BASE}/lint?unexpected=1", headers={"content-type": "application/json"}, body=RECORD)
+    assert reply.status == 400
+
+
+@pytest.mark.parametrize(
+    ("method", "headers", "body", "allowed", "status", "response_header"),
+    [
+        ("GET", {}, None, True, 405, ("allow", "POST, OPTIONS")),
+        ("POST", {}, None, False, 429, ("retry-after", "60")),
+        ("POST", {"content-type": "application/ld+json"}, b"{}", True, 415, None),
+        ("POST", {"content-type": "application/json; charset=utf-16"}, b"{}", True, 415, None),
+        ("POST", {"content-type": "application/json"}, None, True, 413, None),
+        ("POST", {"content-type": "application/json"}, b"[", True, 400, None),
+        ("POST", {"content-type": "application/json"}, b"[]", True, 400, None),
+        ("POST", {"content-type": "application/json"}, b'"\xff"', True, 400, None),
+    ],
+)
+def test_operation_refusals(
+    method: str,
+    headers: dict[str, str],
+    body: bytes | None,
+    allowed: bool,  # noqa: FBT001 - pytest parameter
+    status: int,
+    response_header: tuple[str, str] | None,
+) -> None:
+    reply = _call(method, f"{BASE}/generate", headers=headers, body=body, allowed=allowed)
+    assert reply.status == status
+    _problem(reply)
+    if response_header:
+        assert reply.headers[response_header[0]] == response_header[1]
+
+
+@pytest.mark.parametrize("operation", ["generate", "check", "cite", "validate"])
+@pytest.mark.parametrize("size_header", [True, False])
+def test_operation_body_cap(operation: str, size_header: bool) -> None:  # noqa: FBT001 - pytest parameter
+    url = f"{BASE}/{operation}"
+    maximum = lint_api.request_bytes(url)
+    assert maximum == {"generate": 2_000_000, "cite": 6_000_000}.get(operation, MAX_BYTES)
+    headers = {"content-type": "application/json"}
+    if size_header:
+        headers["content-length"] = str(maximum + 1)
+    reply = _call("POST", url, headers=headers, body=b" " * (1 if size_header else maximum + 1))
+    assert reply.status == 413
+    assert f"{maximum:,}" in _problem(reply)["detail"]
+
+
+def test_operation_masks_unexpected_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def broken(*_: object, **_kwargs: object) -> dict:
+        msg = "private file contents"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(lint_api, "run", broken)
+    reply = _call("POST", f"{BASE}/generate", headers={"content-type": "application/json"}, body=b"{}")
+    assert reply.status == 500
+    assert _problem(reply)["detail"] == "the operation failed"
+    assert "private file contents" not in reply.body
+
+
+@pytest.mark.parametrize(
+    ("upstream", "status"),
+    [
+        ((503, b""), 502),
+        ((429, b""), 502),
+        (OSError("private network error"), 502),
+        (TimeoutError("private timeout detail"), 504),
+        ((200, b"a" * 4_000_001), 502),
+    ],
+)
+def test_cite_distinguishes_provider_failures(upstream: tuple[int, bytes] | Exception, status: int) -> None:
+    async def fetch(url: str) -> tuple[int, bytes]:
+        assert url == "https://api.crossref.org/works/10.12345%2FExample"
+        if isinstance(upstream, Exception):
+            raise upstream
+        return upstream
+
+    reply = _call(
+        "POST",
+        f"{BASE}/cite",
+        headers={"content-type": "application/json"},
+        body=b'{"identifier":"10.12345/Example"}',
+        cite_fetch=fetch,
+    )
+    assert reply.status == status
+    assert "private" not in _problem(reply)["detail"]
+
+
+def test_cite_can_capture_and_replay_through_http(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from citesync.cli import main  # noqa: PLC0415
+    from citesync.surface import run  # noqa: PLC0415
+
+    async def fetch(url: str) -> tuple[int, bytes]:
+        assert url == "https://api.crossref.org/works/10.12345%2FExample"
+        return 200, b'{"message":{"DOI":"10.12345/Example","title":["Lens Calibration"],"type":"journal-article"}}'
+
+    async def no_fetch(url: str) -> tuple[int, bytes]:
+        pytest.fail(f"unexpected provider lookup {url}")
+
+    options = {"identifier": "10.12345/Example"}
+    headers = {"content-type": "application/json"}
+    online = _call(
+        "POST", f"{BASE}/cite", headers=headers, body=json.dumps(options | {"capture": True}).encode(), cite_fetch=fetch
+    )
+    assert online.status == 200
+    output = json.loads(online.body)
+    assert output["schema_version"] == 1
+    assert output["errors"] == []
+    capture = output.pop("capture")
+    replay = _call(
+        "POST",
+        f"{BASE}/cite",
+        headers=headers,
+        body=json.dumps(options | {"replay": capture}).encode(),
+        cite_fetch=no_fetch,
+    )
+    assert replay.status == 200
+    assert json.loads(replay.body) == output
+    portable = tmp_path / "capture.json"
+    portable.write_text(json.dumps(capture), encoding="utf-8")
+    assert main(["cite", options["identifier"], "--json", "--replay", str(portable)]) == 0
+    assert json.loads(capsys.readouterr().out) == output
+    browser = asyncio.run(run("cite", options | {"replay": capture}))
+    assert json.loads(json.dumps(browser)) == output
+    bad = _call(
+        "POST",
+        f"{BASE}/cite",
+        headers=headers,
+        body=json.dumps(options | {"replay": {"manifest": None, "files": {}}}).encode(),
+        cite_fetch=no_fetch,
+    )
+    assert bad.status == 400
+
+
+def test_snapshot_warms_mapping_and_both_static_reports() -> None:
+    from lint_api import _static_report  # noqa: PLC0415
+
+    from citesync.cite import _mapping_hash  # noqa: PLC0415
+    from citesync.mapping import _source_pin, load_mapping, source_pin  # noqa: PLC0415
+
+    caches = (load_mapping, _mapping_hash, _source_pin, _static_report)
+    for cache in caches:
+        cache.cache_clear()
+    lint_api.warm()
+    assert [cache.cache_info().currsize for cache in caches] == [1, 1, 1, 2]
+    pin = source_pin()
+    assert pin == source_pin()
+    pin.clear()
+    assert set(source_pin()) == {"tag", "commit"}

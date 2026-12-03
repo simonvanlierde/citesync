@@ -39,7 +39,7 @@ test("the editable example opens in one workspace, and findings select their sou
 }, testInfo) => {
   await page.goto("/");
   const input = page.locator("#input");
-  await expect(page.locator("textarea")).toHaveCount(1);
+  await expect(page.locator(".workspace textarea:visible")).toHaveCount(1);
   await expect(input).toHaveValue(/Rain Gauge Reader/);
   await expect(page.locator("#example-cue")).toBeVisible();
   await expect(page.locator("#input-hint")).toContainText("Paste or drop a file (1 MB max).");

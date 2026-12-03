@@ -58,7 +58,16 @@ captured responses.
 citesync cite 10.7717/peerj.4375 --replay citation-capture
 ```
 
-Replay verifies the response hashes and mapping hash in `responses.json`.
+To replay a capture downloaded from the Playground or returned by the API,
+pass the capture JSON file to `--replay`. To take a CLI capture into the
+Playground, save the `capture` object from the JSON report:
+
+```sh
+citesync cite 10.7717/peerj.4375 --json --capture | jq .capture > citation-capture.json
+citesync cite 10.7717/peerj.4375 --replay citation-capture.json
+```
+
+Replay verifies the response hashes and mapping hash in the capture manifest.
 Keep the manifest and response files together with their original filenames.
 Use the same identifier and lookup options. You can change `--format`
 without making a network request. To archive a response with Sourceledger,
