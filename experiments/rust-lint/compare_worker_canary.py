@@ -4,6 +4,7 @@
 
 import asyncio
 import json
+import os
 import sys
 from collections import Counter
 from collections.abc import Callable
@@ -206,7 +207,7 @@ class _Compute:
         return await self.python_run(operation, payload, fetch_one=fetch_one)
 
 
-def _http_backend(base_url: str) -> _Backend:
+def _loopback_port(base_url: str) -> int:
     url = urlsplit(base_url)
     if (
         url.scheme != "http"
@@ -217,9 +218,13 @@ def _http_backend(base_url: str) -> _Backend:
         or url.query
         or url.fragment
     ):
-        msg = "give a local workerd URL as http://127.0.0.1:PORT"
+        msg = "give a loopback Worker URL as http://127.0.0.1:PORT"
         raise ValueError(msg)
-    port = url.port
+    return url.port
+
+
+def _http_backend(base_url: str) -> _Backend:
+    port = _loopback_port(base_url)
 
     def compute(request: dict[str, Any]) -> tuple[int, bytes]:
         connection = HTTPConnection("127.0.0.1", port, timeout=5)
@@ -237,16 +242,16 @@ def _document(**fields: object) -> bytes:
     return json.dumps({"@context": _CONTEXT, "@type": "SoftwareSourceCode", "name": "Clock study"} | fields).encode()
 
 
-def _generate(**payload: object) -> bytes:
-    text = _document(
-        name="clock-study",
-        version="2.0.0",
-        description="Local draft Zürich",
-        license="MIT",
-        codeRepository="https://example.org/clock-study",
-        keywords=["Clock study", "Timing"],
-        author=[{"@type": "Person", "givenName": "Jordan", "familyName": "Example"}],
-    ).decode()
+def _generate(*, fields: dict[str, object] | None = None, **payload: object) -> bytes:
+    record = {
+        "name": "clock-study",
+        "version": "2.0.0",
+        "description": "Local draft Zürich",
+        "license": "MIT",
+        "keywords": ["Clock study", "Timing"],
+        "author": [{"@type": "Person", "givenName": "Jordan", "familyName": "Example"}],
+    }
+    text = _document(**(record | (fields or {}))).decode()
     return json.dumps({"text": text} | payload).encode()
 
 
@@ -256,6 +261,7 @@ def _cases() -> list[_Case]:
     lint_file = "/lint?filename=codemeta.json"
     return [
         _Case("clean CodeMeta", clean),
+        _Case("POST lint ignores conditional GET headers", clean, headers=_JSON | {"if-none-match": "*"}),
         _Case(
             "named CodeMeta with an accepted charset",
             clean,
@@ -266,12 +272,24 @@ def _cases() -> list[_Case]:
         _Case("wrong author type", _document(author=1), rule="wrong-type"),
         _Case(
             "unicode typo with named binary body",
-            _document(**{"ex:résumé": "wrong"}),
+            json.dumps(json.loads(_document(**{"ex:résumé": "naïve", "author": 1})), ensure_ascii=False).encode(),
             path=lint_file,
             headers={"content-type": "application/octet-stream"},
             rule="foreign-term",
         ),
+        _Case(
+            "Role with Python's ORCID prefix matching",
+            _document(author={"@type": "Role", "schema:author": "HTTP\u017f://orc\u0130d.org/0000-0002-1825-0097"}),
+            rule="role-dangling",
+        ),
+        _Case(
+            "Role with Python's ORCID whitespace",
+            _document(contributor=[{"type": "Role", "schema:author": {"id": "\u001c0000-0002-1825-0097"}}]),
+            rule="role-dangling",
+        ),
         _Case("malformed metadata JSON", b'{"@context":', trace=("declined",)),
+        _Case("raw CR diagnostics", b'{\r"oops":\r}', trace=("declined",)),
+        _Case("named CR diagnostics", b'{\r"oops":\r}', path=lint_file, trace=("declined",)),
         _Case("CFF stays on Python", cff, path="/lint?filename=CITATION.cff", trace=("declined",)),
         _Case("older CodeMeta", _document(**{"@context": "https://w3id.org/codemeta/3.0"}), trace=("declined",)),
         _Case("context array", _document(**{"@context": [_CONTEXT]}), trace=("declined",)),
@@ -286,12 +304,19 @@ def _cases() -> list[_Case]:
         _Case("lint preflight", clean, 204, (), method="OPTIONS", allowed=False),
         _Case("generate default filename", _generate(), path="/generate"),
         _Case("generate named file", _generate(filename=_INPUT_NAME), path="/generate"),
+        _Case(
+            "unmapped repository template stays on Python",
+            _generate(fields={"codeRepository": "https://example.org/clock-study"}),
+            trace=("declined",),
+            path="/generate",
+        ),
         _Case("archive stays on Python", _generate(archive=True), trace=("declined",), path="/generate"),
         _Case("unsupported generation operation", _generate(edit=True), trace=("declined",), path="/generate"),
         _Case("invalid generation option", _generate(archive=1), 400, ("declined",), "/generate"),
         _Case("invalid generation UTF-8", b"\xff", 400, (), "/generate"),
         _Case("malformed generation request JSON", b'{"text":', 400, (), "/generate"),
         _Case("non-object generation request", b"[]", 400, (), "/generate"),
+        _Case("generation size gate", b"x", 413, (), "/generate", headers=_JSON | {"content-length": "2000001"}),
         _Case("generation rate limit", _generate(), 429, (), "/generate", allowed=False),
         _Case("generation preflight", b"", 204, (), "/generate", method="OPTIONS", allowed=False),
     ]
@@ -314,9 +339,19 @@ async def _compare(case: _Case, backend: _Backend) -> tuple[lint_api.Reply, str]
 
 async def _run(backend: _Backend) -> None:
     counts: Counter[str] = Counter()
+    reference = os.environ.get("CITESYNC_CANARY_PYTHON_URL")
+    reference_port = _loopback_port(reference) if reference else None
+    checked = 0
     for case in _cases():
-        _, event = await _compare(case, backend)
+        baseline, event = await _compare(case, backend)
         counts[event] += 1
+        if reference_port is not None and (
+            event == "hit"
+            or case.label
+            in {"raw CR diagnostics", "named CR diagnostics", "invalid generation option", "CFF stays on Python"}
+        ):
+            _check_reference(reference_port, case, baseline)
+            checked += 1
     upstream = lint_api.Upstream(200, content_type="application/json", body=_document(na_me="Clock study"))
     fetch = _Case(
         "conditional GET baseline",
@@ -357,6 +392,24 @@ async def _run(backend: _Backend) -> None:
             counts[event] += 1
 
     print(f"Worker canary: {sum(counts.values())} identical HTTP responses, {dict(counts)}")  # noqa: T201
+
+    if checked:
+        print(f"Python Worker entrypoint: {checked} direct responses match the reference router")  # noqa: T201
+
+
+def _check_reference(port: int, case: _Case, baseline: lint_api.Reply) -> None:
+    connection = HTTPConnection("127.0.0.1", port, timeout=15)
+    try:
+        connection.request(case.method, lint_api.BASE + case.path, body=case.body, headers=case.headers)
+        reply = connection.getresponse()
+        assert reply.status == baseline.status, (case.label, "live status", reply.status)
+        assert reply.read(_RESPONSE_LIMIT + 1) == baseline.body.encode(), (case.label, "live body")
+        assert {name: reply.getheader(name) for name in baseline.headers} == baseline.headers, (
+            case.label,
+            "live headers",
+        )
+    finally:
+        connection.close()
 
 
 if __name__ == "__main__":

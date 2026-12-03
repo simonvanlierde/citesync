@@ -14,6 +14,10 @@ wasm-writer-build:
     cargo build --locked --release --target wasm32-unknown-unknown --lib --manifest-path experiments/rust-lint/Cargo.toml --target-dir experiments/rust-lint/target
     wasm-bindgen --target web --out-dir experiments/rust-lint/target/writer-wasm experiments/rust-lint/target/wasm32-unknown-unknown/release/citesync_rust.wasm
 
+# Compare the local Worker canary with the Python v1 router without deploying.
+worker-canary-check: wasm-writer-build
+    node experiments/rust-lint/worker-canary.mjs
+
 # Check the rewrite independently of the shipped Python CLI.
 rust-rewrite-check:
     cargo fmt --check --manifest-path experiments/rust-lint/Cargo.toml

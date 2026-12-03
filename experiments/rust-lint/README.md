@@ -192,7 +192,7 @@ node experiments/rust-lint/write-browser-check.mjs experiments/rust-lint/target/
 
 ## What matches
 
-- The native linter matches Python on 93 CodeMeta and 25 CFF fixtures.
+- The native linter matches Python on 95 CodeMeta and 25 CFF fixtures.
   Some malformed CFF inputs have different parser diagnostics. JSONL preserves input and finding order. JSON sorts by file, rule and
   term. Comparisons cover decoded JSON, including messages, locations, severity,
   help, URLs and summary counts, and exits 0 and 1.
@@ -256,6 +256,37 @@ the browser or the HTTP API.
 
 The uncompressed writer Wasm grew from 1.98 MB to 2.27 MB. The separate
 lint-only Wasm stayed at 368 kB, so lint does not download the generator.
+
+## Local Worker v1 canary
+
+The Python v1 router still validates requests, applies rate limits and
+serializes responses. The canary replaces only the computation for supported
+`POST /lint` and `POST /generate` cases with the same Wasm used by the
+playground. It starts an ephemeral loopback workerd process via the API's
+pinned Wrangler dependencies. It does not change or deploy the shipped Worker.
+
+```sh
+pnpm --dir api install --frozen-lockfile
+just worker-canary-check
+```
+
+The check compares status, headers, body bytes and ETags with the
+unmodified Python router. It verifies which requests reached Wasm and which
+fell back. Lint with malformed JSON, unsupported contexts or carriage
+returns uses Python. So do GET requests and ZIP generation. The Rust ZIP
+contains the same ordered entries, but its compressed bytes and ETag can
+differ from Python's.
+
+The router runs under CPython for the full check. To compare a subset with
+the actual Python Worker entrypoint too, start a fresh local Worker using
+the [API setup](../../api/README.md#run-locally). Pass its loopback URL to
+the canary. Use the port Wrangler reports.
+
+```sh
+CITESYNC_CANARY_PYTHON_URL=http://127.0.0.1:8787 just worker-canary-check
+```
+
+These comparisons do not measure hosted Worker CPU.
 
 ## Before switching a default
 
