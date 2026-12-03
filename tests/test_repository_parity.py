@@ -10,9 +10,11 @@ from hypothesis import given
 from hypothesis import strategies as st
 from lint_api import BASE, Upstream, handle
 
+from citesync.config import Config
 from citesync.errors import CheckError
 from citesync.repository import run as repository
 from citesync.surface import run_local
+from citesync.write import write
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -254,6 +256,24 @@ def test_write_stops_assembling_an_oversized_diff(monkeypatch: pytest.MonkeyPatc
     }
     with pytest.raises(CheckError, match="diff output exceeds 1,000 bytes"):
         repository("write", {"files": files})
+
+
+def test_write_output_limit_counts_all_changed_files(tmp_path: Path) -> None:
+    _checkout(tmp_path, _files("CITATION.cff"))
+    config = Config(files=("codemeta.json", ".zenodo.json"))
+    texts, *_ = write(tmp_path, config, dry_run=True)
+    assert set(texts) == {"codemeta.json", ".zenodo.json"}
+    limit = sum(len(text.encode("utf-8")) for text in texts.values())
+    assert write(tmp_path, config, dry_run=True, output_limit=limit)[0] == texts
+    with pytest.raises(CheckError, match="write output exceeds"):
+        write(tmp_path, config, dry_run=True, output_limit=limit - 1)
+
+
+def test_write_previews_other_exports_after_one_is_refused() -> None:
+    files = _files("CITATION.cff") | {"citesync.toml": 'exports = ["citation.datacite.xml", "citation.bib"]'}
+    result = repository("write", {"files": files})
+    assert set(result["files"]) == {"citation.bib"}
+    assert any(f["file"] == "citation.datacite.xml" and "publisher" in f["message"] for f in result["findings"])
 
 
 def test_write_reuses_unchanged_documents(monkeypatch: pytest.MonkeyPatch) -> None:
