@@ -7,10 +7,25 @@ publish = false
 [lib]
 crate-type = ["rlib", "cdylib"]
 
+[features]
+default = ["writer"]
+writer = ["dep:yaml-edit"]
+
+[[bin]]
+name = "citesync-rust"
+required-features = ["writer"]
+
 [dependencies]
-indexmap = "2"
+indexmap = { version = "2", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+yaml-edit = { version = "=0.3.6", optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+sha2 = "0.10.9"
+similar = "2"
+tempfile = "3"
+toml = { version = "=1.2.3", default-features = false, features = ["std", "serde", "parse", "preserve_order"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "=0.2.130"

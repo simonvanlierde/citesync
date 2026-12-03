@@ -1,5 +1,19 @@
+#[cfg(not(target_arch = "wasm32"))]
+pub mod cite_replay;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod config;
+#[cfg(feature = "writer")]
+mod crosswalk;
+#[cfg(feature = "writer")]
+pub mod init_cff;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod rule_commands;
+#[cfg(feature = "writer")]
+pub mod sync;
 mod syntax;
 mod terms;
+#[cfg(feature = "writer")]
+pub mod writer;
 
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -8,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 #[derive(Deserialize)]
-struct Catalog<'a> {
+struct Vocabulary<'a> {
     #[serde(borrow)]
     context_terms: HashSet<&'a str>,
     #[serde(borrow)]
@@ -17,10 +31,18 @@ struct Catalog<'a> {
     class_parents: HashMap<&'a str, Vec<&'a str>>,
     #[serde(borrow)]
     term_ranges: HashMap<&'a str, Vec<&'a str>>,
+}
+
+#[derive(Deserialize)]
+struct Catalog<'a> {
     #[serde(borrow)]
-    older_terms: HashSet<&'a str>,
+    vocab_3: Vocabulary<'a>,
+    #[serde(borrow)]
+    vocab_4: Vocabulary<'a>,
     #[serde(borrow)]
     unsupported: HashSet<&'a str>,
+    #[cfg(feature = "writer")]
+    mismatch: HashMap<String, String>,
     rules: HashMap<String, (String, String, String)>,
 }
 
@@ -149,9 +171,14 @@ pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
     let version = active.iter().find_map(version_of);
     let vocab = active.iter().rev().find_map(|item| item.get("@vocab"));
     let schema = vocab.and_then(Value::as_str).is_some_and(is_schema);
-    if version != Some("4.0") && !(version.is_none() && schema) {
-        return unreadable(file, "only CodeMeta 4.0 is supported");
-    }
+    let vocabulary = match version {
+        // The pinned export has no 2.0 vocabulary. Context and Role findings still apply.
+        Some("2.0") => None,
+        Some("3.0" | "3.1") => Some(&CATALOG.vocab_3),
+        Some("4.0") => Some(&CATALOG.vocab_4),
+        None if schema => Some(&CATALOG.vocab_4),
+        _ => return unreadable(file, "only CodeMeta 2.0, 3.0, 3.1 and 4.0 are supported"),
+    };
 
     let mut findings = Vec::new();
     if version.is_none() {
@@ -213,7 +240,17 @@ pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
         || active
             .iter()
             .any(|item| item.is_string() && version_of(item).is_none());
-    findings.extend(terms::check(file, data, &inline, foreign, schema));
+    if let Some(vocabulary) = vocabulary {
+        findings.extend(terms::check(
+            file,
+            data,
+            vocabulary,
+            version.unwrap_or("4.0"),
+            &inline,
+            foreign,
+            schema,
+        ));
+    }
     findings.extend(roles(file, data));
     Report { file, findings }
 }
@@ -387,7 +424,7 @@ mod playground_tests {
         ] {
             assert!(playground_report(file, VALID).is_none());
         }
-        for version in ["2.0", "3.0", "3.1"] {
+        for version in ["1.0", "5.0"] {
             assert!(playground_report(FILE, &VALID.replace("4.0", version)).is_none());
         }
         for input in ["{", "[]", "{}", "\u{feff}{}", r#"{"name":"\ud800"}"#] {
@@ -401,5 +438,13 @@ mod playground_tests {
         );
         assert!(playground_report(FILE, &oversized).is_none());
         assert!(playground_report(FILE, &deep).is_none());
+    }
+
+    #[test]
+    fn older_codemeta_versions_do_not_trigger_fallback() {
+        for version in ["2.0", "3.0", "3.1"] {
+            let input = VALID.replace("4.0", version);
+            assert!(playground_report(FILE, &input).is_some(), "{version}");
+        }
     }
 }

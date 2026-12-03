@@ -12,8 +12,6 @@ from pathlib import Path
 
 def _main() -> None:
     source = Path("../../src/citesync")
-    vocab = json.loads((source / "mapping-4.0.json").read_text(encoding="utf-8"))
-    old = json.loads((source / "mapping-local.json").read_text(encoding="utf-8"))
     rules = runpy.run_path(str(source / "rules.py"))
     # Read the literal filename maps without importing the Python runtime dependencies.
     formats = ast.parse((source / "formats.py").read_text(encoding="utf-8"))
@@ -26,10 +24,13 @@ def _main() -> None:
         for name, fmt in ast.literal_eval(node.value).items()
         if fmt != "codemeta"
     )
-    catalog = {key: vocab[key] for key in ("context_terms", "context_types", "class_parents", "term_ranges")}
-    catalog["older_terms"] = old["context_terms"]
-    catalog["unsupported"] = unsupported
-    catalog["rules"] = {key: [rule.severity, rule.help, rules["url"](key)] for key, rule in rules["RULES"].items()}
+    catalog = {
+        "vocab_3": _vocabulary(source / "mapping-local.json"),
+        "vocab_4": _vocabulary(source / "mapping-4.0.json"),
+        "unsupported": unsupported,
+        "mismatch": rules["MISMATCH"],
+        "rules": {key: [rule.severity, rule.help, rules["url"](key)] for key, rule in rules["RULES"].items()},
+    }
     project = tomllib.loads(Path("../../pyproject.toml").read_text(encoding="utf-8"))["project"]
     cli = ast.parse((source / "cli.py").read_text(encoding="utf-8"))
     schema = next(
@@ -43,6 +44,11 @@ def _main() -> None:
     print(f"cargo:rustc-env=CITESYNC_REFERENCE_VERSION={project['version']}")  # noqa: T201 - cargo build directive
     output = Path(sys.argv[1]) / "catalog.json"
     output.write_text(json.dumps(catalog, separators=(",", ":"), ensure_ascii=False), encoding="utf-8")
+
+
+def _vocabulary(path: Path) -> dict:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {key: data[key] for key in ("context_terms", "context_types", "class_parents", "term_ranges")}
 
 
 if __name__ == "__main__":

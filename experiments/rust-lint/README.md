@@ -1,7 +1,6 @@
-# Offline CodeMeta 4.0 lint in Rust
+# Rust and TypeScript rewrite
 
-An unpublished experiment. The native CLI and browser Wasm harness call the
-same lint function. Python still owns the installed CLI, hooks, writer,
+A staged rewrite. The native CLI and browser Wasm harness share the lint and writing code. Python still owns the installed CLI, hooks, writer,
 shipped playground, Worker and release.
 
 ## Build and check
@@ -20,7 +19,7 @@ The check reuses the clean, typo, wrong-type and malformed inputs from
 `tests/test_lint.py`, changing only the version of the fixture context. It
 also tests context handling, nested findings, order, severity, and this
 repository's release CodeMeta with its context set to 4.0 in a temporary copy.
-The build packs the 4.0 vocabulary and earlier term names from the existing
+The build packs the 3.x and 4.0 vocabularies from the existing
 codemeta-drift v0.11.0 pin in `src/citesync/MAPPING_SOURCE`. It reads rule IDs,
 severity, help and URLs from Python's rule registry. Lint does not extract a
 record, so it does not use or duplicate crosswalk rows.
@@ -46,8 +45,8 @@ and outcomes, and fails if lint attempts a request. To try it by hand, serve
 
 The local preview uses the existing Validate tab with a TypeScript module worker
 around the Rust core. It tries Wasm only for pasted or opened CodeMeta JSON.
-The Rust core declines older contexts and inputs it cannot read or diagnose with
-parity. Those inputs, non-CodeMeta files and Wasm startup failures use the
+The Rust core handles CodeMeta 2.0, 3.0, 3.1 and 4.0. It declines unknown
+versions and input it cannot read or diagnose with parity. Those inputs, non-CodeMeta files and Wasm startup failures use the
 existing Pyodide worker. Conversion, generated-file validation and Fetch keep
 their existing paths. The preview loads Pyodide only when it needs it.
 
@@ -60,8 +59,9 @@ uv run python -m http.server 8479 --bind 127.0.0.1 --directory experiments/rust-
 ```
 
 Open <http://127.0.0.1:8479>, choose **Validate**, and paste a CodeMeta 4.0
-record. The adjacent 3.0 example still runs on Python. The normal
-`just playground-build` does not need TypeScript or produce Wasm assets.
+record. The adjacent 3.0 example also runs in Wasm. The normal
+`just playground-build` generates browser JavaScript from the TypeScript
+detector and picker using Node 26. It does not need `tsc` or produce Wasm assets.
 
 Run the preview's integration check from the repository root:
 
@@ -74,15 +74,51 @@ download in one case to exercise recovery, and checks that validation sends
 no requests containing input. Set `PYODIDE_DIR` to the local runtime mirror
 described below to run the fallback cases without CDN access.
 
+## Check and write files
+
+The native CLI can compare and update selected fields between existing CFF,
+CodeMeta and Zenodo citations. It can also read a package version or a single
+licence ID from a Python, Cargo or npm manifest, but it does not edit manifests.
+Explicitly select each term. You can name the source and targets or use the
+configured source and file list. This does not run all configured checks.
+
+```sh
+cs=experiments/rust-lint/target/release/citesync-rust
+"$cs" check --source codemeta.json --target CITATION.cff --term version
+"$cs" write --diff --source codemeta.json --target CITATION.cff --term version
+"$cs" write --source codemeta.json --target CITATION.cff --term version
+```
+
+The check and diff exit 1 if they find changes. Writing verifies the plan
+before replacing the target and exits 0 when the selected fields match.
+The supported terms are `name`, `version`, `description`, `datePublished`,
+`license` and `author`. The native path handles dotted numeric version
+comparisons, existing single licence IDs and author reorders where it can
+identify the same people unambiguously. It preserves comments with reordered
+CFF authors and refuses to guess at changes to author identity, anchors,
+aliases, ambiguous layouts or unsupported scalar styles.
+
+The native binary also has `rules`, `explain`, `config --json`, `init` and
+`export --format cff` from explicit CodeMeta, and `cite --replay --format
+csl-json` for one successful recorded Crossref journal response. Replaying a
+citation does not contact the provider. The binary is still built from this
+checkout rather than installed through the shipped Python wheel or hooks.
+
+Build the separate writer Wasm and run the offline CFF write check:
+
+```sh
+just wasm-writer-build
+node experiments/rust-lint/write-browser-check.mjs experiments/rust-lint/target/writer-wasm
+```
+
 ## What matches
 
-- The native CLI matches Python on 29 fixtures, plus invalid UTF-8 and a missing
-  file. JSONL preserves input and finding order. JSON sorts by file, rule and
+- The native CodeMeta linter matches Python on 93 fixtures and checks native scope refusals. JSONL preserves input and finding order. JSON sorts by file, rule and
   term. Comparisons cover decoded JSON, including messages, locations, severity,
   help, URLs and summary counts, and exits 0 and 1.
-- Chromium matches all 29 fixtures and the native refusals for CodeMeta 3.0,
-  CFF and npm metadata. A schema.org `@vocab` can still select CodeMeta 4.0 as
-  it does in Python. Remote contexts are never fetched.
+- The browser Validate path matches Python's JSONL for all four CodeMeta versions.
+  Malformed input and failed Wasm downloads use the Python checker. A schema.org
+  `@vocab` can still select CodeMeta 4.0. Remote contexts are never fetched.
 - The CLI reads explicit JSON paths with `--format json` or `--format jsonl`.
   It does not walk directories or implement file lists, text output or code
   scanning reports. Exit 2 means invalid usage. Exit 3 means report output
@@ -93,9 +129,9 @@ described below to run the fallback cases without CDN access.
   or position, such as diagnostics for trailing commas. The tests do not claim
   full parser or path-normalization parity.
 
-## Timings
+## Original 4.0 lint timings
 
-Paired release-build measurements on Linux x86-64, Ryzen 7 H 255,
+The initial prototype used paired release-build measurements on Linux x86-64, Ryzen 7 H 255,
 CPython 3.14.4, rustc 1.100.1, Chromium 156.0.8078.4 and Pyodide 314.0.7.
 Times are milliseconds. Run order alternated after three warm-ups.
 Native processes were fresh, pinned to one logical CPU and read warm files.
@@ -131,15 +167,16 @@ The release metadata guide already demonstrates the artifact check on v0.9.0.
 The startup and browser gains justify developing the rewrite in parallel with
 the shipped Python paths. Each replacement still needs its own parity check.
 
-1. Extend Rust lint to the CodeMeta versions the shipped renderer emits and the
-   Python CLI accepts. Build the corpus from real release examples plus parser
-   edge cases, and test the TypeScript worker in Firefox and WebKit as well as
-   Chromium before making it the default.
+1. Extend lint to the other metadata formats and CLI report modes. Keep the
+   differential corpus for real releases and parser edges, and keep the
+   Chromium, Firefox and WebKit preview checks green.
 2. Keep the public URLs and API v1 response contract. Compare native, preview,
    and Worker reports on the same fixtures, including unsupported formats and
    parser failures. Measure first lint and larger records again in that setup.
-3. Prove package installation and comment-preserving edits before planning a
-   switch for `citesync check` or `citesync write`.
+3. Finish configuration-driven repository checks and writes, including author
+   insertion/updates, manifests, datasets and fill/merge. Port the remaining
+   exports and citation providers. Prove package installation and both hooks
+   before switching the installed command.
 
 - `uv tool install citesync` currently installs a Python wheel with a
   `citesync` entry point. To preserve this install, a future wheel could ship a

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; form-action 'none'; base-uri 'none'">
+<title>Offline metadata edit preview</title>
+<h1>Offline metadata edit preview</h1>
+<p>Paste two records to preview copying one field from the source to the target. Neither record leaves this tab.</p>
+<p><label>Source format
+  <select id="source-format">
+    <option selected>codemeta.json</option>
+    <option>CITATION.cff</option>
+    <option>.zenodo.json</option>
+  </select>
+</label></p>
+<p><label>Source record<br><textarea id="source" rows="8" cols="72"></textarea></label></p>
+<p><label>Target format
+  <select id="target-format">
+    <option>codemeta.json</option>
+    <option selected>CITATION.cff</option>
+    <option>.zenodo.json</option>
+  </select>
+</label></p>
+<p><label>Target record<br><textarea id="target" rows="8" cols="72"></textarea></label></p>
+<p><label>Field
+  <select id="term">
+    <option value="name">Name</option>
+    <option value="version" selected>Version</option>
+    <option value="description">Description</option>
+  </select>
+</label></p>
+<button type="button" id="plan" disabled>Preview edit</button>
+<p id="status" role="status">Loading the editor…</p>
+<p><label>Proposed replacement<br><textarea id="replacement" rows="8" cols="72" readonly></textarea></label></p>
+<h2>Findings</h2>
+<pre id="report"></pre>
+<script type="module" src="./write.mjs"></script>
+</html>

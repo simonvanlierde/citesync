@@ -1,16 +1,20 @@
-use crate::{CATALOG, Finding, Map, Value, finding, items, ld};
+use crate::{CATALOG, Finding, Map, Value, Vocabulary, finding, items, ld};
 use indexmap::IndexMap;
 use std::collections::{BTreeSet, HashSet};
 
 pub(super) fn check<'a>(
     file: &'a str,
     data: &Map<String, Value>,
+    vocabulary: &'static Vocabulary<'static>,
+    version: &str,
     inline: &HashSet<&str>,
     foreign: bool,
     schema: bool,
 ) -> Vec<Finding<'a>> {
     let mut walk = Walk {
         file,
+        vocabulary,
+        version,
         inline,
         schema,
         found: IndexMap::new(),
@@ -21,6 +25,8 @@ pub(super) fn check<'a>(
 
 struct Walk<'a, 'b> {
     file: &'a str,
+    vocabulary: &'static Vocabulary<'static>,
+    version: &'b str,
     inline: &'b HashSet<&'b str>,
     schema: bool,
     found: IndexMap<String, Finding<'a>>,
@@ -50,7 +56,8 @@ impl Walk<'_, '_> {
     }
 
     fn object(&mut self, node: &Map<String, Value>, path: &str, foreign: bool) {
-        if !path.is_empty() && types(node).any(|kind| !CATALOG.context_types.contains(kind)) {
+        if !path.is_empty() && types(node).any(|kind| !self.vocabulary.context_types.contains(kind))
+        {
             return;
         }
         let foreign = foreign || (!path.is_empty() && node.contains_key("@context"));
@@ -64,10 +71,11 @@ impl Walk<'_, '_> {
             }
             let term = key.strip_prefix("codemeta:").unwrap_or(key);
             let custom = foreign || self.inline.contains(key.as_str());
-            if CATALOG.context_terms.contains(term) {
+            if self.vocabulary.context_terms.contains(term) {
                 if !custom
-                    && let Some(range) = CATALOG.term_ranges.get(term)
-                    && let Some((rule, message)) = off_range(value, range)
+                    && let Some(range) = self.vocabulary.term_ranges.get(term)
+                    && let Some((rule, message)) =
+                        off_range(value, range, self.vocabulary, self.version)
                 {
                     self.add(format!("{path}{key}"), rule, message);
                 }
@@ -75,16 +83,22 @@ impl Walk<'_, '_> {
                     self.walk(value, &format!("{path}{key}."), foreign);
                 }
             } else if !key.starts_with("schema:") {
-                let message = "not a CodeMeta 4.0 term";
+                let message = format!("not a CodeMeta {} term", self.version);
                 let (rule, message) = if custom || term.contains(':') && term == key {
                     ("foreign-term", format!("{message}; from another context"))
                 } else {
-                    let hint = if CATALOG.older_terms.contains(term) {
-                        "; CodeMeta 3.1 has it".into()
-                    } else {
-                        suggestion(term)
-                            .map_or_else(String::new, |term| format!("; did you mean '{term}'?"))
-                    };
+                    let hint = [("3.1", &CATALOG.vocab_3), ("4.0", &CATALOG.vocab_4)]
+                        .into_iter()
+                        .find(|(_, vocabulary)| vocabulary.context_terms.contains(term))
+                        .map_or_else(
+                            || {
+                                suggestion(term, &self.vocabulary.context_terms)
+                                    .map_or_else(String::new, |term| {
+                                        format!("; did you mean '{term}'?")
+                                    })
+                            },
+                            |(version, _)| format!("; CodeMeta {version} has it"),
+                        );
                     if self.schema {
                         (
                             "foreign-term",
@@ -114,13 +128,18 @@ fn datatype(kind: &str) -> bool {
     )
 }
 
-fn off_range(value: &Value, range: &[&str]) -> Option<(&'static str, String)> {
+fn off_range(
+    value: &Value,
+    range: &[&str],
+    vocabulary: &Vocabulary<'_>,
+    version: &str,
+) -> Option<(&'static str, String)> {
     let (last, rest) = range.split_last()?;
     let expects = || {
         if rest.is_empty() {
-            format!("CodeMeta 4.0 expects {last}")
+            format!("CodeMeta {version} expects {last}")
         } else {
-            format!("CodeMeta 4.0 expects {} or {last}", rest.join(", "))
+            format!("CodeMeta {version} expects {} or {last}", rest.join(", "))
         }
     };
     let has_text = range.iter().any(|kind| datatype(kind));
@@ -165,8 +184,8 @@ fn off_range(value: &Value, range: &[&str]) -> Option<(&'static str, String)> {
                     || named.iter().any(|kind| {
                         *kind == "Role"
                             || kind.contains(':')
-                            || !CATALOG.class_parents.contains_key(kind)
-                            || fits(kind, range)
+                            || !vocabulary.class_parents.contains_key(kind)
+                            || fits(kind, range, vocabulary)
                     })
                 {
                     continue;
@@ -180,20 +199,19 @@ fn off_range(value: &Value, range: &[&str]) -> Option<(&'static str, String)> {
     warning.then(|| ("text-not-object", format!("text, {}", expects())))
 }
 
-fn fits(kind: &str, range: &[&str]) -> bool {
+fn fits(kind: &str, range: &[&str], vocabulary: &Vocabulary<'_>) -> bool {
     range.contains(&kind)
-        || CATALOG
+        || vocabulary
             .class_parents
             .get(kind)
-            .is_some_and(|parents| parents.iter().any(|parent| fits(parent, range)))
+            .is_some_and(|parents| parents.iter().any(|parent| fits(parent, range, vocabulary)))
 }
 
-fn suggestion(word: &str) -> Option<&'static str> {
+fn suggestion<'a>(word: &str, terms: &HashSet<&'a str>) -> Option<&'a str> {
     // difflib.get_close_matches uses matching blocks, a 0.6 cutoff, then the
     // lexicographically greatest candidate on a tie.
     let word: Vec<_> = word.chars().collect();
-    CATALOG
-        .context_terms
+    terms
         .iter()
         .filter_map(|&candidate| {
             let len = candidate.chars().count();
@@ -209,7 +227,7 @@ fn suggestion(word: &str) -> Option<&'static str> {
         .map(|(_, term)| term)
 }
 
-fn matching(a: &[char], b: &[char]) -> usize {
+pub(super) fn matching(a: &[char], b: &[char]) -> usize {
     let mut longest = (0, 0, 0);
     let mut previous = vec![0; b.len() + 1];
     let mut row = previous.clone();

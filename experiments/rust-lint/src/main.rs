@@ -1,3 +1,6 @@
+mod init_cli;
+mod sync_cli;
+
 use citesync_rust::{MAX_BYTES, Report, json_report, lint, supported_filename, unreadable};
 use std::collections::HashSet;
 use std::fs::OpenOptions;
@@ -6,7 +9,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const HELP: &str = "Usage: citesync-rust lint --format jsonl|json FILE...
-Lint explicit CodeMeta 4.0 JSON files offline.
+       citesync-rust {check|write|init|export|cite|config|rules|explain} --help
+Lint explicit CodeMeta JSON files offline.
 Exit 0 for no errors, 1 for error findings, 2 for incorrect usage, 3 for output failure.";
 
 fn main() -> ExitCode {
@@ -24,6 +28,14 @@ fn main() -> ExitCode {
 fn run() -> io::Result<u8> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let mut stdout = io::stdout().lock();
+    if args == ["--version"] || args == ["-V"] {
+        writeln!(
+            stdout,
+            "citesync-rust {}",
+            env!("CITESYNC_REFERENCE_VERSION")
+        )?;
+        return Ok(0);
+    }
     if args == ["--help"] || args == ["lint", "--help"] {
         writeln!(stdout, "{HELP}")?;
         return Ok(0);
@@ -31,6 +43,21 @@ fn run() -> io::Result<u8> {
     let [cmd, operands @ ..] = args.as_slice() else {
         return Ok(usage());
     };
+    if let Some(command @ ("rules" | "explain")) = cmd.to_str() {
+        return citesync_rust::rule_commands::run(command, operands, &mut stdout);
+    }
+    if cmd == "init" || cmd == "export" {
+        return init_cli::run(operands, cmd == "export", &mut stdout);
+    }
+    if cmd == "cite" {
+        return citesync_rust::cite_replay::run(operands, &mut stdout);
+    }
+    if cmd == "config" {
+        return citesync_rust::config::run(operands, &mut stdout);
+    }
+    if cmd == "check" || cmd == "write" {
+        return sync_cli::run(operands, cmd == "write", &mut stdout);
+    }
     if cmd != "lint" {
         return Ok(usage());
     }
