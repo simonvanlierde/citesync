@@ -14,6 +14,7 @@ To upgrade:
 - The [playground](playground/README.md) opens with an example you can edit and export. It asks before replacing an edited draft. One source drives expandable findings and a citation preview, with the files beside the editor on wide screens. Jump from a finding to its source line, or fetch a public file to edit and check it in the browser. The theme switch is beside the site navigation. Field lookup groups paths by CodeMeta term, and the repository section leads with one copyable check command.
 - The lint API warms CodeMeta 4.0 before it starts accepting requests. Lint skips a redundant Unicode scan for ASCII JSON without Unicode escapes and avoids walking scalar values twice.
 - New [design decisions](docs/decisions/index.md) appear in the documentation menu automatically.
+- The [lint API](api/README.md) reads common `CITATION.cff` files faster without changing lint reports or how citesync writes YAML.
 - The [roadmap](docs/roadmap.md) puts checks on built Python releases and a stable v1.0 interface first. Interoperability and assistive-technology checks are still being explored.
 - **Breaking:** Invalid values for `--source`, `--dataset-codemeta` and `--dataset-license` now exit 2. A valid source path whose file is missing and an invalid project config still exit 3 ([exit codes](docs/check.md#findings-and-exit-codes)).
 - Each command's help has its own example. Errors about incompatible options point to that command's help.
