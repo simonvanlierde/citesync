@@ -3,6 +3,7 @@
 # ruff: noqa: INP001, S101
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -165,14 +166,34 @@ def _lint_surface(native: Path, reference: Path, root: Path) -> None:
         link.symlink_to(corpus / "other.json")
         # A symlink can be described but not opened unless named as an operand.
         cases += [["--format=jsonl", ".links"], ["--format=jsonl", ".links", ".links/codemeta.json"]]
-    for args in cases:
+        cases += [["--format=sarif", ".links"], ["--format=github", ".links"]]
+    (corpus / ".git").mkdir()
+    (corpus / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (corpus / "a" / "odd % name.json").write_text("{", encoding="utf-8")
+    (root / "out # name.json").write_text("{", encoding="utf-8")
+    cases += [
+        ["--format=github", "b", "a", "empty"],
+        ["--format=sarif", "--quiet", "a", "b", str(root / "out # name.json")],
+        ["--format=github", "z\u202e.json", "a/odd % name.json", str(root / "out # name.json")],
+        ["--format=sarif", "a/odd % name.json", "empty"],
+    ]
+    runs = [(corpus, args) for args in cases]
+    runs += [
+        (corpus / "a", ["--format=sarif", "../b/codemeta.json", "odd % name.json"]),
+        (corpus / "a", ["--format=github", "../b/codemeta.json", "odd % name.json"]),
+    ]
+    if sys.platform != "win32":
+        opaque = os.fsdecode(b"opaque-\xff.json")
+        (corpus / "a" / opaque).write_text("{", encoding="utf-8")
+        runs += [(corpus / "a", [f"--format={fmt}", opaque]) for fmt in ("sarif", "github")]
+    for cwd, args in runs:
         expected, actual = [
             subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
-                [executable, "lint", *args], cwd=corpus, capture_output=True, check=False, timeout=15
+                [executable, "lint", *args], cwd=cwd, capture_output=True, check=False, timeout=15
             )
             for executable in (reference, native)
         ]
-        if "--format=json" in args:
+        if {"--format=json", "--format=sarif"}.intersection(args):
             assert json.loads(actual.stdout) == json.loads(expected.stdout)
         elif "--format=jsonl" in args:
             assert [json.loads(line) for line in actual.stdout.splitlines()] == [
@@ -222,6 +243,7 @@ def _main() -> None:
         Path(sys.argv[2]).write_text(json.dumps(browser), encoding="utf-8")
     print(f"{len(browser) - 3} Python parity cases, batch ordering, and 3 scope refusals passed")  # noqa: T201 - test summary
     print("Default text, quiet, color and directory discovery match Python")  # noqa: T201 - test summary
+    print("GitHub annotations and SARIF reports match Python")  # noqa: T201 - test summary
 
 
 if __name__ == "__main__":

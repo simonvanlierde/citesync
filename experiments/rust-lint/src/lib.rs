@@ -11,6 +11,8 @@ mod dataset;
 #[cfg(feature = "writer")]
 pub mod init_cff;
 #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+pub mod lint_output;
+#[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
 mod manifest_edit;
 #[cfg(feature = "writer")]
 pub mod named_io;

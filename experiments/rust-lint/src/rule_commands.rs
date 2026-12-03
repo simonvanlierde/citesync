@@ -30,6 +30,12 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         .expect("generated rule registry")
 });
 
+#[cfg(feature = "writer")]
+pub(super) fn rule_text(id: &str) -> Option<(&'static str, &'static str)> {
+    let rule = RULES.iter().find(|rule| rule.summary.rule == id)?;
+    Some((&rule.summary.summary, &rule.help))
+}
+
 const RULES_USAGE: &str = "usage: citesync rules [-h] [--json] [--format {text,json}]";
 const EXPLAIN_USAGE: &str = "usage: citesync explain [-h] [--json] rule";
 

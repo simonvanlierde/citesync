@@ -2,6 +2,7 @@ mod init_cli;
 mod lookup_cli;
 mod sync_cli;
 
+use citesync_rust::lint_output::{CodeScan, printable, shown, summary};
 use citesync_rust::{
     MAX_BYTES, Report, json_report, lint, supported_filename, unreadable, unreadable_with_help,
 };
@@ -12,12 +13,12 @@ use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
 const HELP: &str =
-    "Usage: citesync-rust lint [--format text|jsonl|json] [--files-from FILE|-] [PATH...]
+    "Usage: citesync-rust lint [--format text|jsonl|json|github|sarif] [--files-from FILE|-] [PATH...]
        citesync-rust {check|write|init|export|cite|config|rules|explain|lookup} --help
 Lint CodeMeta JSON files offline. Directory scans skip hidden directories, node_modules and virtual
 environments. With no paths or path list, search the current directory.
 --files-from reads one path per line; - reads stdin.
---quiet shows only errors in text. --color accepts auto, always or never.
+--quiet shows only errors in text and code-scanning reports. --color accepts auto, always or never.
 Example: citesync-rust lint corpus --format jsonl
 Exit 0 for no errors, 1 for error findings, 2 for incorrect usage, 3 for list or output failure.";
 
@@ -114,7 +115,7 @@ fn run() -> io::Result<u8> {
             paths.push(PathBuf::from(arg));
         }
     }
-    let Some(format @ ("text" | "jsonl" | "json")) = format else {
+    let Some(format @ ("text" | "jsonl" | "json" | "github" | "sarif")) = format else {
         return Ok(usage());
     };
     let Some(color @ ("auto" | "always" | "never")) = color else {
@@ -184,12 +185,42 @@ fn run() -> io::Result<u8> {
                 report
             })
             .collect();
-        let report = json_report(reports);
-        if format == "json" {
-            serde_json::to_writer_pretty(&mut stdout, &report)?;
-            writeln!(stdout)?;
+        let scan = match format {
+            "github" => Some(CodeScan::Github),
+            "sarif" => Some(CodeScan::Sarif),
+            _ => None,
+        };
+        if let Some(scan) = scan {
+            let top = cwd
+                .ancestors()
+                .find(|path| path.join(".git/HEAD").is_file() || path.join(".git").is_file())
+                .unwrap_or(&cwd);
+            let paths = paths
+                .iter()
+                .map(|(path, _)| {
+                    let absolute = lint_key(&cwd, path);
+                    if let Ok(local) = absolute.strip_prefix(top) {
+                        if local.as_os_str().is_empty() {
+                            PathBuf::from(".")
+                        } else {
+                            local.into()
+                        }
+                    } else if scan == CodeScan::Sarif {
+                        absolute
+                    } else {
+                        path.clone()
+                    }
+                })
+                .collect::<Vec<_>>();
+            scan.render(&mut stdout, &paths, reports, quiet)?;
         } else {
-            text_report(&mut stdout, &report, quiet, use_color(color))?;
+            let report = json_report(reports);
+            if format == "json" {
+                serde_json::to_writer_pretty(&mut stdout, &report)?;
+                writeln!(stdout)?;
+            } else {
+                text_report(&mut stdout, &report, quiet, use_color(color))?;
+            }
         }
         stdout.flush()?;
     }
@@ -327,7 +358,7 @@ fn text_report(
                 "warning" if !quiet => "1;33",
                 _ => continue,
             };
-            let file = printable(get("file"));
+            let file = printable(get("file"), false);
             if let Some(line) = finding["line"].as_u64() {
                 let column = finding["column"].as_u64().unwrap_or(1);
                 write!(output, "{file}:{line}:{column}: ")?;
@@ -341,27 +372,22 @@ fn text_report(
             }
             write!(output, "[{}] ", get("rule"))?;
             if let Some(term) = finding["term"].as_str() {
-                write!(output, "{}: ", printable(term))?;
+                write!(output, "{}: ", printable(term, false))?;
             }
             writeln!(
                 output,
                 "{}\n  help: {}",
-                printable(get("message")),
+                printable(get("message"), false),
                 get("help")
             )?;
         }
     }
     if !quiet {
-        let count = |key, singular, plural| {
-            let n = report["summary"][key].as_u64().unwrap_or_default();
-            format!("{n} {}", if n == 1 { singular } else { plural })
-        };
+        let count = |key| report["summary"][key].as_u64().unwrap_or_default() as usize;
         writeln!(
             output,
-            "{}, {} in {}",
-            count("errors", "error", "errors"),
-            count("warnings", "warning", "warnings"),
-            count("files", "file", "files"),
+            "{}",
+            summary(count("files"), count("errors"), count("warnings"))
         )?;
     }
     Ok(())
@@ -493,27 +519,9 @@ fn list_failure(
         writeln!(output)?;
         output.flush()?;
     } else {
-        let _ = writeln!(io::stderr(), "citesync: {}", printable(&message));
+        let _ = writeln!(io::stderr(), "citesync: {}", printable(&message, false));
     }
     Ok(3)
-}
-
-fn printable(message: &str) -> String {
-    use std::fmt::Write as _;
-    let mut safe = String::with_capacity(message.len());
-    for ch in message.chars() {
-        if ch.is_control() || matches!(ch, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
-            let code = u32::from(ch);
-            if code <= 0xff {
-                let _ = write!(safe, "\\x{code:02x}");
-            } else {
-                let _ = write!(safe, "\\u{code:04x}");
-            }
-        } else {
-            safe.push(ch);
-        }
-    }
-    safe
 }
 
 fn no_lint_paths() {
@@ -560,22 +568,4 @@ fn lint_file<'a>(path: &Path, name: &'a str) -> Report<'a> {
             unreadable(name, format!("cannot read: {reason}"))
         }
     }
-}
-
-fn shown(path: &Path) -> String {
-    #[cfg(unix)]
-    {
-        use std::fmt::Write as _;
-        use std::os::unix::ffi::OsStrExt;
-        let mut name = String::new();
-        for chunk in path.as_os_str().as_bytes().utf8_chunks() {
-            name.push_str(chunk.valid());
-            for byte in chunk.invalid() {
-                let _ = write!(name, "\\x{byte:02x}");
-            }
-        }
-        name
-    }
-    #[cfg(not(unix))]
-    path.to_string_lossy().replace('\\', "/")
 }
