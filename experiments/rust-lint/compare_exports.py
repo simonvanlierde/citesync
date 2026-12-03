@@ -85,6 +85,49 @@ authors:
     return findings, diff, written["findings"], exported
 
 
+def _repository_export(
+    executable: Path, root: Path, *, configured: bool = False, unsupported: bool = False
+) -> subprocess.CompletedProcess[str]:
+    root.mkdir()
+    files = {
+        "CITATION.cff": "cff-version: 1.2.0\nmessage: Cite this.\ntitle: Notebook compass\nversion: '1.0.0'\n",
+        "codemeta.json": json.dumps(
+            {
+                "@context": "https://w3id.org/codemeta/4.0",
+                "name": "Field compass",
+                "description": "A made-up field notebook.",
+                "contributor": [{"@type": "Role", "roleName": "Conceptualization"}],
+            }
+        ),
+        "dataset.codemeta.json": json.dumps(
+            {
+                "@context": "https://w3id.org/codemeta/4.0",
+                "@type": "https://schema.org/Dataset",
+                "identifier": "https://doi.org/10.5555/data",
+            }
+        ),
+    }
+    if configured:
+        files["citesync.toml"] = 'source = "codemeta.json"\n'
+    if unsupported:
+        files[".zenodo.json"] = '{"title": "Field compass", "doi": "10.5555/software"}'
+    for path, content in files.items():
+        (root / path).write_text(content, encoding="utf-8")
+    nested = root / "notes"
+    nested.mkdir()
+    result = subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+        [executable, "export", "--format", "jsonld"],
+        cwd=nested,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert {path.name: path.read_text(encoding="utf-8") for path in root.iterdir() if path.is_file()} == files
+    assert list(nested.iterdir()) == []
+    return result
+
+
 def _main() -> None:
     native = Path(sys.argv[1]).resolve()
     reference = Path(sys.executable).absolute().with_name("citesync")
@@ -94,7 +137,34 @@ def _main() -> None:
             actual = _run(native, Path(temp) / f"rust-{merged}", merged=merged)
             assert actual[:3] == expected[:3], (actual[:3], expected[:3])
             assert actual[3] == expected[3], [name for name in actual[3] if actual[3][name] != expected[3][name]]
-    print(f"{len(EXPORTS) * 2} configured exports match Python findings, preview diff and written bytes")  # noqa: T201
+        for configured in (False, True):
+            expected = _repository_export(
+                reference, Path(temp) / f"python-discovery-{configured}", configured=configured
+            )
+            actual = _repository_export(native, Path(temp) / f"rust-discovery-{configured}", configured=configured)
+            assert (actual.returncode, actual.stdout, actual.stderr) == (
+                expected.returncode,
+                expected.stdout,
+                expected.stderr,
+            )
+            assert actual.returncode == 0
+            data = json.loads(actual.stdout)
+            assert data["name"] == ("Field compass" if configured else "Notebook compass")
+            assert data["version"] == "1.0.0"
+            assert "identifier" not in data
+            assert "leaving out roles" in actual.stderr
+        expected = _repository_export(reference, Path(temp) / "python-unsupported", unsupported=True)
+        actual = _repository_export(native, Path(temp) / "rust-unsupported", unsupported=True)
+        assert expected.returncode == 0
+        assert json.loads(expected.stdout)["identifier"] == "https://doi.org/10.5555/software"
+        assert actual.returncode == 3
+        assert actual.stdout == ""
+        assert "native export" in actual.stderr
+        assert ".zenodo.json" in actual.stderr
+    print(  # noqa: T201
+        f"{len(EXPORTS) * 2} configured exports and 2 repository exports match Python; "
+        "1 unsupported peer refuses an incomplete export"
+    )
 
 
 if __name__ == "__main__":

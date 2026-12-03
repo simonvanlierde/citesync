@@ -63,6 +63,9 @@ pub fn render_metadata(
         return Err("expected a supported CodeMeta context".into());
     }
     let dataset = crate::dataset::is_dataset(object);
+    if name == "dataset.codemeta.json" && !dataset {
+        return Err("expected the CodeMeta record to declare Dataset".into());
+    }
     let record = Record::read(&raw, format)?;
     render_record(render, &record, dataset, format)
 }

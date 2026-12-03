@@ -145,11 +145,14 @@ first file that holds it, starting with the configured source. Dataset files do
 not supply fields for software exports. Preview with `write --diff`. Unsupported
 metadata inputs leave exports untouched, as do links to export destinations.
 
-The native binary also has `rules`, `explain`, `lookup`, `config --json`, CFF `init` and
-`export` from explicit CodeMeta, and `cite --replay --format csl-json` for one
+The native binary also has `rules`, `explain`, `lookup`, `config --json`, CFF `init`
+from explicit CodeMeta, and `cite --replay --format csl-json` for one
 successful recorded Crossref journal response. CodeMeta exports support
 BibTeX, RIS and CSL-JSON for software and datasets, and APA, EndNote, DataCite XML
 and schema.org JSON-LD for software.
+The bibliographic `export` command uses the same repository inputs as `check`.
+To export just a dataset, pass `--source dataset.codemeta.json` and choose a
+format that can represent datasets.
 DataCite uses the pinned XML write profile, not the REST field paths.
 Replaying a citation does not contact the provider. The binary is still built
 from this checkout rather than installed through the shipped Python wheel or

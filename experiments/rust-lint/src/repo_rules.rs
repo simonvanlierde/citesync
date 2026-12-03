@@ -111,32 +111,48 @@ pub struct ExportPlan<'a> {
 
 /// Snapshot the software records being checked or written. An unknown record might
 /// hold the value for a gap, so do not regenerate an export from a partial set.
-pub struct ExportInputs<'a>(Option<Vec<(&'a str, &'static str, Value)>>);
+type ExportDocument<'a> = (&'a str, &'static str, Value);
+
+pub struct ExportInputs<'a>(Result<Vec<ExportDocument<'a>>, &'a str>);
+
+const EXPORT_INPUTS: &str =
+    "native export requires supported software CodeMeta or CFF records with printable metadata";
 
 impl<'a> ExportInputs<'a> {
     pub fn new(path: &'a str, text: &str) -> Self {
-        Self(export_input(path, text).map(|doc| vec![doc]))
+        Self(export_input(path, text).map(|doc| vec![doc]).ok_or(path))
     }
 
     pub fn observe(&mut self, path: &'a str, text: Option<&str>, dataset: bool) {
         if dataset || matches!(config::format_of(path), Some("ro-crate" | "croissant")) {
             return;
         }
-        if let Some(inputs) = &mut self.0 {
+        if let Ok(inputs) = &mut self.0 {
             if let Some(doc) = text.and_then(|text| export_input(path, text)) {
                 inputs.push(doc);
             } else {
-                self.0 = None;
+                self.0 = Err(path);
             }
         }
     }
 
     pub fn sort_peers(&mut self) {
-        if let Some(inputs) = &mut self.0
+        if let Ok(inputs) = &mut self.0
             && let Some((_, peers)) = inputs.split_first_mut()
         {
             peers.sort_by_key(|(path, _, _)| config::metadata_order(path));
         }
+    }
+
+    pub fn render(&self, format: &str) -> Result<crate::citation_export::CitationExport, String> {
+        let docs = self
+            .0
+            .as_ref()
+            .map_err(|path| format!("{path}: {EXPORT_INPUTS}"))?;
+        crate::citation_export::render_merged(
+            docs.iter().map(|(_, format, data)| (*format, data)),
+            format,
+        )
     }
 }
 
@@ -203,12 +219,8 @@ pub fn plan_export<'a>(
         finding: report(name, rule, None, message, &config.ignore),
         replacement,
     };
-    let Some(docs) = source.and_then(|input| input.0.as_ref()) else {
-        return Some(finding(
-            "not-checked",
-            "native export checking requires supported software CodeMeta or CFF records with printable metadata",
-            None,
-        ));
+    let Some(source) = source.filter(|input| input.0.is_ok()) else {
+        return Some(finding("not-checked", EXPORT_INPUTS, None));
     };
     let format = config::configured_export_format(name)?;
     if !crate::citation_export::supports_format(format) {
@@ -230,10 +242,7 @@ pub fn plan_export<'a>(
             None,
         ));
     }
-    let expected = match crate::citation_export::render_merged(
-        docs.iter().map(|(_, format, data)| (*format, data)),
-        format,
-    ) {
+    let expected = match source.render(format) {
         Ok(rendered) => rendered.text,
         Err(error) => {
             let error = error
