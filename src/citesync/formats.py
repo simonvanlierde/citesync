@@ -785,6 +785,17 @@ def _refuse_constant(name: str) -> NoReturn:
     raise ValueError(msg)
 
 
+def _parse_yaml(text: str, path: Path) -> object:
+    if path.name == "CITATION.cff":
+        from citesync._yaml_read import read_block  # noqa: PLC0415 - optional API accelerator
+
+        if (data := read_block(text)) is not None:
+            return data
+    yaml = YAML(typ="base")  # preserve version 1.10 as written
+    yaml.Constructor = _MetadataYAMLConstructor
+    return yaml.load(text)
+
+
 def parse_data(text: str, path: Path, rel: str) -> dict[str, Any]:  # noqa: C901 - one branch per parsing failure
     """Parse TOML, JSON or YAML text using the format indicated by the filename."""
     _refuse_bom(text, path, rel)
@@ -794,9 +805,7 @@ def parse_data(text: str, path: Path, rel: str) -> dict[str, Any]:  # noqa: C901
         elif path.suffix == ".json":
             data = json.loads(text, parse_constant=_refuse_constant)
         else:
-            yaml = YAML(typ="base")  # preserve version 1.10 as written
-            yaml.Constructor = _MetadataYAMLConstructor
-            data = yaml.load(text)
+            data = _parse_yaml(text, path)
         # ASCII JSON without a Unicode escape cannot decode to a lone surrogate.
         if path.suffix != ".toml" and (path.suffix != ".json" or not text.isascii() or "\\u" in text):
             _refuse_surrogates(data)
