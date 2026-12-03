@@ -5,9 +5,14 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
-To upgrade:
+## [0.10.0] - 2026-12-03
+
+To upgrade from 0.9.0:
 
 - **Breaking:** `citesync lint` scans for all supported metadata filenames. If a CodeMeta corpus uses a name reserved for another format, lint a copy with a different filename ([lint guide](docs/check.md#lint-many-files)).
+- **Breaking:** Invalid values for `--source`, `--dataset-codemeta` and `--dataset-license` now exit 2. A valid source path whose file is missing and an invalid project config still exit 3 ([exit codes](docs/check.md#findings-and-exit-codes)).
+- If your config lists `exports`, run `citesync write` to refresh them. A change to how citations split one-string names can make an existing export report [`export-stale`](docs/rules.md#export-stale).
+- Two files that split the same display name differently can now give [`author-mismatch`](docs/rules.md#author-mismatch). Check which name parts are right before updating either file.
 
 ### Changed
 
@@ -18,12 +23,13 @@ To upgrade:
 - New [design decisions](docs/decisions/index.md) appear in the documentation menu automatically.
 - The [lint API](api/README.md) reads common `CITATION.cff` files faster without changing lint reports or how citesync writes YAML.
 - The [roadmap](docs/roadmap.md) puts checks on built Python releases and a stable v1.0 interface first. Interoperability and assistive-technology checks are still being explored.
-- **Breaking:** Invalid values for `--source`, `--dataset-codemeta` and `--dataset-license` now exit 2. A valid source path whose file is missing and an invalid project config still exit 3 ([exit codes](docs/check.md#findings-and-exit-codes)).
-- Each command's help has its own example. Errors about incompatible options point to that command's help.
+- Each command's help has its own example. Errors about unknown or incompatible options point to that command's help.
 - `lint --files-from` reads paths as they arrive. JSONL can emit each result before the producer closes its output ([lint](docs/check.md#lint-many-files)).
 - Plain text respects `CLICOLOR`, `CLICOLOR_FORCE` and `TERM=dumb` in addition to the existing colour settings. Console reports use UTF-8 with LF line endings ([accessibility](docs/accessibility.md)).
 - The [quickstart](docs/getting-started.md) now separates checking, previewing and applying changes. The playground’s copyable command only checks the repository.
-- `citesync lint` checks supported metadata files offline, without a source or config. Directory searches skip `node_modules`, which you can still name explicitly ([lint guide](docs/check.md#lint-many-files)).
+- `citesync lint` checks supported metadata files offline, without a source or config. Directory searches skip `node_modules` and Python virtual environments. You can still name an individual file inside either ([lint guide](docs/check.md#lint-many-files)). For non-CodeMeta files, it reports format-specific findings and [`metadata-omitted`](docs/rules.md#metadata-omitted) when an importer leaves out a value.
+- `citesync explain` and reports that include rule help use revised descriptions and suggested fixes ([rules](docs/rules.md)).
+- On the same v0.9.0 files, `check` averaged 70.2 ms versus 61.5 ms. `lint` averaged 52.1 ms versus 50.7 ms for one file and 1.27 s versus 1.41 s for 10,000 files, within its [runtime budget](docs/decisions/0008-lint-codemeta-offline.md). Measurements used Python 3.14 on one pinned CPU on a shared Linux host.
 
 ### Added
 
@@ -32,29 +38,34 @@ To upgrade:
 - `just bench-suite` measures CLI startup and batch lint as well as API lint and the other HTTP operations. API cases include CodeMeta, CFF and a Python manifest. CI saves both sets of results. Choose a case for `just profile-api`, or emit its request body with `just bench-api-body`.
 - An HTTP API runs `citesync lint` on any supported citation or package metadata file by URL or in the request body (with optional `?filename=` override) and answers with the JSON report, for catalogues that can't install citesync. It takes files up to 100 kB, does not cache lint reports, and supports conditional GET from browsers on any site ([lint over HTTP](docs/check.md#lint-over-http)).
 - `citesync lint` reads CodeMeta-like JSON-LD with an inline schema.org `@vocab` and no CodeMeta context, such as NASA HSSI records, as CodeMeta 4.0 instead of `unreadable`. It warns with [`context-not-codemeta`](docs/rules.md#context-not-codemeta), and with [`context-prefix-mismatch`](docs/rules.md#context-prefix-mismatch) where an inline context binds `codemeta` or `schema` to the wrong IRI or disables the prefix. A null context entry clears the earlier vocabulary and prefix definitions. A `foreign-term` message says when a key resolves under schema.org, and a JSON-LD `{"@value": ...}` is checked as its value.
-- `write --json` includes the paths it changed and the number of findings it fixed, even with `--quiet`. The installed package includes the versioned JSON schema ([output formats](docs/output.md#json)).
+- `write --json` includes the paths it changed and the number of findings it fixed, even with `--quiet`. The installed package ships the versioned JSON schema at `citesync/output.schema.json`, with the source at `src/citesync/output.schema.json` and a definition for each `lint --format jsonl` record ([output formats](docs/output.md#json)).
 
 ### Fixed
 
+- Repository [checks](docs/check.md) can locate findings in CFF and Quarto files that contain an empty YAML mapping.
 - DataCite XML uses a dedicated write profile, so it still includes a known source repository even though DataCite REST lookup no longer guesses one from a landing page or supplement link.
 - Local filenames with a question mark or hash keep those characters when `citesync lint` picks the format.
 - `citesync generate -` reads UTF-8 even when the terminal uses another encoding, and reports a closed input stream. Interrupted HTTP responses give a network error in `lint-url` and `cite`.
 - In the playground, Cancel stays visible while fetching, an edited URL clears the old confirmation, and Undo restores the original file’s line endings. The footer names the converter’s download host.
 - The JSON-LD export keeps a licence expression of SPDX ids joined by upper-case `OR`, such as `MIT OR Apache-2.0`, as a list of SPDX URLs, even with extra spaces or tabs between the terms. It used to leave `license` out. An expression with `AND`, `WITH` or a `LicenseRef-` id is still left out: a list reads back as `OR`, so an `AND` would change meaning.
-- `write` no longer crashes with "Unsupported insert value type: InlineTable" when `pyproject.toml` lists authors as `[[project.authors]]` tables. It renames and adds authors there as tables ([write](docs/write.md)).
+- `write` no longer crashes with "Unsupported insert value type: InlineTable" when `pyproject.toml` lists authors as `[[project.authors]]` tables. It renames and adds authors as tables and keeps the spacing and comments before the next section ([write](docs/write.md)).
 - A CodeMeta person whose `name` ends with their `givenName` ("Hua Luogeng" with given name "Luogeng") keeps their given name in CFF. If the known part does not match the full name, CFF keeps the full name rather than shortening it. CodeMeta and schema.org JSON-LD exports preserve partial names ([init](docs/init.md)).
 - Citation exports (APA, BibTeX, CSL-JSON, RIS, EndNote, DataCite) split an author kept as one string, such as a Cargo or npm author, as `init` splits it for CITATION.cff. APA now prints `Lovelace, A.`, not `Ada Lovelace`. A group such as "The Rust Project Developers" stays whole ([export](docs/export.md)).
 - Licence expressions joined only by `OR` compare in any order regardless of the case or spacing of `OR`. For example, `MIT OR Apache-2.0` and a CFF list `[Apache-2.0, MIT]` agree.
-- `ssh://git@host:2222/owner/repo` reads as `https://host/owner/repo`, without the port. This also works for bracketed IPv6 hosts.
+- `ssh://git@host:2222/owner/repo` reads as `https://host/owner/repo`, without the port. This also works with an empty port or a bracketed IPv6 host. An SSH address with a port but no path no longer treats the port as a repository.
 - `write` keeps a CITATION.cff's closing `...` marker and any comments that follow it.
 - `write` updates a JSON value that changes type but not number, such as `1` to `true` or `1.0`. If a list also grows, unchanged entries keep their original spelling.
-- `IV` reads as a generational suffix, so "Carberry, Josiah, IV" and "Josiah Carberry IV" keep `Carberry` as the family name. The shared name rules from CRediT Matrix list it now.
+- `IV` reads as a generational suffix, so "Carberry, Josiah, IV" and "Josiah Carberry IV" keep `Carberry IV` as the family name.
 - A CodeMeta person with a `name` and only `givenName` or `familyName` keeps the whole `name`. Check no longer reports `author-mismatch` against the full name, and write and init fill in the other part from the name, so `{"name": "Ada Lovelace", "givenName": "Ada"}` becomes given name `Ada` and family name `Lovelace`, not family name `Ada` ([check](docs/check.md)).
+- Comma-separated display names from a package manifest round-trip through `.zenodo.json`, including generational suffixes. When two files use the same display name but split it differently, `author-mismatch` shows the name parts.
+- Renaming an author by ORCID removes a stale CodeMeta display name when the updated name parts replace it. A missing dataset CodeMeta file points at the `dataset-codemeta` setting.
 - A closed output pipe exits quietly with 141, including for help, version and usage errors. Other output write failures exit 3 without a traceback. Output to a stream the shell closed (`>&-`, `2>&-`) is dropped without changing the exit code. Ctrl-C during output does not retry the failed write ([exit codes](docs/check.md#findings-and-exit-codes)).
 - `write --diff` produces an applicable patch for files without a final newline, files with Unicode line separators and in-repo symlink targets. Preview and write both exit 3 on conflicting edits and indirect edits to the source. Write reports and `written_files` name a symlink's target, as the patch does ([write](docs/write.md)).
 - `init` and CFF export respect which metadata files the project selects ([init](docs/init.md)).
-- `config` prints valid TOML for paths and values containing Unicode. SARIF output points to filenames containing spaces or reserved URI characters ([output formats](docs/output.md)).
-- An explicitly named lint path takes precedence over a symlink skipped during directory discovery. Diagnostic text escapes terminal control, line-separator and bidi-override characters in filenames while keeping joiners and non-breaking spaces, and interrupting a citation capture removes its staging files.
+- `config` escapes terminal control characters while keeping the original TOML values. An invalid non-printable `dataset-license` is rejected. SARIF output escapes spaces and reserved URI characters in filenames. When run inside a Git repository, `lint --format sarif` uses absolute `file:` URIs for files outside it, such as `file:///tmp/record.json` ([output formats](docs/output.md)).
+- An explicitly named lint path takes precedence over a symlink skipped during directory discovery. Diagnostic text escapes terminal control, line-separator and bidi-override characters in filenames while keeping joiners and non-breaking spaces. Citation lookups strip unsafe characters from provider text. Findings for symlinks skipped during a walk explain how to lint them. On Unix, SIGTERM exits 143 and removes staged files, as Ctrl-C removes them when interrupting a citation capture.
+- `lint --files-from -` reports a closed stdin as an input error. A malformed path in an open list gets its own finding and does not stop the rest of the batch.
+- Metadata nested too deeply to read is reported as [`unreadable`](docs/rules.md#unreadable) instead of crashing the command.
 - On Windows, output piped into a reader that stops early, such as `citesync rules | more`, now ends quietly with exit 141, as on Linux and macOS, instead of a traceback and exit 120.
 - On Windows, `citesync lint` reports a directory named in a `--files-from` list as `cannot read: Is a directory`, not `Permission denied`.
 
@@ -336,7 +347,8 @@ To upgrade from 0.1.0:
 - `citesync write`: rewrites the citation files that disagree with the source, and the manifest fields listed in `write-manifests`, keeping comments, key order, formatting and CRLF line ends, and writing through symlinks. Fields a file leaves out stay out. A value a file can't hold without losing something is left for you, with the reason: a compound licence in .zenodo.json, an `AND` licence in CITATION.cff or codemeta.json, a version semver can't spell in Cargo.toml or package.json, a version that isn't PEP 440 in pyproject.toml, or a renamed author whose old entry holds an email or affiliation. It reports the findings left as `check` does, each saying what to do, and never writes an ignored finding or an unreadable file. Exit 0 when the files agree afterwards, 1 when an error finding remains, 2 when it couldn't run and wrote nothing.
 - `citesync write --diff` prints the edits write would make as a unified diff and writes nothing. Exit 0 when there is nothing to change, 1 when there is or when a file can't be read (listed on stderr), as `ruff format --diff` does.
 
-[Unreleased]: https://github.com/simonvanlierde/citesync/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/simonvanlierde/citesync/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/simonvanlierde/citesync/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/simonvanlierde/citesync/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/simonvanlierde/citesync/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/simonvanlierde/citesync/compare/v0.6.0...v0.7.0

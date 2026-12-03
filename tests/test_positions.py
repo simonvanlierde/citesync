@@ -84,6 +84,13 @@ def test_key_positions(name: str, text: str, key: tuple[str, ...], at: tuple[int
     assert key_positions(tmp_path / name)[key] == at
 
 
+@pytest.mark.parametrize("name", ["CITATION.cff", "_extension.yml", "_extension.yaml"])
+def test_empty_yaml_mappings_still_have_key_positions(name: str, tmp_path: Path) -> None:
+    path = tmp_path / name
+    path.write_text("empty: {}\nversion: 1.0.0\n", encoding="utf-8")
+    assert key_positions(path) == {("empty",): (1, 1), ("version",): (2, 1)}
+
+
 def test_toml_keys_inside_a_multiline_string_or_a_comment_are_not_keys(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text(TOML, encoding="utf-8")
     keys = key_positions(tmp_path / "pyproject.toml")
