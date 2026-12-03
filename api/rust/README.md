@@ -16,18 +16,20 @@ node --test api/rust/wire.test.mjs
 
 The build pins the read mapping hash from `MAPPING_SOURCE` and takes the
 version from the Cargo CLI package. Requests are bounded before buffering.
-A single deadline covers all upstream redirects and response reads. Citation
-requests use fixed Crossref, DataCite, arXiv and GitHub endpoints.
-Provider requests refuse redirects. An offline
-replay checks the mapping and response digests before using a capture.
+A single deadline covers upstream redirects and response reads. Citation
+requests use fixed Crossref, DataCite, arXiv, GitHub and OpenAlex endpoints
+without following provider redirects. Offline replay verifies the mapping
+and response digests before using a capture.
 
-The candidate supports raw and URL lint, source fetch, batch validation,
-rule lists, OpenAPI, and DOI, arXiv and public GitHub citation, including capture
-and replay. It does not cover optional DataCite name enrichment for arXiv,
-OpenAlex evidence or Crossref CRediT attribution. These features and legacy
-operations outside the candidate OpenAPI still require the deployed v1 service. Treat these gaps
-as cutover blockers until equivalent behavior is verified or a route
-change is approved. No existing v1 route has been retired.
+The candidate supports lint, source fetch, batch validation, rules, OpenAPI
+and citation lookup, capture and replay. It keeps Crossref CRediT and optional
+OpenAlex evidence separate from citation authors. DataCite can supply name
+boundaries for arXiv authors, but arXiv still supplies their names and order.
+If DataCite is unavailable, the citation still works. RIS preprints keep
+their arXiv URL but do not yet include the separate arXiv note tag.
+
+Operations outside the candidate OpenAPI still require the deployed v1
+service. No existing v1 route has been retired.
 
 Before switching Workers, verify any additional formats against the public
 wire fixtures and measure representative CPU on the actual plan. Compare

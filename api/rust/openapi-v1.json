@@ -398,7 +398,7 @@
     "/cite": {
       "post": {
         "operationId": "cite",
-        "summary": "Resolve or replay a DOI, arXiv ID or public GitHub repository citation",
+        "summary": "Resolve or replay a DOI, arXiv, public GitHub repository or OpenAlex citation",
         "requestBody": {
           "required": true,
           "content": {
@@ -503,7 +503,7 @@
             }
           }
         },
-        "description": "Candidate supports Crossref and DataCite DOI lookup, capture and replay. Other identifier types and preferred citations are not implemented here."
+        "description": "Resolve public citation metadata, with optional OpenAlex evidence for the selected work. Capture saves responses for offline replay."
       }
     },
     "/validate": {
@@ -720,7 +720,7 @@
         "properties": {
           "identifier": {
             "type": "string",
-            "description": "DOI or DOI resolver URL, arXiv ID or URL, or public GitHub repository URL."
+            "description": "DOI or resolver URL, arXiv ID or URL, public GitHub repository URL, or OpenAlex work ID or URL."
           },
           "format": {
             "enum": ["bibtex", "ris", "csl-json", "cff", "codemeta"],
@@ -758,6 +758,11 @@
             "type": "boolean",
             "default": false,
             "description": "Select the preferred citation in a GitHub CITATION.cff."
+          },
+          "openalex": {
+            "type": ["string", "null"],
+            "pattern": "^(https://openalex\\.org/)?W[0-9]{1,20}$",
+            "description": "Include authorship and reference evidence from an OpenAlex work that matches the selected citation."
           }
         },
         "required": ["identifier"],

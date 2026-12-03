@@ -31,8 +31,8 @@ uv run --script packaging/native/artifacts.py pack target/local-dist x86_64-unkn
 uv run --script packaging/native/artifacts.py smoke target/local-dist x86_64-unknown-linux-gnu --local-linux
 ```
 
-The smoke test checks the archive with no Python or compiler on PATH. It
-installs the pinned wheel from a fresh file index with builds disabled. It
+The smoke test checks the archive and replays a saved citation with no
+Python or compiler on PATH. It installs the pinned wheel from a fresh file index with builds disabled. It
 checks both executable copies against the wheel, then runs the Git hooks in
 a separate consumer repository. CI runs the same test from the downloaded
 artifact on each target.

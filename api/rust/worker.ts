@@ -25,8 +25,7 @@ export type Env = { LINT_LIMITER: Limiter };
 export type Engine = {
   lintReport(label: string, filename: string | undefined, bytes: Uint8Array, version: string): string;
   rules(version: string): string;
-  cite: CiteEngine;
-};
+} & CiteEngine;
 
 type Finding = {
   file: string;
@@ -242,7 +241,7 @@ export function createWorker(engine: Engine, { version, mapping, upstream = fetc
       const payload = await bodyJson(request, 6_000_000);
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]);
       return jsonReply(
-        JSON.stringify(await cite(payload, signal, upstream, userAgent, engine.cite, version, mapping)),
+        JSON.stringify(await cite(payload, signal, upstream, userAgent, engine, version, mapping)),
         NO_STORE,
       );
     }

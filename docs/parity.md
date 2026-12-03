@@ -1,6 +1,8 @@
 # What runs where
 
-The released Python CLI, browser Playground, and HTTP API use the same engine. This checklist shows where those operations run. Compare inputs at the same CiteSync version, with the same filenames, configuration and tags. For the new boundaries, see the [Rust integration preview](rust-preview.md).
+This table describes the released Python CLI and the Python Playground and HTTP API. Compare inputs at the same CiteSync version, with the same filenames, configuration and tags.
+
+The [Rust integration preview](rust-preview.md) changes the local repository contract. The [Playground guide](../playground/README.md) lists its supported inputs. The Rust Playground keeps Fetch and online citation on the existing HTTP API. It can download a citation capture but cannot replay one in the browser.
 
 | Capability | Before | CLI | Playground | HTTP API |
 | --- | --- | --- | --- | --- |
@@ -29,6 +31,6 @@ The released Python CLI, browser Playground, and HTTP API use the same engine. T
 - [Repository operations](../tests/test_repository_parity.py) compare findings, effective config, exports, replacement files and unified diffs with the CLI using the same project files and tags.
 - [Citation capture and replay](../tests/test_cite_request.py) compare citations and provenance from the same captured bytes. Live providers can change their answers and retrieval times.
 - [API tests](../tests/test_api.py) keep the raw CodeMeta POST, URL lint, rules, OpenAPI and conditional request behavior covered. [OpenAPI tests](../tests/test_openapi_operations.py) validate requests and results against the published schemas.
-- [Browser tests](../playground/workflows.spec.mjs) now exercise local validation and repository previews in the Rust preview and check which inputs reach the API. Saved citation replay remains available in the released Python version.
+- [Browser tests](../playground/workflows.spec.mjs) now exercise local validation and repository previews in the Rust preview and check which inputs reach the API. The Rust CLI tests exercise offline replay of API, Playground and CLI captures.
 
-The CLI keeps directory search, symlinks, in-place writes, pre-commit hooks, GitHub annotations and terminal output. The browser offers file selection, editing and downloads. The HTTP API has body limits, rate limits and OpenAPI. These are interface features around the same checks, file contents and patches. Structured reports are available on all three interfaces.
+The Python CLI has directory search, symlinks, in-place writes, pre-commit hooks, GitHub annotations and terminal output. The browser offers file selection, editing and downloads. The HTTP API has body limits, rate limits and OpenAPI. These are interface features around the same checks, file contents and patches. Structured reports are available on all three interfaces.

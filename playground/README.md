@@ -98,7 +98,7 @@ To check metadata or generate citations from a script, use the HTTP API. The [AP
 From a development checkout, install the locked Node dependencies and the `wasm-bindgen` CLI version in `Cargo.lock`. Run `just playground` and open <http://127.0.0.1:8468>.
 
 Run `just playground-build` for the Python-free app build. The native CLI generates the samples from one record. Node stages the app and Wasm in `site/`. The separate `just docs` recipe adds documentation with Zensical.
-The local static server has no API, so run URL validation and online citation on the deployed playground.
+The local static server has no API. Fetch and online citation use the hosted API on the deployed playground.
 To build only the documentation, run `just docs`. Edit the original Markdown, not the staged copy in `_docs-source/`.
 
 ## Check
@@ -111,11 +111,27 @@ just playground-check
 ```
 
 Playwright tests Chromium, Firefox and WebKit. The Rust proof blocks uploads and remote processing. Set `CHROME_PATH` to use a different Chromium executable in the full browser suite. Screenshots and retained traces are in `test-results/`.
-Extra arguments reach Playwright: `just playground-check --project=chromium` runs one engine.
+`just playground-check --project=chromium` runs one engine.
+
+To test the shipped Fetch and Cite forms against the current API, run this after building the app:
+
+```sh
+CITESYNC_LIVE_API=1 pnpm run test:browser:rust -- rust-hosted.spec.mjs --workers=1
+```
+
+The test forwards only a pinned public CFF URL and a public DOI to the hosted API. It checks the forms and exact citation and capture downloads without changing the app's same-origin policy. The regular browser suite does not contact the hosted API.
 
 ## Publish
 
-The [Rust proof workflow](../.github/workflows/rust-playground.yml) builds and tests the app without deploying it. The [Pages workflow](../.github/workflows/pages.yml) is the existing production path. Switching it to the Rust build requires a separate release decision. Keep the previous content-hashed assets available during that switch so open tabs can finish loading.
+The [Rust proof workflow](../.github/workflows/rust-playground.yml) builds the app and docs and uploads `rust-pages-preview`. The artifact is a static GitHub Pages preview and does not deploy a site or a Worker. To serve the artifact locally, set `PLAYGROUND_DIR` to the extracted directory and run `node playground/serve-proof.mjs`. A different public origin also needs the same-origin API paths before Fetch and Cite will work there. Do not weaken the content security policy to add them.
+
+The [Pages workflow](../.github/workflows/pages.yml) still publishes the existing site. Prepare the release in a Rust checkout with an empty `site/` directory. Keep the previous archive and rollback directory outside `site/`.
+
+1. Save the last successful production `github-pages` artifact outside Actions retention. Record its commit and archive SHA-256. Extract it as the rollback site. Check that its entry page and content-hashed assets match production.
+2. Copy the previous `assets/` directory into `site/`. Run `just playground-build` and `just docs`. The app adds its new hash without deleting the old directory. Only the old page references the previous runtime files.
+3. Check that the old hashed files still match the rollback copy byte for byte. Test the candidate's docs URLs, anchors, offline processing and live form contracts. Keep `/citesync/` and its same-origin API paths unchanged.
+4. Copy the candidate's `assets/` into the rollback directory. Test that it serves the old entry page and the new Wasm at its original URL. Keep both staged sites.
+5. After approval, use the GitHub Pages artifact upload and deploy jobs to publish the tested candidate from the release commit. If Pages needs to roll back, publish the staged rollback directory through the same jobs. Neither step changes or redeploys the Worker.
 
 ## Social card
 

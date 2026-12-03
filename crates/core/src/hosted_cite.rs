@@ -1,12 +1,21 @@
 //! Convert a public citation provider response without network, filesystem, or clock access.
 
 use crate::{
-    citation_export::{arxiv_id, arxiv_parts, doi, render},
+    citation_export::{arxiv_id, arxiv_parts, doi, render_hosted},
     crosswalk::{path, resolve, slot},
-    metadata::{Metadata, Person, document, record},
+    metadata::{Metadata, Person, document, provider_orcid, record},
     render::{Renderer, set_simple},
 };
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+use unicode_normalization::UnicodeNormalization;
+
+mod identifier;
+mod openalex;
+
+pub use identifier::citation_identifier;
+
+pub use openalex::{openalex_evidence, openalex_id, openalex_target, openalex_work};
 
 fn mapped<'a>(data: &'a Value, provider: &str, term: &str) -> Result<Vec<&'a Value>, String> {
     slot(provider, term)?.map_or_else(|| Ok(Vec::new()), |slot| resolve(data, slot))
@@ -88,56 +97,23 @@ fn person_value(person: &Person) -> Value {
     })
 }
 
-fn mapped_orcid(value: &Value) -> Option<String> {
-    let raw = value.as_str()?.trim().to_ascii_lowercase();
-    let raw = raw
-        .strip_prefix("https://")
-        .or_else(|| raw.strip_prefix("http://"))
-        .unwrap_or(&raw);
-    let id = raw.strip_prefix("www.").unwrap_or(raw);
-    let id = id
-        .strip_prefix("orcid.org/")
-        .unwrap_or(id)
-        .trim_end_matches('/')
-        .to_ascii_uppercase();
-    (id.len() == 19
-        && id.bytes().enumerate().all(|(index, byte)| match index {
-            4 | 9 | 14 => byte == b'-',
-            18 => byte.is_ascii_digit() || byte == b'X',
-            _ => byte.is_ascii_digit(),
-        }))
-    .then_some(id)
-}
-
-fn datacite_people(
-    data: &Value,
-    roles: &mut std::collections::BTreeMap<&str, Vec<Person>>,
-) -> Result<(), String> {
-    for (&role, people) in roles.iter_mut() {
-        let parent = path("datacite", role)?;
-        let orcid = path("datacite", &format!("{role}.@id"))?
-            .strip_prefix(parent)
-            .and_then(|suffix| suffix.strip_prefix('.'))
-            .ok_or("expected a mapped provider identity path")?;
-        for (person, raw) in people.iter_mut().zip(resolve(data, parent)?) {
-            person.orcid = resolve(raw, orcid)?.into_iter().find_map(mapped_orcid);
-            if person.kind.as_deref() == Some("Organizational") {
-                person.kind = Some("Organization".into());
-            } else if person.given.is_none()
-                && person.family.is_none()
-                && let Some((family, given)) = person
-                    .name
-                    .as_deref()
-                    .and_then(|value| value.split_once(','))
-                && !given.trim().is_empty()
-                && !family.trim().is_empty()
-            {
-                person.given = Some(given.trim().to_owned());
-                person.family = Some(family.trim().to_owned());
-            }
+fn datacite_people(people: &mut BTreeMap<&str, Vec<Person>>) {
+    for person in people.values_mut().flatten() {
+        if person.kind.as_deref() == Some("Organizational") {
+            person.kind = Some("Organization".into());
+        } else if person.given.is_none()
+            && person.family.is_none()
+            && let Some((family, given)) = person
+                .name
+                .as_deref()
+                .and_then(|value| value.split_once(','))
+            && !given.trim().is_empty()
+            && !family.trim().is_empty()
+        {
+            person.given = Some(given.trim().to_owned());
+            person.family = Some(family.trim().to_owned());
         }
     }
-    Ok(())
 }
 
 pub fn hosted_cite(
@@ -147,11 +123,23 @@ pub fn hosted_cite(
     bytes: &[u8],
     format: &str,
 ) -> Result<Value, String> {
+    hosted_cite_enriched(provider, identifier, source, bytes, format, None)
+}
+
+/// Render with optional DataCite name boundaries for an arXiv record.
+pub fn hosted_cite_enriched(
+    provider: &str,
+    identifier: &str,
+    source: &str,
+    bytes: &[u8],
+    format: &str,
+    datacite: Option<&[u8]>,
+) -> Result<Value, String> {
     if bytes.len() > 4_000_000 {
         return Err("citation metadata response exceeds 4 MB".into());
     }
     match provider {
-        "arxiv" => return arxiv(identifier, source, bytes, format),
+        "arxiv" => return hosted_cite_arxiv(identifier, source, bytes, format, |_| datacite),
         "github" | "github-preferred" => {
             return github(
                 identifier,
@@ -235,7 +223,7 @@ pub fn hosted_cite(
         return Err(context("citation metadata has no title"));
     }
     if provider == "datacite" {
-        datacite_people(data, &mut metadata.people)?;
+        datacite_people(&mut metadata.people);
     }
     for value in metadata
         .scalars
@@ -256,11 +244,38 @@ pub fn hosted_cite(
             related.insert(term.into(), json!(values));
         }
     }
+    let mut result = work(&metadata, kind, source, None, related);
+    if provider == "crossref" {
+        result["attribution"] = crossref_attribution(data)?;
+    }
     Ok(json!({
-        "work": work(&metadata, kind, source, None, related),
+        "work": result,
         "citation": { "format": format, "text": text },
         "notes": notes
     }))
+}
+
+fn crossref_attribution(data: &Value) -> Result<Value, String> {
+    let parent = path("crossref", "author")?;
+    let mut evidence = Vec::new();
+    for (index, author) in resolve(data, parent)?.into_iter().enumerate() {
+        let roles = author
+            .get("role")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|claim| claim.get("vocabulary").and_then(Value::as_str) == Some("credit"))
+            .collect::<Vec<_>>();
+        if !roles.is_empty() {
+            evidence.push(json!({
+                "provider": "crossref",
+                "author_position": index + 1,
+                "orcid": provider_orcid(author, "crossref", "author")?,
+                "roles": roles,
+            }));
+        }
+    }
+    Ok(Value::Array(evidence))
 }
 
 fn render_citation(
@@ -278,7 +293,7 @@ fn render_citation(
             Vec::new(),
         )),
         "bibtex" | "ris" | "csl-json" => {
-            let citation = render(metadata, format)?;
+            let citation = render_hosted(metadata, format)?;
             Ok((citation.text, citation.notes))
         }
         _ => Err("choose a citation format: bibtex, ris, csl-json, cff, codemeta".into()),
@@ -362,7 +377,96 @@ fn atom_object(entry: roxmltree::Node<'_, '_>, authors: bool) -> Value {
     Value::Object(object)
 }
 
-fn arxiv(identifier: &str, source: &str, bytes: &[u8], format: &str) -> Result<Value, String> {
+fn group_word(word: &str) -> bool {
+    word == "AI"
+        || matches!(
+            word.to_ascii_lowercase().as_str(),
+            "alliance"
+                | "association"
+                | "brain"
+                | "center"
+                | "centre"
+                | "collaboration"
+                | "committee"
+                | "community"
+                | "consortium"
+                | "contributors"
+                | "council"
+                | "developers"
+                | "experiment"
+                | "foundation"
+                | "group"
+                | "inc"
+                | "inc."
+                | "initiative"
+                | "institute"
+                | "lab"
+                | "laboratory"
+                | "labs"
+                | "llc"
+                | "ltd"
+                | "ltd."
+                | "network"
+                | "observatory"
+                | "project"
+                | "research"
+                | "society"
+                | "survey"
+                | "team"
+                | "university"
+        )
+}
+
+fn name_key(name: &str) -> String {
+    clean(name).nfc().flat_map(char::to_lowercase).collect()
+}
+
+fn name_boundaries(bytes: &[u8], arxiv: &str) -> Option<BTreeMap<String, Option<usize>>> {
+    if bytes.len() > 4_000_000 {
+        return None;
+    }
+    let raw: Value = serde_json::from_slice(bytes).ok()?;
+    let data = raw.pointer("/data/attributes")?;
+    if let Some(raw_doi) = mapped(data, "datacite", "identifier").ok()?.first()
+        && !raw_doi
+            .as_str()
+            .and_then(doi)
+            .is_some_and(|id| id.eq_ignore_ascii_case(&format!("10.48550/arXiv.{arxiv}")))
+    {
+        return None;
+    }
+    let mut boundaries = BTreeMap::new();
+    let mut metadata = record(data, "datacite").ok()?;
+    for person in metadata.people.remove("author").into_iter().flatten() {
+        if matches!(
+            person.kind.as_deref(),
+            Some("Organization" | "Organizational")
+        ) {
+            continue;
+        }
+        let (Some(given), Some(family)) = (person.given, person.family) else {
+            continue;
+        };
+        let index = given.split_whitespace().count();
+        if index == 0 || family.split_whitespace().next().is_none() {
+            continue;
+        }
+        boundaries
+            .entry(name_key(&format!("{given} {family}")))
+            .and_modify(|previous| {
+                if *previous != Some(index) {
+                    *previous = None;
+                }
+            })
+            .or_insert(Some(index));
+    }
+    Some(boundaries)
+}
+
+fn arxiv_data(identifier: &str, bytes: &[u8]) -> Result<(String, Value), String> {
+    if bytes.len() > 4_000_000 {
+        return Err("citation metadata response exceeds 4 MB".into());
+    }
     let xml = std::str::from_utf8(bytes).map_err(|_| "arXiv: invalid Atom response")?;
     if xml.contains("<!DOCTYPE") || xml.contains("<!ENTITY") {
         return Err("arXiv: unexpected XML declaration".into());
@@ -388,65 +492,84 @@ fn arxiv(identifier: &str, source: &str, bytes: &[u8], format: &str) -> Result<V
         {
             continue;
         }
-        let mut metadata = record(&data, "arxiv")?;
-        metadata.bibliography.insert("arxivId", canonical.clone());
-        metadata
-            .bibliography
-            .insert("url", format!("https://arxiv.org/abs/{canonical}"));
-        if !version.is_empty() {
-            metadata.scalars.insert("version", version.into());
-        }
-        if let Some(date) = metadata.scalars.get_mut("datePublished")
-            && let Some((day, _)) = date.split_once('T')
-        {
-            *date = day.to_owned();
-        }
-        for people in metadata.people.values_mut() {
-            for person in people {
-                if let Some(parts) = person
-                    .name
-                    .as_deref()
-                    .map(|name| name.split_whitespace().collect::<Vec<_>>())
-                    && let [given, family] = parts.as_slice()
-                    && ![given, family].iter().any(|part| {
-                        matches!(
-                            part.to_ascii_lowercase().as_str(),
-                            "collaboration"
-                                | "consortium"
-                                | "group"
-                                | "team"
-                                | "project"
-                                | "committee"
-                                | "collective"
-                        )
-                    })
-                {
-                    person.given = Some((*given).into());
-                    person.family = Some((*family).into());
-                }
-            }
-        }
-        let mut related = Map::new();
-        if let Some(doi) = mapped(&data, "arxiv", "relatedDoi")?
-            .into_iter()
-            .filter_map(Value::as_str)
-            .find_map(doi)
-        {
-            related.insert("journalDoi".into(), doi.into());
-        }
-        let (text, notes) = render_citation(&metadata, "preprint", format)?;
-        let mut result = work(&metadata, "preprint", source, Some(&canonical), related);
-        if let Some(record) = result.get_mut("record").and_then(Value::as_object_mut) {
-            record.remove("arxivId");
-            record.insert("arxiv".into(), canonical.into());
-        }
-        return Ok(
-            json!({"work": result, "citation": { "format": format, "text": text }, "notes": notes}),
-        );
+        return Ok((canonical, data));
     }
     Err(format!(
         "arXiv {identifier:?}: no matching record for the requested identifier and version"
     ))
+}
+
+/// Get the identifier as returned in the matching Atom entry.
+pub fn arxiv_record_id(identifier: &str, bytes: &[u8]) -> Result<String, String> {
+    arxiv_data(identifier, bytes).map(|(canonical, _)| canonical)
+}
+
+/// Render one matching Atom entry, using optional DataCite bytes for that entry's canonical ID.
+pub fn hosted_cite_arxiv<'a>(
+    identifier: &str,
+    source: &str,
+    bytes: &[u8],
+    format: &str,
+    datacite: impl FnOnce(&str) -> Option<&'a [u8]>,
+) -> Result<Value, String> {
+    let (canonical, data) = arxiv_data(identifier, bytes)?;
+    let (found_id, version) = arxiv_parts(&canonical);
+    let mut metadata = record(&data, "arxiv")?;
+    metadata.bibliography.insert("arxivId", canonical.clone());
+    metadata
+        .bibliography
+        .insert("url", format!("https://arxiv.org/abs/{canonical}"));
+    if !version.is_empty() {
+        metadata.scalars.insert("version", version.into());
+    }
+    if let Some(date) = metadata.scalars.get_mut("datePublished")
+        && let Some((day, _)) = date.split_once('T')
+    {
+        *date = day.to_owned();
+    }
+    let structured = datacite(&canonical).and_then(|payload| name_boundaries(payload, found_id));
+    for people in metadata.people.values_mut() {
+        for person in people {
+            let Some(name) = person.name.as_deref() else {
+                continue;
+            };
+            if person.family.is_some() || person.kind.as_deref() == Some("Organization") {
+                continue;
+            }
+            let words = name.split_whitespace().collect::<Vec<_>>();
+            let Some(last) = words.last() else { continue };
+            if group_word(last) {
+                continue;
+            }
+            let key = name_key(name);
+            let boundary = structured
+                .as_ref()
+                .and_then(|table| table.get(&key))
+                .copied()
+                .flatten()
+                .or_else(|| (words.len() == 2).then_some(1));
+            if let Some(index) = boundary.filter(|&index| index < words.len()) {
+                // Only the boundary comes from DataCite, never the spelling or an identity.
+                person.given = Some(words[..index].join(" "));
+                person.family = Some(words[index..].join(" "));
+            }
+        }
+    }
+    let mut related = Map::new();
+    if let Some(doi) = mapped(&data, "arxiv", "relatedDoi")?
+        .into_iter()
+        .filter_map(Value::as_str)
+        .find_map(doi)
+    {
+        related.insert("journalDoi".into(), doi.into());
+    }
+    let (text, notes) = render_citation(&metadata, "preprint", format)?;
+    let mut result = work(&metadata, "preprint", source, Some(&canonical), related);
+    if let Some(record) = result.get_mut("record").and_then(Value::as_object_mut) {
+        record.remove("arxivId");
+        record.insert("arxiv".into(), canonical.into());
+    }
+    Ok(json!({"work": result, "citation": { "format": format, "text": text }, "notes": notes}))
 }
 
 fn github(

@@ -15,7 +15,11 @@ mod versions;
 
 pub use generation::{details, draft, export, export_with_workspace, generate};
 
-pub use hosted_cite::hosted_cite;
+pub use citation_export::{arxiv_id, arxiv_parts, doi};
+pub use hosted_cite::{
+    arxiv_record_id, citation_identifier, hosted_cite, hosted_cite_arxiv, hosted_cite_enriched,
+    openalex_evidence, openalex_id, openalex_target, openalex_work,
+};
 pub use hosted_lint::{hosted_explain, hosted_lint_report, hosted_rules, hosted_validate};
 pub use project::{
     CONFIG_PATH, Edit, EditKind, Finding, Input, Options, Plan, Snapshot, discover_paths,

@@ -8,6 +8,7 @@ Releases before 1.0 may include breaking changes.
 ### Added
 
 - The [Rust integration preview](docs/rust-preview.md) checks authored files and regenerates only explicitly managed citation files. Native archives and wheels contain the same executable. Both hooks use a pinned binary on PATH. The write hook still runs only when requested.
+- The Rust preview CLI replays saved [citation captures](docs/cite.md#replay-a-citation-offline) without a connection. Online citation and URL lint use the existing hosted API.
 
 ## [0.10.0] - 2026-12-03
 

@@ -317,6 +317,17 @@ def smoke_wheel(wheel: Path, binary: Path, sandbox: Path, env: dict[str, str], e
     need(all(sha(path.read_bytes()) == sha(binary.read_bytes()) for path in copies), "uv installed different bytes")
 
 
+def smoke_citation(binary: Path, sandbox: Path, env: dict[str, str]) -> None:
+    """Replay the portable capture through the distributed CLI."""
+    capture = ROOT / "crates/cli/tests/fixtures/citation-capture.json"
+    args = [binary, "cite", "10.12345/Example", "--replay", capture, "--format", "csl-json", "--json"]
+    report = json.loads(call(args, cwd=sandbox, env=env))
+    need(report["schema_version"] == 1, "citation replay has the wrong report version")
+    need(report["work"]["record"]["name"] == "Lens Calibration", "citation replay returned a different work")
+    manifest = json.loads(capture.read_bytes())["manifest"]
+    need(report["provenance"]["responses"] == manifest["responses"], "citation replay changed response provenance")
+
+
 def smoke(directory: Path, target: str, *, local_linux: bool) -> None:
     """Run both packages and hooks on the target operating system."""
     wheel, wheel_binary, _ = read_wheel(directory, target, local_linux=local_linux)
@@ -336,6 +347,7 @@ def smoke(directory: Path, target: str, *, local_linux: bool) -> None:
         binary = unpack_archive(archive, executable_name(target), bins)
         need(sha(binary.read_bytes()) == sha(wheel_binary), "native archive and wheel executables differ")
         need(call([binary, "--version"], cwd=sandbox, env=env).strip() == expected, "native archive version differs")
+        smoke_citation(binary, sandbox, env)
         smoke_wheel(wheel, binary, sandbox, env, expected)
         smoke_hooks(binary, sandbox, env)
         print(f"{target}: {expected}, verified executable SHA-256 {sha(wheel_binary)}")

@@ -103,6 +103,18 @@ impl Record {
 }
 
 pub(super) fn render(source: &Metadata, format: &str) -> Result<CitationExport, String> {
+    render_citation(source, format, true)
+}
+
+pub(super) fn render_hosted(source: &Metadata, format: &str) -> Result<CitationExport, String> {
+    render_citation(source, format, false)
+}
+
+fn render_citation(
+    source: &Metadata,
+    format: &str,
+    require_authors: bool,
+) -> Result<CitationExport, String> {
     let source = if matches!(format, "bibtex" | "ris" | "csl-json") {
         source.preferred.as_deref().unwrap_or(source)
     } else {
@@ -121,7 +133,7 @@ pub(super) fn render(source: &Metadata, format: &str) -> Result<CitationExport, 
         _ => CitationKind::Software,
     };
     let record = Record::from_metadata(source);
-    if record.title.is_empty() || record.authors.is_empty() {
+    if record.title.is_empty() || (require_authors && record.authors.is_empty()) {
         return Err("citation export requires a source name and authors".into());
     }
     let arxiv = if source.format == "arxiv" {
@@ -172,34 +184,34 @@ fn clean(text: &str) -> String {
         .join(" ")
 }
 
-pub(super) fn doi(value: &str) -> Option<String> {
-    let mut value = value.trim();
-    let lower = value.to_ascii_lowercase();
-    let prefixes = [
-        "https://doi.org/",
-        "http://doi.org/",
-        "https://dx.doi.org/",
-        "http://dx.doi.org/",
-    ];
-    let decoded;
-    if let Some(prefix) = prefixes.iter().find(|prefix| lower.starts_with(*prefix)) {
-        decoded = decode_url(value.get(prefix.len()..)?.split(['#', '?']).next()?);
-        value = &decoded;
-    } else if lower.starts_with("doi:") {
-        value = value.get(4..)?.trim_start();
-    }
-    let (registrant, suffix) = value.strip_prefix("10.")?.split_once('/')?;
-    (!registrant.is_empty()
-        && registrant.bytes().all(|c| c.is_ascii_digit())
-        && !suffix.is_empty()
+/// Normalize a DOI without decoding percent escapes in a bare identifier.
+pub fn doi(input: &str) -> Option<String> {
+    let input = input.trim();
+    let bare = if let Some(tail) = prefix(input, "doi:") {
+        decode_url(tail.trim())?
+    } else {
+        let host = strip_prefixes(input, &["https://", "http://"]);
+        let host = strip_prefixes(host, &["www."]);
+        let host = strip_prefixes(host, &["dx."]);
+        if let Some(tail) = prefix(host, "doi.org/") {
+            decode_url(before_query(tail))?
+        } else {
+            input.into()
+        }
+    };
+    let bare = bare.trim();
+    let (registrant, suffix) = bare.strip_prefix("10.")?.split_once('/')?;
+    ((4..=9).contains(&registrant.len())
+        && registrant.bytes().all(|byte| byte.is_ascii_digit())
+        && (1..=300).contains(&suffix.chars().count())
         && !suffix
             .chars()
-            .any(|c| c.is_whitespace() || unsafe_character(c)))
-    .then(|| value.into())
+            .any(|ch| ch.is_whitespace() || unsafe_character(ch)))
+    .then(|| bare.into())
 }
 
-fn decode_url(input: &str) -> String {
-    let mut bytes = input.as_bytes().iter().copied().peekable();
+fn decode_url(input: &str) -> Option<String> {
+    let mut bytes = input.bytes();
     let mut result = Vec::new();
     while let Some(byte) = bytes.next() {
         let mut look = bytes.clone();
@@ -214,7 +226,7 @@ fn decode_url(input: &str) -> String {
             result.push(byte);
         }
     }
-    String::from_utf8_lossy(&result).into_owned()
+    String::from_utf8(result).ok()
 }
 
 pub(super) fn swhid(value: &str) -> Option<String> {
@@ -403,14 +415,6 @@ fn bibtex_work(
             }
         }
     }
-    if !bibliography.url.is_empty()
-        && !fields.contains_key("url")
-        && let Some(slot) = path("bibtex", "codeRepository")?
-            .split(" | ")
-            .find(|slot| *slot == "url")
-    {
-        fields.insert(slot, brace_safe(&bibliography.url));
-    }
     let profile = profile::profile()?;
     let conference = kind == CitationKind::Conference;
     for (field, value) in [
@@ -429,19 +433,27 @@ fn bibtex_work(
             fields.insert(field.as_str(), tex(&value));
         }
     }
+    if !bibliography.url.is_empty()
+        && !fields.contains_key("url")
+        && let Some(slot) = path("bibtex", "codeRepository")?
+            .split(" | ")
+            .find(|slot| *slot == "url")
+    {
+        fields.insert(slot, brace_safe(&bibliography.url));
+    }
     if !bibliography.arxiv.is_empty() {
         let arxiv = &profile.bibtex.arxiv_preprint;
         fields.insert(
             arxiv.slots.arxiv_id.as_str(),
             brace_safe(&bibliography.arxiv),
         );
+        fields.insert(arxiv.fixed.name.as_str(), tex(&arxiv.fixed.value));
         if !bibliography.category.is_empty() {
             fields.insert(
                 arxiv.slots.primary_category.as_str(),
                 tex(&bibliography.category),
             );
         }
-        fields.insert(arxiv.fixed.name.as_str(), tex(&arxiv.fixed.value));
     }
     let kind = match kind {
         CitationKind::Software => "software",
@@ -850,7 +862,7 @@ fn strip_prefixes<'a>(text: &'a str, prefixes: &[&str]) -> &'a str {
         .unwrap_or(text)
 }
 
-pub(super) fn arxiv_id(text: &str) -> Option<String> {
+pub fn arxiv_id(text: &str) -> Option<String> {
     let text = text.trim();
     let value = if let Some(tail) = prefix(text, "arxiv:") {
         tail.trim_start()
@@ -881,7 +893,7 @@ pub(super) fn arxiv_id(text: &str) -> Option<String> {
     valid.then(|| value.into())
 }
 
-pub(super) fn arxiv_parts(id: &str) -> (&str, &str) {
+pub fn arxiv_parts(id: &str) -> (&str, &str) {
     id.rmatch_indices(['v', 'V'])
         .next()
         .and_then(|(index, _)| {

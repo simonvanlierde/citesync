@@ -1,10 +1,14 @@
+mod capture;
+mod cite;
 mod fs;
+mod hosted;
 
 use citesync_core::{
     CONFIG_PATH, Options, discover_paths, hosted_rules, hosted_validate, plan_with_workspaces,
 };
 use clap::{Args, Parser, Subcommand};
 use serde::Serialize;
+use serde_json::json;
 use similar::TextDiff;
 use std::fs::File;
 use std::io::{self, Read, Write};
@@ -30,6 +34,17 @@ enum Command {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
+    /// Ask the public CiteSync API to fetch and lint an HTTPS URL.
+    #[command(after_help = "Example: citesync lint-url https://example.org/codemeta.json")]
+    LintUrl {
+        #[arg(value_parser = hosted::public_url)]
+        url: String,
+        /// Override the metadata filename inferred from the URL.
+        #[arg(long)]
+        filename: Option<String>,
+    },
+    /// Render a public citation or replay a saved capture offline.
+    Cite(cite::Citation),
     /// List v1 rules and their reference URLs.
     Rules,
     /// Generate a JSON bundle of citation files from one metadata document.
@@ -312,11 +327,58 @@ fn run_generation(
     Ok(0)
 }
 
+fn report_error(out: &mut impl Write, message: &str, json: bool, code: u8) -> ExitCode {
+    if json {
+        let _ = emit(
+            out,
+            &json!({
+                "schema_version": 1,
+                "tool": {"name": "citesync", "version": env!("CARGO_PKG_VERSION")},
+                "error": message,
+                "errors": [{"message": message, "help": null}],
+            }),
+        );
+        let _ = out.flush();
+    } else {
+        let _ = writeln!(io::stderr().lock(), "error: {message:?}");
+    }
+    ExitCode::from(code)
+}
+
 fn main() -> ExitCode {
-    let Cli { json, command } = Cli::parse();
     let mut out = io::stdout().lock();
+    let Cli { json, command } = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) if error.use_stderr() => {
+            let wants_json = std::env::args_os()
+                .skip(1)
+                .take_while(|arg| arg != "--")
+                .any(|arg| arg == "--json");
+            if wants_json {
+                let message = error.to_string();
+                let headline = message
+                    .lines()
+                    .next()
+                    .unwrap_or("invalid command-line arguments");
+                return report_error(&mut out, headline.trim_start_matches("error: "), true, 2);
+            }
+            error.exit();
+        }
+        Err(error) => {
+            drop(out);
+            error.exit();
+        }
+    };
+    if let Command::Cite(citation) = &command
+        && let Err(error) = citation.validate(json)
+    {
+        return report_error(&mut out, &error, json, 2);
+    }
     let result = match command {
         Command::Lint { files } => run_lint(&mut out, files, json),
+        Command::LintUrl { url, filename } => hosted::lint_url(&url, filename.as_deref())
+            .and_then(|(report, code)| emit(&mut out, &report).map(|()| code)),
+        Command::Cite(citation) => citation.run(&mut out, json),
         Command::Rules => run_rules(&mut out, json),
         Command::Generate { file, archive } => run_generation(&mut out, &file, archive, None, json),
         Command::Export { file, format } => {
@@ -328,15 +390,6 @@ fn main() -> ExitCode {
     .and_then(|code| out.flush().map(|()| code).map_err(|e| e.to_string()));
     match result {
         Ok(code) => ExitCode::from(code),
-        Err(error) => {
-            if json {
-                let _ = emit(
-                    &mut out,
-                    &serde_json::json!({"schema_version": 1, "error": error}),
-                );
-            }
-            let _ = writeln!(io::stderr().lock(), "error: {:?}", error);
-            ExitCode::from(3)
-        }
+        Err(error) => report_error(&mut out, &error, json, 3),
     }
 }

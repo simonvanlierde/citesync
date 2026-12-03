@@ -106,9 +106,66 @@ pub fn citation(
     source: &str,
     bytes: &[u8],
     format: &str,
+    datacite: Option<Vec<u8>>,
 ) -> Result<String, JsError> {
     json(
-        &citesync_core::hosted_cite(provider, identifier, source, bytes, format)
+        &citesync_core::hosted_cite_enriched(
+            provider,
+            identifier,
+            source,
+            bytes,
+            format,
+            datacite.as_deref(),
+        )
+        .map_err(|error| JsError::new(&error))?,
+    )
+}
+
+#[wasm_bindgen]
+pub fn arxiv_lookup_id(identifier: &str, bytes: &[u8]) -> Result<String, JsError> {
+    let canonical =
+        citesync_core::arxiv_record_id(identifier, bytes).map_err(|error| JsError::new(&error))?;
+    json(&citesync_core::arxiv_parts(&canonical).0.into())
+}
+
+#[wasm_bindgen]
+pub fn citation_identifier(raw: &str) -> Result<String, JsError> {
+    json(&serde_json::json!(
+        citesync_core::citation_identifier(raw)
+            .map(|(provider, value)| serde_json::json!({"provider": provider, "value": value}))
+    ))
+}
+
+#[wasm_bindgen]
+pub fn openalex_id(raw: &str) -> Option<String> {
+    citesync_core::openalex_id(raw).map(str::to_owned)
+}
+
+#[wasm_bindgen]
+pub fn openalex_target(id: &str, bytes: &[u8]) -> Result<String, JsError> {
+    let work = citesync_core::openalex_work(id, bytes).map_err(|error| JsError::new(&error))?;
+    let target = citesync_core::openalex_target(&work)
+        .map_err(|error| JsError::new(&error))?
+        .ok_or_else(|| {
+            JsError::new(&format!(
+                "OpenAlex {id}: no DOI or arXiv identifier to resolve"
+            ))
+        })?;
+    json(&serde_json::json!({"provider": target.0, "value": target.1}))
+}
+
+#[wasm_bindgen]
+pub fn openalex_evidence(
+    id: &str,
+    bytes: &[u8],
+    references: &[u8],
+    selected: &str,
+) -> Result<String, JsError> {
+    let work = citesync_core::openalex_work(id, bytes).map_err(|error| JsError::new(&error))?;
+    let work_selected =
+        serde_json::from_str(selected).map_err(|error| JsError::new(&error.to_string()))?;
+    json(
+        &citesync_core::openalex_evidence(id, &work, references, &work_selected)
             .map_err(|error| JsError::new(&error))?,
     )
 }

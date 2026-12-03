@@ -315,20 +315,23 @@ fn identifier(value: &Value, term: &str) -> Option<String> {
     }
 }
 
+fn person_slot(format: &str, role: &str, suffix: &str) -> Result<Option<&'static str>, String> {
+    let Some(path) = crosswalk::slot(format, &format!("{role}.{suffix}"))? else {
+        return Ok(None);
+    };
+    let list = crosswalk::path(format, role)?;
+    Ok(path
+        .strip_prefix(list)
+        .and_then(|rest| rest.strip_prefix('.')))
+}
+
 fn person_value(
     person: &Value,
     format: &str,
     role: &str,
     suffix: &str,
 ) -> Result<Option<String>, String> {
-    let Some(path) = crosswalk::slot(format, &format!("{role}.{suffix}"))? else {
-        return Ok(None);
-    };
-    let list = crosswalk::path(format, role)?;
-    let Some(leaf) = path
-        .strip_prefix(list)
-        .and_then(|rest| rest.strip_prefix('.'))
-    else {
+    let Some(leaf) = person_slot(format, role, suffix)? else {
         return Ok(None);
     };
     let value = if format.starts_with("codemeta") {
@@ -372,6 +375,28 @@ fn orcid(raw: &str) -> Result<String, String> {
     }
 }
 
+pub(super) fn provider_orcid(
+    person: &Value,
+    format: &str,
+    role: &str,
+) -> Result<Option<String>, String> {
+    let Some(leaf) = person_slot(format, role, "@id")? else {
+        return Ok(None);
+    };
+    Ok(crosswalk::resolve(person, leaf)?
+        .into_iter()
+        .filter_map(Value::as_str)
+        .filter_map(|raw| orcid(raw.trim()).ok())
+        .find(|id| {
+            let total = id
+                .bytes()
+                .filter(u8::is_ascii_digit)
+                .take(15)
+                .fold(0, |total, digit| (total + usize::from(digit - b'0')) * 2);
+            id.as_bytes().last() == b"0123456789X".get((12 - total % 11) % 11)
+        }))
+}
+
 fn read_people(doc: &Value, format: &str, role: &str) -> Result<Option<Vec<Person>>, String> {
     let Some(mapped) = crosswalk::slot(format, role)? else {
         return Ok(None);
@@ -396,21 +421,25 @@ fn read_people(doc: &Value, format: &str, role: &str) -> Result<Option<Vec<Perso
             let value = |suffix| person_value(node, format, role, suffix);
             let given = value("givenName")?;
             let family = value("familyName")?;
-            let raw_id = value("@id")?;
-            let id = raw_id.as_deref().map(orcid).transpose();
-            // CodeMeta permits person identifiers other than ORCID.
-            let orcid = if format.starts_with("codemeta")
-                && raw_id.as_deref().is_some_and(|id| {
-                    id.contains("://") && !id.to_ascii_lowercase().contains("orcid.org/")
-                }) {
-                raw_id
-            } else {
-                id?
-            };
             let kind = value("resourceType")?;
             if kind.as_deref() == Some("Role") {
                 return Ok(None);
             }
+            let orcid = if matches!(format, "crossref" | "datacite") {
+                provider_orcid(node, format, role)?
+            } else {
+                let raw_id = value("@id")?;
+                // CodeMeta permits person identifiers other than ORCID.
+                if format.starts_with("codemeta")
+                    && raw_id.as_deref().is_some_and(|id| {
+                        id.contains("://") && !id.to_ascii_lowercase().contains("orcid.org/")
+                    })
+                {
+                    raw_id
+                } else {
+                    raw_id.as_deref().map(orcid).transpose()?
+                }
+            };
             let single_name = matches!(format, "zenodo" | "npm" | "pep621" | "cargo" | "pkg-info");
             let (given, family, name) = if single_name {
                 if node.is_null() && format == "npm" {

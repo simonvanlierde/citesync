@@ -10,7 +10,23 @@ const reference = {
   message: {
     DOI: "10.1234/river",
     title: ["River notebook"],
-    author: [{ given: "Ada", family: "Example" }],
+    author: [
+      {
+        given: "Ada",
+        family: "Example",
+        ORCID: "0000-0002-1825-0098",
+        role: [{ vocabulary: "other", role: "editor" }],
+      },
+      {
+        given: "Amara",
+        family: "Example",
+        ORCID: "https://orcid.org/0000-0002-1825-0097",
+        role: [
+          { vocabulary: "credit", role: "software" },
+          { vocabulary: "other", role: "editor" },
+        ],
+      },
+    ],
     issued: { "date-parts": [[2021, 3, 7]] },
     "container-title": ["Water Notebook Journal"],
     type: "journal-article",
@@ -34,7 +50,8 @@ const atom = `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxi
     <id>https://arxiv.org/abs/2612.01234v3</id>
     <published>2026-12-01T10:00:00Z</published>
     <title>River field notes</title>
-    <author><name>Ada Example</name></author>
+    <author><name>Ada van Example</name></author>
+    <author><name>River Observatory</name></author>
     <link rel="alternate" href="https://arxiv.org/abs/2612.01234v3"/>
     <arxiv:primary_category term="cs.DL"/>
   </entry>
@@ -59,7 +76,12 @@ const upstream: FetchOne = async (target, init) => {
         return new Response(null, { status: 404 });
       case "/works/10.1234/moved":
         return new Response(null, { status: 308, headers: { location: "https://example.test/unexpected" } });
+      case "/works/10.1234/no-authors":
+        return Response.json({
+          message: { DOI: "10.1234/no-authors", title: ["Unsigned field notes"], type: "journal-article" },
+        });
       case "/works/10.1234/river":
+      case "/works/10.1234/RIVER":
         return Response.json(reference);
       case "/works/10.1234/overflow":
         return new Response(" ".repeat(4_000_001));
@@ -68,10 +90,78 @@ const upstream: FetchOne = async (target, init) => {
         break;
     }
   }
-  if (url.hostname === "api.datacite.org" && decodeURIComponent(url.pathname) === "/dois/10.1234/estuary")
-    return Response.json(dataset);
+  if (url.hostname === "api.datacite.org" && decodeURIComponent(url.pathname) === "/dois/10.1234/estuary") {
+    const id = (nameIdentifier: string) => [{ nameIdentifierScheme: "ORCID", nameIdentifier }];
+    const response = structuredClone(dataset);
+    return Response.json({
+      data: {
+        attributes: {
+          ...response.data.attributes,
+          creators: [
+            { name: "Skipped role", nameType: "Role", nameIdentifiers: id("0000-0002-1825-0097") },
+            { ...response.data.attributes.creators[0], nameIdentifiers: id("0000-0001-5109-3700") },
+          ],
+        },
+      },
+    });
+  }
+  if (url.hostname === "api.datacite.org" && decodeURIComponent(url.pathname) === "/dois/10.48550/arXiv.2612.01234")
+    return Response.json({
+      data: {
+        attributes: {
+          doi: "10.48550/arXiv.2612.01234",
+          creators: [
+            { name: "van Example, Ada", givenName: "Ada", familyName: "van Example", nameType: "Personal" },
+            { name: "Observatory, River", givenName: "River", familyName: "Observatory", nameType: "Personal" },
+            { name: "Other, Another", givenName: "Another", familyName: "Other", nameType: "Personal" },
+          ],
+        },
+      },
+    });
+  if (url.hostname === "api.openalex.org") {
+    const id = url.pathname.split("/")[2];
+    if (url.pathname === "/works/W1234/references") {
+      return Response.json({
+        references: [
+          { raw_reference_string: "A notebook about estuaries", raw_doi: "10.1234/estuary", work_id: "W678" },
+        ],
+      });
+    }
+    if (url.pathname === "/works/W5678/references") return Response.json({ references: [] });
+    if (url.pathname === `/works/${id}`) {
+      return Response.json({
+        id: `https://openalex.org/${id === "W90" ? "W1234" : id}`,
+        doi: id === "W5678" ? null : "https://doi.org/10.1234/RIVER",
+        primary_location: id === "W5678" ? { landing_page_url: "https://arxiv.org/abs/2612.01234v3" } : null,
+        authorships: [
+          {
+            author: { id: "https://openalex.org/A1234", orcid: "https://orcid.org/0000-0002-1825-0097" },
+            raw_author_name: "Unmatched author evidence",
+            contributor_roles: [{ id: "software", display_name: "Software" }],
+          },
+        ],
+      });
+    }
+  }
+  if (
+    url.hostname === "api.datacite.org" &&
+    decodeURIComponent(url.pathname) === "/dois/10.48550/arXiv.hep-th/9901001"
+  ) {
+    return Response.json({
+      data: {
+        attributes: {
+          doi: "10.48550/arXiv.hep-th/9901001",
+          creators: [{ name: "van Example, Ada", givenName: "Ada", familyName: "van Example" }],
+        },
+      },
+    });
+  }
   if (url.hostname === "export.arxiv.org" && url.pathname === "/api/query") {
-    return new Response(atom, { headers: { "content-type": "application/atom+xml" } });
+    const body =
+      url.searchParams.get("id_list") === "HEP-TH/9901001v1"
+        ? atom.replaceAll("2612.01234v3", "hep-th/9901001v1")
+        : atom;
+    return new Response(body, { headers: { "content-type": "application/atom+xml" } });
   }
   if (
     url.hostname === "api.github.com" &&

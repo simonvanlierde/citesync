@@ -67,7 +67,9 @@ test("fresh Playground validates, converts and downloads exact files with upload
   const archive = page.waitForEvent("download");
   await page.locator("#zip").click();
   const downloaded = await archive;
-  const entries = zipEntries(readFileSync(await downloaded.path()));
+  const zip = readFileSync(await downloaded.path());
+  expect(zip).toEqual(Buffer.from(expected.zip, "base64"));
+  const entries = zipEntries(zip);
   expect([...entries.keys()].sort()).toEqual(Object.keys(expected.files).sort());
   for (const [name, text] of Object.entries(expected.files)) {
     expect(entries.get(name), name).toEqual(Buffer.from(text));

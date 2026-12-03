@@ -7,6 +7,11 @@ on:
       - "Cargo.*"
       - "rust-toolchain.toml"
       - "playground/**"
+      - "docs/**"
+      - "docs-overrides/**"
+      - "zensical.toml"
+      - "uv.lock"
+      - "pyproject.toml"
       - "src/citesync/mapping*"
       - "src/citesync/MAPPING_SOURCE"
       - "package.json"
@@ -62,7 +67,25 @@ jobs:
           fi
       - run: pnpm run test:browser:rust
         env:
-          PLAYWRIGHT_OUTPUT_DIR: test-results
+          PLAYWRIGHT_OUTPUT_DIR: test-results/offline
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          save-cache: false
+          version: "0.13.9"
+          python-version: "3.14"
+      - name: Add Zensical documentation
+        run: uv run --locked playground/build_docs.py
+        env:
+          UV_MALWARE_CHECK: "1"
+          UV_PREVIEW_FEATURES: malware-check
+      - run: pnpm run test:browser
+        env:
+          PLAYWRIGHT_OUTPUT_DIR: test-results/site
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-pages-preview
+          path: site/
+          if-no-files-found: error
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

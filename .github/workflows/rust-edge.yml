@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "api/rust/**"
+      - "api/wire-cases.mjs"
       - "api/pnpm-lock.yaml"
       - "crates/**"
       - "src/citesync/MAPPING_SOURCE"

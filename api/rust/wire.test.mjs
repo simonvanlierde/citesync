@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { assertMixedJsonl, assertMixedReport, assertMixedSarif, mixedFiles } from "../wire-cases.mjs";
 
 const fromWrangler = createRequire(import.meta.resolve("wrangler/package.json"));
 const { build } = fromWrangler("esbuild");
@@ -163,8 +164,28 @@ test("cite uses Crossref and falls back only to DataCite on 404 with verified po
   assert.equal(crossref.status, 200);
   const result = await crossref.json();
   assert.equal(result.work.kind, "article");
+  assert.deepEqual(result.work.attribution, [
+    {
+      provider: "crossref",
+      author_position: 2,
+      orcid: "0000-0002-1825-0097",
+      roles: [{ vocabulary: "credit", role: "software" }],
+    },
+  ]);
   assert.match(result.citation.text, /SP {2}- S12/);
   assert.match(result.citation.text, /EP {2}- S19/);
+  const titleOnly = await request(
+    "/cite",
+    json({ identifier: "10.1234/no-authors", format: "csl-json", capture: true }),
+  );
+  assert.equal(titleOnly.status, 200);
+  assert.deepEqual(JSON.parse((await titleOnly.json()).citation.text)[0], {
+    id: "unsigned-field-notes",
+    type: "article-journal",
+    title: "Unsigned field notes",
+    author: [],
+    DOI: "10.1234/no-authors",
+  });
   const payload = { identifier: "10.1234/estuary", format: "csl-json" };
   const datacite = await request("/cite", json({ ...payload, capture: true }));
   assert.equal(datacite.status, 200);
@@ -179,6 +200,12 @@ test("cite uses Crossref and falls back only to DataCite on 404 with verified po
   assert.equal(replay.status, 200);
   const { capture, ...expected } = captured;
   assert.deepEqual(await replay.json(), expected);
+  const wrongMapping = structuredClone(capture);
+  wrongMapping.manifest.mapping_sha256 = "0".repeat(64);
+  await problem(await request("/cite", json({ ...payload, replay: wrongMapping })), 400, /different schema or mapping/);
+  const impossibleDate = structuredClone(capture);
+  impossibleDate.manifest.responses[0].retrieved_at = "2026-02-31T12:00:00+00:00";
+  await problem(await request("/cite", json({ ...payload, replay: impossibleDate })), 400, /invalid response/);
   capture.files["response-2.bin"] = "ZXhhbXBsZQ==";
   await problem(await request("/cite", json({ ...payload, replay: capture })), 400, /checksum differs/);
   await problem(await request("/cite", json({ identifier: "10.1234/moved" })), 502, /moved/);
@@ -194,10 +221,35 @@ test("cite checks the arXiv version, records the returned revision and replays i
   assert.equal(captured.input.provider, "arxiv");
   assert.equal(captured.work.revision, "2612.01234v3");
   assert.equal(captured.work.record.datePublished, "2026-12-01");
+  assert.deepEqual(
+    captured.work.record.author.map(({ name, given, family }) => [name, given, family]),
+    [
+      ["Ada van Example", "Ada", "van Example"],
+      ["River Observatory", null, null],
+    ],
+  );
+  assert.deepEqual(
+    captured.provenance.responses.map(({ provider }) => provider),
+    ["arxiv", "datacite"],
+  );
   assert.match(captured.citation.text, /eprint = \{2612\.01234v3\}/);
   const replay = await request("/cite", json({ ...requestBody, replay: captured.capture }));
   assert.equal(replay.status, 200);
-  assert.deepEqual((await replay.json()).citation, captured.citation);
+  const { capture, ...expected } = captured;
+  assert.deepEqual(await replay.json(), expected);
+
+  // Older captures and a failed optional DataCite lookup cannot prevent an arXiv citation.
+  capture.manifest.responses.pop();
+  delete capture.files["response-2.bin"];
+  const fallback = await request("/cite", json({ ...requestBody, replay: capture }));
+  assert.equal(fallback.status, 200);
+  const offline = await fallback.json();
+  assert.equal(offline.work.record.author[0].name, "Ada van Example");
+  assert.equal(offline.work.record.author[0].family, null);
+  assert.deepEqual(
+    offline.provenance.responses.map(({ provider }) => provider),
+    ["arxiv"],
+  );
   await problem(await request("/cite", json({ identifier: "arxiv:2612.01234v1" })), 400, /no matching record/);
 });
 
@@ -259,8 +311,88 @@ test("mixed named batches, rules, and the candidate OpenAPI return their documen
     "/source",
     "/validate",
   ]);
+  assert.ok(spec.components.schemas.CiteRequest.properties.openalex);
   assert.ok(spec.paths["/lint"].get.responses["304"]);
   assert.ok(spec.paths["/lint"].post.responses["413"]);
   const notModified = await request("/openapi.json", { headers: { "if-none-match": doc.headers.get("etag") } });
   assert.equal(notModified.status, 304);
+});
+
+test("cite resolves OpenAlex IDs and keeps matching optional evidence separate from authors", async () => {
+  const payload = { identifier: " https://openalex.org/W1234 ", openalex: "W1234" };
+  const response = await request("/cite", json({ ...payload, capture: true }));
+  assert.equal(response.status, 200);
+  const { capture, ...expected } = await response.json();
+  assert.deepEqual(expected.input, { provider: "openalex", value: "W1234" });
+  assert.equal(expected.work.kind, "article");
+  assert.equal(expected.work.record.author[0].name, "Ada Example");
+  assert.equal(expected.openalex.work_id, "W1234");
+  assert.equal(expected.openalex.authorships[0].raw_author_name, "Unmatched author evidence");
+  assert.deepEqual(expected.openalex.references, [
+    { raw_reference_string: "A notebook about estuaries", raw_doi: "10.1234/estuary", work_id: "W678" },
+  ]);
+  assert.deepEqual(
+    expected.provenance.responses.map(({ url }) => url),
+    [
+      "https://api.openalex.org/works/W1234",
+      "https://api.crossref.org/works/10.1234%2FRIVER",
+      "https://api.openalex.org/works/W1234/references",
+    ],
+  );
+  const replay = await request("/cite", json({ ...payload, replay: capture }));
+  assert.equal(replay.status, 200);
+  assert.deepEqual(await replay.json(), expected);
+  await problem(await request("/cite", json({ identifier: "W90" })), 400, /another work/);
+  await problem(
+    await request("/cite", json({ identifier: "10.1234/estuary", openalex: "W1234" })),
+    400,
+    /does not match/,
+  );
+  const arxiv = await request("/cite", json({ identifier: "arxiv:2612.01234", openalex: "W5678" }));
+  assert.equal(arxiv.status, 200);
+  assert.equal((await arxiv.json()).openalex.work_id, "W5678");
+  const arxivFromId = await request("/cite", json({ identifier: "W5678" }));
+  assert.equal(arxivFromId.status, 200);
+  assert.equal((await arxivFromId.json()).work.revision, "2612.01234v3");
+});
+
+test("mixed validation uses the deployed v1 wire contract", async () => {
+  for (const [format, check] of [
+    ["json", assertMixedReport],
+    ["jsonl", assertMixedJsonl],
+    ["sarif", assertMixedSarif],
+  ]) {
+    const response = await request("/validate", json({ files: mixedFiles, format }));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    check(await response.json());
+  }
+});
+
+test("citation people do not expose a checksum-invalid Crossref ORCID", async () => {
+  const response = await request("/cite", json({ identifier: "10.1234/river" }));
+  assert.equal(response.status, 200);
+  const { work } = await response.json();
+  assert.equal(work.record.author[0].orcid, null);
+  assert.equal(work.record.author[1].orcid, "0000-0002-1825-0097");
+});
+
+test("DataCite ORCID stays with its own creator when an earlier node is skipped", async () => {
+  const response = await request("/cite", json({ identifier: "10.1234/estuary" }));
+  assert.equal(response.status, 200);
+  const { work } = await response.json();
+  assert.deepEqual(
+    work.record.author.map(({ name, orcid }) => [name, orcid]),
+    [["Ada Example", "0000-0001-5109-3700"]],
+  );
+});
+
+test("arXiv enrichment looks up the canonical Atom identifier, not the user spelling", async () => {
+  const payload = { identifier: "HEP-TH/9901001v1", capture: true };
+  const response = await request("/cite", json(payload));
+  assert.equal(response.status, 200);
+  const { work, provenance } = await response.json();
+  assert.equal(work.revision, "hep-th/9901001v1");
+  assert.equal(work.record.author[0].family, "van Example");
+  assert.equal(provenance.responses[1].url, "https://api.datacite.org/dois/10.48550%2FarXiv.hep-th%2F9901001");
 });
