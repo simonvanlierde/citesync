@@ -48,7 +48,14 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         };
         let mut gaps = if automatic && all_targets && !options.diff {
             targets.sort_by(|left, right| {
-                config::metadata_order(left).cmp(&config::metadata_order(right))
+                let order = |path: &str| {
+                    if dataset.as_deref() == Some(path) {
+                        config::metadata_order("codemeta.json").0
+                    } else {
+                        config::metadata_order(path).0
+                    }
+                };
+                order(left).cmp(&order(right)).then(left.cmp(right))
             });
             GapCheck::new(source_name, &source_text, &config)
         } else {
@@ -182,9 +189,9 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
             } else {
                 &original
             };
-            if !is_dataset && let Some(gaps) = &mut gaps {
+            if let Some(gaps) = &mut gaps {
                 reports.push(repo_rules::place_cff(
-                    gaps.observe(name, comparison_text),
+                    gaps.observe(name, comparison_text, is_dataset),
                     comparison_text,
                 ));
             }
@@ -307,7 +314,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 "comparison_terms": citesync_rust::sync::supported_terms(),
                 "export_freshness": "supported citation formats from a single software CodeMeta source with printable metadata",
                 "fallback_comparison_terms": GAP_TERMS,
-                "not_covered": ["other metadata readers", "multi-source export freshness", "author comparisons outside CFF and CodeMeta, dataset source gaps"]
+                "not_covered": ["other metadata readers", "multi-source export freshness", "source-backed manifest author checks and writes", "other author and dataset fields"]
             });
         }
         if write && !options.diff {

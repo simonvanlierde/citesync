@@ -118,10 +118,11 @@ aliases and unsupported scalar layouts.
 
 When the source has no comparable value, repository checks compare other
 holders in the Python format and path order. This covers the supported
-scalar fields, keywords, and CFF and CodeMeta person lists. `write` leaves
-these disagreements for review and only fixes other fields where the source
-gives it a value. Manifest authors and dataset source gaps are not compared
-this way.
+scalar fields, keywords, and CFF and CodeMeta person lists, including dataset
+CodeMeta. Dataset licences still compare only with the source or the configured
+dataset licence. When the source lacks authors, PEP 621, Cargo, npm, Composer
+and Typst author names can also participate. `write` never uses these peer
+values to choose an edit.
 
 With a single software CodeMeta source containing printable metadata, `check`
 reports missing or stale configured exports and `write` regenerates them.
@@ -212,7 +213,7 @@ the shipped Python paths. Each replacement still needs its own parity check.
    and Worker reports on the same fixtures, including unsupported formats and
    parser failures. Measure first lint and larger records again in that setup.
 3. Finish repository checks and edits for the remaining fields and formats,
-   including manifest authors, dataset source gaps, more manifest and citation
+   including source-backed manifest authors, more manifest and citation
    shapes, and export freshness across multiple sources. Port the remaining exports and citation providers.
    Prove package installation and both hooks before switching the installed command.
 

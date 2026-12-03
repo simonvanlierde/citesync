@@ -127,6 +127,52 @@ impl Manifest {
         Ok((!words.is_empty()).then_some(words))
     }
 
+    pub(super) fn author_names(&self, path: &str, leaf: Option<&str>) -> Result<Vec<&str>, String> {
+        let (parent, key) = path
+            .rsplit_once('.')
+            .ok_or("expected a nested manifest author path")?;
+        let root = self.document.as_table();
+        let table = parent
+            .split('.')
+            .try_fold(root as &dyn TableLike, |table, name| {
+                table.get(name)?.as_table_like()
+            });
+        let inherited = || root.get("workspace")?.get(parent)?.get(key);
+        let item = match table.and_then(|table| table.get(key)) {
+            Some(item)
+                if self.format == "cargo"
+                    && item.get("workspace").and_then(Item::as_bool) == Some(true) =>
+            {
+                Some(
+                    inherited()
+                        .ok_or("Cargo author list may be inherited from a parent workspace")?,
+                )
+            }
+            None if self.format == "cargo" && table.is_none() => inherited(),
+            item => item,
+        };
+        let names = match item {
+            Some(item) if let Some(items) = item.as_array() => items
+                .iter()
+                .filter_map(|value| {
+                    if let Some(leaf) = leaf {
+                        value.as_inline_table()?.get(leaf)?.as_str()
+                    } else {
+                        value.as_str()
+                    }
+                })
+                .collect(),
+            Some(item) if let (Some(items), Some(leaf)) = (item.as_array_of_tables(), leaf) => {
+                items
+                    .iter()
+                    .filter_map(|table| table.get(leaf)?.as_str())
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+        Ok(names)
+    }
+
     pub(super) fn scalar(
         &self,
         path: &'static str,

@@ -168,6 +168,34 @@ fn writes_unambiguous_fields_even_when_a_source_gap_remains()
 }
 
 #[test]
+fn writing_a_dataset_licence_does_not_hide_a_version_gap() -> Result<(), Box<dyn std::error::Error>>
+{
+    let repo = tempfile::tempdir()?;
+    let root = repo.path();
+    fs::write(root.join("CITATION.cff"), CFF)?;
+    fs::write(root.join("codemeta.json"), CODEMETA)?;
+    fs::write(root.join("citesync.toml"), "dataset-license = 'CC0-1.0'\n")?;
+    let path = root.join("dataset.codemeta.json");
+    let original = r#"{"@context":"https://w3id.org/codemeta/4.0","@type":"https://schema.org/Dataset","name":"Lens gauge","version":"2.0.0","license":"https://spdx.org/licenses/MIT"}"#;
+    fs::write(&path, original)?;
+
+    let written = run(root, "write", 1)?;
+    assert_eq!(written["written_files"], json!(["dataset.codemeta.json"]));
+    assert_eq!(written["fixed"], 1);
+    assert_eq!(written["findings"][0]["rule"], "version-mismatch");
+    assert_eq!(written["findings"][0]["file"], "dataset.codemeta.json");
+    assert_eq!(
+        written["findings"][0]["message"],
+        "'2.0.0', codemeta.json has '1.0.0' (edit it by hand)"
+    );
+    assert_eq!(
+        fs::read_to_string(path)?,
+        original.replace("/MIT", "/CC0-1.0")
+    );
+    Ok(())
+}
+
+#[test]
 fn sorts_alternative_files_of_the_same_format_by_path() -> Result<(), Box<dyn std::error::Error>> {
     let repo = tempfile::tempdir()?;
     let root = repo.path();

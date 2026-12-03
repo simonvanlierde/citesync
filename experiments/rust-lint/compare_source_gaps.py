@@ -10,6 +10,9 @@ from pathlib import Path
 
 CFF = "cff-version: 1.2.0\nmessage: Cite this.\ntitle: Lens gauge\n"
 CODEMETA = {"@context": "https://w3id.org/codemeta/4.0", "name": "Lens gauge"}
+DATASET = CODEMETA | {"@type": "https://schema.org/Dataset"}
+ADA = {"@type": "Person", "givenName": "Ada", "familyName": "Lovelace"}
+GRACE = {"@type": "Person", "givenName": "Grace", "familyName": "Hopper"}
 
 CASES = (
     {
@@ -51,6 +54,27 @@ CASES = (
         "codemeta.json": CODEMETA
         | {"author": [{"@type": "Person", "givenName": "Ada", "familyName": "Lovelace"}], "keywords": ["mirror"]},
         "citesync.toml": 'files = ["other/CITATION.cff", "codemeta.json"]\n',
+    },
+    {
+        "CITATION.cff": CFF,
+        "codemeta.json": CODEMETA | {"author": [ADA, GRACE]},
+        "pyproject.toml": '[project]\nname = "lens-gauge"\nauthors = [{name = "Grace Hopper"}]\n',
+        "package.json": {"name": "lens-gauge", "author": "Lovelace, Ada <ada@example.org>"},
+        "citesync.toml": 'manifests = ["package.json", "pyproject.toml"]\nwrite-manifests = ["author"]\n',
+    },
+    {
+        "CITATION.cff": CFF + "authors:\n  - given-names: Ada\n    family-names: Lovelace\n",
+        "codemeta.json": CODEMETA | {"author": [GRACE]},
+        "Cargo.toml": "[package]\nname = 'lens-gauge'\nauthors = []\n",
+        "typst.toml": "[package]\nname = 'lens-gauge'\nauthors = ['Lovelace Ada <ada@example.org>']\n",
+        "composer.json": {"name": "example/lens-gauge", "authors": [{"name": "Ada Lovelace"}]},
+        "citesync.toml": 'source = "Cargo.toml"\n',
+    },
+    {
+        "CITATION.cff": CFF,
+        "codemeta.json": CODEMETA | {"version": "2.0.0", "license": "https://spdx.org/licenses/MIT"},
+        "archive/data.json": DATASET | {"version": "1.0.0", "license": "https://spdx.org/licenses/CC0-1.0"},
+        "citesync.toml": 'dataset-codemeta = "archive/data.json"\n',
     },
 )
 

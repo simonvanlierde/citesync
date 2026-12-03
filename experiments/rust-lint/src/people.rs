@@ -2,6 +2,8 @@ use crate::crosswalk;
 use crate::writer::{CffListItem, CffStep, edit_cff_sequence, splice_cff_scalar};
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
+#[cfg(not(target_arch = "wasm32"))]
+use unicode_normalization::UnicodeNormalization;
 use yaml_edit::{Document, Scalar};
 
 pub(crate) struct Author {
@@ -57,6 +59,75 @@ impl Author {
 fn clean(text: &str) -> Option<String> {
     let value = text.split_whitespace().collect::<Vec<_>>().join(" ");
     (!value.is_empty() && !value.chars().any(char::is_control)).then_some(value)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn manifest_author(raw: &str, format: &str) -> Option<Author> {
+    let raw = raw.trim();
+    let mut name = raw;
+    if format != "composer"
+        && let Some(index) = raw.find(['<', '('])
+    {
+        let mut suffix = &raw[index..];
+        if let Some(email) = suffix.strip_prefix('<')
+            && let Some((_, rest)) = email.split_once('>')
+        {
+            suffix = rest.trim_start();
+        }
+        if suffix.is_empty()
+            || suffix
+                .strip_prefix('(')
+                .and_then(|url| url.strip_suffix(')'))
+                .is_some_and(|url| !url.contains(')'))
+        {
+            name = &raw[..index];
+        }
+    }
+    Author::new(None, Some(name.into()), None).ok()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn name_key(text: &str) -> String {
+    text.nfc().flat_map(char::to_lowercase).collect()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn manifest_names_agree(
+    left: &[Author],
+    right: &[Author],
+    (left_manifest, right_manifest): (bool, bool),
+    one_author: bool,
+) -> bool {
+    let left = if one_author {
+        &left[..left.len().min(1)]
+    } else {
+        left
+    };
+    let right = if one_author {
+        &right[..right.len().min(1)]
+    } else {
+        right
+    };
+    if left.len() != right.len() {
+        return false;
+    }
+    left.iter().zip(right).all(|(a, b)| {
+        let (whole, parts) = if left_manifest { (a, b) } else { (b, a) };
+        let name = name_key(&whole.family);
+        let family = name_key(&parts.family);
+        if left_manifest && right_manifest {
+            return name == family;
+        }
+        let Some(given) = parts.given.as_deref().map(name_key) else {
+            return name == family;
+        };
+        name == format!("{given} {family}")
+            || name == format!("{family} {given}")
+            || name == format!("{family}{given}")
+            || name.split_once(',').is_some_and(|(first, rest)| {
+                first.trim_end() == family && rest.trim_start() == given
+            })
+    })
 }
 
 #[derive(Clone, Copy)]

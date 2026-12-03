@@ -45,10 +45,6 @@ impl<'a> GapCheck<'a> {
             .copied()
             .filter_map(|term| {
                 let rule = mismatch_rule(term).ok()?;
-                if term == "author" && manifest(name) {
-                    // A manifest may have a source author that this reader cannot compare.
-                    return None;
-                }
                 let compare = (term == "keywords" && manifest(name))
                     || matches!(read(&source, name, term), Ok(None));
                 compare.then_some(Term {
@@ -67,22 +63,30 @@ impl<'a> GapCheck<'a> {
         })
     }
 
-    pub fn observe(&mut self, path: &'a str, text: &str) -> Report<'a> {
+    pub fn observe(&mut self, path: &'a str, text: &str, dataset: bool) -> Report<'a> {
         let mut report = Report {
             file: path,
             findings: Vec::new(),
         };
-        let name = filename(path);
+        let name = if dataset {
+            "dataset.codemeta.json"
+        } else {
+            filename(path)
+        };
         let Ok(document) = Document::parse(name, text) else {
             return report;
         };
         for term in &mut self.terms {
+            if dataset && term.name == "license" {
+                // Dataset licences compare only against the source or its configured override.
+                continue;
+            }
             let Ok(Some(value)) = read(&document, name, term.name) else {
                 continue;
             };
             // Python retains just the first finding for the same file, term and rule.
             if let Some((rule, message)) = term.holders.iter().find_map(|(reference, earlier)| {
-                compare(term, reference, earlier, path, &value, &self.keywords)
+                compare(term, reference, earlier, path, name, &value, &self.keywords)
             }) {
                 report
                     .findings
@@ -99,6 +103,7 @@ fn compare(
     reference: &str,
     earlier: &Held,
     target: &str,
+    target_name: &str,
     value: &Held,
     keywords: &Keywords,
 ) -> Option<(&'static str, String)> {
@@ -106,12 +111,24 @@ fn compare(
         (Held::Scalar(a), Held::Scalar(b)) if !same_scalar(term.name, a, b) => {
             Some((term.rule, scalar_disagreement(reference, a, b)))
         }
-        (Held::Authors(a), Held::Authors(b)) if !people::agree(a, b) => {
-            Some((term.rule, author_disagreement(reference, a, b)))
+        (Held::Authors(a), Held::Authors(b)) => {
+            let source = filename(reference);
+            let manifests = (manifest(source), manifest(target_name));
+            let agree = if manifests.0 || manifests.1 {
+                people::manifest_names_agree(
+                    a,
+                    b,
+                    manifests,
+                    [source, target_name].contains(&"package.json"),
+                )
+            } else {
+                people::agree(a, b)
+            };
+            (!agree).then(|| (term.rule, author_disagreement(reference, a, b)))
         }
         (Held::Keywords(a), Held::Keywords(b)) => {
             let source = filename(reference);
-            let name = filename(target);
+            let name = target_name;
             let manifests = (manifest(source), manifest(name));
             let rule = if manifests.0 || manifests.1 {
                 "keywords-not-subset"
@@ -131,7 +148,7 @@ fn compare(
 }
 
 fn read(document: &Document, name: &str, term: &str) -> Result<Option<Held>, String> {
-    if manifest(name) && matches!(term, "name" | "description" | "datePublished" | "author") {
+    if manifest(name) && matches!(term, "name" | "description" | "datePublished") {
         return Ok(None);
     }
     let kind = format(name);
@@ -144,6 +161,9 @@ fn read(document: &Document, name: &str, term: &str) -> Result<Option<Held>, Str
             .map(|values| values.map(Held::Keywords));
     }
     if term == "author" {
+        if manifest(name) {
+            return manifest_authors(document, kind, path);
+        }
         if !document.has_authors(kind) {
             return Ok(None);
         }
@@ -166,4 +186,54 @@ fn read(document: &Document, name: &str, term: &str) -> Result<Option<Held>, Str
         return Err("unsupported comparison value".into());
     }
     Ok(Some(Held::Scalar(text)))
+}
+
+fn manifest_authors(document: &Document, kind: &str, path: &str) -> Result<Option<Held>, String> {
+    let name = crosswalk::path(kind, "author.givenName")?;
+    if crosswalk::path(kind, "author.familyName")? != name {
+        return Err("expected a manifest author to have a single mapped name".into());
+    }
+    let relative = name
+        .strip_prefix(path)
+        .ok_or("expected the manifest name to be mapped relative to its author")?;
+    let leaf = if relative.is_empty() {
+        None
+    } else {
+        Some(
+            relative
+                .strip_prefix('.')
+                .ok_or("expected a mapped author name key")?,
+        )
+    };
+    let names = match document {
+        #[cfg(not(target_arch = "wasm32"))]
+        Document::Manifest(manifest) => manifest.author_names(
+            path.strip_suffix("[]")
+                .ok_or("expected a manifest author array")?,
+            leaf,
+        )?,
+        Document::Json(data) => crosswalk::resolve(data, path)?
+            .into_iter()
+            .map(|entry| {
+                if kind == "npm" && entry.is_array() {
+                    return Err("npm takes one author".into());
+                }
+                Ok(if kind == "npm" && entry.is_string() {
+                    entry.as_str()
+                } else {
+                    leaf.and_then(|key| crosswalk::scalar_at(entry, key))
+                        .and_then(serde_json::Value::as_str)
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?
+            .into_iter()
+            .flatten()
+            .collect(),
+        Document::Cff(..) => return Err("expected a package manifest".into()),
+    };
+    let authors: Vec<_> = names
+        .into_iter()
+        .filter_map(|raw| people::manifest_author(raw, kind))
+        .collect();
+    Ok((!authors.is_empty()).then_some(Held::Authors(authors)))
 }
