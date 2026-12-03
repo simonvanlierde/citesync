@@ -48,15 +48,15 @@ export type LintReport = {
   }[];
 };
 
-type FindingsReport = ReportEnvelope & {
+type FindingsReport<File extends string | null = string> = ReportEnvelope & {
   summary: { files: number; errors: number; warnings: number; info: number };
-  findings: LintReport["findings"];
+  findings: (Omit<LintReport["findings"][number], "file"> & { file: File })[];
 };
 export type LintBatchReport = { jsonl: string } | FindingsReport;
 type EditedFiles = { files: Record<string, string>; diff: string };
 export type PlanReport =
-  | FindingsReport
-  | (FindingsReport & EditedFiles & { fixed: number })
+  | FindingsReport<string | null>
+  | (FindingsReport<string | null> & EditedFiles & { fixed: number })
   | (ReportEnvelope & EditedFiles & { written: string; notes: string[] });
 
 export type LintOperation =
