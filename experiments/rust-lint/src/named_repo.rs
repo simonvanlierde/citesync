@@ -213,7 +213,7 @@ fn preview_init(input: &str) -> Option<Value> {
     }))
 }
 
-fn plain_yaml(value: &str) -> bool {
+pub(crate) fn plain_yaml(value: &str) -> bool {
     // Restrict generated text to the scalars both serializers emit without quoting.
     if value.len() > 4096
         || !value.starts_with(char::is_alphabetic)
@@ -228,7 +228,7 @@ fn plain_yaml(value: &str) -> bool {
     yaml_edit::ScalarValue::string(&clean).to_yaml_string() == clean
 }
 
-fn dotted_version(value: &str) -> bool {
+pub(crate) fn dotted_version(value: &str) -> bool {
     value.matches('.').count() == 2
         && value
             .split('.')

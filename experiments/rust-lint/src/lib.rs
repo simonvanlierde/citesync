@@ -13,6 +13,8 @@ mod crosswalk;
 #[cfg(feature = "writer")]
 mod dataset;
 #[cfg(feature = "writer")]
+pub mod generation;
+#[cfg(feature = "writer")]
 pub mod init_cff;
 #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
 pub mod lint_output;
