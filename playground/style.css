@@ -1051,11 +1051,17 @@ footer a {
 }
 .workflow-form .workflow-check {
   display: flex;
-  align-items: baseline;
+  min-height: 44px;
+  align-items: center;
   gap: 8px;
 }
-.workflow-form .workflow-check input {
-  min-height: auto;
+.workflow-form .workflow-check input[type="checkbox"] {
+  inline-size: 20px;
+  block-size: 20px;
+  min-height: 0;
+  flex: none;
+  margin: 0;
+  padding: 0;
 }
 .workflow-form label {
   margin: 0;
@@ -1073,8 +1079,18 @@ footer a {
 .workflow-result pre {
   background: var(--wash);
 }
-.workflow-result [role="status"] {
+.workflow-result .controls select {
+  max-inline-size: 100%;
+  min-inline-size: 0;
+}
+.workflow-result .controls button {
+  margin: 0;
+}
+.workflow-result :is([role="status"], [role="alert"]) {
   overflow-wrap: anywhere;
+}
+.workflow-result [role="alert"]:not(:empty) {
+  color: var(--danger);
 }
 
 #validate-panel:not([hidden]) ~ #message,

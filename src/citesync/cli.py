@@ -23,11 +23,12 @@ from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
+from citesync import CITATION_FORMATS
 from citesync._text import UNSAFE
 from citesync.check import Finding, check
 from citesync.config import Config, as_dict, find_root, git_top, load_config, parse_override, render
 from citesync.errors import CheckError, did_you_mean
-from citesync.repository import _CITATION_FILES, _EXPORT_FORMATS, patch, target
+from citesync.repository import CITATION_FILES, EXPORT_FORMATS, patch, target
 from citesync.rules import DOCS_URL, RULES, explain, url
 
 if TYPE_CHECKING:
@@ -382,9 +383,7 @@ def _parser() -> _Parser:
         description=f"{export[0].upper()}{export[1:]}.\n"
         "List bibtex, csl-json, apa, jsonld, datacite, ris or endnote files under exports to keep them in step.",
     )
-    export_.add_argument(
-        "--format", choices=_EXPORT_FORMATS + _CITATION_FILES, required=True, help="the citation format"
-    )
+    export_.add_argument("--format", choices=EXPORT_FORMATS + CITATION_FILES, required=True, help="the citation format")
     cite = command(
         "cite", "arXiv:1706.03762", parents=[json_], help="resolve a DOI, arXiv ID or GitHub URL and print a citation"
     )
@@ -402,10 +401,26 @@ def _parser() -> _Parser:
 def _add_surface_commands(command: Callable[..., _Parser]) -> None:
     generate = command("generate", "request.json", help="generate the Playground's files from a JSON request")
     generate.add_argument("request", help="JSON request file, or - for standard input")
-    command("lookup", "author", help="find mapping terms and format paths").add_argument("query", nargs="?", default="")
-    lint_url = command("lint-url", help="ask the public CiteSync API to fetch and lint an HTTPS URL")
+    lookup = command("lookup", "author", help="find mapping terms and format paths")
+    lookup.add_argument("query", nargs="?", default="", help="term or field path to find (default: list all)")
+    lint_url = command(
+        "lint-url",
+        "https://example.org/codemeta.json",
+        help="ask the public CiteSync API to fetch and lint an HTTPS URL",
+    )
     lint_url.add_argument("url", help="public HTTPS URL to send to the API")
-    lint_url.add_argument("--filename", help="supported filename that selects the format (default: CodeMeta)")
+    lint_url.add_argument(
+        "--filename", type=_lint_filename, help="supported metadata filename overriding URL inference"
+    )
+
+
+def _lint_filename(value: str) -> str:
+    from citesync.formats import FORMAT_OF  # noqa: PLC0415
+
+    if value not in FORMAT_OF:
+        msg = f"choose a supported metadata filename: {', '.join(FORMAT_OF)}"
+        raise argparse.ArgumentTypeError(msg)
+    return value
 
 
 def _add_cite_options(cite: _Parser) -> None:
@@ -415,7 +430,7 @@ def _add_cite_options(cite: _Parser) -> None:
     cite.add_argument(
         "--format",
         dest="citation_format",
-        choices=("bibtex", "ris", "csl-json", "cff", "codemeta"),
+        choices=CITATION_FORMATS,
         default="bibtex",
         help="citation format (default: bibtex)",
     )
@@ -867,7 +882,12 @@ def report_data(findings: list[Finding], file_count: int, **changes: object) -> 
 
 def rules_report() -> str:
     """The ``citesync rules --format json`` report."""
-    return _envelope(rules=[_rule_json(rule) for rule in RULES])
+    return json.dumps(rules_data(), indent=2)
+
+
+def rules_data() -> dict[str, Any]:
+    """The rule list without selecting a JSON serialization."""
+    return output_data(rules=[_rule_json(rule) for rule in RULES])
 
 
 def _report(

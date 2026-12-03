@@ -3,13 +3,19 @@
 import asyncio
 import io
 import json
+from email.message import Message
 from pathlib import Path
-from urllib.parse import urlencode
+from types import SimpleNamespace
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import Request
 
 import pytest
 from lint_api import BASE, Upstream, handle
 
 from citesync.cli import main
+from citesync.errors import CheckError
+from citesync.remote import _NoRedirect, lint_url
 from citesync.surface import run
 
 
@@ -115,33 +121,127 @@ def test_large_import_is_unreadable_in_both_input_modes(tmp_path: Path) -> None:
 def test_url_lint_uses_the_named_format_in_api_and_cli(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    url = "https://example.org/citation"
+    url = "https://example.org/citation?view=metadata&format=source"
     upstream = Upstream(200, content_type="application/yaml", body=b"cff-version: 2.0\n")
     status, report = _call("lint", upstream=upstream, url=url, filename="CITATION.cff")
     assert status == 200
     assert report["findings"][0]["file"] == url
     assert report["summary"]["errors"] == 1
 
-    def reply(target: str, filename: str) -> dict:
-        assert (target, filename) == (url, "CITATION.cff")
-        return report
+    def reply(request: Request, timeout: int) -> io.BytesIO:
+        assert timeout == 15
+        endpoint = urlsplit(request.full_url)
+        assert endpoint.netloc == "simonvanlierde.com"
+        assert parse_qs(endpoint.query) == {"url": [url], "filename": ["CITATION.cff"]}
+        assert (request.get_header("User-agent") or "").startswith("citesync/")
+        return io.BytesIO(json.dumps(report).encode())
 
-    monkeypatch.setattr("citesync.remote.lint_url", reply)
+    monkeypatch.setattr("citesync.remote.build_opener", lambda *_args: SimpleNamespace(open=reply))
     assert main(["lint-url", url, "--filename", "CITATION.cff"]) == 1
     assert json.loads(capsys.readouterr().out) == report
+    report["summary"]["errors"] = 0
+    assert main(["lint-url", url, "--filename", "CITATION.cff"]) == 0
 
 
-@pytest.mark.parametrize("url", ["http://example.org", "https://user:pass@example.org/metadata", "https://["])
-def test_url_lint_never_sends_credentials(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    from citesync.errors import CheckError  # noqa: PLC0415
-    from citesync.remote import lint_url  # noqa: PLC0415
+class _BoundedBody(io.BytesIO):
+    def read(self, size: int | None = -1, /) -> bytes:
+        assert size is not None
+        assert 0 < size <= 4_000_001
+        return super().read(size)
 
+
+@pytest.mark.parametrize(
+    ("code", "body", "message"),
+    [
+        (429, b'{"detail":"try again later"}', "try again later"),
+        (503, b'{"detail":2}', "the API answered HTTP 503"),
+        (502, b"not JSON", "the API answered HTTP 502"),
+        (302, b"", "the API answered HTTP 302"),
+        (None, b"", "did not return a lint report"),
+    ],
+)
+def test_remote_lint_handles_transport_errors(
+    code: int | None, body: bytes, message: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def opener(handler: _NoRedirect) -> SimpleNamespace:
+        assert handler.redirect_request(None, None, 302, "", {}, "https://example.org") is None
+
+        def respond(request: Request, timeout: int) -> io.BytesIO:
+            assert timeout == 15
+            if code is None:
+                msg = "unavailable"
+                raise URLError(msg)
+            raise HTTPError(request.full_url, code, "test response", Message(), _BoundedBody(body))
+
+        return SimpleNamespace(open=respond)
+
+    monkeypatch.setattr("citesync.remote.build_opener", opener)
+    with pytest.raises(CheckError, match=message):
+        lint_url("https://example.org/metadata")
+
+
+@pytest.mark.parametrize("body", [b'{"unexpected": true}', b"[", b"[" * 1_500, b" " * 4_000_001])
+def test_bad_remote_lint_response_keeps_stdout_one_document(
+    body: bytes, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        "citesync.remote.build_opener",
+        lambda *_args: SimpleNamespace(open=lambda *_args, **_kwargs: _BoundedBody(body)),
+    )
+    assert main(["lint-url", "https://example.org/metadata"]) == 3
+    assert json.loads(capsys.readouterr().out)["errors"]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.org",
+        "https://user:pass@example.org/metadata",
+        "https://[",
+        "https://127.0.0.1",
+        "https://host.localhost",
+        "https://[::1]",
+        "https://192.168.1.1",
+    ],
+)
+def test_url_lint_never_sends_private_addresses(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     def unexpected_request(*_args: object) -> None:
         pytest.fail("the CLI contacted the service for a disallowed URL")
 
     monkeypatch.setattr("citesync.remote.build_opener", unexpected_request)
-    with pytest.raises(CheckError, match="public HTTPS URL"):
+    with pytest.raises(CheckError):
         lint_url(url)
+
+    with pytest.raises(SystemExit) as exc:
+        main(["lint-url", "https://example.org/metadata", "--filename", "bad.txt"])
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("text", [None, "{", "[]"])
+def test_generate_rejects_bad_request_files(
+    text: str | None, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tmp_path / "request.json"
+    if text is not None:
+        path.write_text(text, encoding="utf-8")
+    assert main(["generate", str(path)]) == 3
+    assert json.loads(capsys.readouterr().out)["errors"]
+
+
+@pytest.mark.parametrize(
+    ("operation", "payload"),
+    [
+        ("validate", {"files": {1: "{}"}}),
+        ("validate", {"files": {f"{i}.json": "{}" for i in range(65)}}),
+        ("validate", {"files": {"codemeta.json": "{}"}, "format": "xml"}),
+        ("lookup", {"query": []}),
+        ("explain", {"rule": None}),
+        ("unknown", {}),
+    ],
+)
+def test_explicit_input_errors(operation: str, payload: dict) -> None:
+    with pytest.raises(CheckError):
+        asyncio.run(run(operation, payload))
 
 
 @pytest.mark.parametrize(

@@ -2,6 +2,9 @@
 
 from collections.abc import Callable, Iterable, Mapping
 
+from citesync import CITATION_FORMATS
+from citesync.cite_http import CITATION_PROVIDERS, MAX_CITATION_RESPONSES
+
 _SUMMARIES = {
     "check": "Check files against a source",
     "cite": "Look up a public citation or replay a capture",
@@ -47,13 +50,14 @@ def _output_with(properties: dict, *required: str, base: str = "Output") -> dict
 
 def _generation() -> dict:
     from citesync.formats import FORMAT_OF  # noqa: PLC0415
+    from citesync.playground import _FORM_FIELDS  # noqa: PLC0415
 
     names = {"given": _TEXT, "family": _TEXT}
     author = _object(
         {**names, "organization": _FALSE, "metadata": {"type": "object"}},
     )
     details = _object(
-        dict.fromkeys(("title", "description", "version", "license", "repository"), _TEXT)
+        dict.fromkeys((field for field, _ in _FORM_FIELDS), _TEXT)
         | {
             "authors": _array(author),
             "document": {"type": "object", "description": "Original CodeMeta fields retained when editing."},
@@ -102,16 +106,17 @@ def _generation() -> dict:
 
 
 def _repository() -> dict:
-    from citesync.repository import _CITATION_FILES, _EXPORT_FORMATS  # noqa: PLC0415
+    from citesync.repository import CITATION_FILES, EXPORT_FORMATS, MAX_INPUT_FILES  # noqa: PLC0415
 
     file_options = {
-        "files": _FILES | {"description": "Repository-relative paths mapped to UTF-8 file contents."},
+        "files": _FILES
+        | {"maxProperties": MAX_INPUT_FILES, "description": "Repository-relative paths mapped to UTF-8 file contents."},
         "source": _TEXT | {"description": "Override the configured source path."},
         "dataset_codemeta": _TEXT | {"description": "Override the dataset CodeMeta path."},
         "dataset_license": _TEXT | {"description": "Override the dataset licence."},
         "tags": _TEXTS | {"description": "Repository tag names used for version checks."},
     }
-    formats = {"enum": [*_EXPORT_FORMATS, *_CITATION_FILES]}
+    formats = {"enum": [*EXPORT_FORMATS, *CITATION_FILES]}
     check_options = _object({**file_options, "report_format": {"enum": ["json", "sarif"], "default": "json"}}, "files")
     report = {"unused_ignores": _TEXTS, "sarif": _ref("Sarif")}
     edits = {"files": _FILES, "diff": _TEXT | {"description": "Unified diff against the supplied files."}}
@@ -139,68 +144,45 @@ def _repository() -> dict:
 
 
 def _citations() -> dict:
-    from citesync.cite import _CITATION_FORMATS  # noqa: PLC0415
-
-    sha = {"type": "string", "pattern": "^[0-9a-f]{64}$"}
-    file_name = {"type": "string", "pattern": "^response-(10|[1-9])[.]bin$"}
-    row = _object(
-        {
-            "provider": {"enum": ["arxiv", "crossref", "datacite", "github", "openalex"]},
-            "url": {"type": "string", "format": "uri"},
-            "status": {"enum": [200, 404]},
-            "retrieved_at": {"type": "string", "format": "date-time"},
-            "sha256": sha,
-            "file": file_name,
-        },
-        "provider",
-        "url",
-        "status",
-        "retrieved_at",
-        "sha256",
-        "file",
-    )
-    manifest = _object(
-        {"schema_version": {"const": 1}, "mapping_sha256": sha, "responses": _array(row) | {"maxItems": 10}},
-        "schema_version",
-        "mapping_sha256",
-        "responses",
-    )
     fields = ("input", "work", "selected", "citation", "notes", "provenance")
     return {
-        "CiteCapture": _object(
+        "CiteCapture": _output("capture")
+        | _object(
             {
-                "manifest": manifest,
-                "files": {
-                    "type": "object",
-                    "propertyNames": file_name,
-                    "maxProperties": 10,
-                    "additionalProperties": _TEXT | {"contentEncoding": "base64"},
-                },
-            },
-            "manifest",
-            "files",
+                "manifest": _object(
+                    {
+                        "responses": _array(_object({"provider": {"enum": list(CITATION_PROVIDERS)}}))
+                        | {"maxItems": MAX_CITATION_RESPONSES}
+                    }
+                ),
+                "files": {"maxProperties": MAX_CITATION_RESPONSES},
+            }
         ),
         "CiteRequest": _object(
             {
                 "identifier": _TEXT | {"description": "DOI, arXiv ID or URL, public GitHub URL, or OpenAlex work ID."},
-                "format": {"enum": list(_CITATION_FORMATS), "default": "bibtex"},
+                "format": {"enum": list(CITATION_FORMATS), "default": "bibtex"},
                 "preferred": _FALSE | {"description": "Select the preferred CFF citation from GitHub."},
                 "openalex": _TEXT | {"description": "Add evidence from this matching OpenAlex work ID."},
                 "capture": _FALSE | {"description": "Include the provider responses for later offline replay."},
-                "replay": _ref("CiteCapture"),
+                "replay": {
+                    "anyOf": [
+                        _ref("CiteCapture"),
+                        _output_with({"capture": _ref("CiteCapture")}, "capture", base="CiteResult"),
+                    ]
+                },
             },
             "identifier",
         )
         | {"not": {"properties": {"capture": {"const": True}}, "required": ["capture", "replay"]}},
-        "CiteResult": _object(
-            {key: _output(key) for key in (*fields, "openalex")} | {"capture": _ref("CiteCapture")},
-            *fields,
-        ),
+        "CiteResult": _output_with({"capture": _ref("CiteCapture")}, *fields),
     }
 
 
 def operation_schemas() -> dict:
     """Schema components referenced by the explicit-input operation paths."""
+    from citesync.repository import MAX_INPUT_FILES  # noqa: PLC0415
+
     return {
         **_generation(),
         **_repository(),
@@ -208,7 +190,12 @@ def operation_schemas() -> dict:
         "Sarif": _object({"version": {"const": "2.1.0"}, "runs": _array({"type": "object"})}, "version", "runs"),
         "ValidateRequest": _object(
             {
-                "files": _FILES | {"minProperties": 1, "description": "Names mapped to UTF-8 metadata file contents."},
+                "files": _FILES
+                | {
+                    "minProperties": 1,
+                    "maxProperties": MAX_INPUT_FILES,
+                    "description": "Names mapped to UTF-8 metadata file contents.",
+                },
                 "format": {"enum": ["json", "jsonl", "sarif"], "default": "json"},
             },
             "files",
@@ -250,6 +237,10 @@ def operation_paths(operations: Iterable[str], errors: Callable[..., dict], requ
         responses["415"]["description"] = "The request is not UTF-8 application/json."
         responses["429"]["description"] = "The client exceeded the API request limit. See Retry-After."
         responses["500"]["description"] = "The operation failed unexpectedly."
+        if operation == "cite":
+            responses |= errors(502, 504)
+            responses["502"]["description"] = "The citation provider failed or returned too much data."
+            responses["504"]["description"] = "The citation provider did not answer before the request deadline."
         summary = _SUMMARIES[operation]
         paths[f"/{operation}"] = {
             "post": {

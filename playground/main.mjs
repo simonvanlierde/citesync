@@ -149,6 +149,35 @@ version = "1.4.2"
 authors = [{given-names = "Marie", family-names = "Skłodowska-Curie"}]
 `;
 examples["JuliaProject.toml"] = examples["Project.toml"];
+examples["typst.toml"] = `[package]
+name = "lensgrind"
+version = "1.4.0"
+entrypoint = "lib.typ"
+description = "Measure microscope optics."
+authors = ["Antonie van Leeuwenhoek"]
+license = "Apache-2.0"
+`;
+examples["_extension.yml"] = "title: lensgrind\nversion: 1.4.0\nauthor: Antonie van Leeuwenhoek\n";
+examples["_extension.yaml"] = examples["_extension.yml"];
+const sampleDataset = { name: "lensgrind", description: "Microscope optics measurements.", version: "1.4.0" };
+const sampleCreator = { "@type": "Person", givenName: "Antonie", familyName: "van Leeuwenhoek" };
+examples["ro-crate-metadata.json"] = JSON.stringify(
+  {
+    "@context": "https://w3id.org/ro/crate/1.3/context",
+    "@graph": [
+      { "@id": "ro-crate-metadata.json", "@type": "CreativeWork", about: { "@id": "./" } },
+      { "@id": "./", "@type": "Dataset", ...sampleDataset, author: { "@id": "#author" } },
+      { "@id": "#author", ...sampleCreator },
+    ],
+  },
+  null,
+  2,
+);
+examples["croissant.json"] = JSON.stringify(
+  { "@context": { sc: "https://schema.org/" }, "@type": "sc:Dataset", ...sampleDataset, creator: sampleCreator },
+  null,
+  2,
+);
 
 function announce(text, { error = false, inputError = false, notice = error } = {}) {
   if ($("#message").textContent !== text) $("#message").textContent = text;
@@ -321,7 +350,9 @@ function startWorker() {
     failedLoad();
   };
 }
-function failedLoad() {
+function failedLoad(
+  message = "The converter could not load. Your input is still here. Check your connection, then retry.",
+) {
   progress(false);
   for (const transfer of transfers.values()) {
     clearTimeout(transfer.timer);
@@ -337,9 +368,7 @@ function failedLoad() {
   busy = false;
   pending = undefined;
   $("#runtime").hidden = true;
-  announce("The converter could not load. Your input is still here. Check your connection, then retry.", {
-    error: true,
-  });
+  announce(message, { error: true });
   $("#retry").hidden = false;
   exportsEnabled(false);
 }
@@ -565,9 +594,9 @@ function transferRequest(payload, operation = "generate") {
     const id = ++sequence;
     const timer = setTimeout(() => {
       transfers.delete(id);
-      reject(
-        Object.assign(new Error("The converter timed out. Your input is still here. Try again."), { timeout: true }),
-      );
+      const message = "The converter timed out. Your input is still here. Try again.";
+      reject(Object.assign(new Error(message), { timeout: true }));
+      failedLoad(message);
     }, 90000);
     transfers.set(id, { resolve, reject, timer });
     worker.postMessage({ id, operation, payload });

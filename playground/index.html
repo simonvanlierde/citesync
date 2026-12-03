@@ -74,7 +74,8 @@
 <summary>Validate a batch</summary>
 <p>Validate individual documents without comparing them. Local files and pasted text stay in your browser.</p>
 <form id="validate-form" class="workflow-form">
-<label for="validate-files">Metadata files</label><input id="validate-files" type="file" multiple>
+<label for="validate-files">Metadata files</label><input id="validate-files" type="file" multiple aria-describedby="batch-limit">
+<p class="hint" id="batch-limit">Up to 64 files, 1 MB per file and 16 MB in total.</p>
 <details class="field-help"><summary>Paste another document</summary>
 <label for="validate-name">Filename</label><input id="validate-name" placeholder="codemeta.json" spellcheck="false">
 <label for="validate-text">Metadata text</label><textarea id="validate-text" rows="6" spellcheck="false"></textarea>
@@ -116,7 +117,8 @@
 <summary>Check or update a repository</summary>
 <p>Add the files you want to check, including the project’s CiteSync config if it has one. You can add files from multiple folders. Edit paths relative to the repository root. Files stay in your browser and previews never overwrite them.</p>
 <form id="repository-form" class="workflow-form">
-<label for="repository-files">Add repository files</label><input id="repository-files" type="file" multiple>
+<label for="repository-files">Add repository files</label><input id="repository-files" type="file" multiple aria-describedby="repository-limit">
+<p class="hint" id="repository-limit">Up to 64 files, 1 MB per file and 16 MB in total.</p>
 <div id="repository-paths"></div>
 <label for="repository-operation">Operation</label><select id="repository-operation"><option value="check">Check consistency</option><option value="write">Preview updates</option><option value="init">Create CITATION.cff</option><option value="export">Export a citation</option><option value="config">Show effective config</option></select>
 <div id="repository-export" hidden><label for="repository-format">Export format</label><select id="repository-format"><option>bibtex</option><option>csl-json</option><option>apa</option><option>jsonld</option><option>datacite</option><option>ris</option><option>endnote</option><option>cff</option><option>codemeta</option><option>zenodo</option></select></div>
@@ -139,7 +141,9 @@
 <label for="cite-format">Citation format</label><select id="cite-format"><option>bibtex</option><option>ris</option><option>csl-json</option><option>cff</option><option>codemeta</option></select>
 <label for="cite-openalex">OpenAlex work ID (optional)</label><input id="cite-openalex" placeholder="W1234" spellcheck="false">
 <label class="workflow-check"><input id="cite-preferred" type="checkbox"> Use the preferred citation in CITATION.cff</label>
-<label for="cite-replay">Replay a capture (optional)</label><input id="cite-replay" type="file" accept=".json,application/json">
+<label for="cite-replay">Replay a capture (optional)</label><input id="cite-replay" type="file" accept=".json,application/json" aria-describedby="replay-limit">
+<p class="hint" id="replay-limit">Choose a JSON capture up to 54 MB.</p>
+<button type="button" class="link" id="cite-clear-replay" hidden>Clear capture</button>
 <label class="workflow-check"><input id="cite-capture" type="checkbox"> Include source responses in a downloadable capture</label>
 <button type="submit" class="primary">Get citation</button>
 </form>
@@ -149,9 +153,9 @@
 <summary>Browse rules</summary>
 <p>See what CiteSync checks and how to fix each finding.</p>
 <form id="rules-form" class="workflow-form">
-<button type="submit" class="primary">List rules</button>
-<label for="rule-name">Rule ID (optional)</label><input id="rule-name" placeholder="name-mismatch" spellcheck="false">
-<button type="submit" data-explain>Explain rule</button>
+<button type="button" id="list-rules" class="primary">List rules</button>
+<label for="rule-name">Rule ID</label><input id="rule-name" placeholder="name-mismatch" spellcheck="false" required>
+<button type="submit">Explain rule</button>
 </form>
 <div data-workflow-result="rules"></div>
 </details>

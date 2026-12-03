@@ -30,6 +30,7 @@ def _validate(document: dict, schema: dict, value: object) -> None:
         ("generate", _GENERATE | {"archive": True, "edit": True}),
         ("generate", {"details": {"title": "Lens Calibration"}, "draft": True}),
         ("generate", {"filename": "CITATION.cff", "text": _CFF}),
+        ("generate", {"filename": "package.json", "text": '{"name":"lens-calibration"}', "edit": True}),
         ("validate", {"files": {"example.json": "not JSON"}}),
         ("validate", {"files": {"example.json": "not JSON"}, "format": "jsonl"}),
         ("validate", {"files": {"example.json": "not JSON"}, "format": "sarif"}),
@@ -56,7 +57,8 @@ def test_openapi_lists_operations_and_problem_responses() -> None:
     for name in OPERATIONS:
         post = document["paths"][f"/{name}"]["post"]
         assert post["requestBody"]["required"]
-        assert set(post["responses"]) == {"200", "400", "413", "415", "429", "500"}
+        status = {"200", "400", "413", "415", "429", "500"}
+        assert set(post["responses"]) == (status | {"502", "504"} if name == "cite" else status)
         assert post["responses"]["429"]["headers"]["Retry-After"]
         problem = post["responses"]["400"]["content"]["application/problem+json"]["schema"]
         assert problem["$ref"] == "#/components/schemas/Problem"
@@ -81,3 +83,24 @@ def test_citation_schema_accepts_live_capture_and_replay() -> None:
     replay = {"identifier": payload["identifier"], "replay": result["capture"]}
     _validate(document, request, replay)
     _validate(document, response, json.loads(json.dumps(run(cite_request(replay)))))
+    _validate(document, request, replay | {"replay": json.loads(json.dumps(result))})
+
+
+def test_each_openapi_component_is_valid_json_schema() -> None:
+    document = json.loads(openapi())
+    for schema in document["components"]["schemas"].values():
+        Draft202012Validator.check_schema(schema)
+
+
+@pytest.mark.parametrize("operation", ["check", "init", "write", "config", "export", "validate"])
+def test_openapi_documents_explicit_input_file_cap(operation: str) -> None:
+    from citesync.repository import MAX_INPUT_FILES  # noqa: PLC0415
+
+    document = json.loads(openapi())
+    post = document["paths"][f"/{operation}"]["post"]
+    schema = post["requestBody"]["content"]["application/json"]["schema"]
+    options = {"format": "bibtex"} if operation == "export" else {}
+    files = {f"{index}.json": "{}" for index in range(MAX_INPUT_FILES)}
+    validator = Draft202012Validator({**schema, "components": document["components"]})
+    assert validator.is_valid({"files": files, **options})
+    assert not validator.is_valid({"files": files | {"extra.json": "{}"}, **options})

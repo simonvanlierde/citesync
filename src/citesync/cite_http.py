@@ -18,8 +18,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 from citesync.errors import CheckError
 
 MAX_RESPONSE_BYTES = 4_000_000
-_MAX_RESPONSES = 10
-_MAX_CAPTURE_BYTES = 54_000_000  # Ten 4 MB responses in base64, plus the JSON manifest.
+MAX_CITATION_RESPONSES = 10
+MAX_CAPTURE_BYTES = 54_000_000  # Ten 4 MB responses in base64, plus the JSON manifest.
 type FetchOne = Callable[[str], Awaitable[tuple[int, bytes]]]
 _HOSTS = {
     "api.crossref.org": "crossref",
@@ -29,6 +29,15 @@ _HOSTS = {
     "raw.githubusercontent.com": "github",
     "api.openalex.org": "openalex",
 }
+CITATION_PROVIDERS = tuple(sorted(set(_HOSTS.values())))
+
+
+class ProviderError(CheckError):
+    """The provider lookup could not complete, separate from a bad request or replay."""
+
+    def __init__(self, message: str, *, timeout: bool = False) -> None:
+        super().__init__(message)
+        self.timeout = timeout
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -50,8 +59,9 @@ def fetch(url: str) -> tuple[int, bytes]:
         with err:
             status, data = err.code, b""
     except (URLError, OSError) as err:
-        msg = f"{provider} unavailable"
-        raise CheckError(msg) from err
+        timeout = isinstance(getattr(err, "reason", err), TimeoutError)
+        msg = f"{provider} timed out" if timeout else f"{provider} unavailable"
+        raise ProviderError(msg, timeout=timeout) from err
     return status, _checked_body(provider, status, data)
 
 
@@ -65,13 +75,13 @@ def _checked_body(provider: str, status: int, data: bytes) -> bytes:
         return b""
     if status in {301, 308}:
         msg = f"{provider} reports the resource moved (HTTP {status}); cite its current URL"
-        raise CheckError(msg)
+        raise ProviderError(msg)
     if status != 200:
         msg = f"{provider} unavailable (HTTP {status})"
-        raise CheckError(msg)
+        raise ProviderError(msg)
     if len(data) > MAX_RESPONSE_BYTES:
         msg = "citation metadata response exceeds 4 MB"
-        raise CheckError(msg)
+        raise ProviderError(msg)
     return data
 
 
@@ -139,16 +149,16 @@ class Responses:
     def load_file(self, path: Path) -> None:
         """Read a portable capture or the JSON report that contains it."""
         try:
-            capture = json.loads(_read(path, _MAX_CAPTURE_BYTES, "citation capture exceeds 54 MB"))
+            capture = json.loads(_read(path, MAX_CAPTURE_BYTES, "citation capture exceeds 54 MB"))
         except (OSError, ValueError, RecursionError) as err:
             msg = "cannot read citation capture"
             raise CheckError(msg) from err
-        if isinstance(capture, dict) and "capture" in capture:
-            capture = capture["capture"]
         self.load_json(capture)
 
     def load_json(self, capture: object) -> None:
-        """Read a capture from its manifest and base64-encoded response files."""
+        """Read a capture or the JSON report that contains it."""
+        if isinstance(capture, dict):
+            capture = capture.get("capture", capture)
         if not isinstance(capture, dict) or not isinstance(files := capture.get("files"), dict):
             msg = "cannot read citation capture"
             raise CheckError(msg)
@@ -175,7 +185,7 @@ class Responses:
                 msg = "citation capture uses a different schema or mapping"
                 raise CheckError(msg)
             rows = manifest["responses"]
-            if not isinstance(rows, list) or len(rows) > _MAX_RESPONSES:
+            if not isinstance(rows, list) or len(rows) > MAX_CITATION_RESPONSES:
                 msg = "citation capture has an invalid response list"
                 raise CheckError(msg)
             for index, row in enumerate(rows, 1):
@@ -215,10 +225,17 @@ class Responses:
             if self.fetch_one is None:
                 msg = f"citation capture lacks a response for {provider}"
                 raise CheckError(msg)
-            if len(self._records) >= _MAX_RESPONSES:
+            if len(self._records) >= MAX_CITATION_RESPONSES:
                 msg = "citation lookup needs more than 10 responses"
                 raise CheckError(msg)
-            status, body = await self.fetch_one(url)
+            try:
+                status, body = await self.fetch_one(url)
+            except TimeoutError as err:
+                msg = f"{provider} timed out"
+                raise ProviderError(msg, timeout=True) from err
+            except OSError as err:
+                msg = f"{provider} unavailable"
+                raise ProviderError(msg) from err
             body = _checked_body(provider, status, body)
             record = Response(
                 provider,

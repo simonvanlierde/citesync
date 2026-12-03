@@ -3,10 +3,12 @@
 import re
 from asyncio import run
 from dataclasses import asdict
+from functools import cache
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from citesync import CITATION_FORMATS
 from citesync.cite_evidence import openalex_evidence, work_id
 from citesync.cite_http import FetchOne, Responses, fetch_cli
 from citesync.cite_sources import Identifier, Work, arxiv_id, doi, identifier, resolve_work
@@ -16,8 +18,6 @@ from citesync.export import render
 from citesync.formats import Doc
 from citesync.mapping import Mapping, load_mapping, source_pin
 from citesync.write import citation_file, skipped_notes
-
-_CITATION_FORMATS = ("bibtex", "ris", "csl-json", "cff", "codemeta")
 
 
 def _render(work: Work, fmt: str, mapping: Mapping) -> tuple[str, list[str]]:
@@ -89,6 +89,8 @@ async def cite_request(payload: object, fetch_one: FetchOne | None = None) -> di
     A replay bundles the parsed responses.json as manifest and the base64 response files as files.
     A request with capture enabled returns the same bundle as capture.
     """
+    from citesync.cli import output_data  # noqa: PLC0415 - cli imports cite only for that command
+
     if not isinstance(payload, dict) or not isinstance(value := payload.get("identifier"), str):
         msg = "give a citation identifier"
         raise CheckError(msg)
@@ -97,8 +99,8 @@ async def cite_request(payload: object, fetch_one: FetchOne | None = None) -> di
     except ValueError as err:
         raise CheckError(str(err)) from err
     fmt = payload.get("format", "bibtex")
-    if fmt not in _CITATION_FORMATS:
-        msg = f"choose a citation format: {', '.join(_CITATION_FORMATS)}"
+    if fmt not in CITATION_FORMATS:
+        msg = f"choose a citation format: {', '.join(CITATION_FORMATS)}"
         raise CheckError(msg)
     capture = payload.get("capture", False)
     preferred = payload.get("preferred", False)
@@ -125,9 +127,10 @@ async def cite_request(payload: object, fetch_one: FetchOne | None = None) -> di
     _, _, result = await _cite(query, fmt, preferred=preferred, openalex=openalex, http=http)
     if capture:
         result["capture"] = http.capture()
-    return result
+    return output_data(**result)
 
 
+@cache
 def _mapping_hash() -> str:
     return sha256(Path(__file__).with_name("mapping-local.json").read_bytes()).hexdigest()
 

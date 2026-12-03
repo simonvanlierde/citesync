@@ -119,8 +119,9 @@ bench-lint:
     hyperfine -N -i -w 3 -r 30 '.venv/bin/citesync lint codemeta.json'
 
 # Measure warm API CPU and peak Python allocations without network I/O.
-bench-api:
-    PYTHONPATH=api/src uv run --locked python scripts/bench_api.py
+[positional-arguments]
+bench-api *args:
+    PYTHONPATH=api/src uv run --locked python scripts/bench_api.py "$@"
 
 # Profile the API workloads using the same sampler and output directory as `just profile`.
 profile-api:

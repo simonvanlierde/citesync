@@ -466,10 +466,10 @@ def test_jsonld_can_sit_in_a_script_tag() -> None:
 
 
 def test_cli_offers_every_export_format() -> None:
-    from citesync.cli import _EXPORT_FORMATS  # noqa: PLC0415
     from citesync.export import SUFFIXES  # noqa: PLC0415
+    from citesync.repository import EXPORT_FORMATS  # noqa: PLC0415
 
-    assert set(_EXPORT_FORMATS) == set(SUFFIXES.values())
+    assert set(EXPORT_FORMATS) == set(SUFFIXES.values())
 
 
 def test_a_term_the_source_lacks_comes_from_a_readable_file(tmp_path: Path, run: "Run") -> None:

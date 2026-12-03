@@ -7,10 +7,11 @@ from importlib.resources import files
 from typing import Any
 
 from citesync.check import Finding
-from citesync.cli import _envelope, _rule_json, _sarif, json_report, rules_report
+from citesync.cli import _rule_json, _sarif, output_data, report_data, rules_data
 from citesync.errors import CheckError
 from citesync.lint import lint_text
 from citesync.mapping import source_pin
+from citesync.repository import MAX_INPUT_FILES
 from citesync.rules import RULES
 
 REPOSITORY_OPERATIONS = {"check", "config", "export", "init", "write"}
@@ -54,7 +55,7 @@ def run_local(operation: str, payload: dict[str, Any]) -> dict[str, Any]:
     if operation == "lookup":
         return lookup(payload.get("query", ""))
     if operation == "rules":
-        return json.loads(rules_report())
+        return rules_data()
     if operation == "explain":
         return explain_rule(payload.get("rule"))
     msg = "unknown operation"
@@ -67,7 +68,7 @@ def explain_rule(name: object) -> dict[str, Any]:
         msg = "unknown rule; see the rule list"
         raise CheckError(msg)
     rule = RULES[name]
-    return json.loads(_envelope(rule=_rule_json(name) | {"details": rule.details, "help": rule.help}))
+    return output_data(rule=_rule_json(name) | {"details": rule.details, "help": rule.help})
 
 
 def validate(payload: dict[str, Any]) -> dict[str, Any]:
@@ -76,11 +77,20 @@ def validate(payload: dict[str, Any]) -> dict[str, Any]:
     if (
         not isinstance(submitted, dict)
         or not submitted
-        or any(not path or "\0" in path or not isinstance(text, str) for path, text in submitted.items())
+        or any(
+            not isinstance(path, str) or not path or "\0" in path or not isinstance(text, str)
+            for path, text in submitted.items()
+        )
     ):
         msg = "give files as an object of filenames and UTF-8 text"
         raise CheckError(msg)
+    if len(submitted) > MAX_INPUT_FILES:
+        msg = f"give at most {MAX_INPUT_FILES} files"
+        raise CheckError(msg)
     fmt = payload.get("format", "json")
+    if fmt not in ("json", "jsonl", "sarif"):
+        msg = "format must be json, jsonl or sarif"
+        raise CheckError(msg)
     per_file = {path: lint_text(text, path) for path, text in submitted.items()}
     findings = sorted((finding for found in per_file.values() for finding in found), key=Finding.sort_key)
     if fmt == "sarif":
@@ -92,10 +102,7 @@ def validate(payload: dict[str, Any]) -> dict[str, Any]:
                 for path, found in per_file.items()
             )
         }
-    if fmt == "json":
-        return json.loads(json_report(findings, len(per_file)))
-    msg = "format must be json, jsonl or sarif"
-    raise CheckError(msg)
+    return report_data(findings, len(per_file))
 
 
 @cache

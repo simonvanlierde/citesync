@@ -17,6 +17,8 @@ from citesync.surface import run_local
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from citesync.formats import Doc
+    from citesync.mapping import Mapping
     from tests.conftest import Run
 
 _PLANTED = Path(__file__).parent / "write" / "planted"
@@ -206,3 +208,84 @@ def test_write_rejects_an_output_that_would_be_both_file_and_directory(
         run_local("write", payload)
     assert str(error.value) == message
     assert _http("write", payload, status=400)["detail"] == message
+
+
+def test_explicit_repository_caps_file_count() -> None:
+    files = {f"input-{i}.txt": "" for i in range(65)}
+    with pytest.raises(CheckError, match="at most 64 files"):
+        repository("config", {"files": files})
+    assert repository("config", {"files": dict(list(files.items())[:64])})["origin"] == "defaults"
+
+
+@pytest.mark.parametrize("setting", ["exports", "files", "manifests", "required-fields", "fill-missing"])
+def test_explicit_repository_caps_config_paths(setting: str) -> None:
+    name = {"exports": "citation.bib", "manifests": "Cargo.toml"}.get(setting, "codemeta.json")
+    paths = [f"project-{i}/{name}" for i in range(51)]
+    if setting == "fill-missing":
+        config = f'files = {json.dumps(paths[:-1])}\ndataset-codemeta = "dataset.json"\n'
+        paths[-1] = "dataset.json"
+    else:
+        config = ""
+    if setting in {"required-fields", "fill-missing"}:
+        config += f"[{setting}]\n" + "\n".join(f'"{path}" = ["name"]' for path in paths)
+    else:
+        config += f"{setting} = {json.dumps(paths)}\n"
+    with pytest.raises(CheckError, match=rf"{setting}.*at most 50 paths"):
+        repository("config", {"files": {"citesync.toml": config}})
+
+
+@pytest.mark.parametrize("operation", ["config", "write"])
+def test_explicit_repository_caps_output(operation: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("citesync.repository.MAX_OUTPUT_BYTES", 120)
+
+    def no_patch(*_args: object, **_kwargs: object) -> str:
+        pytest.fail("oversized changed files reached the diff builder")
+
+    monkeypatch.setattr("citesync.repository.patch", no_patch)
+    files = _files("CITATION.cff") | {"citesync.toml": 'files = ["codemeta.json"]\n'}
+    with pytest.raises(CheckError, match=r"output.*120 bytes"):
+        repository(operation, {"files": files})
+
+
+def test_write_stops_assembling_an_oversized_diff(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("citesync.repository.MAX_OUTPUT_BYTES", 1_000)
+    files = _files("CITATION.cff") | {
+        "codemeta.json": json.dumps({"@context": "https://w3id.org/codemeta/3.0", "name": "x" * 2_000}),
+    }
+    with pytest.raises(CheckError, match="diff output exceeds 1,000 bytes"):
+        repository("write", {"files": files})
+
+
+def test_write_reuses_unchanged_documents(monkeypatch: pytest.MonkeyPatch) -> None:
+    from citesync import check  # noqa: PLC0415
+
+    files = _files("CITATION.cff", "codemeta.json")
+    paths = []
+    original = check.read_doc
+
+    def read_doc(
+        root: Path, path: str, mapping: "Mapping", *, keep_empty_contributors: bool = False, fmt: str | None = None
+    ) -> "Doc":
+        paths.append(path)
+        return original(root, path, mapping, keep_empty_contributors=keep_empty_contributors, fmt=fmt)
+
+    monkeypatch.setattr(check, "read_doc", read_doc)
+    result = repository("write", {"files": files})
+    assert list(result["files"]) == ["codemeta.json"]
+    assert paths == ["CITATION.cff", "codemeta.json", "codemeta.json"]
+
+
+def test_write_refreshes_cargo_workspace_inheritance(tmp_path: Path, run: "Run") -> None:
+    files = _files("CITATION.cff") | {
+        "citesync.toml": 'manifests = ["Cargo.toml", "crates/child/Cargo.toml"]\nwrite-manifests = ["version"]',
+        "Cargo.toml": '[workspace.package]\nversion = "0.9.0"\n',
+        "crates/child/Cargo.toml": '[package]\nname = "child"\nversion.workspace = true\n',
+    }
+    _checkout(tmp_path, files)
+    payload = {"files": files}
+    result = repository("write", payload)
+    assert set(result["files"]) == {"Cargo.toml"}
+    _, stdout, _ = run("write", "--json", "--root", str(tmp_path))
+    cli = json.loads(stdout)
+    assert {key: result[key] for key in cli} == cli
+    assert not any(f["rule"] == "version-mismatch" for f in result["findings"])

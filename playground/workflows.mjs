@@ -1,12 +1,17 @@
 const $ = (selector) => document.querySelector(selector);
 const value = (id) => $(`#${id}`).value.trim();
 const json = (data) => `${JSON.stringify(data, null, 2)}\n`;
+const MAX_FILE_BYTES = 1_000_000;
+const MAX_BATCH_BYTES = 16_000_000;
+const MAX_FILES = 64;
+const MAX_CAPTURE_BYTES = 54_000_000;
+const workflowNames = { validate: "Batch validation", repository: "Repository", cite: "Citation", rules: "Rules" };
 const citationNames = {
   bibtex: "citation.bib",
   "csl-json": "citation.csl.json",
   apa: "citation.apa.txt",
   jsonld: "schema.jsonld",
-  datacite: "datacite.xml",
+  datacite: "citation.datacite.xml",
   ris: "citation.ris",
   endnote: "citation.enw",
   cff: "CITATION.cff",
@@ -16,37 +21,60 @@ const citationNames = {
 
 async function citeOnline(payload) {
   const url = new URL("./api/v1/cite", document.baseURI);
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(payload),
-    credentials: "omit",
-    signal: AbortSignal.timeout(30000),
-  });
-  if (!response.headers.get("content-type")?.includes("json")) {
+  const signal = AbortSignal.timeout(30000);
+  let response;
+  let data;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(payload),
+      credentials: "omit",
+      signal,
+    });
+    if (response.headers.get("content-type")?.includes("json")) data = await response.json();
+  } catch (error) {
+    const reason =
+      signal.aborted || error.name === "TimeoutError"
+        ? "The citation lookup timed out."
+        : "Could not read the citation from the CiteSync API.";
+    throw new Error(`${reason} Check your connection and try again, or replay a saved capture.`, { cause: error });
+  }
+  if (!data) {
     throw new Error("The CiteSync API is unavailable. Try again later.");
   }
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.detail ?? `The CiteSync API returned ${response.status}.`);
+  if (!response.ok) throw new Error(data.detail || `The CiteSync API returned ${response.status}.`);
   return data;
 }
 
 async function readFiles(files, { paths, pasted, allowEmpty = false } = {}) {
+  const inputs = [...files];
+  const names = inputs.map((file, index) => paths?.[index] ?? file.name);
+  if (pasted) names.push(pasted[0]);
+  if (names.length > MAX_FILES) throw new Error(`Choose at most ${MAX_FILES} files.`);
+  if (!allowEmpty && !names.length) throw new Error("Choose at least one file.");
+  if (new Set(names).size !== names.length) throw new Error("Give each file a different name or path.");
+  const pastedText = pasted?.[1] ?? "";
+  const pastedBytes =
+    pastedText.length > MAX_FILE_BYTES ? pastedText.length : new TextEncoder().encode(pastedText).byteLength;
+  const large = inputs.findIndex((file) => file.size > MAX_FILE_BYTES);
+  if (large !== -1 || pastedBytes > MAX_FILE_BYTES) {
+    const name = large === -1 ? pasted[0] : names[large];
+    throw new Error(`${name} is larger than 1 MB. Choose a smaller file.`);
+  }
+  if (inputs.reduce((total, file) => total + file.size, pastedBytes) > MAX_BATCH_BYTES) {
+    throw new Error("Choose files totalling no more than 16 MB.");
+  }
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   const entries = [];
-  for (const [index, file] of [...files].entries()) {
-    const path = paths?.[index] ?? file.name;
+  for (const [index, file] of inputs.entries()) {
     try {
-      entries.push([path, decoder.decode(await file.arrayBuffer())]);
+      entries.push([names[index], decoder.decode(await file.arrayBuffer())]);
     } catch {
       throw new Error(`Could not read ${file.name} as UTF-8.`);
     }
   }
   if (pasted) entries.push(pasted);
-  if (new Set(entries.map(([name]) => name)).size !== entries.length) {
-    throw new Error("Give each file a different name or path.");
-  }
-  if (!allowEmpty && !entries.length) throw new Error("Choose at least one file.");
   return Object.fromEntries(entries);
 }
 
@@ -54,15 +82,15 @@ function outputFiles(kind, data, format) {
   const files = [];
   if (kind === "validate") {
     if (format === "jsonl") return [["validation.jsonl", data.jsonl]];
-    return [[`validation.${format}`, json(data)]];
+    return [[`validation.${format}`, () => json(data)]];
   }
   if (data.citation) files.push([citationNames[data.citation.format], data.citation.text]);
   if (data.text !== undefined) files.push([citationNames[data.format] ?? "citesync.toml", data.text]);
   if (data.diff) files.push(["citesync.patch", data.diff]);
   files.push(...Object.entries(data.files ?? {}));
-  if (data.sarif) files.push(["report.sarif", json(data.sarif)]);
-  if (data.capture) files.push(["citation-capture.json", json(data.capture)]);
-  files.push([`${kind}-report.json`, json(data)]);
+  if (data.sarif) files.push(["report.sarif", () => json(data.sarif)]);
+  if (data.capture) files.push(["citation-capture.json", () => json(data.capture)]);
+  files.push([`${kind}-report.json`, () => json(data)]);
   return files;
 }
 
@@ -71,8 +99,11 @@ function resultView(kind, download) {
   result.className = "workflow-result";
   const status = document.createElement("p");
   status.setAttribute("role", "status");
+  const alert = document.createElement("p");
+  alert.setAttribute("role", "alert");
+  alert.setAttribute("aria-atomic", "true");
   const output = document.createElement("div");
-  result.append(status, output);
+  result.append(status, alert, output);
   let busy = false;
 
   function render(files) {
@@ -84,9 +115,11 @@ function resultView(kind, download) {
     for (const [name] of files) choice.add(new Option(name));
     const preview = document.createElement("pre");
     preview.tabIndex = 0;
-    preview.setAttribute("aria-label", "Output preview");
+    preview.setAttribute("role", "region");
+    preview.setAttribute("aria-label", `${workflowNames[kind]} output preview`);
     function update() {
-      preview.textContent = files[choice.selectedIndex][1];
+      const content = files[choice.selectedIndex][1];
+      preview.textContent = typeof content === "function" ? content() : content;
     }
     choice.addEventListener("change", update);
     update();
@@ -94,8 +127,8 @@ function resultView(kind, download) {
     button.type = "button";
     button.textContent = "Download output";
     button.addEventListener("click", () => {
-      const [name, text] = files[choice.selectedIndex];
-      download(text, name.split("/").at(-1), "text/plain;charset=utf-8");
+      const [name] = files[choice.selectedIndex];
+      download(preview.textContent, name.split("/").at(-1), "text/plain;charset=utf-8");
     });
     const controls = document.createElement("div");
     controls.className = "controls";
@@ -107,8 +140,8 @@ function resultView(kind, download) {
     event.preventDefault();
     if (busy) return;
     busy = true;
+    alert.textContent = "";
     status.textContent = "Working…";
-    output.replaceChildren();
     output.setAttribute("aria-busy", "true");
     try {
       const data = await run();
@@ -117,7 +150,10 @@ function resultView(kind, download) {
         ? `${data.summary.errors} errors, ${data.summary.warnings} warnings. Open the report for details.`
         : "Output ready.";
     } catch (error) {
-      status.textContent = error.message;
+      status.textContent = "";
+      // Let assistive technology see the empty alert before displaying the same error again.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      alert.textContent = error?.message?.trim() || "The operation could not finish. Check your input and try again.";
     } finally {
       busy = false;
       output.removeAttribute("aria-busy");
@@ -150,8 +186,9 @@ export function installWorkflows(local, download) {
     for (const file of repositoryFiles.files) {
       const row = document.createElement("div");
       row.className = "repository-path";
+      const rowNumber = ++nextPath;
       const label = document.createElement("label");
-      label.htmlFor = `repository-path-${++nextPath}`;
+      label.htmlFor = `repository-path-${rowNumber}`;
       label.textContent = `Path for ${file.name}`;
       const path = document.createElement("input");
       path.id = label.htmlFor;
@@ -161,7 +198,11 @@ export function installWorkflows(local, download) {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.textContent = "Remove";
-      remove.setAttribute("aria-label", `Remove ${file.name}`);
+      function labelRemove() {
+        remove.setAttribute("aria-label", `Remove ${path.value || file.name} (file ${rowNumber})`);
+      }
+      path.addEventListener("input", labelRemove);
+      labelRemove();
       remove.addEventListener("click", () => {
         selected.delete(path);
         row.remove();
@@ -204,10 +245,19 @@ export function installWorkflows(local, download) {
   });
 
   const cite = resultView("cite", download);
-  $("#cite-replay").addEventListener("change", () => {
-    const replay = $("#cite-replay").files.length > 0;
+  const replayPicker = $("#cite-replay");
+  const clearReplay = $("#cite-clear-replay");
+  function syncReplay() {
+    const replay = replayPicker.files.length > 0;
+    clearReplay.hidden = !replay;
     $("#cite-capture").disabled = replay;
     if (replay) $("#cite-capture").checked = false;
+  }
+  replayPicker.addEventListener("change", syncReplay);
+  clearReplay.addEventListener("click", () => {
+    replayPicker.value = "";
+    syncReplay();
+    replayPicker.focus();
   });
   $("#cite-form").addEventListener("submit", (event) => {
     cite(event, async () => {
@@ -218,8 +268,9 @@ export function installWorkflows(local, download) {
         preferred: $("#cite-preferred").checked,
         ...(openalex && { openalex }),
       };
-      const [capture] = $("#cite-replay").files;
+      const [capture] = replayPicker.files;
       if (capture) {
+        if (capture.size > MAX_CAPTURE_BYTES) throw new Error("Choose a capture smaller than 54 MB.");
         let replay;
         try {
           const data = JSON.parse(await capture.text());
@@ -234,11 +285,8 @@ export function installWorkflows(local, download) {
   });
 
   const rules = resultView("rules", download);
+  $("#list-rules").addEventListener("click", (event) => rules(event, () => local("rules", {})));
   $("#rules-form").addEventListener("submit", (event) => {
-    rules(event, () =>
-      event.submitter?.hasAttribute("data-explain")
-        ? local("explain", { rule: value("rule-name") })
-        : local("rules", {}),
-    );
+    rules(event, () => local("explain", { rule: value("rule-name") }));
   });
 }

@@ -6,10 +6,12 @@ from base64 import b64decode, b64encode
 from pathlib import Path
 
 import pytest
+from jsonschema import Draft202012Validator
 
 from citesync.cite import cite_request
 from citesync.cli import main
 from citesync.errors import CheckError
+from tests.conftest import OUTPUT_SCHEMA
 
 _IDENTIFIER = "10.12345/Example"
 _URL = "https://api.crossref.org/works/10.12345%2FExample"
@@ -39,7 +41,7 @@ def test_cite_capture_and_replay(
     (tmp_path / "response-1.bin").write_bytes(_BODY)
     assert main(["cite", _IDENTIFIER, "--json", "--format", "csl-json", "--replay", str(tmp_path)]) == 0
     cli_result = json.loads(capsys.readouterr().out)
-    assert {key: cli_result[key] for key in result} == json.loads(json.dumps(result))
+    assert cli_result == json.loads(json.dumps(result))
 
     async def no_async_fetch(url: str) -> tuple[int, bytes]:
         pytest.fail(f"unexpected network request to {url}")
@@ -93,8 +95,10 @@ def test_cli_captures_for_browser_replay(monkeypatch: pytest.MonkeyPatch, capsys
     monkeypatch.setattr("citesync.cite_http.fetch", fetch)
     assert main(["cite", _IDENTIFIER, "--json", "--capture"]) == 0
     cli_result = json.loads(capsys.readouterr().out)
-    result = run(cite_request({"identifier": _IDENTIFIER, "replay": cli_result["capture"]}))
-    assert {key: cli_result[key] for key in result} == json.loads(json.dumps(result))
+    Draft202012Validator(OUTPUT_SCHEMA).validate(cli_result)
+    result = run(cite_request({"identifier": _IDENTIFIER, "replay": cli_result}))
+    cli_result.pop("capture")
+    assert cli_result == json.loads(json.dumps(result))
 
 
 @pytest.mark.parametrize(
@@ -117,8 +121,29 @@ def test_cli_cite_capture_usage(arguments: list[str], error: str, capsys: pytest
 def test_cli_refuses_oversized_portable_capture(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr("citesync.cite_http._MAX_CAPTURE_BYTES", 10)
+    monkeypatch.setattr("citesync.cite_http.MAX_CAPTURE_BYTES", 10)
     path = tmp_path / "capture.json"
     path.write_text('{"files":{}}', encoding="utf-8")
     assert main(["cite", _IDENTIFIER, "--json", "--replay", str(path)]) == 3
     assert "capture exceeds" in json.loads(capsys.readouterr().out)["errors"][0]["message"]
+
+
+@pytest.mark.parametrize(
+    ("response_files", "message"),
+    [
+        ({"response-1.bin": "!!!!"}, "cannot read citation capture"),
+        ({"response-1.bin": 7}, "expected a base64 citation response"),
+        ({}, "cannot read citation capture"),
+        ({"response-1.bin": "a" * 100}, "expected a base64 citation response"),
+        ({"response-1.bin": b64encode(b"a" * 11).decode()}, "citation response exceeds"),
+    ],
+)
+def test_replay_rejects_bad_response_files(response_files: dict, message: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    options = {"identifier": _IDENTIFIER}
+    saved = run(cite_request(options | {"capture": True}, _fetch))
+    capture = saved["capture"]
+    assert isinstance(capture, dict)
+    capture["files"] = response_files
+    monkeypatch.setattr("citesync.cite_http.MAX_RESPONSE_BYTES", 10)
+    with pytest.raises(CheckError, match=message):
+        run(cite_request(options | {"replay": capture}))

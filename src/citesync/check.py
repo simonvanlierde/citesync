@@ -161,7 +161,12 @@ def metadata_order(path: str, fmt: str | None = None) -> tuple[int, str]:
 
 
 def read_docs(
-    root: Path, config: Config, mapping: Mapping, *, prefer_released_manifest: bool = False
+    root: Path,
+    config: Config,
+    mapping: Mapping,
+    *,
+    prefer_released_manifest: bool = False,
+    parsed: dict[str, Doc] | None = None,
 ) -> tuple[list[Doc], list[Finding]]:
     """Read the files to compare, leaving out root manifests that aren't released.
 
@@ -170,6 +175,7 @@ def read_docs(
     A file that can't be read gives an ``unreadable`` finding and an empty doc in its place,
     and a manifest left out a ``manifest-skipped`` one.
     For CFF generation, an implicit manifest source can yield to a released one.
+    ``parsed`` reuses successful reads from the same root and config while their inputs are unchanged.
     """
     docs = []
     unreadable = [
@@ -182,15 +188,18 @@ def read_docs(
     for path in discover(root, config):
         fmt_override = "codemeta" if path == ds else None
         try:
-            docs.append(
-                read_doc(
+            doc = parsed.get(path) if parsed is not None else None
+            if doc is None:
+                doc = read_doc(
                     root,
                     path,
                     mapping,
                     keep_empty_contributors=config.zenodo_contributor_type is not None and path != config.source,
                     fmt=fmt_override,
                 )
-            )
+                if parsed is not None:
+                    parsed[path] = doc
+            docs.append(doc)
         except UnreadableError as err:
             unreadable.append(Finding(err.path, None, "unreadable", err.message, err.line, err.column))
             fmt = fmt_override or format_of(path)
@@ -214,10 +223,15 @@ _NOT_RELEASED = {
 }
 
 
-def check(root: Path, config: Config, *, tags: list[str] | None = None) -> tuple[list[Finding], int, list[str]]:
-    """Sorted findings, file count and unused ignores. Read local Git tags if ``tags`` is not supplied."""
+def check(
+    root: Path, config: Config, *, tags: list[str] | None = None, parsed: dict[str, Doc] | None = None
+) -> tuple[list[Finding], int, list[str]]:
+    """Sorted findings, file count and unused ignores. Read local Git tags unless supplied.
+
+    ``parsed`` has the same contract as in :func:`read_docs`.
+    """
     mapping = load_mapping()
-    docs, read = read_docs(root, config, mapping)
+    docs, read = read_docs(root, config, mapping, parsed=parsed)
     required, additional = required_findings(root, docs, config, mapping)
     extra = [*read, *required, *version_behind_tag(docs[0], git_tags(root) if tags is None else tags)]
     ds_path = dataset_codemeta_path(root, config)

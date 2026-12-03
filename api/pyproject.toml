@@ -5,12 +5,12 @@ name = "citesync-api"
 version = "0.0.0"
 description = "HTTP API for citesync lint on Cloudflare Workers"
 requires-python = ">=3.14"
-dependencies = ["citesync"]
+dependencies = ["citesync", "pyyaml"]
 
 [tool.uv]
 exclude-newer = "1 week"
-# Pyodide's index lists ruamel-yaml with no upload date, which the week's wait would refuse.
-exclude-newer-package = { ruamel-yaml = false }
+# Pyodide's wheels have no upload date, which the week's wait would refuse.
+exclude-newer-package = { pyyaml = false, ruamel-yaml = false }
 package = false
 
 # The Worker runs the citesync of the same commit, so a deploy never lags the code.

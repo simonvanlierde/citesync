@@ -4,8 +4,10 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 const file = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
-const cff = "cff-version: 1.2.0\nmessage: Cite this.\ntitle: Lens Toolkit\nversion: 1.0.0\n";
-const codemeta = '{"@context":"https://w3id.org/codemeta/3.0","name":"Old Toolkit","version":"0.9.0"}\n';
+const cff =
+  "cff-version: 1.2.0\nmessage: Cite this.\ntitle: Lens Toolkit\nversion: 1.0.0\nauthors:\n  - given-names: Antonie\n    family-names: van Leeuwenhoek\n";
+const codemeta =
+  '{"@context":"https://w3id.org/codemeta/3.0","name":"Old Toolkit","version":"0.9.0","author":[{"givenName":"Antonie","familyName":"van Leeuwenhoek"}],"identifier":"https://doi.org/10.12345/example","publisher":{"@type":"Organization","name":"Example Press"},"datePublished":"2026-01-01"}\n';
 const identifier = "10.12345/Example";
 const hash = (data) => createHash("sha256").update(data).digest("hex");
 const response = Buffer.from(
@@ -31,7 +33,12 @@ const capture = {
 
 function workflow(page, name) {
   const section = page.locator(`#${name}-workflow`);
-  return { section, preview: section.getByLabel("Output preview"), output: section.getByLabel("Output file") };
+  return {
+    section,
+    preview: section.getByRole("region", { name: /output preview/i }),
+    output: section.getByLabel("Output file"),
+    alert: section.getByRole("alert"),
+  };
 }
 
 test("local batch validation, repository patch, replay, and rules do not call the API", async ({ page }) => {
@@ -67,15 +74,38 @@ test("local batch validation, repository patch, replay, and rules do not call th
   await repository.section.getByLabel("Add repository files").setInputFiles(file("codemeta.json", codemeta));
   await repository.section.getByRole("button", { name: "Remove unused.txt" }).click();
   await expect(repository.section.getByLabel("Path for unused.txt")).toHaveCount(0);
-  await repository.section.getByLabel("Path for codemeta.json").fill("nested/codemeta.json");
+  await repository.section.getByLabel("Add repository files").setInputFiles(file("codemeta.json", codemeta));
+  const paths = repository.section.getByLabel("Path for codemeta.json");
+  await paths.first().fill("nested/codemeta.json");
+  await paths.last().fill("other/codemeta.json");
+  await repository.section.getByRole("button", { name: /Remove other\/codemeta\.json/ }).click();
+  await expect(paths).toHaveCount(1);
+  const run = repository.section.getByRole("button", { name: "Run repository operation" });
+  await repository.section.getByLabel("Operation").selectOption("check");
+  await run.click();
+  await expect(repository.preview).toContainText('"rule": "name-mismatch"');
+  await repository.section.getByLabel("Operation").selectOption("init");
+  await run.click();
+  await expect(repository.alert).toContainText("CITATION.cff already exists");
+  await expect(repository.preview).toContainText('"rule": "name-mismatch"');
+  await repository.section.getByLabel("Operation").selectOption("export");
+  await repository.section.getByLabel("Export format").selectOption("datacite");
+  await run.click();
+  await expect(repository.output).toHaveValue("citation.datacite.xml");
+  await expect(repository.preview).toContainText("Lens Toolkit");
   await repository.section.getByLabel("Operation").selectOption("write");
-  await repository.section.getByRole("button", { name: "Run repository operation" }).click();
+  await run.click();
   await repository.output.selectOption("citesync.patch");
   await expect(repository.preview).toContainText("+++ b/nested/codemeta.json");
   await expect(repository.preview).toContainText("Lens Toolkit");
   const download = page.waitForEvent("download");
   await repository.section.getByRole("button", { name: "Download output" }).click();
   expect((await download).suggestedFilename()).toBe("citesync.patch");
+  await repository.section.getByRole("button", { name: /Remove CITATION\.cff/ }).click();
+  await repository.section.getByLabel("Operation").selectOption("init");
+  await run.click();
+  await repository.output.selectOption("CITATION.cff");
+  await expect(repository.preview).toContainText("title: Old Toolkit");
 
   const cite = workflow(page, "cite");
   await cite.section.locator("summary").first().click();
@@ -86,11 +116,21 @@ test("local batch validation, repository patch, replay, and rules do not call th
   await expect(cite.section.getByLabel("Include source responses")).toBeDisabled();
   await cite.section.getByRole("button", { name: "Get citation" }).click();
   await expect(cite.preview).toContainText("Lens calibration");
+  await cite.section.getByRole("button", { name: "Clear capture" }).click();
+  await expect(cite.section.getByLabel("Include source responses")).toBeEnabled();
+  await expect(cite.section.getByLabel("Replay a capture")).toBeFocused();
 
   const rules = workflow(page, "rules");
   await rules.section.locator("summary").first().click();
+  await rules.section.getByRole("button", { name: "List rules" }).click();
+  await expect(rules.preview).toContainText('"rules": [');
   await rules.section.getByLabel("Rule ID").fill("name-mismatch");
-  await rules.section.getByRole("button", { name: "Explain rule" }).click();
+  await rules.section.getByLabel("Rule ID").press("Enter");
+  await expect(rules.preview).toContainText('"rule": "name-mismatch"');
+  await expect(rules.preview).not.toContainText('"rules": [');
+  await rules.section.getByLabel("Rule ID").fill("not-a-rule");
+  await rules.section.getByLabel("Rule ID").press("Enter");
+  await expect(rules.alert).toContainText("unknown rule");
   await expect(rules.preview).toContainText('"rule": "name-mismatch"');
   expect(calls).toEqual([]);
   await page.setViewportSize({ width: 320, height: 900 });
@@ -99,6 +139,14 @@ test("local batch validation, repository patch, replay, and rules do not call th
 });
 
 test("only explicit public inputs go to the corresponding API endpoints", async ({ page }) => {
+  await page.addInitScript(() => {
+    const stringify = JSON.stringify;
+    window.prettyPrintedCaptures = 0;
+    JSON.stringify = (value, replacer, space) => {
+      if (space && (value?.manifest || value?.capture?.manifest)) window.prettyPrintedCaptures++;
+      return stringify(value, replacer, space);
+    };
+  });
   await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
   await page.route("**/api/v1/lint?*", (route) => {
     const request = route.request();
@@ -129,6 +177,138 @@ test("only explicit public inputs go to the corresponding API endpoints", async 
   await cite.section.getByLabel("Include source responses").check();
   await cite.section.getByRole("button", { name: "Get citation" }).click();
   await expect(cite.preview).toHaveText("Lens calibration");
+  expect(await page.evaluate(() => window.prettyPrintedCaptures)).toBe(0);
   await cite.output.selectOption("citation-capture.json");
   await expect(cite.preview).toContainText("response-1.bin");
+  expect(await page.evaluate(() => window.prettyPrintedCaptures)).toBe(1);
+});
+
+test("batch alerts repeat and keep the previous report on invalid input", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Validate metadata" }).click();
+  const validate = workflow(page, "validate");
+  await validate.section.locator("summary").first().click();
+  const files = validate.section.getByLabel("Metadata files");
+  const run = validate.section.getByRole("button", { name: "Validate local files" });
+  await files.setInputFiles(file("CITATION.cff", cff));
+  await run.click();
+  await expect(validate.preview).toContainText('"files": 1', { timeout: 90000 });
+  await files.setInputFiles([]);
+  await run.click();
+  await expect(validate.alert).toHaveText("Choose at least one file.");
+  await expect(validate.preview).toContainText('"files": 1');
+  await validate.alert.evaluate((element) => {
+    element.dataset.seen = "";
+    new MutationObserver(() => {
+      element.dataset.seen += `${element.textContent}\n`;
+    }).observe(element, { childList: true });
+  });
+  await run.click();
+  await expect(validate.alert).toHaveAttribute("data-seen", "\nChoose at least one file.\n");
+  await expect(validate.preview).toContainText('"files": 1');
+});
+
+test("local workflows check file sizes before reading and report citation network failures", async ({ page }) => {
+  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.route("**/api/v1/cite", (route) => route.abort());
+  await page.addInitScript(() => {
+    const size = Object.getOwnPropertyDescriptor(Blob.prototype, "size").get;
+    Object.defineProperty(File.prototype, "size", {
+      get() {
+        if (this.name.startsWith("big-file")) return 1_000_001;
+        if (this.name.startsWith("full-file")) return 1_000_000;
+        if (this.name === "large-capture.json") return 54_000_001;
+        return size.call(this);
+      },
+    });
+    File.prototype.arrayBuffer = File.prototype.text = () => {
+      throw new Error("This file must not be read.");
+    };
+  });
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Validate metadata" }).click();
+  const validate = workflow(page, "validate");
+  await validate.section.locator("summary").first().click();
+  const files = validate.section.getByLabel("Metadata files");
+  const run = validate.section.getByRole("button", { name: "Validate local files" });
+  await files.setInputFiles(file("big-file.cff", ""));
+  await run.click();
+  await expect(validate.alert).toContainText("larger than 1 MB");
+  await files.setInputFiles(Array.from({ length: 17 }, (_, index) => file(`full-file-${index}.cff`, "")));
+  await run.click();
+  await expect(validate.alert).toContainText("no more than 16 MB");
+  const cite = workflow(page, "cite");
+  await cite.section.locator("summary").first().click();
+  await cite.section.getByLabel("Public identifier").fill(identifier);
+  await cite.section.getByLabel("Replay a capture").setInputFiles(file("large-capture.json", ""));
+  const getCitation = cite.section.getByRole("button", { name: "Get citation" });
+  await getCitation.click();
+  await expect(cite.alert).toContainText("smaller than 54 MB");
+  await cite.section.getByRole("button", { name: "Clear capture" }).click();
+  await getCitation.click();
+  await expect(cite.alert).toHaveText(/CiteSync API.*try again/);
+});
+
+test("a timed-out transfer replaces its worker and the next request can finish", async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    window.terminatedWorkers = 0;
+    let nextWorker = 0;
+    window.Worker = class {
+      number = ++nextWorker;
+      postMessage(data) {
+        if (data.type === "warmup") {
+          queueMicrotask(() => this.onmessage({ data: { type: "ready", version: "test" } }));
+        } else if (this.number > 1) {
+          queueMicrotask(() => this.onmessage({ data: { id: data.id, type: "result", result: { rules: [] } } }));
+        }
+      }
+      terminate() {
+        window.terminatedWorkers++;
+      }
+    };
+  });
+  await page.goto("/");
+  const rules = workflow(page, "rules");
+  await rules.section.locator("summary").first().click();
+  const run = rules.section.getByRole("button", { name: "List rules" });
+  await run.click();
+  await expect(rules.section.getByRole("status")).toHaveText("Working…");
+  await page.clock.fastForward(90000);
+  await page.clock.runFor(60);
+  expect(await page.evaluate(() => window.terminatedWorkers)).toBe(1);
+  await expect(rules.alert).toContainText("timed out");
+  await run.click();
+  await expect(rules.preview).toContainText('"rules": []');
+});
+
+test("citation checkboxes and long repository paths fit on mobile", async ({ page }) => {
+  await page.goto("/");
+  const cite = workflow(page, "cite");
+  await cite.section.locator("summary").first().click();
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const checkbox of await cite.section.getByRole("checkbox").all()) {
+      expect((await checkbox.boundingBox()).width).toBeLessThanOrEqual(24);
+      expect((await checkbox.locator("..").boundingBox()).height).toBeGreaterThanOrEqual(44);
+    }
+  }
+  const repository = workflow(page, "repository");
+  await repository.section.locator("summary").first().click();
+  const long = `${"long-folder/".repeat(10)}codemeta.json`;
+  await repository.section
+    .getByLabel("Add repository files")
+    .setInputFiles([
+      file("CITATION.cff", cff),
+      file("citesync.toml", `files = ["${long}"]\n`),
+      file("codemeta.json", codemeta),
+    ]);
+  await repository.section.getByLabel("Path for codemeta.json").fill(long);
+  await repository.section.getByLabel("Operation").selectOption("write");
+  await repository.section.getByRole("button", { name: "Run repository operation" }).click();
+  await repository.output.selectOption(long, { timeout: 90000 });
+  await expect(repository.preview).toContainText("Lens Toolkit");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  const button = await repository.section.getByRole("button", { name: "Download output" }).boundingBox();
+  expect(button.y + button.height).toBeLessThanOrEqual((await repository.preview.boundingBox()).y);
 });

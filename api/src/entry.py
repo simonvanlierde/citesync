@@ -23,10 +23,9 @@ from lint_api import (
 from pyodide.ffi import JsException, to_js  # ty: ignore[import-not-found]
 from workers import Response, WorkerEntrypoint  # ty: ignore[import-not-found]
 
-from citesync.cite_http import MAX_RESPONSE_BYTES, FetchOne
-from citesync.errors import CheckError
+from citesync.cite_http import MAX_RESPONSE_BYTES, FetchOne, ProviderError
 
-lint_api.warm_lint()
+lint_api.warm()
 
 
 def _js(value: dict) -> object:
@@ -94,11 +93,12 @@ def _cite_fetcher(signal: object) -> FetchOne:
                 return got.status, b""
             body = await _read(got.body, remaining)
         except JsException as err:
-            msg = "the citation provider could not be reached"
-            raise CheckError(msg) from err
+            timeout = err.name in {"AbortError", "TimeoutError"}
+            msg = "the citation provider timed out" if timeout else "the citation provider could not be reached"
+            raise ProviderError(msg, timeout=timeout) from err
         if body is None:
             msg = "citation provider responses exceed 4 MB in total"
-            raise CheckError(msg)
+            raise ProviderError(msg)
         remaining -= len(body)
         return got.status, body
 

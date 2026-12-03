@@ -76,7 +76,13 @@ _ROLES_REASON = f"the format has no field for {ROLES_LEFT_OUT}"
 
 
 def write(  # noqa: C901, PLR0912, PLR0915 - preserve each format and create requested citation targets
-    root: Path, config: Config, mapping: Mapping | None = None, *, dry_run: bool = False
+    root: Path,
+    config: Config,
+    mapping: Mapping | None = None,
+    *,
+    dry_run: bool = False,
+    parsed: dict[str, Doc] | None = None,
+    output_limit: int | None = None,
 ) -> tuple[dict[str, str], dict[tuple[str, str], str], list[Finding], list[Finding]]:
     """Write every finding write may fix; return what it wrote and skipped, what it couldn't read, and what it fixed.
 
@@ -88,6 +94,7 @@ def write(  # noqa: C901, PLR0912, PLR0915 - preserve each format and create req
     spell without losing something is left as it was, its (path, term) mapped to the reason.
     Every new text is made before any file is replaced, so an error leaves the files as they were.
     With ``dry_run``, nothing is replaced.
+    ``parsed`` has the same contract as in :func:`read_docs`. ``output_limit`` caps output bytes.
 
     Returns:
         The new text of each path it changed, the reason for each (path, term) it left as it was, the
@@ -97,7 +104,7 @@ def write(  # noqa: C901, PLR0912, PLR0915 - preserve each format and create req
         CheckError: as :func:`citesync.check.check` does, and when a file to write resolves outside ``root``.
     """
     mapping = mapping or load_mapping()
-    docs, unreadable = read_docs(root, config, mapping)
+    docs, unreadable = read_docs(root, config, mapping, parsed=parsed)
     ds_path = dataset_codemeta_path(root, config)
     ds_source = dataset_source(docs[0], config) if ds_path else docs[0]
     software = software_docs(docs, ds_path)
@@ -110,6 +117,17 @@ def write(  # noqa: C901, PLR0912, PLR0915 - preserve each format and create req
     ]
     fix = {(f.file, f.term) for f in errors}
     source, texts, skipped, done = docs[0], {}, {}, set()
+    bytes_written = 0
+
+    def store(path: str, text: str) -> None:
+        nonlocal bytes_written
+        if output_limit is not None:
+            bytes_written += len(text.encode("utf-8"))
+            if bytes_written > output_limit:
+                msg = f"write output exceeds {output_limit:,} bytes; run citesync write locally"
+                raise CheckError(msg)
+        texts[path] = text
+
     key = keyword_key(config)
     fill_targets = dict(config.fill_missing)
     fills = []
@@ -150,7 +168,7 @@ def write(  # noqa: C901, PLR0912, PLR0915 - preserve each format and create req
         skipped |= {(doc.path, term): reason for term, reason in reasons.items()}
         if new != lf:
             crlf = old.count("\r\n") * 2 > old.count("\n")  # a file with both gets the more common one
-            texts[doc.path] = bom + (new.replace("\n", "\r\n") if crlf else new)
+            store(doc.path, bom + (new.replace("\n", "\r\n") if crlf else new))
             changed = [*terms, *fill, *(["@context"] if context else []), *(["@type"] if resource_type else [])]
             if ref.roles and doc.format != "codemeta" and {"author", "contributor"} & {*changed} - reasons.keys():
                 skipped[doc.path, "roles"] = _ROLES_REASON
@@ -168,22 +186,25 @@ def write(  # noqa: C901, PLR0912, PLR0915 - preserve each format and create req
         if fmt == "codemeta":
             ref = ds_source if rel == ds_path else source
             rtype = "https://schema.org/Dataset" if rel == ds_path else "SoftwareSourceCode"
-            texts[rel], reasons = new_codemeta(rel, ref, version, mapping, key, resource_type=rtype)
+            text, reasons = new_codemeta(rel, ref, version, mapping, key, resource_type=rtype)
         else:
-            texts[rel], reasons = _new_zenodo(rel, source, mapping, key, config.zenodo_contributor_type)
+            text, reasons = _new_zenodo(rel, source, mapping, key, config.zenodo_contributor_type)
+        store(rel, text)
         skipped |= {(rel, term): reason for term, reason in reasons.items()}
         done.add((rel, None))
     # an export is made whole from the docs as read, the source first, as check compares
     rec = export.record(software)
-    exports = {
-        path: export.text(path, rec)
-        for path in config.exports
-        if (path, None) in fix and rec.get("name") and export.writable(root, path) and not export.refusal(path, rec)
-    }
-    texts |= exports
-    if rec["_roles"]:
-        skipped |= dict.fromkeys(((path, "roles") for path in exports), _ROLES_REASON)
-    done |= {(path, None) for path in exports}
+    for path in config.exports:
+        if (path, None) not in fix or not rec.get("name") or not export.writable(root, path):
+            continue
+        try:
+            text = export.text(path, rec)
+        except CheckError:
+            continue
+        store(path, text)
+        if rec["_roles"]:
+            skipped[path, "roles"] = _ROLES_REASON
+        done.add((path, None))
     _check_destinations(root, source.path, texts, texts.keys() & fill_targets.keys())
     if not dry_run:
         _replace(root, texts)

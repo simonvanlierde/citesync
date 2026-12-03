@@ -61,6 +61,7 @@ async function respond(data) {
     return;
   }
   if (data.type === "warmup") return;
+  const fallback = "The operation could not finish. Try a smaller file or check its contents.";
   try {
     python.globals.set("request_json", JSON.stringify(data.payload));
     python.globals.set("operation", data.operation ?? "generate");
@@ -74,16 +75,13 @@ except Exception as error:
 response_json
 `);
     const result = JSON.parse(response);
-    self.postMessage({ id: data.id, type: result.error ? "input-error" : "result", ...result });
+    if (Object.hasOwn(result, "error")) {
+      self.postMessage({ id: data.id, type: "input-error", error: result.error || fallback });
+    } else {
+      self.postMessage({ id: data.id, type: "result", result: result.result });
+    }
   } catch {
-    self.postMessage({
-      error:
-        data.operation === "lint"
-          ? "The check could not finish. Try a smaller file or check its contents."
-          : "Conversion could not finish. Try a smaller file or check the metadata.",
-      id: data.id,
-      type: "input-error",
-    });
+    self.postMessage({ id: data.id, type: "input-error", error: fallback });
   }
 }
 self.onmessage = ({ data }) => {
