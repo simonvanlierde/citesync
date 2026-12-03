@@ -363,7 +363,8 @@ function generate(archive = false) {
     }
     request.names = namesDraft;
   }
-  const inWasm = wasmEnabled && request.filename === "codemeta.json" && !request.names;
+  // Keep the shipped ZIP bytes. The local preview also tests the Rust archive.
+  const inWasm = wasmEnabled && (wasmPreview || !archive) && request.filename === "codemeta.json" && !request.names;
   if (blocked && !inWasm) return;
   progress(true);
   if (busy) {

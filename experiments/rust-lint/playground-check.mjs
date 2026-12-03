@@ -294,7 +294,7 @@ async function checkPages() {
         "-c",
         "import json,sys; from citesync.surface import run_local; print(json.dumps(run_local('generate', json.load(sys.stdin))))",
       ],
-      { cwd: project, encoding: "utf8", input: JSON.stringify({ filename: "codemeta.json", text: record }) },
+      { cwd: project, encoding: "utf8", input: JSON.stringify({ filename: "codemeta.json", text: record, archive: true }) },
     ),
   );
   for (const denyWasm of wasm ? [false, true] : [false]) {
@@ -367,7 +367,15 @@ async function checkPages() {
         await page.locator("#input").press("Control+Enter");
         await expect(page.locator("#findings-summary")).toHaveText("No findings in CITATION.cff.", { timeout: 90000 });
         assert.ok(requests.some((request) => pythonRuntime.test(new URL(request.url()).pathname)));
+        await page.locator("#input").fill(record);
+        await page.locator("#input").press("Control+Enter");
+        await expect(page.locator("#output")).toContainText(name, { timeout: 90000 });
       }
+      const archive = page.waitForEvent("download");
+      await page.getByRole("button", { name: "Citation ZIP" }).click();
+      const zip = await archive;
+      assert.equal(zip.suggestedFilename(), "citesync-files.zip");
+      assert.deepEqual(await buffer(await zip.createReadStream()), Buffer.from(expected.zip, "base64"));
     } finally {
       await context.close();
     }

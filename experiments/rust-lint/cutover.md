@@ -20,7 +20,7 @@ uses the Python-only build. Neither local build uploads anything.
 
 The candidate tries Wasm for supported lint, generation, export and rule requests.
 Pyodide still handles CFF lint, R, Maven, Quarto, SARIF, repository consistency
-checks and write or init previews. If Wasm declines one batch member, Pyodide
+checks, write or init previews, and citation ZIP downloads. If Wasm declines one batch member, Pyodide
 validates the whole batch. Unsupported generation and export requests use
 Pyodide, as do Wasm load failures. Fetch and online citation lookup are unchanged.
 
@@ -52,10 +52,9 @@ Python package.
 In the candidate package, set `CITESYNC_PREVIEW_ENGINE=rust` to try bare
 `check` and `write` on an untagged root CFF and CodeMeta pair. Rust declines
 before it writes if the snapshot is outside the named repository planner.
-Other commands and flags use Python. The native preview reports JSON for the
-two bare commands. Before any CLI or hook cutover, match the Python text
-contract and select a distribution source that consumers can reach without
-the CI build environment.
+Bare commands use Python-style text. Other commands and flags use Python.
+Before a CLI or hook cutover, verify the text contract on all shipped
+platforms and use a distribution source that consumers can reach without CI.
 
 Keep the Python writer until [decision 0004](../../docs/decisions/0004-python-and-ruamel.md)
 has a reviewed replacement. Test comment ownership, quoting, layout, untouched
