@@ -55,6 +55,14 @@ EndNote and schema.org JSON-LD in Wasm when you add only `codemeta.json` and
 name it as the source. CodeMeta lint does not load the renderer or YAML
 parser. Other export requests use Pyodide.
 
+With one root `CITATION.cff` and one root `codemeta.json`, the preview can
+check or propose updates for title, version and description in Wasm.
+With a single software `codemeta.json` explicitly selected as the source,
+it can also create a CFF preview for plain titles and structured authors.
+Repositories with additional metadata, config, tags or shapes this reader
+does not support use Pyodide. The rule list and rule explanations run
+in Wasm, including unknown-rule feedback.
+
 With the Rust target and wasm-bindgen version above and TypeScript's `tsc`
 (Tested with 7.0.2), build and serve the separate preview:
 
@@ -176,8 +184,9 @@ node experiments/rust-lint/write-browser-check.mjs experiments/rust-lint/target/
   CFF and CodeMeta batches match Python JSON and JSONL, including ordering.
   Other formats, malformed input and failed Wasm downloads use Python. A schema.org
   `@vocab` can still select CodeMeta 4.0. Remote contexts are never fetched.
-- The CLI lints explicit CodeMeta JSON and CFF paths and discovers metadata in
-  directories. Pass `--files-from FILE` for one path per line or
+- The native CLI lints CodeMeta, CFF, wheel `METADATA`, sdist `PKG-INFO`,
+  npm, Zenodo and Composer documents. It discovers metadata in directories.
+  Pass `--files-from FILE` for one path per line or
   `--files-from -` for stdin. Output defaults to text, with JSON, streaming
   JSONL, GitHub annotations and SARIF also available.
   Exit 2 means invalid usage and exit 3 means a list or report I/O failure.

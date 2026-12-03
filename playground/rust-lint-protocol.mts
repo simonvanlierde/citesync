@@ -19,6 +19,20 @@ export type ExportInput = {
 
 export type ExportReport = { format: string; text: string; notes: string[] };
 
+export type RepositoryInput = ExportInput & { report_format?: string };
+export type PlanInput = { operation: "check" | "write" | "init"; payload: RepositoryInput };
+
+type RuleSummary = { rule: string; severity: string; summary: string; url: string };
+type ReportEnvelope = {
+  schema_version: number;
+  tool: { name: string; version: string };
+  errors: unknown[];
+};
+type RulesReport = ReportEnvelope &
+  ({ rules: RuleSummary[] } | { rule: RuleSummary & { details: string; help: string } });
+
+export type RulesResult = { report: RulesReport; error?: never } | { error: string; report?: never };
+
 export type LintReport = {
   file: string;
   findings: {
@@ -34,23 +48,28 @@ export type LintReport = {
   }[];
 };
 
-export type LintBatchReport =
-  | { jsonl: string }
-  | {
-      schema_version: number;
-      tool: { name: string; version: string };
-      summary: { files: number; errors: number; warnings: number; info: number };
-      findings: LintReport["findings"];
-      errors: unknown[];
-    };
+type FindingsReport = ReportEnvelope & {
+  summary: { files: number; errors: number; warnings: number; info: number };
+  findings: LintReport["findings"];
+};
+export type LintBatchReport = { jsonl: string } | FindingsReport;
+type EditedFiles = { files: Record<string, string>; diff: string };
+export type PlanReport =
+  | FindingsReport
+  | (FindingsReport & EditedFiles & { fixed: number })
+  | (ReportEnvelope & EditedFiles & { written: string; notes: string[] });
 
 export type LintOperation =
   | { kind: "single"; input: LintInput }
   | { kind: "batch"; input: LintBatchInput }
+  | { kind: "plan"; input: PlanInput }
+  | { kind: "rules"; input: { rule?: string } }
   | { kind: "export"; input: ExportInput };
 export type LintRequest = { id: number } & LintOperation;
 export type LintReply = { id: number } & (
   | { kind: "single"; report?: LintReport }
   | { kind: "batch"; report?: LintBatchReport }
+  | { kind: "plan"; report?: PlanReport }
+  | { kind: "rules"; result?: RulesResult }
   | { kind: "export"; report?: ExportReport }
 );

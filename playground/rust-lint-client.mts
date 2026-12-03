@@ -8,6 +8,9 @@ import type {
   LintReply,
   LintReport,
   LintRequest,
+  PlanInput,
+  PlanReport,
+  RulesResult,
 } from "./rust-lint-protocol.mjs";
 
 let worker: Worker | undefined;
@@ -39,6 +42,16 @@ export async function lintBatchInWasm(input: LintBatchInput): Promise<LintBatchR
 export async function exportInWasm(input: ExportInput): Promise<ExportReport | undefined> {
   const result = await send({ kind: "export", input });
   return result?.kind === "export" ? result.report : undefined;
+}
+
+export async function rulesInWasm(input: { rule?: string }): Promise<RulesResult | undefined> {
+  const result = await send({ kind: "rules", input });
+  return result?.kind === "rules" ? result.result : undefined;
+}
+
+export async function planInWasm(input: PlanInput): Promise<PlanReport | undefined> {
+  const result = await send({ kind: "plan", input });
+  return result?.kind === "plan" ? result.report : undefined;
 }
 
 function send(operation: LintOperation): Promise<LintReply | undefined> {

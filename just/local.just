@@ -20,6 +20,7 @@ rust-rewrite-check:
     cargo clippy --locked --all-targets --manifest-path experiments/rust-lint/Cargo.toml -- -D warnings
     cargo test --locked --manifest-path experiments/rust-lint/Cargo.toml
     cargo build --locked --release --manifest-path experiments/rust-lint/Cargo.toml --target-dir experiments/rust-lint/target
+    cargo build --locked --release --example named_repository --manifest-path experiments/rust-lint/Cargo.toml --target-dir experiments/rust-lint/target
     PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare.py experiments/rust-lint/target/release/citesync-rust experiments/rust-lint/target/browser-cases.json
     PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_rules.py experiments/rust-lint/target/release/citesync-rust
     PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_config.py experiments/rust-lint/target/release/citesync-rust
@@ -28,5 +29,6 @@ rust-rewrite-check:
     PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_exports.py experiments/rust-lint/target/release/citesync-rust
     PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_release_metadata.py experiments/rust-lint/target/release/citesync-rust
     PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_npm_author.py experiments/rust-lint/target/release/citesync-rust
+    PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_named_repository.py experiments/rust-lint/target/release/examples/named_repository
     PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_source_gaps.py experiments/rust-lint/target/release/citesync-rust
     PYTHONPATH=src:. uv run --locked --no-sync python experiments/rust-lint/compare_fields.py experiments/rust-lint/target/release/citesync-rust

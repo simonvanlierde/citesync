@@ -16,12 +16,13 @@ const exportRecord = JSON.stringify({
   "@context": "https://w3id.org/codemeta/4.0",
   "@type": "SoftwareSourceCode",
   name: privateName,
-  author: [{ "@type": "Person", givenName: "Ada", familyName: "Lovelace" }],
+  author: [{ "@type": "Person", givenName: "Ada", name: "Lovelace Ada" }],
   version: "2.1.0",
   datePublished: "2025-01-02",
   license: "https://spdx.org/licenses/MIT",
   identifier: "https://doi.org/10.12345/lens-gauge",
   publisher: { "@type": "Organization", name: "Lens Laboratory" },
+  codeRepository: "git+ssh://git@github.com/example/lens-gauge.git",
 });
 const exportFormats = ["csl-json", "bibtex", "ris", "endnote", "apa", "datacite", "jsonld"];
 const expectedExports = batchOnly
@@ -179,6 +180,161 @@ let browser;
 try {
   browser = await engine.launch({ executablePath: engine === chromium ? process.env.CHROME_PATH : undefined });
   if (!batchOnly) {
+    const rulesContext = await browser.newContext();
+    try {
+      const expected = JSON.parse(
+        execFileSync(
+          "uv",
+          [
+            "run",
+            "--frozen",
+            "--no-sync",
+            "python",
+            "-c",
+            "import json; from citesync.surface import run_local; print(json.dumps([run_local('rules', {}), run_local('explain', {'rule':'version-mismatch'})]))",
+          ],
+          { cwd: project, encoding: "utf8" },
+        ),
+      );
+      const requests = [];
+      rulesContext.on("request", (request) => requests.push(request));
+      const page = await rulesContext.newPage();
+      await page.goto(origin);
+      await openDisclosure(page.locator("#additional-workflows"));
+      const rules = page.locator("#rules-workflow");
+      await openDisclosure(rules);
+      const preview = rules.getByRole("region", { name: "Rules output preview" });
+      await rules.getByRole("button", { name: "List rules" }).click();
+      await expect(preview).toContainText('"rules"', { timeout: 90000 });
+      assert.deepEqual(JSON.parse(await preview.textContent()), expected[0]);
+      assert.ok(!requests.some((request) => pythonRuntime.test(new URL(request.url()).pathname)));
+      assert.ok(requests.some((request) => wasmBinary.test(new URL(request.url()).pathname)));
+      const loaded = requests.length;
+      await rulesContext.setOffline(true);
+      await rules.getByLabel("Rule ID").fill("version-mismatch");
+      await rules.getByRole("button", { name: "Explain rule" }).click();
+      await expect(preview).toContainText('"details"');
+      assert.deepEqual(JSON.parse(await preview.textContent()), expected[1]);
+      await rules.getByLabel("Rule ID").fill("not-a-rule");
+      await rules.getByRole("button", { name: "Explain rule" }).click();
+      await expect(rules.getByRole("alert")).toHaveText("unknown rule; see the rule list");
+      assert.equal(requests.length, loaded);
+      console.log("PASS: Rules and explanations match Python, including unknown rules, without loading Pyodide");
+    } finally {
+      await rulesContext.close();
+    }
+    const planContext = await browser.newContext();
+    try {
+      const files = {
+        "CITATION.cff": `cff-version: 1.2.0\nmessage: Cite this.\ntitle: ${privateName}\nversion: '2.0.0'\n`,
+        "codemeta.json": JSON.stringify({
+          "@context": "https://w3id.org/codemeta/4.0",
+          "@type": "SoftwareSourceCode",
+          name: privateName,
+          version: "1.0.0",
+        }),
+      };
+      const config = "ignore = ['version-mismatch']\n";
+      const initSource = {
+        "codemeta.json": JSON.stringify({
+          "@context": "https://w3id.org/codemeta/4.0",
+          "@type": "SoftwareSourceCode",
+          name: "Lens gauge",
+          version: "2.0.0",
+          author: [{ "@type": "Person", givenName: "Ada", familyName: "Lovelace" }],
+        }),
+      };
+      const expected = JSON.parse(
+        execFileSync(
+          "uv",
+          [
+            "run",
+            "--frozen",
+            "--no-sync",
+            "python",
+            "-c",
+            "import json,sys; from citesync.surface import run_local; files,config,init=json.load(sys.stdin); print(json.dumps([run_local('check',{'files':files}), run_local('write',{'files':files}), run_local('check',{'files':files|{'citesync.toml':config}}), run_local('init',{'files':init,'source':'codemeta.json'})]))",
+          ],
+          { cwd: project, encoding: "utf8", input: JSON.stringify([files, config, initSource]) },
+        ),
+      );
+      const requests = [];
+      planContext.on("request", (request) => requests.push(request));
+      const page = await planContext.newPage();
+      await page.goto(origin);
+      await openDisclosure(page.locator("#additional-workflows"));
+      const repository = page.locator("#repository-workflow");
+      await openDisclosure(repository);
+      const input = repository.getByLabel("Add repository files");
+      const run = repository.getByRole("button", { name: "Run repository operation" });
+      const select = repository.getByLabel("Output file");
+      const preview = repository.getByRole("region", { name: "Repository output preview" });
+      const addFiles = (files) =>
+        input.setInputFiles(
+          Object.entries(files).map(([name, text]) => ({
+            name,
+            mimeType: "text/plain",
+            buffer: Buffer.from(text),
+          })),
+        );
+      await addFiles(files);
+      await run.click();
+      await expect(preview).toContainText('"version-mismatch"');
+      assert.deepEqual(JSON.parse(await preview.textContent()), expected[0]);
+      assert.ok(!requests.some((request) => pythonRuntime.test(new URL(request.url()).pathname)));
+      assert.ok(requests.some((request) => /\/writer\/citesync_rust_bg\.wasm$/.test(new URL(request.url()).pathname)));
+      const loaded = requests.length;
+      await planContext.setOffline(true);
+      await repository.getByLabel("Operation").selectOption("write");
+      await run.click();
+      await expect(select).toHaveValue("citesync.patch");
+      assert.equal(await preview.textContent(), expected[1].diff);
+      await select.selectOption("repository-report.json");
+      assert.deepEqual(JSON.parse(await preview.textContent()), expected[1]);
+      await select.selectOption("codemeta.json");
+      const download = page.waitForEvent("download");
+      await repository.getByRole("button", { name: "Download output" }).click();
+      assert.equal(await readFile(await (await download).path(), "utf8"), expected[1].files["codemeta.json"]);
+
+      const remove = (name) => repository.getByRole("button", { name: `Remove ${name} (file` }).click();
+      await remove("CITATION.cff");
+      await remove("codemeta.json");
+      await addFiles(initSource);
+      await repository.getByText("Source, dataset and release tags", { exact: true }).click();
+      const source = repository.getByLabel("Source path (optional)");
+      await source.fill("codemeta.json");
+      await repository.getByLabel("Operation").selectOption("init");
+      await run.click();
+      await expect(select).toHaveValue("citesync.patch");
+      assert.equal(await preview.textContent(), expected[3].diff);
+      await select.selectOption("repository-report.json");
+      assert.deepEqual(JSON.parse(await preview.textContent()), expected[3]);
+      assert.equal(requests.length, loaded);
+
+      await planContext.setOffline(false);
+      await remove("codemeta.json");
+      await addFiles({ ...files, "citesync.toml": config });
+      await source.fill("");
+      await select.selectOption("CITATION.cff");
+      await repository.getByLabel("Operation").selectOption("check");
+      await run.click();
+      await expect(select).toHaveValue("repository-report.json", { timeout: 90000 });
+      assert.deepEqual(JSON.parse(await preview.textContent()), expected[2]);
+      assert.ok(requests.some((request) => pythonRuntime.test(new URL(request.url()).pathname)));
+      for (const request of requests) {
+        const url = new URL(request.url());
+        assert.ok(url.origin === origin || (!pyodide && url.origin === "https://cdn.jsdelivr.net"));
+        assert.equal(request.method(), "GET");
+        assert.equal(request.postData(), null);
+        assert.ok(!url.pathname.includes("/api/"));
+        assert.ok(!decodeURI(url.href).includes(privateName));
+      }
+      console.log(
+        "PASS: Repository check, write preview and CFF creation match Python offline, while project config still falls back",
+      );
+    } finally {
+      await planContext.close();
+    }
     const context = await browser.newContext();
     try {
       const requests = [];

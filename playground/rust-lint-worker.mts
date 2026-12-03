@@ -1,5 +1,13 @@
 import init, { try_lint_batch, try_lint_playground } from "./citesync_rust.js";
-import type { ExportReport, LintBatchReport, LintReply, LintReport, LintRequest } from "./rust-lint-protocol.mjs";
+import type {
+  ExportReport,
+  LintBatchReport,
+  LintReply,
+  LintReport,
+  LintRequest,
+  PlanReport,
+  RulesResult,
+} from "./rust-lint-protocol.mjs";
 
 const worker = self as DedicatedWorkerGlobalScope;
 let runtime: ReturnType<typeof init> | undefined;
@@ -15,7 +23,16 @@ worker.onmessage = async ({ data }: MessageEvent<LintRequest>) => {
   const { id, kind, input } = data;
   let reply: LintReply = { id, kind };
   try {
-    if (kind === "export") {
+    if (kind === "rules") {
+      writer ??= loadWriter();
+      const { rules_operation_json } = await writer;
+      reply = { id, kind, result: JSON.parse(rules_operation_json(input.rule)) as RulesResult };
+    } else if (kind === "plan") {
+      writer ??= loadWriter();
+      const { try_repository_plan_json } = await writer;
+      const report = try_repository_plan_json(input.operation, JSON.stringify(input.payload));
+      if (report !== undefined) reply = { id, kind, report: JSON.parse(report) as PlanReport };
+    } else if (kind === "export") {
       writer ??= loadWriter();
       const { try_repository_export_json } = await writer;
       const report = try_repository_export_json(JSON.stringify(input));

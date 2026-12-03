@@ -695,14 +695,25 @@ installWorkflows(async (operation, payload) => {
     const report = await tryWasmLint(payload, true);
     if (report !== undefined) return report;
   }
-  if (operation === "export" && wasmLintPreview) {
+  if (wasmLintPreview && ["check", "write", "init", "export"].includes(operation)) {
     try {
-      const { exportInWasm } = await import("./rust-lint-client.mjs");
-      const result = await exportInWasm(payload);
+      const { exportInWasm, planInWasm } = await import("./rust-lint-client.mjs");
+      const result = operation === "export" ? await exportInWasm(payload) : await planInWasm({ operation, payload });
       if (result !== undefined) return result;
     } catch {
-      // The Python worker still supports repositories beyond the direct Wasm export.
+      // Other repositories still use the Python worker.
     }
+  }
+  if ((operation === "rules" || operation === "explain") && wasmLintPreview) {
+    let result;
+    try {
+      const { rulesInWasm } = await import("./rust-lint-client.mjs");
+      result = await rulesInWasm(payload);
+    } catch {
+      // If Wasm failed to load, the existing worker still supplies the registry.
+    }
+    if (result?.error) throw new Error(result.error);
+    if (result?.report) return result.report;
   }
   if (blocked) blocked = false;
   return transferRequest(payload, operation);
