@@ -103,7 +103,6 @@ button {
   transition:
     background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
-    color 140ms cubic-bezier(0.22, 1, 0.36, 1),
     transform 100ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 button:not(:disabled):active {
@@ -262,9 +261,7 @@ p {
   border-radius: var(--radius);
   font-size: 14px;
   font-weight: 500;
-  transition:
-    background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
-    color 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .site-nav a:hover {
   color: var(--accent);
@@ -700,7 +697,6 @@ pre {
   overflow-wrap: normal;
   border: 0;
   background: var(--paper);
-  transition: color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 #output-panel[data-stale="true"] pre {
   color: var(--muted);
@@ -1111,9 +1107,7 @@ footer a {
   min-height: 44px;
   padding: 4px 12px;
   cursor: pointer;
-  transition:
-    background-color 120ms cubic-bezier(0.22, 1, 0.36, 1),
-    color 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .picker [role="option"][aria-selected="true"] {
   font-weight: 600;
