@@ -15,7 +15,6 @@ type RequestPayload = Source & {
 };
 type WorkerRequest = { id?: number; type?: "warmup"; operation?: string; payload?: RequestPayload };
 type Finding = {
-  path?: string;
   file?: string;
   severity?: "error" | "warning" | "info";
   rule: string;
@@ -55,18 +54,7 @@ function textBytes(text: string): Uint8Array {
 }
 
 function lint(wasm: Wasm, file: string, bytes: Uint8Array): Line {
-  const report: Finding[] | Line = JSON.parse(wasm.lint(file, bytes));
-  const findings = Array.isArray(report) ? report : report.findings;
-  return {
-    file,
-    findings: findings.map(({ path, ...finding }) => ({
-      ...finding,
-      file: finding.file ?? path ?? file,
-      severity: finding.severity ?? "error",
-      help: finding.help ?? "",
-      url: finding.url ?? "",
-    })),
-  };
+  return { file, findings: JSON.parse(wasm.lint(file, bytes)) };
 }
 
 function batch(wasm: Wasm, files: Record<string, Uint8Array>, format = "json") {

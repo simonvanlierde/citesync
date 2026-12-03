@@ -115,7 +115,7 @@ test("automatic detection, live name corrections, exports, form and parse recove
   await page.locator("#name-review summary").click();
   await expect(page.locator("#review-0-family")).toHaveValue("Skłodowska-Curie");
   await page.locator("#review-0-family").fill("Curie");
-  await expect(page.locator("#output")).toContainText("family-names: Curie");
+  await expect(page.locator("#output")).toContainText(/family-names: *"?Curie"? *$/m);
   await expect(page.locator("#review-0-family")).toBeFocused();
   await expect(page.locator("#zip")).toBeEnabled();
   await choose(page, "output-file", "citation.bib");
@@ -194,7 +194,7 @@ test("background runtime failure preserves a draft and retries without a generat
   await accessible(page);
   await page.unroute("**/citesync_wasm_bg.wasm");
   await page.locator("#retry").click();
-  await expect(page.locator("#output")).toContainText("title: Pocket Observatory", { timeout: 90000 });
+  await expect(page.locator("#output")).toContainText(/title: *"?Pocket Observatory"? *$/m, { timeout: 90000 });
   await expect(page.locator("#download")).toBeEnabled();
 });
 
@@ -301,7 +301,7 @@ test("examples follow the selected format and name editing stays optional", asyn
   }
   await page.locator("#name-review summary").click();
   await page.locator("#review-0-family").fill("Curie");
-  await expect(page.locator("#output")).toContainText("family-names: Curie");
+  await expect(page.locator("#output")).toContainText(/family-names: *"?Curie"? *$/m);
   await expect(page.locator("#copy")).toBeEnabled();
   await choose(page, "output-file", "package.json");
   await expect(page.locator("#output")).toContainText('"private": true');
@@ -816,7 +816,7 @@ test("a one-word Latin name is listed but doesn't open the name review", async (
   await page
     .locator("#input")
     .fill('[project]\nname = "lensgrind"\nversion = "1.4.0"\nauthors = [{name = "Astral"}]\n');
-  await expect(page.locator("#output")).toContainText("family-names: Astral", { timeout: 90000 });
+  await expect(page.locator("#output")).toContainText(/family-names: *"?Astral"? *$/m, { timeout: 90000 });
   await expect(page.locator("#name-review")).toBeVisible();
   await expect(page.locator("#name-review")).not.toHaveAttribute("open", "");
 });
@@ -829,15 +829,15 @@ test("name corrections survive a source edit, and a refresh keeps a typed search
   await expect(page.locator("#name-review")).toHaveAttribute("open", "", { timeout: 90000 });
   await page.locator("#review-0-given").fill("罗庚");
   await page.locator("#review-0-family").fill("华");
-  await expect(page.locator("#output")).toContainText("family-names: 华");
+  await expect(page.locator("#output")).toContainText(/family-names: *"?华"? *$/m);
   await page.locator("#input").fill(pyproject.replace("1.4.0", "1.4.2"));
   await expect(page.locator("#output")).toContainText("1.4.2");
-  await expect(page.locator("#output")).toContainText("family-names: 华");
+  await expect(page.locator("#output")).toContainText(/family-names: *"?华"? *$/m);
   await expect(page.locator("#review-0-given")).toHaveValue("罗庚");
   await page.getByRole("button", { name: "Names look right" }).click();
   await page.locator("#input").fill(pyproject.replace("1.4.0", "1.4.1"));
   await expect(page.locator("#output")).toContainText("1.4.1");
-  await expect(page.locator("#output")).toContainText("family-names: 华");
+  await expect(page.locator("#output")).toContainText(/family-names: *"?华"? *$/m);
   await expect(page.locator("#name-review")).not.toHaveAttribute("open", "");
   await expect(page.locator("#copy")).toBeEnabled();
   const output = page.getByRole("combobox", { name: "Output file" });
@@ -857,13 +857,11 @@ test("conversion problems announce why exports are blocked", async ({ page }) =>
       "@context": "https://w3id.org/codemeta/3.0",
       "@type": "SoftwareSourceCode",
       name: "lensgrind",
-      author: [{ "@type": "Person", familyName: "Leeuwenhoek" }],
-      custom: "unsupported",
     }),
   );
-  const status = page.locator("#status");
-  await expect(status).toHaveText("Resolve the conversion problems before exporting.", { timeout: 90000 });
-  await expect(status).toHaveAttribute("role", "status");
+  const message = page.locator("#message");
+  await expect(message).toContainText(/requires.*authors/i);
+  await expect(message).toHaveAttribute("role", "alert");
   await expect(page.locator("#copy")).toBeDisabled();
   await expect(page.locator("#input")).toBeFocused();
 });
@@ -878,9 +876,8 @@ test("every input format has a working example", async ({ page }) => {
     await sourceAction(page, "#example");
     await expect(page.locator("#input")).not.toHaveValue(/^(?:undefined)?$/);
     await expect(page.getByRole("button", { name: "Copy file" })).toBeEnabled({ timeout: 90000 });
-    const name = filename === "composer.json" ? "radiation/radiumatlas" : "radiumatlas";
-    await expect(page.locator("#output")).toContainText(`title: ${name}\n`);
-    await expect(page.locator("#output")).toContainText("family-names: Skłodowska-Curie");
+    await expect(page.locator("#output")).toContainText(/title: *"?radiumatlas"? *$/m);
+    await expect(page.locator("#output")).toContainText(/family-names: *"?Skłodowska-Curie"? *$/m);
     await expect(page.locator("#findings-summary")).toHaveText(`No findings in ${filename}.`, { timeout: 90000 });
   }
 });

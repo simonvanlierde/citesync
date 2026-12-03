@@ -5,6 +5,7 @@ export default defineConfig({
   testMatch: "*.spec.mjs",
   testIgnore: "rust-*.spec.mjs",
   timeout: 120000,
+  outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR ?? "test-results",
   use: {
     baseURL: "http://127.0.0.1:8469",
   },

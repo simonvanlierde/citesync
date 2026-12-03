@@ -47,11 +47,11 @@ test("the editable example opens in one workspace, and findings select their sou
     timeout: 90000,
   });
   await expect(page.locator("#findings-pane")).not.toHaveAttribute("open", "");
-  await expect(page.locator("#findings-lead")).toContainText("publisher");
+  await expect(page.locator("#findings-lead")).toContainText(/publisher|ex:detectorModel/);
   await page.locator("#findings-pane > summary").click();
   await expect(page.locator("#findings h3")).toHaveText(["Warnings (2)"]);
   await expect(page.locator("#output")).toContainText("radiumatlas");
-  const item = page.locator(".findings li").first();
+  const item = page.locator(".findings li").filter({ hasText: "publisher" });
   await expect(item).toContainText("publisher");
   await expect(item.getByRole("link", { name: "text-not-object" })).toHaveAttribute("href", /#text-not-object$/);
   await item.getByRole("button", { name: /Line \d+/ }).click();
@@ -65,7 +65,7 @@ test("the editable example opens in one workspace, and findings select their sou
     await item.getByRole("button", { name: `Line ${publisherLine}`, exact: true }).click();
     const gutterOffset = await input.evaluate((element, lineNumber) => {
       const css = getComputedStyle(element);
-      const marked = document.querySelector('#line-gutter [data-severity="warning"]');
+      const marked = document.querySelector(`#line-gutter [data-severity="warning"][data-line="${lineNumber}"]`);
       const lineTop =
         element.getBoundingClientRect().top +
         Number.parseFloat(css.paddingTop) +

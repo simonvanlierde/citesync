@@ -36,17 +36,31 @@ function zipEntries(buffer) {
 test("fresh Playground validates, converts and downloads exact files with upload blocked", async ({
   page,
   baseURL,
+  browserName,
 }, testInfo) => {
   const rejected = await blockUploads(page, baseURL);
-  const violations = [];
-  page.on("console", (message) => {
-    if (message.text().includes("Content Security Policy")) violations.push(message.text());
+  await page.addInitScript(() => {
+    window.policyViolations = [];
+    document.addEventListener("securitypolicyviolation", (event) => {
+      window.policyViolations.push({
+        directive: event.effectiveDirective,
+        blocked: event.blockedURI,
+        element: event.target?.tagName,
+        styled: event.target?.hasAttribute?.("style") ?? false,
+      });
+    });
   });
+  const arrival = performance.now();
   await page.goto("/");
+  await expect(page.locator("#output")).toContainText("radiumatlas");
   const stage = performance.now();
   await page.locator("#file-picker").setInputFiles(cff);
   await expect(page.locator("#output")).toContainText("Ripple counter");
-  testInfo.annotations.push({ type: "file-to-preview-ms", description: String(Math.round(performance.now() - stage)) });
+  const timings = {
+    examplePreviewMs: Math.round(stage - arrival),
+    selectedFilePreviewMs: Math.round(performance.now() - stage),
+  };
+  await testInfo.attach("preview timings", { body: JSON.stringify(timings), contentType: "application/json" });
   expect(await page.locator("#input").inputValue()).toContain("Ripple counter");
 
   const expected = JSON.parse(execFileSync(native, ["generate", "--json", "--archive", cff]));
@@ -82,6 +96,18 @@ test("fresh Playground validates, converts and downloads exact files with upload
   const result = await citation;
   expect(result.suggestedFilename()).toBe("citation.ris");
   expect(readFileSync(await result.path())).toEqual(entries.get("citation.ris"));
-  expect(violations).toEqual([]);
+  const violations = await page.evaluate(() => window.policyViolations);
+  // WebKit can report its own native select styling even when no style attribute exists.
+  const relevant = violations.filter(
+    (event) =>
+      !(
+        browserName === "webkit" &&
+        event.directive === "style-src-attr" &&
+        event.blocked === "inline" &&
+        event.element === "SELECT" &&
+        !event.styled
+      ),
+  );
+  expect(relevant).toEqual([]);
   expect(rejected).toEqual([]);
 });
