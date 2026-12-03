@@ -1,6 +1,8 @@
 mod fs;
 
-use citesync_core::{CONFIG_PATH, Options, discover_paths, lint, plan_with_workspaces};
+use citesync_core::{
+    CONFIG_PATH, Options, discover_paths, hosted_rules, hosted_validate, plan_with_workspaces,
+};
 use clap::{Args, Parser, Subcommand};
 use serde::Serialize;
 use similar::TextDiff;
@@ -28,6 +30,8 @@ enum Command {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
+    /// List standalone lint rules and their reference URLs.
+    Rules,
     /// Compare project metadata with the configured authority.
     Check(Project),
     /// Regenerate only paths listed in [managed].
@@ -196,20 +200,54 @@ fn run_project(
 }
 
 fn run_lint(out: &mut impl Write, paths: Vec<PathBuf>, json: bool) -> Result<u8, String> {
-    let mut findings = Vec::new();
-    for path in paths {
-        let bytes = read_document(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        findings.extend(lint(&path.to_string_lossy(), &bytes));
-    }
+    let inputs = paths
+        .into_iter()
+        .map(|path| {
+            let bytes =
+                read_document(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+            Ok((path.to_string_lossy().into_owned(), bytes))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let report = hosted_validate(
+        inputs
+            .iter()
+            .map(|(path, bytes)| (path.as_str(), Some(path.as_str()), bytes.as_slice())),
+        env!("CARGO_PKG_VERSION"),
+    );
+    let findings = report["findings"].as_array().ok_or("invalid lint report")?;
     if json {
-        emit(
-            out,
-            &serde_json::json!({"schema_version": 1, "findings": findings}),
-        )?;
+        emit(out, &report)?;
     } else {
-        show(out, &findings)?;
+        for found in findings {
+            writeln!(
+                out,
+                "{}: {}: {}",
+                found["file"],
+                found["rule"].as_str().unwrap_or_default(),
+                found["message"]
+            )
+            .map_err(|e| e.to_string())?;
+        }
     }
     Ok(u8::from(!findings.is_empty()))
+}
+
+fn run_rules(out: &mut impl Write, json: bool) -> Result<u8, String> {
+    let report = hosted_rules(env!("CARGO_PKG_VERSION"));
+    if json {
+        emit(out, &report)?;
+    } else {
+        for rule in report["rules"].as_array().ok_or("invalid rule registry")? {
+            writeln!(
+                out,
+                "{}: {}",
+                rule["rule"].as_str().unwrap_or_default(),
+                rule["summary"].as_str().unwrap_or_default()
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(0)
 }
 
 fn read_document(path: &Path) -> io::Result<Vec<u8>> {
@@ -225,6 +263,7 @@ fn main() -> ExitCode {
     let mut out = io::stdout().lock();
     let result = match command {
         Command::Lint { files } => run_lint(&mut out, files, json),
+        Command::Rules => run_rules(&mut out, json),
         Command::Check(project) => run_project(&mut out, project, json, false, false),
         Command::Write { project, dry_run } => run_project(&mut out, project, json, true, dry_run),
     }
