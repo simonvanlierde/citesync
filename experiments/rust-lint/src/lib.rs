@@ -1,0 +1,331 @@
+mod syntax;
+mod terms;
+
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
+
+#[derive(Deserialize)]
+struct Catalog<'a> {
+    #[serde(borrow)]
+    context_terms: HashSet<&'a str>,
+    #[serde(borrow)]
+    context_types: HashSet<&'a str>,
+    #[serde(borrow)]
+    class_parents: HashMap<&'a str, Vec<&'a str>>,
+    #[serde(borrow)]
+    term_ranges: HashMap<&'a str, Vec<&'a str>>,
+    #[serde(borrow)]
+    older_terms: HashSet<&'a str>,
+    #[serde(borrow)]
+    unsupported: HashSet<&'a str>,
+    rules: HashMap<String, (String, String, String)>,
+}
+
+// The build generates this from checked-in files. A bad catalog is a build defect, not user input.
+static CATALOG: LazyLock<Catalog<'static>> = LazyLock::new(|| {
+    #[allow(clippy::expect_used)]
+    serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/catalog.json")))
+        .expect("generated lint catalog")
+});
+
+#[derive(Serialize)]
+pub struct Report<'a> {
+    file: &'a str,
+    findings: Vec<Finding<'a>>,
+}
+
+impl Report<'_> {
+    pub fn exit_code(&self) -> u8 {
+        u8::from(self.findings.iter().any(|f| f.severity == "error"))
+    }
+}
+
+/// Combine file reports into the Python CLI's sorted JSON envelope.
+pub fn json_report(reports: Vec<Report<'_>>) -> Value {
+    let files = reports.len();
+    let mut findings: Vec<_> = reports
+        .into_iter()
+        .flat_map(|report| report.findings)
+        .collect();
+    findings.sort_by(|a, b| (a.file, a.rule, &a.term).cmp(&(b.file, b.rule, &b.term)));
+    let count = |severity| findings.iter().filter(|f| f.severity == severity).count();
+    serde_json::json!({
+        "schema_version": env!("CITESYNC_REPORT_SCHEMA").parse::<u64>().unwrap_or(1),
+        "tool": { "name": "citesync", "version": env!("CITESYNC_REFERENCE_VERSION") },
+        "summary": { "files": files, "errors": count("error"), "warnings": count("warning"), "info": count("info") },
+        "findings": findings,
+        "errors": [],
+    })
+}
+
+#[derive(Serialize)]
+struct Finding<'a> {
+    rule: &'static str,
+    severity: &'static str,
+    file: &'a str,
+    term: Option<String>,
+    message: String,
+    help: &'static str,
+    url: &'static str,
+    line: Option<usize>,
+    column: Option<usize>,
+}
+
+fn finding<'a>(
+    file: &'a str,
+    term: Option<String>,
+    rule: &'static str,
+    message: String,
+) -> Finding<'a> {
+    let (severity, help, url) = &CATALOG.rules[rule];
+    Finding {
+        rule,
+        severity,
+        file,
+        term,
+        message,
+        help,
+        url,
+        line: None,
+        column: None,
+    }
+}
+
+pub const MAX_BYTES: usize = 1_000_000;
+
+pub fn supported_filename(file: &str) -> bool {
+    let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
+    name.ends_with(".json") && !CATALOG.unsupported.contains(name)
+}
+
+pub fn unreadable(file: &str, message: impl Into<String>) -> Report<'_> {
+    Report {
+        file,
+        findings: vec![finding(file, None, "unreadable", message.into())],
+    }
+}
+
+/// Lint one explicit CodeMeta JSON file. The report holds no raw input.
+pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
+    if !supported_filename(file) {
+        return unreadable(file, "only CodeMeta JSON files are supported");
+    }
+    if input.len() > MAX_BYTES {
+        return unreadable(file, "use a metadata file smaller than 1 MB");
+    }
+    let input = match std::str::from_utf8(input) {
+        Ok(input) => input,
+        Err(err) => return unreadable(file, format!("not UTF-8 at byte {}", err.valid_up_to())),
+    };
+    if input.starts_with('\u{feff}') {
+        return unreadable(
+            file,
+            "starts with a byte order mark: save it as UTF-8 without one",
+        );
+    }
+    // Python text-mode reads normalise newlines before parsing.
+    let normalized;
+    let input = if input.contains('\r') {
+        normalized = input.replace("\r\n", "\n").replace('\r', "\n");
+        &normalized
+    } else {
+        input
+    };
+    let data: Value = match serde_json::from_str(input) {
+        Ok(data) => data,
+        Err(err) => return syntax::report(file, input, &err),
+    };
+    let Some(data) = data.as_object() else {
+        return unreadable(file, "the top level is not a mapping");
+    };
+    let Some(context) = data.get("@context") else {
+        return unreadable(file, "has no @context, so it isn't CodeMeta");
+    };
+    let active = items(context);
+    let active = &active[active.iter().rposition(Value::is_null).map_or(0, |i| i + 1)..];
+    let version = active.iter().find_map(version_of);
+    let vocab = active.iter().rev().find_map(|item| item.get("@vocab"));
+    let schema = vocab.and_then(Value::as_str).is_some_and(is_schema);
+    if version != Some("4.0") && !(version.is_none() && schema) {
+        return unreadable(file, "only CodeMeta 4.0 is supported");
+    }
+
+    let mut findings = Vec::new();
+    if version.is_none() {
+        findings.push(finding(
+            file,
+            Some("@context".into()),
+            "context-not-codemeta",
+            "no CodeMeta context; read as CodeMeta 4.0 because @vocab is schema.org".into(),
+        ));
+    }
+    let mut prefixes = IndexMap::new();
+    let mut inline = HashSet::new();
+    for item in active.iter().filter_map(Value::as_object) {
+        inline.extend(item.keys().map(String::as_str));
+        for prefix in ["codemeta", "schema"] {
+            if let Some(definition) = item.get(prefix) {
+                prefixes.insert(prefix, definition);
+            }
+        }
+    }
+    for (prefix, definition) in prefixes {
+        let iri = if definition.is_object() {
+            definition.get("@id")
+        } else {
+            Some(definition)
+        };
+        let Some(iri) = iri.filter(|iri| !iri.is_null()) else {
+            continue;
+        };
+        let valid = match prefix {
+            "schema" => iri.as_str().is_some_and(is_schema),
+            _ => matches!(
+                iri.as_str(),
+                Some("https://codemeta.github.io/terms/" | "https://w3id.org/codemeta/terms/")
+            ),
+        };
+        let message = if !valid {
+            let expected = if prefix == "schema" {
+                "schema.org"
+            } else {
+                "a CodeMeta term namespace"
+            };
+            format!("{prefix} is {}, not {expected}", syntax::display_json(iri))
+        } else if definition.is_object()
+            && definition.get("@prefix").and_then(Value::as_bool) != Some(true)
+        {
+            format!("{prefix} needs @prefix: true in its object definition")
+        } else {
+            continue;
+        };
+        findings.push(finding(
+            file,
+            Some("@context".into()),
+            "context-prefix-mismatch",
+            message,
+        ));
+    }
+    let foreign = (vocab.is_some_and(|v| !v.is_null()) && !schema)
+        || active
+            .iter()
+            .any(|item| item.is_string() && version_of(item).is_none());
+    findings.extend(terms::check(file, data, &inline, foreign, schema));
+    findings.extend(roles(file, data));
+    Report { file, findings }
+}
+
+fn items(value: &Value) -> &[Value] {
+    value
+        .as_array()
+        .map_or_else(|| std::slice::from_ref(value), Vec::as_slice)
+}
+
+fn is_schema(iri: &str) -> bool {
+    matches!(iri, "http://schema.org/" | "https://schema.org/")
+}
+
+fn version_of(item: &Value) -> Option<&str> {
+    let context = item.as_str()?;
+    if context == "https://doi.org/10.5063/schema/codemeta-2.0" {
+        return Some("2.0");
+    }
+    let context = context.strip_suffix('\n').unwrap_or(context);
+    let path = context
+        .strip_prefix("https://")
+        .or_else(|| context.strip_prefix("http://"))?
+        .strip_prefix("w3id.org/codemeta/")?;
+    let path = path.strip_prefix('v').unwrap_or(path);
+    let path = path.strip_suffix('/').unwrap_or(path);
+    let (major, minor) = path.split_once('.')?;
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|ch| ch.is_ascii_digit());
+    (digits(major) && digits(minor)).then_some(path)
+}
+
+fn ld<'a>(node: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
+    node.get(&format!("@{key}")).or_else(|| node.get(key))
+}
+
+fn orcid(value: &Value) -> Option<String> {
+    let text = value.as_str()?.trim();
+    let lower = text.to_ascii_lowercase();
+    let domain = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .unwrap_or(&lower);
+    let domain = domain.strip_prefix("www.").unwrap_or(domain);
+    let text = domain
+        .strip_prefix("orcid.org/")
+        .map_or(text, |tail| &text[text.len() - tail.len()..]);
+    let id = text
+        .trim_matches(|c: char| c == '/' || c.is_whitespace())
+        .to_ascii_uppercase();
+    (id.len() == 19
+        && id.bytes().enumerate().all(|(i, b)| match i {
+            4 | 9 | 14 => b == b'-',
+            18 => b.is_ascii_digit() || b == b'X',
+            _ => b.is_ascii_digit(),
+        }))
+    .then_some(id)
+}
+
+fn roles<'a>(file: &'a str, data: &Map<String, Value>) -> Vec<Finding<'a>> {
+    let entries = ["author", "contributor"].map(|term| {
+        data.get(term)
+            .into_iter()
+            .flat_map(items)
+            .filter_map(Value::as_object)
+    });
+    let is_role =
+        |entry: &Map<String, Value>| ld(entry, "type").and_then(Value::as_str) == Some("Role");
+    if !entries.iter().cloned().flatten().any(is_role) {
+        return vec![];
+    }
+    let people: HashSet<_> = entries
+        .iter()
+        .cloned()
+        .flatten()
+        .filter(|e| !is_role(e))
+        .filter_map(|e| ld(e, "id").and_then(orcid))
+        .collect();
+    ["author", "contributor"]
+        .into_iter()
+        .zip(entries)
+        .filter_map(|(term, entries)| {
+            let missing: Vec<_> = entries
+                .filter(|e| is_role(e))
+                .filter_map(|entry| {
+                    let target = entry.get("schema:author")?;
+                    orcid(if let Some(node) = target.as_object() {
+                        ld(node, "id")?
+                    } else {
+                        target
+                    })
+                })
+                .filter(|id| !people.contains(id))
+                .collect();
+            (!missing.is_empty()).then(|| {
+                finding(
+                    file,
+                    Some(term.into()),
+                    "role-dangling",
+                    format!(
+                        "a Role points at {}, which no Person in author or contributor has",
+                        missing.join(", ")
+                    ),
+                )
+            })
+        })
+        .collect()
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+pub fn lint_json(file: &str, input: &str) -> Result<String, wasm_bindgen::JsError> {
+    let report = lint(file, input.as_bytes());
+    serde_json::to_string(&serde_json::json!({ "exit": report.exit_code(), "report": report }))
+        .map_err(Into::into)
+}
