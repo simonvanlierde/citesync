@@ -100,6 +100,19 @@ button {
   padding: 8px 14px;
   cursor: pointer;
   font-weight: 500;
+  transition:
+    background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 100ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+button:not(:disabled):active {
+  transform: scale(0.97);
+}
+button[data-copied="true"] {
+  background: var(--wash);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 button:not(:disabled):hover {
   background: var(--wash);
@@ -182,7 +195,7 @@ p {
 .wrap {
   max-width: 1280px;
   margin: auto;
-  padding: 20px 32px 24px;
+  padding: 16px 32px 24px;
 }
 .skip {
   position: absolute;
@@ -225,6 +238,15 @@ p {
 .brand-mark {
   flex-shrink: 0;
 }
+.brand-mark .brand-bg {
+  fill: var(--accent);
+}
+.brand-mark .brand-brackets {
+  stroke: var(--paper);
+}
+.brand-mark .brand-bars {
+  stroke: color-mix(in srgb, var(--paper) 68%, var(--accent));
+}
 .site-nav {
   display: flex;
   gap: 8px;
@@ -240,6 +262,9 @@ p {
   border-radius: var(--radius);
   font-size: 14px;
   font-weight: 500;
+  transition:
+    background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .site-nav a:hover {
   color: var(--accent);
@@ -266,7 +291,7 @@ p {
 .workbar {
   position: relative;
   justify-content: space-between;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 .source-actions,
 .file-actions {
@@ -320,7 +345,7 @@ p {
   font-size: 14px;
 }
 .page-title {
-  margin: 0 0 12px;
+  margin: 0 0 8px;
   font: 400 32px / 1.15 var(--font-display);
   letter-spacing: -0.015em;
 }
@@ -355,6 +380,28 @@ p {
   padding-block: 10px;
   font-size: 14px;
   overflow-wrap: anywhere;
+}
+#findings-pane[data-severity="error"] #findings-summary::before,
+#findings-pane[data-severity="warning"] #findings-summary::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 6px;
+  border-radius: 0;
+  vertical-align: middle;
+}
+#findings-pane[data-severity="error"] #findings-summary {
+  color: var(--danger);
+}
+#findings-pane[data-severity="error"] #findings-summary::before {
+  background: var(--danger);
+}
+#findings-pane[data-severity="warning"] #findings-summary {
+  color: var(--note);
+}
+#findings-pane[data-severity="warning"] #findings-summary::before {
+  background: var(--note);
 }
 #findings-pane > summary:has(#findings-summary:not([hidden])) #findings-title {
   display: none;
@@ -422,11 +469,25 @@ p {
   color: var(--danger);
   font-weight: 600;
   text-decoration: underline;
+  cursor: pointer;
 }
 #line-gutter [data-severity="warning"] {
   background: var(--note-wash);
   color: var(--note);
   text-decoration: underline;
+  cursor: pointer;
+}
+#line-gutter [data-arrival="true"] {
+  animation: gutter-arrival 900ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes gutter-arrival {
+  0% {
+    background: var(--accent);
+    color: var(--paper);
+  }
+  100% {
+    background: transparent;
+  }
 }
 #output-pane {
   padding-inline-start: clamp(16px, 2vw, 24px);
@@ -511,19 +572,28 @@ p {
 }
 #output-choice {
   align-items: center;
-  justify-content: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
 }
 #output-choice label {
+  margin: 0;
   white-space: nowrap;
   font-size: 14px;
+  font-weight: 600;
 }
 #output-choice .picker {
   flex: 1;
+  min-width: 0;
 }
 #output-choice .picker input,
 #output-file {
   min-width: 0;
   width: 100%;
+  font-weight: 400;
+}
+.editor-sheet .picker [role="listbox"] {
+  left: auto;
+  right: 0;
 }
 #source-format-search {
   width: 190px;
@@ -564,6 +634,7 @@ textarea {
   color: var(--ink);
   caret-color: var(--accent);
 }
+input[aria-invalid="true"],
 textarea[aria-invalid="true"] {
   border-color: var(--note);
 }
@@ -581,9 +652,26 @@ pre {
   overflow-wrap: normal;
   border: 0;
   background: var(--paper);
+  transition: color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 #output-panel[data-stale="true"] pre {
   color: var(--muted);
+}
+#output-panel[data-loading="true"] pre {
+  color: var(--muted);
+  font-family: var(--font-body);
+  white-space: normal;
+}
+#output[data-updated="true"] {
+  animation: proof-flash 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes proof-flash {
+  0% {
+    background: var(--wash);
+  }
+  100% {
+    background: var(--paper);
+  }
 }
 .empty-state {
   min-height: 300px;
@@ -698,6 +786,7 @@ details p {
 }
 #runtime {
   margin-top: 12px;
+  text-wrap: pretty;
 }
 #message {
   padding: 12px 0;
@@ -724,6 +813,10 @@ details p {
   background: var(--note-wash);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+}
+#filename-note,
+#template-warning {
+  margin: 0 0 8px;
 }
 #notes,
 #template-notes {
@@ -970,6 +1063,9 @@ footer a {
   min-height: 44px;
   padding: 4px 12px;
   cursor: pointer;
+  transition:
+    background-color 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .picker [role="option"][aria-selected="true"] {
   font-weight: 600;
@@ -1131,7 +1227,8 @@ footer a {
   .masthead .theme-toggle {
     border-color: ButtonText;
   }
-  .site-nav a, .site-nav [aria-current="page"] {
+  .site-nav a,
+  .site-nav [aria-current="page"] {
     color: LinkText;
   }
   button.primary {
@@ -1221,42 +1318,6 @@ footer a {
   color: var(--danger);
 }
 
-#validate-panel:not([hidden]) ~ #message,
-#validate-panel:not([hidden]) ~ #retry {
-  display: none;
-}
-.validate-record-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  margin: 0 0 12px;
-}
-.validate-record-tools button {
-  font-size: 14px;
-}
-.validate-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  margin-top: 12px;
-}
-.validate-actions button {
-  font-size: 14px;
-}
-.shortcut-hint {
-  margin: 0;
-  font-size: 13px;
-}
-.fetch-section {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
-.fetch-section label {
-  margin-top: 0;
-}
 .address-row {
   display: flex;
   gap: 8px;
@@ -1395,6 +1456,21 @@ footer a {
   margin: 0;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  button,
+  .site-nav a,
+  #output,
+  .picker [role="option"] {
+    transition: none;
+  }
+  button:not(:disabled):active {
+    transform: none;
+  }
+  #output[data-updated="true"],
+  #line-gutter [data-arrival="true"] {
+    animation: none;
+  }
+}
 @media (forced-colors: active) {
   #input:focus-visible,
   #output:focus-visible,

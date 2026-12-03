@@ -181,6 +181,29 @@ examples["croissant.json"] = JSON.stringify(
   2,
 );
 
+let hasRendered = false;
+let arrivalLine;
+let arrivalTimer;
+const copyTimers = new WeakMap();
+function flashCopied(button) {
+  if (!button.dataset.label) button.dataset.label = button.textContent;
+  clearTimeout(copyTimers.get(button));
+  button.dataset.copied = "true";
+  button.textContent = "Copied";
+  copyTimers.set(
+    button,
+    setTimeout(() => {
+      button.dataset.copied = "false";
+      button.textContent = button.dataset.label;
+    }, 1800),
+  );
+}
+function flashOutput() {
+  const output = $("#output");
+  delete output.dataset.updated;
+  void output.offsetWidth;
+  output.dataset.updated = "true";
+}
 function announce(text, { error = false, inputError = false, notice = error } = {}) {
   if ($("#message").textContent !== text) $("#message").textContent = text;
   $("#message").dataset.error = String(error);
@@ -189,9 +212,16 @@ function announce(text, { error = false, inputError = false, notice = error } = 
   $("#input").setAttribute("aria-invalid", String(inputError && mode === "file"));
 }
 function progress(waiting) {
+  const initialLoad = waiting && !result;
   $("#empty-result").hidden = Boolean(result) || waiting;
+  $("#output-panel").hidden = !result && !initialLoad;
+  $("#output-panel").dataset.loading = String(initialLoad);
+  if (initialLoad) {
+    $("#output-choice").hidden = true;
+    $("#output").textContent = "Preparing citation preview…";
+  }
   $("#status").dataset.notice = "false";
-  $("#status").textContent = waiting ? "Updating preview…" : "";
+  $("#status").textContent = waiting && result ? "Updating preview…" : "";
   $("#output-panel").setAttribute("aria-busy", String(waiting));
 }
 function exportsEnabled(enabled) {
@@ -296,11 +326,17 @@ function payload({ check = false } = {}) {
   }
   const details = formDetails();
   if (check) return { details, draft: true };
+  for (const field of $("#form-panel").querySelectorAll("[aria-invalid]")) field.removeAttribute("aria-invalid");
   if (!details.title.trim() || details.authors.some((author) => !author.family.trim())) {
+    if (!details.title.trim()) $("#title").setAttribute("aria-invalid", "true");
+    for (const input of $("#authors").querySelectorAll('[data-part="family"]')) {
+      if (!input.value.trim()) input.setAttribute("aria-invalid", "true");
+    }
     announce("Enter a software title and each author’s family name to see your files.", { notice: true });
     return;
   }
   if (!$("#form-panel").checkValidity()) {
+    if (!$("#repo").checkValidity()) $("#repo").setAttribute("aria-invalid", "true");
     announce("Enter a complete repository URL, such as https://example.org/project.", { notice: true });
     return;
   }
@@ -310,13 +346,13 @@ function syncRuntime() {
   $("#runtime").hidden = ready || blocked;
 }
 function startWorker() {
-  $("#runtime").textContent = "Loading the converter from cdn.jsdelivr.net… You can keep editing.";
+  $("#runtime").textContent = "Loading the converter from cdn.jsdelivr.net… You can keep\u00a0editing.";
   syncRuntime();
   startupTimeout = setTimeout(failedLoad, 90000);
   worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
   worker.onmessage = ({ data }) => {
     if (data.type === "setup") {
-      $("#runtime").textContent = "Finishing converter setup… You can keep editing.";
+      $("#runtime").textContent = "Finishing converter setup… You can keep\u00a0editing.";
       return;
     }
     if (data.type === "ready") {
@@ -425,10 +461,11 @@ function syncExports() {
 function isTemplate() {
   return selected in result.templates;
 }
-function selectOutput(filename) {
+function selectOutput(filename, { animate = false } = {}) {
   selected = filename;
   $("#output-file").value = filename;
   $("#output").textContent = isTemplate() ? result.templates[filename] : result.files[filename];
+  if (animate) flashOutput();
   $("#filename-note").hidden = filename !== ".zenodo.json";
   $("#template-warning").hidden = !isTemplate();
   $("#zip").hidden = isTemplate();
@@ -443,7 +480,10 @@ function selectOutput(filename) {
   );
 }
 function render() {
+  const animate = hasRendered;
+  hasRendered = true;
   $("#empty-result").hidden = true;
+  $("#output-panel").dataset.loading = "false";
   for (const id of ["output-choice", "output-panel", "exports"]) $(`#${id}`).hidden = false;
   $("#output-panel").dataset.stale = "false";
   const outputNames = [...Object.keys(result.files).sort(byName), ...Object.keys(result.templates).sort(byName)];
@@ -473,7 +513,7 @@ function render() {
       $("#output-file").append(group);
     }
   }
-  selectOutput(outputNames.includes(selected) ? selected : "CITATION.cff");
+  selectOutput(outputNames.includes(selected) ? selected : "CITATION.cff", { animate });
   $("#name-review").hidden = result.review.length === 0;
   reviewNames = result.review.map(({ original }) => original).join("\n");
   // a source edit drops the corrections, so those for the same names come back and convert again
@@ -835,14 +875,18 @@ $("#file-panel").addEventListener("drop", (event) => {
   openFile(event.dataTransfer.files[0]);
 });
 $("#copy").addEventListener("click", async () => {
+  const status = $("#status");
   try {
     await navigator.clipboard.writeText(isTemplate() ? result.templates[selected] : result.files[selected]);
-    announce(`Copied ${selected}.`);
+    status.dataset.notice = "false";
+    status.textContent = `Copied ${selected}.`;
+    flashCopied($("#copy"));
   } catch {
-    announce("Copy was blocked by the browser. Download this file instead.");
+    status.dataset.notice = "true";
+    status.textContent = "Copy was blocked by the browser. Download this file instead.";
   }
 });
-$("#output-file").addEventListener("change", (event) => selectOutput(event.target.value));
+$("#output-file").addEventListener("change", (event) => selectOutput(event.target.value, { animate: true }));
 $("#download").addEventListener("click", () =>
   download(isTemplate() ? result.templates[selected] : result.files[selected], selected, "text/plain;charset=utf-8"),
 );
@@ -854,6 +898,7 @@ copyCommand.addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText($("#repo-check-command").textContent);
     status.textContent = "Command copied.";
+    flashCopied(copyCommand);
   } catch {
     status.textContent = "Could not copy the command. Select and copy it manually.";
   }
@@ -942,6 +987,7 @@ function findingsExportsEnabled(enabled) {
 function resetFindingsEmpty() {
   $("#findings").replaceChildren();
   $("#findings").dataset.stale = "false";
+  $("#findings-pane").dataset.severity = "";
   $("#findings-stale").hidden = true;
   $("#findings-actions").hidden = true;
   $("#findings-copy-status").textContent = "";
@@ -973,12 +1019,28 @@ function updateGutter() {
   for (let index = first + 1; index <= last; index++) {
     const row = document.createElement("span");
     row.textContent = index;
-    if (markedLines.has(index)) row.dataset.severity = markedLines.get(index);
+    row.dataset.line = String(index);
+    if (markedLines.has(index)) {
+      row.dataset.severity = markedLines.get(index);
+      row.title = `Show finding on line ${index}`;
+    }
+    if (arrivalLine === index) row.dataset.arrival = "true";
     rows.append(row);
   }
   gutter.replaceChildren(rows);
   gutter.style.setProperty("--line-offset", `${input.scrollTop - first * height}px`);
 }
+$("#line-gutter").addEventListener("click", (event) => {
+  const span = event.target.closest("span[data-severity]");
+  if (!span) return;
+  const line = span.dataset.line;
+  $("#findings-pane").open = true;
+  const target = [...$("#findings").querySelectorAll(".finding-line")].find(
+    (button) => button.textContent === `Line ${line}`,
+  );
+  target?.scrollIntoView({ block: "nearest" });
+  target?.focus();
+});
 $("#input").addEventListener("scroll", updateGutter);
 new ResizeObserver(updateGutter).observe($("#input"));
 function jumpToLine(line) {
@@ -991,7 +1053,12 @@ function jumpToLine(line) {
   input.setSelectionRange(start, start + lines[line - 1].length);
   input.scrollLeft = 0;
   input.scrollTop = Math.max(0, (line - 3) * Number.parseFloat(getComputedStyle(input).lineHeight));
+  arrivalLine = line;
+  clearTimeout(arrivalTimer);
   updateGutter();
+  arrivalTimer = setTimeout(() => {
+    arrivalLine = undefined;
+  }, 950);
 }
 function showFindings(line, { filename, text }) {
   const locations =
@@ -1085,6 +1152,7 @@ function showFindings(line, { filename, text }) {
   updateGutter();
   $("#findings-actions").hidden = false;
   findingsExportsEnabled(true);
+  $("#findings-pane").dataset.severity = groups[0]?.[0]?.[0] || "";
   const source = mode === "file" ? filename : "project details";
   $("#findings-summary").textContent = counts ? `${counts} in ${source}.` : `No findings in ${source}.`;
 }
@@ -1099,7 +1167,7 @@ async function validateDraft() {
   $("#findings-empty").hidden = true;
   $("#findings-summary").hidden = false;
   $("#findings").setAttribute("aria-busy", "true");
-  if (!lintLine) $("#findings-summary").textContent = ready ? "Checking…" : "Loading the checker…";
+  if (!lintLine) $("#findings-summary").textContent = ready ? "Checking…" : "Checking once ready…";
   try {
     if (request.details) {
       const { draft } = await transferRequest(request);
@@ -1232,6 +1300,7 @@ $("#copy-findings").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(text);
     $("#findings-copy-status").textContent = "Copied findings.";
+    flashCopied($("#copy-findings"));
   } catch {
     $("#findings-copy-status").textContent = "Copy was blocked. Download the JSONL file instead.";
   }

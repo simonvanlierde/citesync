@@ -298,7 +298,8 @@ test("example switching preserves edits; name review and optional fields do not 
   await expect(page.locator("#name-review")).not.toHaveAttribute("open", "");
   await expect(page.locator("#notes")).not.toContainText("no file holds a value");
   await page.locator("#copy").click();
-  await expect(page.locator("#message")).toHaveText("Copied CITATION.cff.");
+  await expect(page.locator("#status")).toHaveText("Copied CITATION.cff.");
+  await expect(page.locator("#copy")).toHaveText("Copied");
   if (browserName === "chromium")
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("my-draft");
   await choose(page, "output-file", "package.json");

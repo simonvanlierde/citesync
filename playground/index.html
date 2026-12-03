@@ -30,7 +30,7 @@
 <a class="skip" href="#workspace">Skip to metadata workbench</a>
 <header class="masthead">
 <div class="header-inner">
-<span class="wordmark"><svg class="brand-mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect width="24" height="24" rx="3" fill="#0f5c43"/><path d="M9 6H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/><path d="M9.5 10h5M9.5 14h5" fill="none" stroke="#a5dbc0" stroke-width="2.1" stroke-linecap="round"/></svg>citesync</span>
+<span class="wordmark"><svg class="brand-mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect class="brand-bg" width="24" height="24" rx="3"/><path class="brand-brackets" d="M9 6H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" fill="none" stroke-width="2.1" stroke-linecap="round"/><path class="brand-bars" d="M9.5 10h5M9.5 14h5" fill="none" stroke-width="2.1" stroke-linecap="round"/></svg>citesync</span>
 <nav class="site-nav" aria-label="Site"><a href="./" aria-current="page">Playground</a><a href="https://simonvanlierde.com/citesync/docs/">Documentation</a></nav>
 </div>
 </header>
@@ -69,7 +69,7 @@
 <button type="button" class="link" id="add-author">Add another author</button>
 <details><summary>Version, licence and repository</summary><label for="version">Version</label><p class="hint field-hint" id="version-hint">Example: 1.4.0</p><input id="version" name="version" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="100" aria-describedby="version-hint"><details class="field-help"><summary>Which version format?</summary><p>Use your software’s release version. Python templates use <a href="https://packaging.python.org/en/latest/specifications/version-specifiers/">PEP 440</a>; Cargo and npm templates use <a href="https://semver.org/">Semantic Versioning</a>.</p></details><label for="licence">SPDX licence identifier</label><p class="hint field-hint" id="licence-hint">Examples: Apache-2.0 or MIT</p><input id="licence" name="license" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200" aria-describedby="licence-hint"><details class="field-help"><summary>Find a licence identifier</summary><p>Enter the identifier rather than the licence text. Browse the <a href="https://spdx.org/licenses/">SPDX licence list</a>.</p></details><label for="repo">Repository URL</label><p class="hint field-hint" id="repo-hint">The full address, starting with https://</p><input id="repo" name="repository" type="url" maxlength="2000" aria-describedby="repo-hint"></details>
 </form>
-<p id="runtime" role="status">Loading the converter from cdn.jsdelivr.net… You can keep editing.</p>
+<p id="runtime" role="status">Loading the converter from cdn.jsdelivr.net… You can keep&nbsp;editing.</p>
 <div id="message" role="status" tabindex="-1"></div><button type="button" id="retry" hidden>Retry conversion</button>
 <p id="findings-stale" class="stale-banner" role="status" hidden>Previous check. These findings do not reflect your latest edit.</p>
 <details id="findings-pane">
@@ -82,13 +82,14 @@
 <section aria-labelledby="result-title" id="output-pane" tabindex="-1">
 <div class="workspace-heading"><h2 id="result-title">Citation files</h2><span class="ready" id="export-ready" hidden>Ready to export</span></div>
 <div id="empty-result" class="empty-state"><h3>Ready to convert</h3><p id="empty-file-hint">Your citation files will appear here when you add project metadata.</p><p id="empty-form-hint" hidden>Enter a software title and each author’s family name to see your files.</p><button type="button" class="primary" id="empty-example">Load an example</button></div>
-<div class="panehead" id="output-choice" hidden><label for="output-file">Output file</label><select id="output-file"></select></div>
 <div class="output-toolbar">
 <div class="controls" id="exports" hidden><button type="button" class="primary" id="download" disabled>Download file</button><button type="button" id="copy" disabled>Copy file</button><button type="button" class="link" id="zip" disabled>Citation ZIP</button></div>
-<p class="status" id="status" role="status"></p>
-
 </div>
-<div id="output-panel" hidden><pre tabindex="0" id="output" aria-label="Generated file"></pre></div>
+<div id="output-panel" hidden>
+<div class="sheet-label output-sheet-label" id="output-choice" hidden><label for="output-file">Output file</label><select id="output-file"></select></div>
+<pre tabindex="0" id="output" aria-label="Generated file"></pre>
+</div>
+<p class="status" id="status" role="status"></p>
 <p class="hint" id="filename-note" hidden>Save this file as .zenodo.json, including the first dot. Some browsers remove it; the ZIP keeps the exact filenames.</p>
 <div id="template-warning" hidden><p class="hint">Metadata only. Add build settings and dependencies before use.</p><ul id="template-notes"></ul></div>
 <details class="review" id="name-review" hidden><summary id="review-title">Author names</summary><p>Names were split automatically. You can correct them here.</p><div id="review-fields"></div><button type="button" id="names-right">Names look right</button></details>
