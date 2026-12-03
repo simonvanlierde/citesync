@@ -1,4 +1,5 @@
 import { detectFormats } from "./detect.mjs";
+import { propertyLines } from "./locations.mjs";
 import { fieldLookup } from "./lookup.mjs";
 import { byName, picker } from "./picker.mjs";
 import { installWorkflows } from "./workflows.mjs";
@@ -29,16 +30,17 @@ let fileHint;
 let originalFile;
 let fileRead = 0;
 let exampleText;
+let sourceEdited = false;
+let sourceAddress;
+let sourceLineCount = 1;
+const markedLines = new Map();
 let formDocument = {};
 let formSnapshot;
 let savedNames;
 let modeTransition = 0;
-let validating = false;
 let lintRun = 0;
-let recordRead = 0;
 let lintLine; // the last run as a `citesync lint --format jsonl` line
 let lintFetch; // { controller, timer } of the running Fetch
-let validateFileHint;
 const transfers = new Map();
 const filenames = [
   "CITATION.cff",
@@ -179,6 +181,29 @@ examples["croissant.json"] = JSON.stringify(
   2,
 );
 
+let hasRendered = false;
+let arrivalLine;
+let arrivalTimer;
+const copyTimers = new WeakMap();
+function flashCopied(button) {
+  if (!button.dataset.label) button.dataset.label = button.textContent;
+  clearTimeout(copyTimers.get(button));
+  button.dataset.copied = "true";
+  button.textContent = "Copied";
+  copyTimers.set(
+    button,
+    setTimeout(() => {
+      button.dataset.copied = "false";
+      button.textContent = button.dataset.label;
+    }, 1800),
+  );
+}
+function flashOutput() {
+  const output = $("#output");
+  delete output.dataset.updated;
+  void output.offsetWidth;
+  output.dataset.updated = "true";
+}
 function announce(text, { error = false, inputError = false, notice = error } = {}) {
   if ($("#message").textContent !== text) $("#message").textContent = text;
   $("#message").dataset.error = String(error);
@@ -187,12 +212,21 @@ function announce(text, { error = false, inputError = false, notice = error } = 
   $("#input").setAttribute("aria-invalid", String(inputError && mode === "file"));
 }
 function progress(waiting) {
+  const initialLoad = waiting && !result;
+  $("#empty-result").hidden = Boolean(result) || waiting;
+  $("#output-panel").hidden = !result && !initialLoad;
+  $("#output-panel").dataset.loading = String(initialLoad);
+  if (initialLoad) {
+    $("#output-choice").hidden = true;
+    $("#output").textContent = "Preparing citation preview…";
+  }
   $("#status").dataset.notice = "false";
-  $("#status").textContent = waiting ? "Updating preview…" : "";
+  $("#status").textContent = waiting && result ? "Updating preview…" : "";
   $("#output-panel").setAttribute("aria-busy", String(waiting));
 }
 function exportsEnabled(enabled) {
-  for (const id of ["zip", "copy", "download", "validate-generated"]) $(`#${id}`).disabled = !enabled;
+  $("#export-ready").hidden = !enabled;
+  for (const id of ["zip", "copy", "download"]) $(`#${id}`).disabled = !enabled;
 }
 function invalidate(resetNames = true) {
   progress(false);
@@ -208,7 +242,10 @@ function invalidate(resetNames = true) {
     $("#output-panel").dataset.stale = "true";
   }
   if (!blocked) announce("");
-  debounce = setTimeout(generate, 100);
+  invalidateLint();
+  sourceLineCount = $("#input").value.split("\n").length;
+  updateGutter();
+  debounce = setTimeout(refresh, 350);
 }
 function authorRow({ given = "", family = "", metadata = {}, organization = false } = {}) {
   const row = document.createElement("fieldset");
@@ -255,18 +292,24 @@ function authorRow({ given = "", family = "", metadata = {}, organization = fals
   row.append(fields, remove);
   $("#authors").append(row);
 }
-function payload() {
+function payload({ check = false } = {}) {
   if (mode === "file") {
     const value = $("#input").value;
     const text = originalFile?.value === value ? originalFile.text : value;
     if (!text.trim()) {
-      $("#detected-format").textContent = "";
-      announce("Paste or open metadata to see your citation files.");
+      if (!check) {
+        $("#detected-format").textContent = "";
+        announce("Paste or open metadata to see your citation files.");
+      }
       return;
     }
     let filename = $("#source-format").value;
     if (filename === "auto") {
       const candidates = fileHint ? [fileHint] : detectFormats(text);
+      if (check) {
+        if (candidates.length > 1) return;
+        return { filename: candidates[0] || "codemeta.json", text };
+      }
       if (candidates.length !== 1) {
         $("#detected-format").textContent = candidates.length
           ? `Could be ${candidates.join(" or ")}. Choose a filename above.`
@@ -277,32 +320,39 @@ function payload() {
       [filename] = candidates;
       $("#detected-format").textContent = `Detected ${filename}`;
     } else {
-      $("#detected-format").textContent = `Using ${filename}`;
+      if (!check) $("#detected-format").textContent = `Using ${filename}`;
     }
     return { filename, text };
   }
   const details = formDetails();
+  if (check) return { details, draft: true };
+  for (const field of $("#form-panel").querySelectorAll("[aria-invalid]")) field.removeAttribute("aria-invalid");
   if (!details.title.trim() || details.authors.some((author) => !author.family.trim())) {
+    if (!details.title.trim()) $("#title").setAttribute("aria-invalid", "true");
+    for (const input of $("#authors").querySelectorAll('[data-part="family"]')) {
+      if (!input.value.trim()) input.setAttribute("aria-invalid", "true");
+    }
     announce("Enter a software title and each author’s family name to see your files.", { notice: true });
     return;
   }
   if (!$("#form-panel").checkValidity()) {
+    if (!$("#repo").checkValidity()) $("#repo").setAttribute("aria-invalid", "true");
     announce("Enter a complete repository URL, such as https://example.org/project.", { notice: true });
     return;
   }
   return { details };
 }
 function syncRuntime() {
-  $("#runtime").hidden = ready || blocked || validating;
+  $("#runtime").hidden = ready || blocked;
 }
 function startWorker() {
-  $("#runtime").textContent = "Loading the converter… You can keep editing.";
+  $("#runtime").textContent = "Loading the converter from cdn.jsdelivr.net… You can keep\u00a0editing.";
   syncRuntime();
   startupTimeout = setTimeout(failedLoad, 90000);
   worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
   worker.onmessage = ({ data }) => {
     if (data.type === "setup") {
-      $("#runtime").textContent = "Finishing converter setup… You can keep editing.";
+      $("#runtime").textContent = "Finishing converter setup… You can keep\u00a0editing.";
       return;
     }
     if (data.type === "ready") {
@@ -394,7 +444,6 @@ function generate(archive = false) {
   busy = true;
   exportsEnabled(false);
   $("#retry").hidden = true;
-  if (!ready) announce("Preparing the converter. Your preview will appear automatically…");
   pending = { id: ++sequence, revision, archive };
   timeout = setTimeout(failedLoad, 90000);
   if (!worker) startWorker();
@@ -412,15 +461,17 @@ function syncExports() {
 function isTemplate() {
   return selected in result.templates;
 }
-function selectOutput(filename) {
+function selectOutput(filename, { animate = false } = {}) {
   selected = filename;
   $("#output-file").value = filename;
   $("#output").textContent = isTemplate() ? result.templates[filename] : result.files[filename];
+  for (const button of $("#quick-formats").querySelectorAll(".quick-format")) {
+    button.setAttribute("aria-pressed", String(button.dataset.format === filename));
+  }
+  if (animate) flashOutput();
   $("#filename-note").hidden = filename !== ".zenodo.json";
   $("#template-warning").hidden = !isTemplate();
   $("#zip").hidden = isTemplate();
-  $("#validate-generated").hidden =
-    !filenames.includes(filename) || !(isTemplate() ? result.templates?.[filename] : result.files?.[filename]);
   $("#template-notes").replaceChildren(
     ...result.template_notes
       .filter((note) => note.startsWith(`${filename}:`))
@@ -432,7 +483,10 @@ function selectOutput(filename) {
   );
 }
 function render() {
+  const animate = hasRendered;
+  hasRendered = true;
   $("#empty-result").hidden = true;
+  $("#output-panel").dataset.loading = "false";
   for (const id of ["output-choice", "output-panel", "exports"]) $(`#${id}`).hidden = false;
   $("#output-panel").dataset.stale = "false";
   const outputNames = [...Object.keys(result.files).sort(byName), ...Object.keys(result.templates).sort(byName)];
@@ -462,7 +516,7 @@ function render() {
       $("#output-file").append(group);
     }
   }
-  selectOutput(outputNames.includes(selected) ? selected : "CITATION.cff");
+  selectOutput(outputNames.includes(selected) ? selected : "CITATION.cff", { animate });
   $("#name-review").hidden = result.review.length === 0;
   reviewNames = result.review.map(({ original }) => original).join("\n");
   // a source edit drops the corrections, so those for the same names come back and convert again
@@ -542,6 +596,44 @@ function download(content, filename, type) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+let pendingReplace;
+let lastCleared;
+function dismissConfirm() {
+  pendingReplace = undefined;
+  $("#discard-confirm").hidden = true;
+}
+function hideUndo() {
+  lastCleared = undefined;
+  $("#clear-undo").hidden = true;
+}
+function confirmReplace(action) {
+  dismissConfirm();
+  hideUndo();
+  if (!sourceEdited || !$("#input").value) {
+    action();
+    return true;
+  }
+  pendingReplace = action;
+  $("#source-more").open = false;
+  $("#discard-confirm").hidden = false;
+  $("#discard-cancel").focus();
+  return false;
+}
+$("#discard-proceed").addEventListener("click", () => {
+  const action = pendingReplace;
+  dismissConfirm();
+  action?.();
+});
+$("#discard-cancel").addEventListener("click", () => {
+  dismissConfirm();
+  $("#input").focus();
+});
+$("#discard-confirm").addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  dismissConfirm();
+  $("#input").focus();
+});
 async function openFile(file) {
   if (!file) return;
   const read = ++fileRead;
@@ -556,13 +648,7 @@ async function openFile(file) {
     const content = await file.arrayBuffer();
     if (!current()) return;
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
-    exampleText = undefined;
-    $("#input").value = text;
-    $("#clear-input").hidden = !text.length;
-    originalFile = { text, value: $("#input").value };
-    $("#source-format").value = "auto";
-    fileHint = filenames.includes(file.name) ? file.name : undefined;
-    invalidate();
+    confirmReplace(() => loadSource(text, file.name));
   } catch {
     if (!current()) return;
     announce("The file could not be read as UTF-8 text. Check its encoding, then try again.", { error: true });
@@ -603,52 +689,30 @@ function transferRequest(payload, operation = "generate") {
   });
 }
 installWorkflows((operation, payload) => {
-  if (blocked) {
-    blocked = false;
-    $("#retry").hidden = true;
-  }
+  if (blocked) blocked = false;
   return transferRequest(payload, operation);
 }, download);
-function showTab(entry) {
-  validating = entry === "validate";
-  $("#generate-tab").setAttribute("aria-selected", String(!validating));
-  $("#generate-tab").tabIndex = validating ? -1 : 0;
-  $("#validate-tab").setAttribute("aria-selected", String(validating));
-  $("#validate-tab").tabIndex = validating ? 0 : -1;
-  $("#entry-heading").hidden = validating;
-  $("#validate-panel").hidden = !validating;
-  for (const other of ["file", "form"]) {
-    const active = !validating && other === entry;
-    $(`#${other}-panel`).hidden = !active;
-    $(`#${other}-tab`).setAttribute("aria-selected", String(other === mode));
-    $(`#${other}-tab`).tabIndex = other === mode ? 0 : -1;
-  }
-  $("#empty-file-hint").hidden = entry !== "file";
-  $("#empty-example").hidden = entry !== "file";
-  $("#empty-form-hint").hidden = entry !== "form";
-  $("#output-pane").hidden = validating;
-  $("#findings-pane").hidden = !validating;
-  syncRuntime();
-}
 function showMode(entry, resetNames = true) {
   mode = entry;
-  showTab(entry);
+  for (const other of ["file", "form"]) {
+    const active = other === entry;
+    $(`#${other}-panel`).hidden = !active;
+    $(`#${other}-tab`).setAttribute("aria-selected", String(active));
+    $(`#${other}-tab`).tabIndex = active ? 0 : -1;
+  }
+  $("#file-actions").hidden = entry !== "file";
+  $("#source-more").open = false;
+  $("#empty-file-hint").hidden = entry !== "file";
+  $("#empty-form-hint").hidden = entry !== "form";
+  $("#empty-example").hidden = entry !== "file";
   invalidate(resetNames);
 }
 async function setMode(entry) {
   const transition = ++modeTransition;
-  if (entry === "validate") {
-    showTab(entry);
-    return;
-  }
   if (mode === entry) {
-    // back from Validate, the converter's message still applies
-    if (validating) showTab(entry);
-    else announce("");
+    if (!blocked) announce("");
     return;
   }
-  // #message and #retry only show beside a converter panel
-  if (validating) showTab(mode);
   const sourceRevision = revision;
   const stillCurrent = () => transition === modeTransition && sourceRevision === revision;
   if (entry === "form") {
@@ -668,7 +732,6 @@ async function setMode(entry) {
         if (!stillCurrent()) return;
         formSnapshot = JSON.stringify(formDetails());
         showMode(entry);
-        clearTimeout(debounce);
         announce(`${error.message} Your file draft is kept in Use a file.`, { notice: true });
         return;
       }
@@ -676,7 +739,6 @@ async function setMode(entry) {
     formSnapshot = JSON.stringify(formDetails());
     showMode(entry);
     if (!request && $("#input").value.trim()) {
-      clearTimeout(debounce);
       announce("Choose the file format in Use a file to import it. Your file and previous details are kept.", {
         notice: true,
       });
@@ -693,18 +755,14 @@ async function setMode(entry) {
   try {
     const response = await transferRequest({ details, draft: true });
     if (!stillCurrent()) return;
-    originalFile = undefined;
-    $("#input").value = response.draft;
+    loadSource(response.draft, "codemeta.json", { edited: true });
     $("#source-format").value = "codemeta.json";
-    fileHint = undefined;
-    exampleText = undefined;
-    showMode(entry);
+    $("#source-format").dispatchEvent(new Event("change"));
   } catch (error) {
     if (stillCurrent()) announce(error.message, { notice: true });
   }
 }
-$("#generate-tab").addEventListener("click", () => setMode(mode));
-for (const entry of ["file", "form", "validate"]) {
+for (const entry of ["file", "form"]) {
   $(`#${entry}-tab`).addEventListener("click", () => setMode(entry));
 }
 for (const list of document.querySelectorAll('[role="tablist"]')) {
@@ -721,23 +779,71 @@ for (const list of document.querySelectorAll('[role="tablist"]')) {
           : (index + (event.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
     for (const tab of tabs) tab.tabIndex = tab === tabs[next] ? 0 : -1;
     tabs[next].focus();
-    if (!["entry-tabs", "mode-tabs"].includes(list.id)) tabs[next].click();
+    if (list.id !== "entry-tabs") tabs[next].click();
   });
 }
 $("#input").addEventListener("input", () => {
+  dismissConfirm();
+  hideUndo();
+  sourceEdited = true;
+  $("#source-name").textContent = "Source file";
   originalFile = undefined;
   exampleText = undefined;
   fileHint = undefined;
+  sourceAddress = undefined;
+  clearPermalink();
   $("#clear-input").hidden = !$("#input").value.length;
   invalidate();
 });
 $("#clear-input").addEventListener("click", () => {
-  originalFile = undefined;
-  exampleText = undefined;
-  fileHint = undefined;
-  $("#input").value = "";
-  $("#clear-input").hidden = true;
-  invalidate();
+  confirmReplace(() => {
+    const text = $("#input").value;
+    if (text) {
+      lastCleared = {
+        text,
+        filename: fileHint,
+        format: $("#source-format").value,
+        edited: sourceEdited,
+        example: Boolean(exampleText),
+        address: sourceAddress,
+      };
+    }
+    sourceEdited = false;
+    $("#source-name").textContent = "Source file";
+    $("#example-cue").hidden = true;
+    originalFile = undefined;
+    exampleText = undefined;
+    fileHint = undefined;
+    sourceAddress = undefined;
+    clearPermalink();
+    $("#source-more").open = false;
+    $("#input").value = "";
+    $("#clear-input").hidden = true;
+    result = undefined;
+    for (const id of [
+      "output-choice",
+      "output-panel",
+      "exports",
+      "filename-note",
+      "template-warning",
+      "details-notes",
+    ]) {
+      $(`#${id}`).hidden = true;
+    }
+    if (lastCleared) $("#clear-undo").hidden = false;
+    invalidate();
+    $("#input").focus();
+  });
+});
+$("#undo-clear").addEventListener("click", () => {
+  if (!lastCleared) return;
+  const saved = lastCleared;
+  hideUndo();
+  loadSource(saved.text, saved.filename, { example: saved.example, address: saved.address, edited: saved.edited });
+  if (saved.format && saved.format !== "auto") {
+    $("#source-format").value = saved.format;
+    $("#source-format").dispatchEvent(new Event("change"));
+  }
   $("#input").focus();
 });
 $("#source-format").addEventListener("change", () => {
@@ -747,20 +853,19 @@ $("#source-format").addEventListener("change", () => {
     exampleText = examples[filename];
     $("#input").value = exampleText;
   }
-  fileHint = undefined;
   invalidate();
 });
 $("#form-panel").addEventListener("input", () => invalidate());
 $("#form-panel").addEventListener("submit", (event) => {
   event.preventDefault();
-  generate();
+  refresh();
 });
 $("#retry").addEventListener("click", () => {
   blocked = false;
   $("#retry").hidden = true;
   startWorker();
   worker.postMessage({ type: "warmup" });
-  generate();
+  refresh();
 });
 $("#add-author").addEventListener("click", () => {
   authorRow();
@@ -786,27 +891,52 @@ $("#names-right").addEventListener("click", () => {
   $("#name-review").open = false;
   $("#review-title").focus();
 });
-$("#example").addEventListener("click", () => {
-  const chosen = $("#source-format").value;
-  const detected = detectFormats($("#input").value);
-  const filename = chosen === "auto" ? (detected.length === 1 ? detected[0] : "pyproject.toml") : chosen;
-  fileHint = undefined;
-  originalFile = undefined;
-  exampleText = examples[filename];
-  $("#input").value = exampleText;
-  $("#clear-input").hidden = false;
-  invalidate();
+function loadSource(text, filename, { example = false, address, edited = false } = {}) {
+  dismissConfirm();
+  hideUndo();
+  sourceEdited = edited;
+  $("#source-more").open = false;
+  const input = $("#input");
+  input.value = text;
+  input.setSelectionRange(0, 0);
+  input.scrollTop = 0;
+  $("#clear-input").hidden = !text.length;
+  originalFile = { text, value: input.value };
+  exampleText = example ? input.value : undefined;
+  $("#source-name").textContent = example ? "Fictional example" : "Source file";
+  $("#example-cue").hidden = !example;
+  fileHint = filenames.includes(filename) ? filename : undefined;
+  sourceAddress = address;
+  $("#source-format").value = "auto";
+  $("#source-format").dispatchEvent(new Event("change"));
+  if (!address) clearPermalink();
+  if (mode !== "file") showMode("file");
+}
+function loadExample({ focus = false } = {}) {
+  return confirmReplace(() => {
+    const chosen = $("#source-format").value;
+    const filename = chosen === "auto" ? "codemeta.json" : chosen;
+    const text = chosen === "auto" ? lintExample : examples[filename];
+    loadSource(text, filename, { example: true });
+    if (chosen !== "auto") {
+      $("#source-format").value = chosen;
+      $("#source-format").dispatchEvent(new Event("change"));
+    }
+    if (focus) $("#input").focus();
+  });
+}
+for (const id of ["example", "empty-example"]) {
+  $(`#${id}`).addEventListener("click", () => loadExample({ focus: true }));
+}
+const more = $("#source-more");
+more.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !more.open || event.defaultPrevented) return;
+  event.preventDefault();
+  more.open = false;
+  more.querySelector("summary").focus();
 });
-$("#empty-example").addEventListener("click", () => $("#example").click());
-$("#validate-generated").addEventListener("click", () => {
-  const generated = isTemplate() ? result?.templates?.[selected] : result?.files?.[selected];
-  if (!generated || !filenames.includes(selected)) return;
-  $("#record").value = generated;
-  $("#validate-format").value = selected;
-  validateFileHint = undefined;
-  $("#clear-record").hidden = false;
-  setMode("validate");
-  validatePasted();
+document.addEventListener("click", (event) => {
+  if (more.open && !more.contains(event.target)) more.open = false;
 });
 $("#open").addEventListener("click", () => $("#file-picker").click());
 $("#file-picker").addEventListener("change", (event) => openFile(event.target.files[0]));
@@ -821,38 +951,51 @@ $("#file-panel").addEventListener("drop", (event) => {
   openFile(event.dataTransfer.files[0]);
 });
 $("#copy").addEventListener("click", async () => {
+  const status = $("#status");
   try {
     await navigator.clipboard.writeText(isTemplate() ? result.templates[selected] : result.files[selected]);
-    announce(`Copied ${selected}.`);
+    status.dataset.notice = "false";
+    status.textContent = `Copied ${selected}.`;
+    flashCopied($("#copy"));
   } catch {
-    announce("Copy was blocked by the browser. Download this file instead.");
+    status.dataset.notice = "true";
+    status.textContent = "Copy was blocked by the browser. Download this file instead.";
   }
 });
-$("#output-file").addEventListener("change", (event) => selectOutput(event.target.value));
+$("#output-file").addEventListener("change", (event) => selectOutput(event.target.value, { animate: true }));
+$("#quick-formats").addEventListener("click", (event) => {
+  const button = event.target.closest(".quick-format");
+  const format = button?.dataset.format;
+  if (!format || !result?.files?.[format] || format === selected) return;
+  selectOutput(format, { animate: true });
+});
 $("#download").addEventListener("click", () =>
   download(isTemplate() ? result.templates[selected] : result.files[selected], selected, "text/plain;charset=utf-8"),
 );
-$("#zip").addEventListener("click", () => generate(true));
-for (const name of ["cli", "hook", "ci"]) {
-  $(`#use-${name}`).addEventListener("click", () => {
-    $("#snippet-status").textContent = "";
-    for (const other of ["cli", "hook", "ci"]) {
-      $(`#snippet-${other}`).hidden = other !== name;
-      $(`#use-${other}`).setAttribute("aria-selected", String(other === name));
-      $(`#use-${other}`).tabIndex = other === name ? 0 : -1;
-    }
-  });
-}
-for (const button of document.querySelectorAll(".code-copy")) {
-  button.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(button.parentElement.querySelector("pre").textContent);
-      $("#snippet-status").textContent = "Copied.";
-    } catch {
-      $("#snippet-status").textContent = "Copy was blocked. Select the code and copy it manually.";
-    }
-  });
-}
+$("#zip").addEventListener("click", () => {
+  if (result?.zip && resultRevision === revision && !namesDraft) {
+    download(
+      Uint8Array.from(atob(result.zip), (char) => char.charCodeAt(0)),
+      "citesync-files.zip",
+      "application/zip",
+    );
+    return;
+  }
+  generate(true);
+});
+const copyCommand = $("#copy-command");
+copyCommand.addEventListener("click", async () => {
+  const status = $("#command-status");
+  status.textContent = "";
+  try {
+    await navigator.clipboard.writeText($("#repo-check-command").textContent);
+    status.textContent = "Command copied.";
+    flashCopied(copyCommand);
+  } catch {
+    status.textContent = "Could not copy the command. Select and copy it manually.";
+  }
+});
+copyCommand.hidden = false;
 const lintExample = JSON.stringify(
   {
     "@context": "https://w3id.org/codemeta/3.0",
@@ -860,6 +1003,9 @@ const lintExample = JSON.stringify(
     name: "Rain Gauge Reader",
     description: "Read tipping-bucket rain gauge logs.",
     version: "2.1.0",
+    publisher: "Example Observatory",
+    programmingLanguage: "Python",
+    "ex:gaugeModel": "TB-4",
     codeRepository: "https://example.org/rain-gauge-reader",
     license: "https://spdx.org/licenses/Apache-2.0",
     author: [
@@ -871,9 +1017,6 @@ const lintExample = JSON.stringify(
         affiliation: { "@type": "Organization", name: "Example University" },
       },
     ],
-    publisher: "Example Observatory",
-    programingLanguage: "Python",
-    "ex:gaugeModel": "TB-4",
   },
   null,
   2,
@@ -884,7 +1027,6 @@ const severities = [
   ["info", "Note", "Notes"],
 ];
 const otherSeverity = ["other", "Other", "Other"];
-const findingFields = ["rule", "severity", "message", "help", "url"];
 function validateMessage(text) {
   $("#validate-message").textContent = text;
 }
@@ -937,20 +1079,14 @@ function findingsExportsEnabled(enabled) {
 function resetFindingsEmpty() {
   $("#findings").replaceChildren();
   $("#findings").dataset.stale = "false";
+  $("#findings-pane").dataset.severity = "";
   $("#findings-stale").hidden = true;
   $("#findings-actions").hidden = true;
   $("#findings-copy-status").textContent = "";
   $("#findings-summary").hidden = true;
   $("#findings-summary").textContent = "";
+  $("#findings-lead").textContent = "";
   $("#findings-empty").hidden = false;
-  lintLine = undefined;
-}
-function clearFindings() {
-  $("#findings").replaceChildren();
-  $("#findings").dataset.stale = "false";
-  $("#findings-stale").hidden = true;
-  $("#findings-actions").hidden = true;
-  $("#findings-copy-status").textContent = "";
   lintLine = undefined;
 }
 function stopFetch() {
@@ -960,50 +1096,80 @@ function stopFetch() {
   lintFetch = undefined;
   $("#fetch").disabled = false;
   $("#cancel-fetch").hidden = true;
-  syncRuntime();
 }
 function clearPermalink() {
   if (location.hash.startsWith("#validate=")) history.replaceState(null, "", location.pathname + location.search);
 }
-function startLint(status) {
-  stopFetch();
-  clearFindings();
-  validateMessage("");
-  $("#findings-empty").hidden = true;
-  $("#findings-summary").hidden = false;
-  $("#findings").setAttribute("aria-busy", "true");
-  $("#findings-summary").textContent = status;
-  return { id: ++lintRun, starter: document.activeElement };
-}
-function settle(run, target) {
-  $("#findings").setAttribute("aria-busy", "false");
-  // only take focus back from the control that started the run, never from someone typing elsewhere
-  if ([run.starter, document.body].includes(document.activeElement)) target.focus();
-}
-function failLint(run, message, target, { fetchError = false } = {}) {
-  $("#findings-empty").hidden = true;
-  $("#findings-summary").hidden = false;
-  $("#findings-summary").textContent = "Not checked.";
-  validateMessage(message);
-  if (fetchError) {
-    const card = document.createElement("div");
-    card.className = "fetch-error";
-    const heading = document.createElement("h3");
-    heading.textContent = "Could not fetch record";
-    const body = document.createElement("p");
-    body.textContent = message;
-    card.append(heading, body);
-    $("#findings").replaceChildren(card);
+function updateGutter() {
+  const input = $("#input");
+  if (input.hidden || input.clientHeight === 0) return;
+  const gutter = $("#line-gutter");
+  const height = Number.parseFloat(getComputedStyle(input).lineHeight);
+  const first = Math.floor(input.scrollTop / height);
+  const last = Math.min(sourceLineCount, first + Math.ceil(input.clientHeight / height));
+  const rows = document.createDocumentFragment();
+  for (let index = first + 1; index <= last; index++) {
+    const row = document.createElement("span");
+    row.textContent = index;
+    row.dataset.line = String(index);
+    if (markedLines.has(index)) {
+      row.dataset.severity = markedLines.get(index);
+      row.title = `Show finding on line ${index}`;
+    }
+    if (arrivalLine === index) row.dataset.arrival = "true";
+    rows.append(row);
   }
-  settle(run, target);
+  gutter.replaceChildren(rows);
+  gutter.style.setProperty("--line-offset", `${input.scrollTop - first * height}px`);
 }
-function showFindings(run, line, source, filename) {
+$("#line-gutter").addEventListener("click", (event) => {
+  const span = event.target.closest("span[data-severity]");
+  if (!span) return;
+  const line = span.dataset.line;
+  $("#findings-pane").open = true;
+  const target = [...$("#findings").querySelectorAll(".finding-line")].find(
+    (button) => button.textContent === `Line ${line}`,
+  );
+  target?.scrollIntoView({ block: "nearest" });
+  target?.focus();
+});
+$("#input").addEventListener("scroll", updateGutter);
+new ResizeObserver(updateGutter).observe($("#input"));
+function jumpToLine(line) {
+  const input = $("#input");
+  const lines = input.value.split("\n");
+  if (line > lines.length) return;
+  let start = 0;
+  for (let index = 0; index < line - 1; index++) start += lines[index].length + 1;
+  input.focus();
+  input.setSelectionRange(start, start + lines[line - 1].length);
+  input.scrollLeft = 0;
+  input.scrollTop = Math.max(0, (line - 3) * Number.parseFloat(getComputedStyle(input).lineHeight));
+  arrivalLine = line;
+  clearTimeout(arrivalTimer);
+  updateGutter();
+  $("#editor-status").textContent = `Moved to line ${line}.`;
+  arrivalTimer = setTimeout(() => {
+    arrivalLine = undefined;
+  }, 950);
+}
+function showFindings(line, { filename, text }) {
+  const locations =
+    mode === "file" && filename === "codemeta.json"
+      ? propertyLines(
+          text.replace(/\r\n?/g, "\n"),
+          line.findings.filter((finding) => !finding.line && finding.term).map((finding) => finding.term),
+        )
+      : new Map();
   lintLine = line;
+  markedLines.clear();
   const known = severities.map(([severity]) => severity);
   const groups = [
     ...severities.map((severity) => [severity, line.findings.filter((finding) => finding.severity === severity[0])]),
     [otherSeverity, line.findings.filter((finding) => !known.includes(finding.severity))],
   ].filter(([, found]) => found.length);
+  const first = groups[0]?.[1][0];
+  $("#findings-lead").textContent = first ? [first.term, first.message].filter(Boolean).join(": ") : "";
   const counts = groups.map(([severity, found]) => count(found.length, severity)).join(", ");
   const nodes = [];
   if (!groups.length) {
@@ -1037,8 +1203,20 @@ function showFindings(run, line, source, filename) {
         term.textContent = finding.term;
         head.append(term, " — ");
       }
-      const where = finding.line ? ` at line ${finding.line}, column ${finding.column}` : "";
-      head.append(`${finding.message}${where}`);
+      head.append(finding.message);
+      const sourceLine = finding.line ?? locations.get(finding.term);
+      if (Number.isInteger(sourceLine) && sourceLine > 0) {
+        if (mode === "file" && !markedLines.has(sourceLine)) markedLines.set(sourceLine, level);
+        const location = document.createElement(mode === "file" ? "button" : "span");
+        location.className = "finding-line";
+        location.textContent = `Line ${sourceLine}`;
+        if (mode === "file") {
+          location.type = "button";
+          location.classList.add("link");
+          location.addEventListener("click", () => jumpToLine(sourceLine));
+        }
+        head.prepend(location, " ");
+      }
       const help = document.createElement("p");
       help.className = "finding-help";
       help.append(...withCode(finding.help));
@@ -1064,67 +1242,55 @@ function showFindings(run, line, source, filename) {
   $("#findings-stale").hidden = true;
   $("#findings").dataset.stale = "false";
   $("#findings").replaceChildren(...nodes);
+  updateGutter();
   $("#findings-actions").hidden = false;
   findingsExportsEnabled(true);
-  // the live summary reads the counts; the heading only takes focus from the control that started the run
+  $("#findings-pane").dataset.severity = groups[0]?.[0]?.[0] || "";
+  const source = mode === "file" ? filename : "project details";
   $("#findings-summary").textContent = counts ? `${counts} in ${source}.` : `No findings in ${source}.`;
-  settle(run, $("#findings-title"));
 }
-async function validatePasted() {
-  const text = $("#record").value;
-  if (!text.trim()) {
-    validateMessage("Paste a CodeMeta record first, or choose Try an example.");
-    $("#record").focus();
+async function validateDraft() {
+  if (blocked) return;
+  let request = payload({ check: true });
+  if (!request) {
+    if (!lintLine) resetFindingsEmpty();
     return;
   }
-  let filename = $("#validate-format").value;
-  if (filename === "auto") {
-    const candidates = validateFileHint ? [validateFileHint] : detectFormats(text);
-    if (candidates.length > 1) {
-      validateMessage(`Could be ${candidates.join(" or ")}. Choose a format above.`);
-      validateFormatPicker.focus();
-      return;
-    }
-    filename = candidates[0] || "codemeta.json";
-  }
-  if (blocked) {
-    blocked = false;
-    $("#retry").hidden = true;
-    startWorker();
-  }
-  clearPermalink();
-  const run = startLint(ready ? "Checking…" : "Loading the checker…");
+  const run = ++lintRun;
+  $("#findings-empty").hidden = true;
+  $("#findings-summary").hidden = false;
+  $("#findings").setAttribute("aria-busy", "true");
+  if (!lintLine) $("#findings-summary").textContent = ready ? "Checking…" : "Checking once ready…";
   try {
-    const line = await transferRequest({ filename, text }, "lint");
-    if (run.id === lintRun) {
-      showFindings(run, line, filename === "codemeta.json" ? "the pasted record" : filename, filename);
+    if (request.details) {
+      const { draft } = await transferRequest(request);
+      if (run !== lintRun) return;
+      request = { filename: "codemeta.json", text: draft };
     }
+    const line = await transferRequest(request, "lint");
+    if (run === lintRun) showFindings(line, request);
   } catch (error) {
-    if (run.id !== lintRun) return;
-    failLint(
-      run,
-      error.input
-        ? error.message
-        : error.timeout
-          ? "The check took too long. Your record is still here. Choose Validate to try again."
-          : "The checker could not load. Your record is still here. Check your connection, then choose Validate again.",
-      $("#record"),
-    );
+    if (run !== lintRun) return;
+    resetFindingsEmpty();
+    $("#findings-empty").hidden = true;
+    $("#findings-summary").hidden = false;
+    $("#findings-summary").textContent = error.message;
+  } finally {
+    if (run === lintRun) $("#findings").setAttribute("aria-busy", "false");
   }
 }
-function lintResponse(body) {
-  return (
-    Array.isArray(body?.findings) &&
-    !body.errors?.length &&
-    body.findings.every((finding) => findingFields.every((field) => typeof finding?.[field] === "string"))
-  );
+function refresh() {
+  clearTimeout(debounce);
+  validateDraft();
+  generate();
 }
 function retryAfter(header) {
   // Retry-After is a number of seconds or an HTTP date
   const seconds = /^\d+$/.test(header ?? "") ? Number(header) : Math.ceil((Date.parse(header) - Date.now()) / 1000);
   return seconds > 0 ? `in ${seconds} ${seconds === 1 ? "second" : "seconds"}` : "later";
 }
-async function validateAddress() {
+async function fetchSource() {
+  if (lintFetch) return;
   const address = $("#address").value.trim();
   const url = URL.canParse(address) ? new URL(address) : undefined;
   if (url?.protocol !== "https:" || url.username || url.password) {
@@ -1132,142 +1298,90 @@ async function validateAddress() {
     $("#address").focus();
     return;
   }
-  const run = startLint("Checking…");
+  confirmReplace(() => performFetch(address));
+}
+async function performFetch(address) {
+  if (lintFetch) return;
   const controller = new AbortController();
   lintFetch = { controller, timer: setTimeout(() => controller.abort(), 30000) };
   $("#fetch").disabled = true;
   $("#cancel-fetch").hidden = false;
-  syncRuntime();
-  const paste = "Open the address in your browser, copy the JSON and paste it here, then choose Validate.";
-  let message = `The record could not be fetched. ${paste}`;
+  validateMessage("Fetching metadata…");
+  const fallback = "Open the address in your browser and paste the metadata here instead.";
   try {
-    // relative, so it reaches the citesync service under the page's own path
-    const chosen = $("#validate-format").value;
-    const filename = chosen === "auto" ? undefined : chosen;
-    const suffix = filename ? `&filename=${encodeURIComponent(filename)}` : "";
-    const response = await fetch(`api/v1/lint?url=${encodeURIComponent(address)}${suffix}`, {
+    const response = await fetch(`api/v1/source?url=${encodeURIComponent(address)}`, {
       headers: { Accept: "application/json, application/problem+json" },
       credentials: "omit",
       signal: controller.signal,
     });
+    if (lintFetch?.controller !== controller) return;
     if (response.status === 429) {
-      message = `Too many checks; try again ${retryAfter(response.headers.get("Retry-After"))}.`;
-    } else {
-      const body = await response.json().catch(() => undefined);
-      if (response.ok && lintResponse(body)) {
-        if (run.id !== lintRun) return;
-        stopFetch();
-        if ($("#address").value.trim() === address) {
-          history.replaceState(null, "", `#validate=url:${encodeURIComponent(address)}`);
-        }
-        showFindings(run, { file: address, findings: body.findings }, address, filename);
-        return;
-      }
-      const problem = body?.detail || body?.title || body?.errors?.[0]?.message;
-      if (problem) message = `${problem} ${message}`;
-      else if (response.ok) message = `The service sent findings this page can’t read. ${paste}`;
+      validateMessage(`Too many requests. Try again ${retryAfter(response.headers.get("Retry-After"))}.`);
+      return;
     }
+    const body = await response.json().catch(() => undefined);
+    if (lintFetch?.controller !== controller) return;
+    if (response.ok && typeof body?.text === "string") {
+      stopFetch();
+      const startedHere =
+        $("#fetch-source").contains(document.activeElement) || document.activeElement === document.body;
+      loadSource(body.text, body.filename, { address });
+      history.replaceState(null, "", `#validate=url:${encodeURIComponent(address)}`);
+      validateMessage("Metadata loaded into the editor.");
+      $("#fetch-source").open = false;
+      if (startedHere) $("#input").focus();
+      return;
+    }
+    validateMessage(`${body?.detail || "Could not fetch the record."} ${fallback}`);
   } catch {
-    if (run.id === lintRun && controller.signal.aborted) message = `The service took longer than 30 seconds. ${paste}`;
-    // otherwise no service here, as in development, or the network failed
-  }
-  if (run.id !== lintRun) return;
-  stopFetch();
-  failLint(run, message, $("#address"), { fetchError: true });
-}
-async function openRecordFile(file) {
-  if (!file) return;
-  const read = ++recordRead;
-  const run = lintRun;
-  const current = () => read === recordRead && run === lintRun;
-  $("#validate-file-picker").value = "";
-  if (file.size > 1000000) {
-    validateMessage("Choose a metadata file smaller than 1 MB.");
-    return;
-  }
-  try {
-    const content = await file.arrayBuffer();
-    if (!current()) return;
-    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
-    $("#record").value = text;
-    $("#validate-format").value = "auto";
-    validateFileHint = filenames.includes(file.name) ? file.name : undefined;
-    $("#clear-record").hidden = !text.length;
-    validatePasted();
-  } catch {
-    if (!current()) return;
-    validateMessage("The file could not be read as UTF-8 text. Check its encoding, then try again.");
+    if (lintFetch?.controller !== controller) return;
+    const message = controller.signal.aborted ? "The request timed out." : "Could not fetch the record.";
+    validateMessage(`${message} ${fallback}`);
+  } finally {
+    if (lintFetch?.controller === controller) stopFetch();
   }
 }
-$("#validate").addEventListener("click", validatePasted);
-$("#fetch").addEventListener("click", validateAddress);
+$("#fetch").addEventListener("click", fetchSource);
 $("#cancel-fetch").addEventListener("click", () => {
-  invalidateLint(false);
+  stopFetch();
   validateMessage("Fetch cancelled.");
   $("#address").focus();
 });
 $("#address").addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && !event.isComposing && !$("#fetch").disabled) validateAddress();
+  if (event.key === "Enter" && !event.isComposing && !$("#fetch").disabled) fetchSource();
 });
 $("#address").addEventListener("input", () => {
-  if (location.hash !== `#validate=url:${encodeURIComponent($("#address").value.trim())}`) clearPermalink();
+  if (lintFetch) {
+    stopFetch();
+    validateMessage("");
+  }
+  if ($("#address").value.trim() !== sourceAddress) clearPermalink();
 });
-$("#record").addEventListener("keydown", (event) => {
+$("#workspace").addEventListener("keydown", (event) => {
+  if (event.target.closest("#additional-workflows")) return;
   if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !event.isComposing) {
     event.preventDefault();
-    validatePasted();
+    refresh();
   }
 });
-function invalidateLint(keepFindings) {
-  stopFetch();
+function invalidateLint() {
+  markedLines.clear();
+  $("#findings-lead").textContent = "";
+  if (lintFetch) {
+    stopFetch();
+    validateMessage("");
+  }
   lintRun++;
-  validateMessage("");
   $("#findings").setAttribute("aria-busy", "false");
-  if (lintLine && keepFindings) {
+  if (lintLine && (mode === "form" || $("#input").value.trim())) {
     $("#findings").dataset.stale = "true";
     $("#findings-stale").hidden = false;
+    for (const link of $("#findings").querySelectorAll("button")) link.disabled = true;
     findingsExportsEnabled(false);
   } else {
     resetFindingsEmpty();
   }
 }
-$("#record").addEventListener("input", () => {
-  validateFileHint = undefined;
-  const hasText = $("#record").value.length > 0;
-  $("#clear-record").hidden = !hasText;
-  invalidateLint(hasText);
-});
-$("#validate-format").addEventListener("change", () => {
-  validateFileHint = undefined;
-  invalidateLint(true);
-});
-$("#clear-record").addEventListener("click", () => {
-  validateFileHint = undefined;
-  invalidateLint(false);
-  $("#record").value = "";
-  $("#clear-record").hidden = true;
-  $("#record").focus();
-});
-$("#validate-open").addEventListener("click", () => $("#validate-file-picker").click());
-$("#validate-file-picker").addEventListener("change", (event) => openRecordFile(event.target.files[0]));
-$("#validate-panel").addEventListener("dragover", (event) => {
-  event.preventDefault();
-  $("#record").classList.add("drop-active");
-});
-$("#validate-panel").addEventListener("dragleave", () => $("#record").classList.remove("drop-active"));
-$("#validate-panel").addEventListener("drop", (event) => {
-  event.preventDefault();
-  $("#record").classList.remove("drop-active");
-  openRecordFile(event.dataTransfer.files[0]);
-});
-$("#validate-example").addEventListener("click", () => {
-  $("#record").value = lintExample;
-  $("#validate-format").value = "auto";
-  validateFileHint = undefined;
-  $("#clear-record").hidden = false;
-  validatePasted();
-});
-$("#empty-validate-example").addEventListener("click", () => $("#validate-example").click());
 $("#copy-findings").addEventListener("click", async () => {
   if (!lintLine) return;
   const text = lintLine.findings.length
@@ -1282,6 +1396,7 @@ $("#copy-findings").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(text);
     $("#findings-copy-status").textContent = "Copied findings.";
+    flashCopied($("#copy-findings"));
   } catch {
     $("#findings-copy-status").textContent = "Copy was blocked. Download the JSONL file instead.";
   }
@@ -1294,16 +1409,32 @@ if (permalink) {
   try {
     $("#address").value = decodeURIComponent(permalink[1]);
   } catch {
-    // a malformed link still opens the tab, with an empty address
+    // A malformed link still opens Fetch with an empty address.
   }
-  setMode("validate");
+  $("#source-more").open = true;
+  $("#fetch-source").open = true;
 }
 
 authorRow();
 picker($("#source-format"));
 picker($("#output-file"));
-const validateFormatPicker = picker($("#validate-format"));
-validateFormatPicker.setAttribute("aria-describedby", "validate-message");
 
 startWorker();
 worker.postMessage({ type: "warmup" });
+if (!permalink) {
+  loadExample();
+  const initialRevision = revision;
+  clearTimeout(debounce);
+  fetch(new URL("./example-preview.json", import.meta.url))
+    .then((response) => (response.ok ? response.json() : Promise.reject()))
+    .then((preview) => {
+      if (revision !== initialRevision || mode !== "file" || blocked || preview.text !== lintExample) return;
+      result = preview.generate;
+      resultRevision = revision;
+      render();
+      showFindings(preview.lint, { filename: "codemeta.json", text: lintExample });
+    })
+    .catch(() => {
+      if (revision === initialRevision && !result && !blocked) refresh();
+    });
+}

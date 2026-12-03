@@ -5,8 +5,8 @@ CiteSync uses the same Python engine in the CLI, browser Playground and HTTP API
 | Capability | Before | CLI | Playground | HTTP API |
 | --- | --- | --- | --- | --- |
 | Generate citations and package templates, edit imported details or an incomplete draft, review name splits, bundle citation files | Playground | `citesync generate request.json` (or `-` for stdin) | Use a file or Enter details | `POST /generate` |
-| Lint supported metadata independently, one file or a batch, with lines and columns when available | CLI (batch). Playground and API (one file). | `citesync lint FILE ...` or a directory or path list | Validate metadata or Validate a batch | `POST /validate` with a file map, or `POST /lint` for one raw file |
-| Fetch and lint an HTTPS record | Playground and API | `citesync lint-url URL` | Validate metadata → Fetch | `GET /lint?url=…` |
+| Lint supported metadata independently, one file or a batch, with lines and columns when available | CLI (batch). Playground and API (one file). | `citesync lint FILE ...` or a directory or path list | Live findings or Validate a batch | `POST /validate` with a file map, or `POST /lint` for one raw file |
+| Fetch and lint an HTTPS record | Playground and API | `citesync lint-url URL` | More → Fetch from a URL | `GET /lint?url=…` |
 | Compare repository files, including required fields, configured exports, dataset metadata and version tags | CLI | `citesync check` | Check or update a repository → Check consistency | `POST /check` |
 | Synchronize metadata, preview or apply edits, report fixed, remaining and skipped fields | CLI | `citesync write --diff` or `citesync write` | Check or update a repository → Preview updates | `POST /write`, then apply locally |
 | Initialize `CITATION.cff`, review name splits and omissions | CLI | `citesync init --diff`, `--json` or `citesync init` | Check or update a repository → Create CITATION.cff | `POST /init` |
@@ -14,7 +14,7 @@ CiteSync uses the same Python engine in the CLI, browser Playground and HTTP API
 | Inspect effective configuration and its origin | CLI | `citesync config --json` | Check or update a repository → Show effective config | `POST /config` |
 | Resolve a DOI, arXiv ID, public GitHub URL or OpenAlex work ID. Select a preferred citation, attach evidence, capture or replay responses. | CLI | `citesync cite` | Cite a public identifier or open a saved capture | `POST /cite` |
 | List and explain rules | CLI list and explain. API list only. | `citesync rules` and `citesync explain RULE` | Browse rules | `GET /rules` and `POST /explain` |
-| Find a term or path in the pinned mapping | Playground | `citesync lookup QUERY` | Field lookup | `POST /lookup` |
+| Find a term or path in the pinned mapping | Playground | `citesync lookup QUERY` | Find a field in another format | `POST /lookup` |
 
 ## Bring the same inputs
 

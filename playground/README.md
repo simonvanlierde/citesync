@@ -1,16 +1,16 @@
-# Work with citation metadata in the browser
+# Check metadata and generate citations in the browser
 
-[Open the playground](https://simonvanlierde.com/citesync/) to generate, validate and sync citation metadata without installing Python.
-Opened files, pasted text and form details stay in the browser and aren't saved between visits. You need a network connection to load the converter.
+[Open the playground](https://simonvanlierde.com/citesync/) to check project metadata and make citation files without installing Python.
+Opened files, pasted text and form details stay in the browser and aren't saved between visits. **Fetch** sends a public address and online citation lookup sends a public identifier to the citesync service. You need a network connection to load the converter.
 
 ## Paste a file or enter project details
 
 In **Use a file**, paste, drop or open one metadata file, up to 1 MB.
 If the playground detects the wrong format, select the input filename yourself.
-Choose **Try an example** to see a generated citation, or **Enter details** to start without a file.
+The playground opens with an editable example you can export. It asks before replacing an edited draft. To start from a blank form, choose **More** then **Clear**. Select **Enter details**.
 
 The playground reads [citation files](../docs/formats.md) and package metadata from Python,
-Rust, JavaScript, R, Julia, PHP, Java, Typst and Quarto. It doesn't execute package code, follow repository links
+Rust, JavaScript, R, Julia, PHP, Java, Typst and Quarto, as well as RO-Crate and Croissant records. It doesn't execute package code, follow repository links
 or use settings embedded in your input file.
 
 ## Review author names
@@ -29,32 +29,41 @@ The [export guide](../docs/export.md) describes the citation formats, including
 `CITATION.cff`, `codemeta.json`, BibTeX and CSL-JSON. Package manifest downloads are
 templates, so add your build settings and dependencies before use.
 
-**All citation files (.zip)** preserves filenames. If your browser saves
+**Citation ZIP** preserves filenames. If your browser saves
 `.zenodo.json` without the leading dot, rename it or use the ZIP.
 If copying is unavailable, download the file instead.
 
 ## Check a metadata file
 
-In **Validate metadata**, paste, open or drop any supported citation or package metadata file (auto-detected or chosen in the format picker) and choose **Validate** (or press Ctrl/⌘ + Enter) to see the
-[`citesync lint`](../docs/check.md#lint-many-files) findings, grouped by severity. Each finding links to its rule.
-**Try an example** loads a CodeMeta record with one error and two warnings. Lint checks property names, value types
-and Role references on CodeMeta, and parse/import findings on other supported formats. It doesn't check required fields or validate full JSON-LD.
+Findings and citation files update from the same source. Expand the findings row
+below the editor to see each finding and download the report. The playground checks
+your draft after a short pause. Press Ctrl/⌘ + Enter to check it now. Select a line
+number in **Findings** to jump to that line in the file.
 
-To check a published record, enter its address and choose **Fetch**. This sends the address to the citesync
-service, which downloads the record and lints it. If that fails, open the address, copy the JSON and paste it.
-Don't fetch an address that holds a token or password: the service receives it, and after a check it
-also appears in the page's link.
-A link ending in `#validate=url:` and the encoded address opens the tab with the address filled in; it
-doesn't fetch until you choose **Fetch**.
+[`citesync lint`](../docs/check.md#lint-many-files) checks CodeMeta property names,
+value types and Role references. For other formats, it reports parse and import
+problems. It doesn't check required fields or validate the full schema.
 
-**Copy findings** copies a plain-text summary, and **Download findings (.jsonl)** saves the run as one line of `citesync lint --format jsonl` output.
+To check a published record, choose **More** then **Fetch from a URL**. Enter
+its address and choose **Fetch**. The citesync service retrieves up to 100 kB of metadata and places
+it in the editor. If that fails, open the address in your browser and paste the metadata.
+Don't fetch an address that holds a token or password. The service receives the
+address, and the playground adds it to the page link when the fetch succeeds.
+A link ending in `#validate=url:` and the encoded address fills in the field
+without starting a fetch.
 
-For multiple files, open **Validate a batch**, choose JSON, JSON Lines or SARIF and select
+**Copy findings** copies a plain-text summary. **Download findings (.jsonl)**
+saves one line of `citesync lint --format jsonl` output. Source jumps are shown in
+the playground only when a location is known and do not change the report.
+
+A local build has no Fetch service. Browser tests simulate it.
+
+Under **More metadata tools**, open **Validate a batch** for multiple files. Choose JSON, JSON Lines or SARIF and select
 **Validate local files**. The batch also runs in your browser.
 
 ## Check or update a repository
 
-Open **Check or update a repository** and add files, including your CiteSync config if you use one.
+Open **Check or update a repository** and add files, including your citesync config if you use one.
 You can add files from multiple folders. Edit each path relative to the repository root.
 Check consistency, preview updates, create a `CITATION.cff`, export a citation, or inspect the effective config.
 Add tag names for release-version checks. Download replacement files or a patch after previewing updates.
@@ -62,16 +71,24 @@ Nothing writes back to the checkout. Use the [CLI or pre-commit hook](../docs/ge
 
 ## Cite an identifier
 
-Open **Cite a public identifier** to look up a DOI, arXiv ID, OpenAlex work ID or public GitHub URL. The CiteSync API contacts the providers.
+Open **Cite a public identifier** to look up a DOI, arXiv ID, OpenAlex work ID or public GitHub URL. The citesync API contacts the providers.
 Select **Include source responses** to download a capture. To repeat a lookup without contacting a provider, choose the saved capture or a report from `citesync cite --json --capture` and enter the same identifier.
 
 ## Browse rules and fields
 
 Open **Browse rules** to list all rules, or enter an ID to see what the rule checks and how to fix the finding.
 
-Open **Field lookup** to search for a CodeMeta term or field path across six formats.
-The lookup uses the pinned field mapping and works even when the converter hasn't loaded.
+Open **Find a field in another format** to search for a CodeMeta term or field path across six formats.
+The table lists paths by filename. If several terms match, select one to see its paths.
+The lookup uses the pinned mapping
+and works even when the converter hasn't loaded.
 See [supported files](../docs/formats.md) for what citesync can write.
+
+## Use citesync in a repository
+
+The main workbench reads one source file at a time. Copy the check command to compare
+metadata files in your repository. The section also links to [pre-commit](../README.md#pre-commit-hook)
+and [GitHub Actions](../docs/getting-started.md#run-in-github-actions) setup.
 
 ## Run locally
 

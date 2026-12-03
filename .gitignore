@@ -54,6 +54,7 @@ profile/
 playground/wheels/
 playground/runtime.json
 playground/lookup.json
+playground/example-preview.json
 playwright-report/
 test-results/
 

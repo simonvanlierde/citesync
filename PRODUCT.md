@@ -12,12 +12,15 @@ to generate citation files without installing Python.
   it at build time. Field locations come from the pinned codemeta-drift mapping. Keep
   CRediT roles intact and never infer Zenodo contributor types from them.
 - Use the same Python engine in the CLI and the browser. The browser keeps drafts in
-  memory, without uploads or tracking. Only **Fetch** in the Validate tab sends something out: the
-  address, to the citesync service. It needs a network connection to load the converter.
+  memory, without uploads or tracking. **Fetch** sends a public address and online citation lookup sends
+  public identifiers to the citesync service. Neither sends a local draft or file.
+  The browser needs a network connection to load the converter.
 
 ## Playground
 
-- Keep file and form drafts editable. Preserve unchanged source text. Transfer through the
+- Use one source to drive live findings and citation exports. Open on an editable example.
+  Offer source links for findings when their locations are known.
+- Keep file and form drafts editable. Ask before discarding edits. Preserve unchanged source text. Transfer through the
   engine and retain extra CodeMeta fields when editing a form.
 - Disable stale exports and reject results from superseded requests. Keep name correction
   optional. Put incomplete package templates in their own group, outside the citation ZIP.

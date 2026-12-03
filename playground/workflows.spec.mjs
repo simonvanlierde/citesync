@@ -47,7 +47,7 @@ test("local batch validation, repository patch, replay, and rules do not call th
     if (request.url().includes("/api/v1/")) calls.push(request.url());
   });
   await page.goto("/");
-  await page.getByRole("tab", { name: "Validate metadata" }).click();
+  await page.locator("#additional-workflows > summary").click();
   const validate = workflow(page, "validate");
   await validate.section.locator("summary").first().click();
   await validate.section
@@ -148,29 +148,28 @@ test("only explicit public inputs go to the corresponding API endpoints", async 
     };
   });
   await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
-  await page.route("**/api/v1/lint?*", (route) => {
+  await page.route("**/api/v1/source?*", (route) => {
     const request = route.request();
     expect(request.method()).toBe("GET");
     expect(Object.fromEntries(new URL(request.url()).searchParams)).toEqual({
       url: "https://example.org/citation",
-      filename: "CITATION.cff",
     });
-    return route.fulfill({ json: { summary: { errors: 0, warnings: 0 }, findings: [] } });
+    return route.fulfill({ json: { filename: "CITATION.cff", text: cff } });
   });
   await page.route("**/api/v1/cite", (route) => {
     expect(route.request().postDataJSON()).toEqual({ identifier, format: "bibtex", preferred: false, capture: true });
     return route.fulfill({ json: { citation: { format: "bibtex", text: "Lens calibration" }, capture } });
   });
   await page.goto("/");
-  await page.getByRole("tab", { name: "Validate metadata" }).click();
+  await page.locator("#source-more > summary").click();
+  await page.locator("#fetch-source > summary").click();
   await page.locator("#address").fill("http://example.org/citation");
   await page.getByRole("button", { name: "Fetch", exact: true }).click();
   await expect(page.locator("#validate-message")).toContainText("starting with https://");
   await page.locator("#address").fill("https://example.org/citation");
-  await page.locator("#validate-format-search").click();
-  await page.locator('#validate-format-list [data-value="CITATION.cff"]').click();
   await page.getByRole("button", { name: "Fetch", exact: true }).click();
-  await expect(page.locator("#findings-summary")).toContainText("No findings in https://example.org/citation");
+  await expect(page.locator("#input")).toHaveValue(cff);
+  await page.locator("#additional-workflows > summary").click();
   const cite = workflow(page, "cite");
   await cite.section.locator("summary").first().click();
   await cite.section.getByLabel("Public identifier").fill(identifier);
@@ -185,7 +184,7 @@ test("only explicit public inputs go to the corresponding API endpoints", async 
 
 test("batch alerts repeat and keep the previous report on invalid input", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("tab", { name: "Validate metadata" }).click();
+  await page.locator("#additional-workflows > summary").click();
   const validate = workflow(page, "validate");
   await validate.section.locator("summary").first().click();
   const files = validate.section.getByLabel("Metadata files");
@@ -226,7 +225,7 @@ test("local workflows check file sizes before reading and report citation networ
     };
   });
   await page.goto("/");
-  await page.getByRole("tab", { name: "Validate metadata" }).click();
+  await page.locator("#additional-workflows > summary").click();
   const validate = workflow(page, "validate");
   await validate.section.locator("summary").first().click();
   const files = validate.section.getByLabel("Metadata files");
@@ -259,6 +258,10 @@ test("a timed-out transfer replaces its worker and the next request can finish",
       postMessage(data) {
         if (data.type === "warmup") {
           queueMicrotask(() => this.onmessage({ data: { type: "ready", version: "test" } }));
+        } else if (data.operation !== "rules") {
+          queueMicrotask(() =>
+            this.onmessage({ data: { id: data.id, type: "input-error", error: "No preview in this fixture." } }),
+          );
         } else if (this.number > 1) {
           queueMicrotask(() => this.onmessage({ data: { id: data.id, type: "result", result: { rules: [] } } }));
         }
@@ -269,6 +272,7 @@ test("a timed-out transfer replaces its worker and the next request can finish",
     };
   });
   await page.goto("/");
+  await page.locator("#additional-workflows > summary").click();
   const rules = workflow(page, "rules");
   await rules.section.locator("summary").first().click();
   const run = rules.section.getByRole("button", { name: "List rules" });
@@ -280,10 +284,12 @@ test("a timed-out transfer replaces its worker and the next request can finish",
   await expect(rules.alert).toContainText("timed out");
   await run.click();
   await expect(rules.preview).toContainText('"rules": []');
+  await expect(page.locator("#retry")).toBeVisible();
 });
 
 test("citation checkboxes and long repository paths fit on mobile", async ({ page }) => {
   await page.goto("/");
+  await page.locator("#additional-workflows > summary").click();
   const cite = workflow(page, "cite");
   await cite.section.locator("summary").first().click();
   for (const width of [1440, 320]) {

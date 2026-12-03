@@ -22,15 +22,14 @@ def test_field_list_names_every_term(name: str, term: str) -> None:
     [
         ("README.md", "rev: v{version}\n"),
         ("docs/output.md", '"name": "citesync", "version": "{version}"'),
-        ("playground/index.html", "rev: v{version}\n"),
-        ("playground/index.html", "uvx --from citesync=={version} citesync check"),
+        ("docs/getting-started.md", "uvx --from citesync=={version} citesync check"),
     ],
 )
 def test_examples_pin_the_project_version(name: str, pin: str) -> None:
     assert pin.format(version=version("citesync")) in (DOCS.parent / name).read_text(encoding="utf-8")
 
 
-@pytest.mark.parametrize("name", ["docs/output.md", "playground/index.html"])
+@pytest.mark.parametrize("name", ["docs/output.md", "docs/getting-started.md"])
 def test_release_checklist_names_files_with_version_pins(name: str) -> None:
     checklist = (DOCS.parent / ".github/CONTRIBUTING.md").read_text(encoding="utf-8")
     assert f"`{name}`" in checklist.split("## Make a release", 1)[1]
