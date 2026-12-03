@@ -389,7 +389,7 @@ def test_unexpected_error_is_exit_3(tmp_path: Path, run: "Run", monkeypatch: pyt
         msg = "boom"
         raise RuntimeError(msg)
 
-    monkeypatch.setattr("citesync.cli.check", boom)
+    monkeypatch.setattr("citesync.check.check", boom)
     (tmp_path / "CITATION.cff").write_text(CFF, encoding="utf-8")
     code, out, err = run("check", "--root", str(tmp_path))
     assert (code, out) == (3, "")

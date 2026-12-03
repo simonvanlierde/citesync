@@ -118,38 +118,57 @@ bench-lint:
     hyperfine -N -i -w 1 -r 5 ".venv/bin/citesync lint $dir"
     hyperfine -N -i -w 3 -r 30 '.venv/bin/citesync lint codemeta.json'
 
-# Measure warm lint API CPU and peak Python allocations without network I/O.
-bench-api:
-    PYTHONPATH=api/src uv run --locked python scripts/bench_api.py
+# Measure fresh CLI processes and warm API replies. Both benchmarks write JSON Lines.
+bench-suite: bench-cli bench-api
 
-# Profile the lint API using the same sampler and output directory as `just profile`.
-profile-api:
+bench-cli:
+    @uv run --locked python scripts/bench_cli.py
+
+# Run all API cases or name one, such as cff-100.
+bench-api case='':
+    @PYTHONPATH=api/src uv run --locked python scripts/bench_api.py {{ if case == "" { "" } else { quote(case) } }}
+
+# Emit a benchmark record for use with a local or preview Worker.
+bench-api-body case:
+    @PYTHONPATH=api/src uv run --locked python scripts/bench_api.py --body {{ quote(case) }}
+
+# Sample a single warm API workload without tracing allocations.
+profile-api case='dense-authors':
     mkdir -p profile
-    PYTHONPATH=api/src uv run --locked pyinstrument -r html -o profile/api.html scripts/bench_api.py
+    PYTHONPATH=api/src uv run --locked python scripts/bench_api.py {{ quote(case) }} --profile {{ quote("profile/api-" + case + ".html") }}
 
-# Profile `check` on this repo and `write --diff` on tests/write/planted: the slowest imports,
-# a CPU profile (text here, html in profile/) and peak memory. Output goes to profile/.
+# Profile CLI startup, lint, check and write preview. Results go to profile/.
 profile:
     #!/usr/bin/env bash
-    set -uo pipefail
-    uv sync -q
+    set -euo pipefail
+    uv sync --locked -q
     mkdir -p profile
     py=.venv/bin/python
-    for run in "check:check" "write:write --diff --root tests/write/planted"; do
-        name=${run%%:*} args=${run#*:}
-        echo "== citesync $args"
-        # Exit 1 is a finding or a diff, not a failed run.
-        $py -X importtime -m citesync $args >/dev/null 2>profile/$name.importtime
+    for name in help lint check write; do
+        case "$name" in
+            help) args=(--help) ;;
+            lint) args=(lint tests/fixtures/synthetic-agree/codemeta.json) ;;
+            check) args=(check --root tests/fixtures/synthetic-agree) ;;
+            write) args=(write --diff --root tests/write/planted) ;;
+        esac
+        echo "== citesync ${args[*]}"
+        # A write preview exits 1 when it would change a file.
+        profile_run() {
+            local status=0
+            "$@" || status=$?
+            if [[ $status == 0 || ($status == 1 && $name == write) ]]; then return 0; fi
+            return "$status"
+        }
+        profile_run "$py" -X importtime -m citesync "${args[@]}" >/dev/null 2>"profile/$name.importtime"
         echo "-- slowest imports (cumulative us)"
-        grep '^import time:' profile/$name.importtime | sort -t'|' -k2 -rn | head -8
-        $py -m pyinstrument -i 0.0001 -r session -o profile/$name.pyisession -m citesync $args >/dev/null
-        $py -m pyinstrument --load profile/$name.pyisession -r html -o profile/$name.html
-        $py -m pyinstrument --load profile/$name.pyisession -r text | head -40
-        $py -m memray run -q -f -o profile/$name.memray -m citesync $args >/dev/null 2>&1
-        echo "-- peak memory: $($py -m memray stats profile/$name.memray 2>/dev/null | grep -A1 'Peak memory' | tail -1 | tr -d '\t')"
+        grep '^import time:' "profile/$name.importtime" | sort -t'|' -k2 -rn | sed -n '1,8p'
+        profile_run "$py" -m pyinstrument -i 0.0001 -r html -o "profile/$name.html" -m citesync "${args[@]}" >/dev/null
+        profile_run "$py" -m memray run -q -f -o "profile/$name.memray" -m citesync "${args[@]}" >/dev/null
+        peak=$("$py" -m memray stats "profile/$name.memray" | grep -A1 'Peak memory' | tail -1 | tr -d '\t')
+        echo "-- peak allocated memory: $peak"
     done
-    just profile-api || exit
-    echo "HTML profiles: profile/check.html profile/write.html profile/api.html"
+    just profile-api
+    echo "HTML profiles: profile/{help,lint,check,write,api-dense-authors}.html"
 
 # Fix and format every stack here, as each stack's `fmt` recipe does.
 fmt:

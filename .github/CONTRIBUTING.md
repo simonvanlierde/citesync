@@ -29,9 +29,18 @@ until the registry release passes the cutoff.
 
 ## Profile
 
-`just bench` uses `hyperfine` to time `citesync check` on this repository.
-`just profile` reports imports, CPU time and peak memory for `check` and `write --diff`.
-Open `profile/check.html` or `profile/write.html` to explore a CPU profile.
+Run `just bench-suite` to print CLI wall time and API CPU time as JSON Lines.
+Use `just bench-cli` or `just bench-api` to select one. The CLI suite starts a new process for each
+sample after warming the file cache. It covers help, version, check, write preview, and lint at
+one, 100 and 1,000 files. `just bench-lint` still runs the 10,000-file corpus benchmark.
+
+Save the outputs before and after a change. Use the same Python minor version, machine and workload,
+and run the two revisions back to back. Compare the median and p95 for each case. The Python 3.14 CI
+job uploads both JSON Lines files in `benchmarks-3.14` without enforcing time limits on shared runners.
+
+`just profile` writes CLI import traces, CPU profiles and Memray captures under `profile/`.
+Open the HTML files to see where time goes. For an API case, use
+`just profile-api cff-100` or see the [API measurement guide](../api/README.md#measure-performance).
 
 ## When you change a compared field
 
