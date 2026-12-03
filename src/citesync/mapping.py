@@ -2,7 +2,7 @@
 
 The mapping says where each CodeMeta term sits in each format. Its contract is
 docs/mapping-export.md in codemeta-drift, and MAPPING_SOURCE names the
-codemeta-drift release and commit it was copied from.
+codemeta-drift revision it was copied from.
 """
 
 import json
@@ -47,7 +47,7 @@ def person_terms(term: str) -> tuple[str, str, str]:
 
 PERSON_TERMS = tuple(sub for term in PEOPLE for sub in person_terms(term))
 DATACITE_TERMS = (*(t for t in TERMS if t != "swhid"), *PERSON_TERMS, *EXPORT_TERMS, "resourceType")
-"""The datacite rows the DataCite export reads; the SWHID row is left out, since the export can't place it."""
+"""The core DataCite REST rows citesync checks in its vendored input mapping."""
 
 _KEY = r"@?[A-Za-z_][A-Za-z0-9_@-]*(?::[A-Za-z_][A-Za-z0-9_-]*)?"  # a prefixed key such as dcterms:creator
 _STEP = re.compile(rf"^({_KEY})(?:\[\]|\[({_KEY})=([A-Za-z0-9_./-]+)\])?$")  # RO-Crate's root id is ./
@@ -119,13 +119,16 @@ def load_mapping() -> Mapping:
 
     Raises:
         CheckError: on an unknown schema major, a duplicate row, or a missing row
-            for a term citesync reads or a row the DataCite export reads.
+            for a term citesync reads.
     """
     name = "mapping-local.json"
     # NOTE: read beside this module, not through importlib.resources, whose imports cost 5 ms a run.
     # That needs an install on disk; switch back if citesync ever runs from a zip.
     data = json.loads(Path(__file__).with_name(name).read_text(encoding="utf-8"))
-    return check_mapping(data, name)
+    rows = check_mapping(data, name)
+    # This is the DESCRIPTION parser's result, not a path in an input file.
+    rows["r-description", "codeRepository"] = "_repository"
+    return rows
 
 
 def check_mapping(data: dict[str, Any], name: str) -> Mapping:  # noqa: C901 - one check per way a row is unusable

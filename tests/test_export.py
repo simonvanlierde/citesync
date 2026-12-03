@@ -713,6 +713,20 @@ def test_datacite_validates_against_the_official_schema(rec: dict) -> None:
     assert root.findtext("d:titles/d:title", namespaces=NS) == " ".join(rec["name"].replace("\x00", "").split())
 
 
+def test_datacite_xml_does_not_read_rest_paths(monkeypatch: pytest.MonkeyPatch) -> None:
+    from citesync import export as citation_export  # noqa: PLC0415
+    from citesync.mapping import load_mapping  # noqa: PLC0415
+
+    rest_free = {key: value for key, value in load_mapping().items() if key[0] != "datacite"}
+    monkeypatch.setattr(citation_export, "load_mapping", lambda: rest_free)
+    root = _valid(render("datacite", FULL)[0])
+    related = root.find("d:relatedIdentifiers/d:relatedIdentifier[@relationType='IsSupplementTo']", NS)
+    assert related is not None
+    assert (related.text, related.attrib["relatedIdentifierType"]) == (REPO, "URL")
+    assert root.findtext("d:titles/d:title", namespaces=NS) == FULL["name"]
+    assert root.findtext("d:dates/d:date[@dateType='Issued']", namespaces=NS) == FULL["datePublished"]
+
+
 @pytest.mark.parametrize(
     ("term", "xpath", "expected"),
     [
@@ -736,43 +750,12 @@ def test_datacite_validates_against_the_official_schema(rec: dict) -> None:
         ("resourceType", "d:resourceType[@resourceTypeGeneral='Software']", "Software"),
     ],
 )  # fmt: skip
-def test_datacite_carries_the_field_each_row_names(term: str, xpath: str, expected: str | None) -> None:
-    from citesync.export import datacite_slots  # noqa: PLC0415
-    from citesync.mapping import load_mapping  # noqa: PLC0415
-
-    assert load_mapping()["datacite", term]  # the row exists; the xpath is what the row's path gives
+def test_datacite_writes_the_profile_fields(term: str, xpath: str, expected: str | None) -> None:
     root = ET.fromstring(render("datacite", FULL)[0])  # noqa: S314
     node = root.find(xpath, NS)
     assert node is not None, f"{term}: nothing at {xpath}"
     if expected is not None:
         assert node.text == expected
-    slots = datacite_slots(str(load_mapping()["datacite", term]))
-    assert any(f"d:{names[-1]}" in xpath for names, _, _ in slots)
-
-
-@pytest.mark.parametrize(
-    ("path", "slots"),
-    [
-        ("titles[].title", [(["titles", "title"], {}, None)]),
-        ("creators[]", [(["creators", "creator"], {}, None)]),
-        (
-            "creators[].nameIdentifiers[nameIdentifierScheme=ORCID].nameIdentifier",
-            [(["creators", "creator", "nameIdentifier"], {"nameIdentifierScheme": "ORCID"}, None)],
-        ),
-        ("rightsList[].rightsUri", [(["rightsList", "rights"], {}, "rightsURI")]),
-        ("doi", [(["identifier"], {"identifierType": "DOI"}, None)]),
-        ("publisher.name | publisher", [(["publisher"], {}, None)]),
-        ("types.resourceTypeGeneral", [(["resourceType"], {}, "resourceTypeGeneral")]),
-        (
-            "dates[dateType=Issued].date | publicationYear",
-            [(["dates", "date"], {"dateType": "Issued"}, None), (["publicationYear"], {}, None)],
-        ),
-    ],
-)  # fmt: skip
-def test_a_row_path_becomes_its_xml_slot(path: str, slots: list) -> None:
-    from citesync.export import datacite_slots  # noqa: PLC0415
-
-    assert datacite_slots(path) == slots
 
 
 @pytest.mark.parametrize(
