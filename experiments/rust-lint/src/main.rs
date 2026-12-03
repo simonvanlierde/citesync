@@ -15,7 +15,7 @@ use std::process::ExitCode;
 const HELP: &str =
     "Usage: citesync-rust lint [--format text|jsonl|json|github|sarif] [--files-from FILE|-] [PATH...]
        citesync-rust {check|write|init|export|cite|config|rules|explain|lookup} --help
-Lint CodeMeta JSON, CFF and Python distribution metadata offline.
+Lint CodeMeta, CFF, Python distribution metadata, npm, Zenodo and Composer offline.
 Directory scans skip hidden directories, node_modules and virtual environments.
 With no paths or path list, search the current directory.
 --files-from reads one path per line; - reads stdin.

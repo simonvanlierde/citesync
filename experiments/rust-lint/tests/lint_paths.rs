@@ -37,13 +37,13 @@ fn named_files_list_keeps_order_and_continues_after_bad_operands()
     ] {
         fs::write(root.join(name), RECORD)?;
     }
-    fs::write(root.join("package.json"), "{}")?;
+    fs::write(root.join("ro-crate-metadata.json"), "{}")?;
     let mut paths = Vec::new();
     writeln!(paths, "./explicit.json\r")?;
     writeln!(paths, "{}\r", root.join("explicit.json").display())?;
     write!(
         paths,
-        "\r\nplain.json\r\nwith spaces.json\nmalformed\0.json\nmissing.json\npackage.json\na\u{2028}b.json"
+        "\r\nplain.json\r\nwith spaces.json\nmalformed\0.json\nmissing.json\nro-crate-metadata.json\na\u{2028}b.json"
     )?;
     fs::write(root.join("paths.txt"), paths)?;
 
@@ -68,7 +68,7 @@ fn named_files_list_keeps_order_and_continues_after_bad_operands()
             "with spaces.json",
             "malformed\0.json",
             "missing.json",
-            "package.json",
+            "ro-crate-metadata.json",
             "a\u{2028}b.json"
         ]
     );
@@ -82,6 +82,35 @@ fn named_files_list_keeps_order_and_continues_after_bad_operands()
         "cannot lint this metadata format"
     );
     assert_eq!(rows[6]["findings"], serde_json::json!([]));
+    Ok(())
+}
+
+#[test]
+fn npm_lint_refuses_a_person_list_at_a_single_person_slot() -> Result<(), Box<dyn std::error::Error>>
+{
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("package.json");
+    for (input, message) in [
+        ("{}", None),
+        (
+            r#"{"author":[]}"#,
+            Some("unexpected shape (author holds a list, but this file takes one author)"),
+        ),
+        (
+            r#"{"contributors":[[]]}"#,
+            Some(
+                "unexpected shape (contributor holds a list, but this file takes one contributor)",
+            ),
+        ),
+    ] {
+        fs::write(&path, input)?;
+        let output = lint(root.path())
+            .args(["--format", "jsonl", "package.json"])
+            .output()?;
+        assert_eq!(output.status.code(), Some(i32::from(message.is_some())));
+        let rows = jsonl(&output)?;
+        assert_eq!(rows[0]["findings"][0]["message"].as_str(), message);
+    }
     Ok(())
 }
 

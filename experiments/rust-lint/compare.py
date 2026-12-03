@@ -236,6 +236,47 @@ def _artifact_lint(native: Path, reference: Path, root: Path) -> int:
     return len(metadata_cases)
 
 
+def _known_json_lint(native: Path, reference: Path, root: Path) -> int:
+    fixtures = {
+        "package.json": {
+            "empty": "{}",
+            "author-string": '{"author":"Josiah Carberry <person@example.org>","repository":"example/lensgrind"}',
+            "author-object": '{"author":{"name":"Josiah Carberry"},"contributors":["Ada","Grace"]}',
+            "author-list": '{"author":[]}',
+            "nested-contributor-list": '{"contributors":[["Josiah Carberry"]]}',
+            "non-object": '["not a mapping"]',
+            "invalid-json": '{\r\n"author" "Carberry, Josiah"\r\n}',
+            "bom": "\ufeff{}",
+        },
+        ".zenodo.json": {
+            "creators": '{"title":"Lensgrind","creators":[{"name":"Carberry, Josiah"}]}',
+            "nested": '{"creators":[null,[]],"related_identifiers":[null,"url"],"keywords":50}',
+            "invalid-json": '{"version": NaN}',
+            "surrogate": r'{"title": "\ud800"}',
+        },
+        "composer.json": {
+            "manifest": '{"name":"example/lensgrind","authors":[{"name":"Josiah Carberry"}]}',
+            "unexpected-author-shape": '{"authors":{"name":"Lensgrind"}}',
+            "invalid-root": "null",
+            "trailing-content": "{} {}",
+        },
+    }
+    inputs = []
+    for filename, cases in fixtures.items():
+        for label, content in cases.items():
+            path = root / "json-lint" / label / filename
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content.encode())
+            inputs.append(path.relative_to(root).as_posix())
+    actual = _run(native, inputs, root)
+    expected = _run(reference, inputs, root)
+    assert actual[0] == expected[0]
+    for item, wanted in zip(actual[1], expected[1], strict=True):
+        assert item == wanted, (item, wanted)
+    assert _run(native, ["json-lint"], root, format_="json") == _run(reference, ["json-lint"], root, format_="json")
+    return len(inputs)
+
+
 def _main() -> None:
     native = Path(sys.argv[1]).resolve()
     reference = Path(sys.executable).with_name("citesync").absolute()
@@ -257,6 +298,7 @@ def _main() -> None:
         assert _run(native, ["missing.json"], root) == _run(reference, ["missing.json"], root)
         _lint_surface(native, reference, root)
         metadata_count = _artifact_lint(native, reference, root)
+        json_count = _known_json_lint(native, reference, root)
         cff_cases = {
             "release": Path("CITATION.cff").read_text(encoding="utf-8"),
             "planted": Path("tests/write/planted/CITATION.cff").read_text(encoding="utf-8"),
@@ -310,7 +352,7 @@ def _main() -> None:
                 json.dumps({"@context": [CONTEXT.replace("3.0", "5.0"), CONTEXT_4, {"@vocab": "https://schema.org/"}]}),
                 "only CodeMeta 2.0, 3.0, 3.1 and 4.0 are supported",
             ),
-            ("package.json", "{}", "cannot lint this metadata format"),
+            ("ro-crate-metadata.json", "{}", "cannot lint this metadata format"),
         ):
             (root / name).write_text(content, encoding="utf-8")
             code, reports = _run(native, [name], root)
@@ -323,6 +365,7 @@ def _main() -> None:
     print(f"{len(browser) - 2} Python parity cases, batch ordering, and 2 scope refusals passed")  # noqa: T201 - test summary
     print(f"{len(cff_cases)} native CFF lint cases match Python")  # noqa: T201 - test summary
     print(f"{metadata_count} native distribution metadata lint cases match Python")  # noqa: T201 - test summary
+    print(f"{json_count} native npm, Zenodo and Composer lint cases match Python")  # noqa: T201 - test summary
     print("Default text, quiet, color and directory discovery match Python")  # noqa: T201 - test summary
     print("GitHub annotations and SARIF reports match Python")  # noqa: T201 - test summary
 

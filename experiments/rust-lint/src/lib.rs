@@ -166,9 +166,11 @@ pub fn supported_filename(file: &str) -> bool {
     if cfg!(feature = "writer") && name == "CITATION.cff" {
         return true;
     }
-    if cfg!(all(feature = "writer", not(target_arch = "wasm32")))
-        && matches!(name, "METADATA" | "PKG-INFO")
-    {
+    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+    if matches!(
+        config::format_of(name),
+        Some("pkg-info" | "npm" | "zenodo" | "composer")
+    ) {
         return true;
     }
     name.ends_with(".json") && !CATALOG.unsupported.contains(name)
@@ -190,7 +192,7 @@ pub fn unreadable_with_help<'a>(file: &'a str, message: &str, help: &'static str
     }
 }
 
-/// Lint one explicit CodeMeta JSON, CFF, or native distribution metadata file.
+/// Lint one metadata file in a supported format.
 /// The report holds no raw input.
 pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
     if !supported_filename(file) {
@@ -208,10 +210,9 @@ pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
         return cff_lint::lint(file, input, &CATALOG.cff_versions);
     }
     #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
-    if matches!(
-        file.rsplit(['/', '\\']).next(),
-        Some("METADATA" | "PKG-INFO")
-    ) {
+    let format = config::format_of(file);
+    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+    if format == Some("pkg-info") {
         return core_metadata::lint(file, input);
     }
     if input.starts_with('\u{feff}') {
@@ -228,13 +229,17 @@ pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
     } else {
         input
     };
-    let data: Value = match serde_json::from_str(input) {
+    let value: Value = match serde_json::from_str(input) {
         Ok(data) => data,
         Err(err) => return syntax::report(file, input, &err),
     };
-    let Some(data) = data.as_object() else {
+    let Some(data) = value.as_object() else {
         return unreadable(file, "the top level is not a mapping");
     };
+    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+    if let Some(format @ ("npm" | "zenodo" | "composer")) = format {
+        return lint_mapped_json(file, format, &value);
+    }
     let Some(context) = data.get("@context") else {
         return unreadable(file, "has no @context, so it isn't CodeMeta");
     };
@@ -325,6 +330,34 @@ pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
     }
     findings.extend(roles(file, data));
     Report { file, findings }
+}
+
+#[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+fn lint_mapped_json<'a>(file: &'a str, format: &str, data: &Value) -> Report<'a> {
+    // Apart from npm's single-person shapes, the Python reader omits
+    // unusable values in these files without requiring particular fields.
+    if format == "npm" {
+        for term in ["author", "contributor"] {
+            let values = match crosswalk::path(format, term)
+                .and_then(|path| crosswalk::resolve(data, path))
+            {
+                Ok(values) => values,
+                Err(error) => return unreadable(file, error),
+            };
+            if values.into_iter().any(Value::is_array) {
+                return unreadable(
+                    file,
+                    format!(
+                        "unexpected shape ({term} holds a list, but this file takes one {term})"
+                    ),
+                );
+            }
+        }
+    }
+    Report {
+        file,
+        findings: Vec::new(),
+    }
 }
 
 fn items(value: &Value) -> &[Value] {
