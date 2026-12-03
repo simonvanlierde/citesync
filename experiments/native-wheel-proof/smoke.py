@@ -44,6 +44,23 @@ def _verify_binary(state: Path, name: str, digest: str) -> None:
     print(f"Verified Rust executable SHA-256: {digest}", flush=True)
 
 
+def _same_text(
+    actual: subprocess.CompletedProcess[bytes], expected: subprocess.CompletedProcess[bytes], engine: bytes
+) -> None:
+    trace, _, stderr = actual.stderr.partition(b"\n")
+    assert trace.rstrip(b"\r") == b"citesync preview: " + engine, actual
+    assert (actual.returncode, actual.stdout, stderr) == (expected.returncode, expected.stdout, expected.stderr), (
+        actual,
+        expected,
+    )
+
+
+def _hook_text(output: bytes, expected: subprocess.CompletedProcess[bytes]) -> None:
+    # prek indents every line of the hook's captured output by two spaces.
+    block = b"\n".join(b"  " + line for line in expected.stdout.splitlines())
+    assert b"\n" + block + b"\n" in output.replace(b"\r\n", b"\n"), (output, expected)
+
+
 def _main() -> None:  # noqa: C901, PLR0915
     if not __debug__:
         sys.exit("Run the smoke test without -O or PYTHONOPTIMIZE.")
@@ -122,15 +139,18 @@ def _main() -> None:  # noqa: C901, PLR0915
     consume(git, "-c", "init.templateDir=", "init", "-q")
     consume(git, "config", "core.autocrlf", "false")
     consume(git, "add", "--", *sample)
+    reference = Path(sys.executable).with_name(CLI)
+    clean_check = consume(reference, "check")
     meta.write_bytes(stale)
     dirty = snapshot()
-    reference = Path(sys.executable).with_name(CLI)
-    python_check = consume(reference, "check", "--json", code=1)
-    expected_report = json.loads(python_check.stdout)
-    consume(reference, "write")
+    stale_check = consume(reference, "check", code=1)
+    expected_report = json.loads(consume(reference, "check", "--json", code=1).stdout)
+    first_write = consume(reference, "write")
     expected_bytes = snapshot()
     assert expected_bytes == sample
     assert expected_bytes != dirty
+    second_write = consume(reference, "write")
+    assert snapshot() == expected_bytes
 
     digest = hashlib.sha256(binary.read_bytes()).hexdigest()
     (wheel,) = (index / "citesync").glob("*.whl")
@@ -153,29 +173,40 @@ def _main() -> None:  # noqa: C901, PLR0915
         command = install / "bin" / CLI
         _verify_binary(install / "state", binary.name, digest)
         consume(command, "--version", environment=tool_env)
-        assert b"citesync preview: rust" in consume(command, "check", environment=tool_env).stderr
+        _same_text(consume(command, "check", environment=tool_env), clean_check, b"rust")
         meta.write_bytes(stale)
-        native_check = consume(command, "check", code=1, environment=tool_env)
-        assert b"citesync preview: rust" in native_check.stderr
-        assert json.loads(native_check.stdout) == expected_report
+        _same_text(consume(command, "check", code=1, environment=tool_env), stale_check, b"rust")
         assert snapshot() == dirty
         report = consume(command, "check", "--json", code=1, environment=tool_env)
         assert b"citesync preview: python" in report.stderr
         assert json.loads(report.stdout) == expected_report
-        assert b"citesync preview: rust" in consume(command, "write", environment=tool_env).stderr
+        _same_text(consume(command, "write", environment=tool_env), first_write, b"rust")
         assert snapshot() == expected_bytes
-        assert b"citesync preview: rust" in consume(command, "write", environment=tool_env).stderr
+        _same_text(consume(command, "write", environment=tool_env), second_write, b"rust")
         assert snapshot() == expected_bytes
+        silent = tool_env | {"CITESYNC_PREVIEW_TRACE": "0"}
+        check = consume(command, "check", environment=silent)
+        assert (check.stdout, check.stderr) == (clean_check.stdout, clean_check.stderr)
         off = tool_env | {"CITESYNC_PREVIEW_ENGINE": "python"}
-        assert b"citesync preview: python" in consume(command, "check", environment=off).stderr
+        _same_text(consume(command, "check", environment=off), clean_check, b"python")
+
+        # Check accepts this layout, but the write preview cannot prove a unique diff.
+        unaligned = stale.replace(b"{\r\n", b"{\r\n\r\n\r\n")
+        meta.write_bytes(unaligned)
+        unaligned_check = consume(reference, "check", code=1)
+        _same_text(consume(command, "check", code=1, environment=tool_env), unaligned_check, b"python")
+        assert meta.read_bytes() == unaligned
 
         # A layout the named planner refuses, but the Python writer can handle.
         (fixture / "CITATION.cff").write_bytes(cff.replace(b"'Clock study'", b"&title 'Clock study'"))
         meta.write_bytes(stale)
-        consume(reference, "write")
+        declined_check = consume(reference, "check", code=1)
+        _same_text(consume(command, "check", code=1, environment=tool_env), declined_check, b"python")
+        assert snapshot()[meta.name] == stale
+        declined_write = consume(reference, "write")
         fallback_bytes = snapshot()
         meta.write_bytes(stale)
-        assert b"citesync preview: python" in consume(command, "write", environment=tool_env).stderr
+        _same_text(consume(command, "write", environment=tool_env), declined_write, b"python")
         assert snapshot() == fallback_bytes
         (fixture / "CITATION.cff").write_bytes(cff)
 
@@ -190,26 +221,29 @@ def _main() -> None:  # noqa: C901, PLR0915
 
             def hook_run(*args: str, code: int = 0, environment: dict[str, str] = hook_env) -> bytes:
                 proc = consume(prek, "run", "--config", config_path, *args, code=code, environment=environment)
-                return (proc.stdout + proc.stderr).lower()
+                return proc.stdout + proc.stderr
 
             if hook_id == "citesync":
-                result = hook_run("--all-files")
-                assert b"passed" in result
-                assert b"citesync write" not in result
-                assert b"skipped" in hook_run("citesync", "--files", "README.md")
+                result = hook_run("--all-files", "--verbose")
+                assert b"Passed" in result
+                assert b"citesync-write" not in result
+                _hook_text(result, clean_check)
+                assert b"Skipped" in hook_run("citesync", "--files", "README.md")
                 meta.write_bytes(stale)
                 result = hook_run("--all-files", "--verbose", code=1)
                 assert (b"citesync preview: rust" in result) == native
-                assert b"old clocks" in result
-                assert b"clock study" in result
+                _hook_text(result, stale_check)
                 assert snapshot() == dirty
             else:
                 manual = ("citesync-write", "--stage", "manual", "--all-files", "--verbose")
                 result = hook_run(*manual, code=1)
                 assert b"files were modified" in result
                 assert (b"citesync preview: rust" in result) == native
+                _hook_text(result, first_write)
                 assert snapshot() == expected_bytes
-                assert b"passed" in hook_run(*manual)
+                result = hook_run(*manual)
+                assert b"Passed" in result
+                _hook_text(result, second_write)
                 assert snapshot() == expected_bytes
             if native:
                 # The same install must decline before it touches a BOM or an anchor.
@@ -218,10 +252,11 @@ def _main() -> None:  # noqa: C901, PLR0915
                 meta.write_bytes(stale)
                 before = snapshot()
                 if hook_id == "citesync":
+                    expected = consume(reference, "check", code=1)
                     declined = hook_run("citesync", "--all-files", "--verbose", code=1)
                     assert snapshot() == before
                 else:
-                    consume(reference, "write")
+                    expected = consume(reference, "write")
                     fallback = snapshot()
                     meta.write_bytes(stale)
                     declined = hook_run(*manual, code=1)
@@ -229,6 +264,7 @@ def _main() -> None:  # noqa: C901, PLR0915
                     assert fallback["CITATION.cff"] == before["CITATION.cff"]
                 assert b"citesync preview: python" in declined
                 assert b"citesync preview: rust" not in declined
+                _hook_text(declined, expected)
                 source.write_bytes(cff)
                 meta.write_bytes(stale if hook_id == "citesync" else clean)
             scripts = "Scripts" if EXE else "bin"

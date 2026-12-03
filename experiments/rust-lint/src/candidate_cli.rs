@@ -1,7 +1,7 @@
 //! Run only the snapshot that the in-memory repository planner accepted.
 
-use crate::sync_cli;
-use serde_json::json;
+use crate::{sync_cli, text_report, use_color};
+use serde_json::{Value, json};
 use std::{
     ffi::OsString,
     fs,
@@ -26,31 +26,83 @@ pub(super) fn run(args: &[OsString], stdout: &mut impl Write) -> io::Result<u8> 
         return Ok(DECLINED);
     };
     let request = json!({"files": {SOURCE: source, TARGET: target}});
-    let Some(mut report) = citesync_rust::named_repo::try_repository_plan(operation, &request)
-    else {
+    let plan = |operation| citesync_rust::named_repo::try_repository_plan(operation, &request);
+    let Some(report) = plan(operation) else {
         return Ok(DECLINED);
+    };
+    let failed = count(&report["summary"], "errors") != 0;
+    let fixable = if operation == "check" && failed {
+        // A failed check also reports what a dry-run write can fix. If the
+        // planner cannot answer both, let Python report the entire check.
+        let Some(preview) = plan("write") else {
+            return Ok(DECLINED);
+        };
+        Some(fixable_count(&report, &preview))
+    } else {
+        None
     };
     if std::env::var("CITESYNC_PREVIEW_TRACE").as_deref() == Ok("1") {
         let _ = writeln!(io::stderr(), "citesync preview: rust");
     }
+    let replacement = report["files"][TARGET].as_str();
+    if let Some(replacement) = replacement
+        && let Err(error) = save(&root, &source, &target, replacement)
+    {
+        let _ = writeln!(io::stderr(), "citesync: cannot save {TARGET}: {error}");
+        return Ok(3);
+    }
+    match render(stdout, operation, &report, fixable, replacement.is_some()) {
+        Ok(()) => Ok(u8::from(failed)),
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(141),
+        Err(error) => Err(error),
+    }
+}
+
+fn count(report: &Value, key: &str) -> u64 {
+    report[key].as_u64().unwrap_or_default()
+}
+
+fn fixable_count(check: &Value, preview: &Value) -> usize {
+    let findings = check["findings"].as_array().into_iter().flatten();
+    preview["fixed_findings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|fixed| {
+            findings.clone().any(|finding| {
+                ["file", "term", "rule"]
+                    .iter()
+                    .all(|key| fixed[key] == finding[key])
+            })
+        })
+        .count()
+}
+
+fn render(
+    stdout: &mut impl Write,
+    operation: &str,
+    report: &Value,
+    fixable: Option<usize>,
+    wrote: bool,
+) -> io::Result<()> {
     if operation == "write" {
-        if let Some(replacement) = report["files"][TARGET].as_str()
-            && let Err(error) = save(&root, &source, &target, replacement)
-        {
-            let _ = writeln!(io::stderr(), "citesync: cannot save {TARGET}: {error}");
-            return Ok(3);
+        if wrote {
+            writeln!(stdout, "wrote {TARGET}")?;
         }
-        let object = report
-            .as_object_mut()
-            .ok_or_else(|| io::Error::other("expected a write report"))?;
-        for key in ["files", "diff", "fixed_findings", "skipped", "unreadable"] {
-            object.shift_remove(key);
+        // The named writer accepts only a reproved pair with no visible findings.
+        writeln!(
+            stdout,
+            "{} fixed, 0 left in 2 files",
+            count(report, "fixed")
+        )?;
+    } else {
+        text_report(stdout, report, false, use_color("auto"))?;
+        if let Some(fixable) = fixable {
+            writeln!(stdout, "{fixable} fixable with `citesync write`")?;
         }
     }
-    serde_json::to_writer_pretty(&mut *stdout, &report)?;
-    writeln!(stdout)?;
     stdout.flush()?;
-    Ok(u8::from(report["summary"]["errors"].as_u64() != Some(0)))
+    Ok(())
 }
 
 fn snapshot(root: &Path) -> Option<[String; 2]> {
