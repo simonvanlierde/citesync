@@ -59,3 +59,21 @@ to replace it with 3.0.
 
 Each file replacement is separate. If a replacement fails after another
 file landed, the CLI does not roll back the file it already wrote.
+
+## Hosted API cutover
+
+No v1 route is approved for retirement. The existing Worker remains the live
+implementation until a separate cutover. The [API guide](../api/README.md)
+documents the current wire contract.
+
+| Route | Consumer evidence | Cutover requirement |
+| --- | --- | --- |
+| `GET /lint`, `POST /lint` | Released `lint-url` clients use GET. The API guide shows both methods. | Keep URL and raw-body lint without changing response semantics. |
+| `GET /source`, `POST /cite` | The Playground Fetch and public citation forms call these routes. | Keep both routes and test the shipped forms against them. |
+| `POST /validate`, `GET /rules`, `GET /openapi.json` | The API guide documents batch validation and the rule catalog. The OpenAPI document describes all published routes. | Keep these integrations and validate the advertised schemas against actual replies. |
+| Other published v1 operations | The API guide documents these operations. It includes a direct example for `POST /generate`. No per-route traffic data was available in the checkout. | Keep the current routes until their consumers are known or retirement is approved separately. |
+
+Compare the Worker against the public fixtures in a local Workers runtime.
+Measure CPU for representative lint and citation requests on the actual plan
+before deployment. Check route usage with aggregate counts only, without
+collecting URLs or query strings.
