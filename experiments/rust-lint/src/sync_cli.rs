@@ -310,14 +310,25 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
             }
         }
         for (name, terms) in &config.required_fields {
+            let is_dataset = dataset.as_deref() == Some(name);
+            // Python only places findings on files it discovered for the check.
+            let place = !write
+                && (name == source_name || targets.contains(name))
+                && (is_dataset || config::format_of(name) == Some("codemeta"));
             let selection = |text| {
-                repo_rules::select_required(
+                let report = repo_rules::select_required(
                     name,
                     text,
-                    dataset.as_deref() == Some(name),
+                    is_dataset,
                     terms,
                     &config.ignore,
-                )
+                    !write,
+                );
+                if place && let Some(text) = text {
+                    repo_rules::place_check_target(report, text, is_dataset)
+                } else {
+                    report
+                }
             };
             if write
                 && !options.diff

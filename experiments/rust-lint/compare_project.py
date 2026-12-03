@@ -229,12 +229,68 @@ def _check_missing_terms(native: Path, reference: Path, root: Path) -> None:
     assert not any(f["rule"] == "not-checked" for f in run(native)["findings"])
 
 
+def _check_required_positions(native: Path, reference: Path, root: Path) -> None:
+    root.mkdir()
+    (root / "archive").mkdir()
+    (root / "isolated").mkdir()
+    (root / "CITATION.cff").write_text(
+        "cff-version: 1.2.0\nmessage: Cite this.\ntitle: Clock study\n", encoding="utf-8"
+    )
+    config = root / "citesync.toml"
+    required = """
+dataset-codemeta = "archive/data.json"
+[required-fields]
+"codemeta.json" = ["version", "identifier", "author"]
+"archive/data.json" = ["version", "identifier"]
+"isolated/codemeta.json" = ["author"]
+"missing/codemeta.json" = ["version"]
+"""
+    config.write_text(required, encoding="utf-8")
+    codemeta = root / "codemeta.json"
+    original = (
+        b'{\r\n  "@context":"https://w3id.org/codemeta/4.0",\r\n'
+        b'  "name":"Clock study", "author": [],\r\n  "softwareVersion":""\r\n}\r\n'
+    )
+    codemeta.write_bytes(original)
+    (root / "isolated" / "codemeta.json").write_bytes(original)
+    (root / "archive" / "data.json").write_text(
+        '{\n "@context":"https://w3id.org/codemeta/4.0", "@type":"Dataset",\n'
+        ' "name":"Clock measurements", "identifier": [], "version": null\n}',
+        encoding="utf-8",
+    )
+
+    def findings(executable: Path) -> list[dict]:
+        result = subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+            [executable, "check", "--json"], cwd=root, capture_output=True, check=False, timeout=30
+        )
+        assert result.returncode == 1, (executable, result)
+        return [f for f in json.loads(result.stdout)["findings"] if f["rule"] == "required-field-missing"]
+
+    expected = findings(reference)
+    assert {(f["file"], f["term"]): (f["line"], f["column"]) for f in expected} == {
+        ("archive/data.json", "identifier"): (3, 31),
+        ("archive/data.json", "version"): (3, 49),
+        ("codemeta.json", "author"): (3, 25),
+        ("codemeta.json", "identifier"): (None, None),
+        ("codemeta.json", "version"): (4, 3),
+        ("isolated/codemeta.json", "author"): (None, None),
+        ("missing/codemeta.json", "version"): (None, None),
+    }
+    assert findings(native) == expected
+    config.write_text('source = "codemeta.json"\n' + required, encoding="utf-8")
+    assert findings(native) == findings(reference) == expected
+    codemeta.write_bytes(original.replace(b'"softwareVersion":""', b'"version":"", "softwareVersion":"2.0.0"'))
+    expected = [f for f in expected if (f["file"], f["term"]) != ("codemeta.json", "version")]
+    assert findings(native) == findings(reference) == expected
+
+
 def _main() -> None:
     native = Path(sys.argv[1]).resolve()
     reference = Path(sys.executable).absolute().with_name("citesync")
     with tempfile.TemporaryDirectory() as temp:
         _check_position_reports(native, reference, Path(temp) / "positions")
         _check_missing_terms(native, reference, Path(temp) / "absence")
+        _check_required_positions(native, reference, Path(temp) / "required")
         expected = _run(reference, Path(temp) / "python")
         actual = _run(native, Path(temp) / "rust")
         tagged_rust = _tagged_project(native, Path(temp) / "tagged-rust")

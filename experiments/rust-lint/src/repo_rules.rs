@@ -313,6 +313,7 @@ pub fn select_required<'a>(
     codemeta: bool,
     terms: &[String],
     ignore: &[String],
+    checking: bool,
 ) -> Report<'a> {
     let mut report = Report {
         file,
@@ -326,12 +327,20 @@ pub fn select_required<'a>(
     } else {
         config::format_of(file)
     };
+    let check_codemeta = checking && fmt == Some("codemeta");
     let data = if let Some(text) = text {
         let Some(fmt) = fmt else {
             return unreadable(file, "no native metadata reader for the required fields");
         };
         match parse_required(fmt, text) {
-            Ok(data) => Some(data),
+            Ok(data) => {
+                if check_codemeta
+                    && let Err(message) = crate::sync::validate_repo_source("codemeta.json", text)
+                {
+                    return unreadable(file, message);
+                }
+                Some(data)
+            }
             Err(message) => return unreadable(file, message),
         }
     } else {
@@ -343,12 +352,22 @@ pub fn select_required<'a>(
             let Ok(path) = crosswalk::path(fmt, term) else {
                 continue;
             };
-            let values = match crosswalk::resolve(data, path) {
-                Ok(values) => values,
-                Err(message) => return unreadable(file, message),
+            let held = if check_codemeta && term == "version" {
+                crosswalk::populated_scalar_slot(data, path).map(|slot| {
+                    slot.and_then(|slot| crosswalk::scalar_at(data, slot))
+                        .is_some_and(|value| {
+                            matches!(value, Value::String(_) | Value::Number(_))
+                                && present(term, value)
+                        })
+                })
+            } else {
+                crosswalk::resolve(data, path)
+                    .map(|values| values.iter().any(|value| present(term, value)))
             };
-            if values.iter().any(|value| present(term, value)) {
-                continue;
+            match held {
+                Ok(true) => continue,
+                Ok(false) => {}
+                Err(message) => return unreadable(file, message),
             }
             "required value is missing or empty"
         } else {
@@ -505,10 +524,9 @@ pub fn place_check_target<'a>(mut report: Report<'a>, text: &str, dataset: bool)
     let candidate = |finding: &crate::Finding<'_>| {
         finding.line.is_none()
             && finding.file == report.file
-            && finding
-                .term
-                .as_deref()
-                .is_some_and(crate::sync::supports_term)
+            && finding.term.as_deref().is_some_and(|term| {
+                crate::sync::supports_term(term) || finding.rule == "required-field-missing"
+            })
     };
     if !report.findings.iter().any(candidate) {
         return report;
