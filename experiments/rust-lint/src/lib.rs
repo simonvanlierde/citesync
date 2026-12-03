@@ -69,6 +69,9 @@ struct Catalog<'a> {
     unsupported: HashSet<&'a str>,
     #[cfg(feature = "writer")]
     #[serde(borrow)]
+    group_words: HashSet<&'a str>,
+    #[cfg(feature = "writer")]
+    #[serde(borrow)]
     cff_versions: Vec<&'a str>,
     #[cfg(feature = "writer")]
     mismatch: HashMap<String, String>,

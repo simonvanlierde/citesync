@@ -15,6 +15,7 @@ def _main() -> None:
     rules = runpy.run_path(str(source / "rules.py"))
     # Read the literal filename maps without importing the Python runtime dependencies.
     formats = ast.parse((source / "formats.py").read_text(encoding="utf-8"))
+    codecs = ast.parse((source / "codecs.py").read_text(encoding="utf-8"))
     unsupported = sorted(
         name
         for node in formats.body
@@ -28,6 +29,15 @@ def _main() -> None:
         "vocab_3": _vocabulary(source / "mapping-local.json"),
         "vocab_4": _vocabulary(source / "mapping-4.0.json"),
         "unsupported": unsupported,
+        "group_words": sorted(
+            next(
+                ast.literal_eval(node.value)
+                for node in codecs.body
+                if isinstance(node, ast.Assign)
+                and isinstance(target := node.targets[0], ast.Name)
+                and target.id == "_GROUP_WORDS"
+            )
+        ),
         "cff_versions": next(
             ast.literal_eval(node.value)
             for node in formats.body

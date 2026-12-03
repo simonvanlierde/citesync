@@ -157,18 +157,6 @@ impl<'a> ExportInputs<'a> {
 }
 
 fn export_input<'a>(path: &'a str, text: &str) -> Option<(&'a str, &'static str, Value)> {
-    // The native renderers can sanitize control characters differently from Python.
-    fn printable(data: &Value) -> bool {
-        match data {
-            Value::String(text) => !text
-                .chars()
-                .any(|ch| ch.is_control() && !ch.is_whitespace()),
-            Value::Array(values) => values.iter().all(printable),
-            Value::Object(values) => values.values().all(printable),
-            _ => true,
-        }
-    }
-
     let format = config::format_of(path)?;
     if !matches!(format, "codemeta" | "cff-1.2.0") || text.len() > crate::MAX_BYTES {
         return None;
@@ -184,7 +172,7 @@ fn export_input<'a>(path: &'a str, text: &str) -> Option<(&'a str, &'static str,
             return None;
         }
     }
-    printable(&data).then_some((path, format, data))
+    crate::citation_export::printable_export_metadata(&data).then_some((path, format, data))
 }
 
 /// Check lexical components without following links in the destination or its parents.

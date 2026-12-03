@@ -1,7 +1,74 @@
-use citesync_rust::citation_export::render_metadata;
+use citesync_rust::{citation_export::render_metadata, named_io::try_repository_export};
+use serde_json::json;
 
 const SOFTWARE: &str = include_str!("../../../tests/fixtures/synthetic-agree/codemeta.json");
 const DATASET: &str = include_str!("fixtures/citation-export/dataset.codemeta.json");
+
+#[test]
+fn repository_exports_preserve_names_and_normalize_ssh_remotes() {
+    let data = json!({
+        "@context": "https://w3id.org/codemeta/4.0",
+        "@type": "SoftwareSourceCode",
+        "name": "Field compass",
+        "author": [{"@type": "Person", "givenName": "Mira", "name": "Linden Mira"}],
+    });
+    for remote in [
+        "git+ssh://git@codeberg.org:2222/example/field-compass.git",
+        "git@codeberg.org:example/field-compass.git",
+        "ssh://git@codeberg.org/example/field-compass.git/",
+    ] {
+        let mut data = data.clone();
+        data["codeRepository"] = remote.into();
+        let mut request = json!({
+            "files": {"codemeta.json": data.to_string()},
+            "source": "codemeta.json",
+            "format": "bibtex",
+        });
+        let bibtex = try_repository_export(&request).expect("supported BibTeX export");
+        assert_eq!(
+            bibtex["text"],
+            "@software{field-compass,\n  title = {{Field compass}},\n  author = {{Linden}, {Mira}},\n  repository = {https://codeberg.org/example/field-compass},\n  url = {https://codeberg.org/example/field-compass},\n}\n",
+            "{remote}",
+        );
+        request["format"] = "jsonld".into();
+        let jsonld = try_repository_export(&request).expect("supported JSON-LD export");
+        let exported: serde_json::Value =
+            serde_json::from_str(jsonld["text"].as_str().expect("exported document"))
+                .expect("valid JSON-LD output");
+        assert_eq!(
+            exported["author"],
+            json!([{"@type": "Person", "givenName": "Mira", "name": "Linden Mira"}]),
+            "JSON-LD keeps the original parts",
+        );
+        assert_eq!(
+            exported["codeRepository"],
+            "https://codeberg.org/example/field-compass"
+        );
+    }
+}
+
+#[test]
+fn repository_export_declines_text_that_would_be_silently_changed() {
+    for title in [
+        "Field\u{001b}compass",
+        "Field\u{202e}compass",
+        "Field\u{2066}compass",
+    ] {
+        let source = json!({
+            "@context": "https://w3id.org/codemeta/4.0",
+            "name": title,
+        });
+        assert!(
+            try_repository_export(&json!({
+                "files": {"codemeta.json": source.to_string()},
+                "source": "codemeta.json",
+                "format": "jsonld",
+            }))
+            .is_none(),
+            "{title:?}",
+        );
+    }
+}
 
 #[test]
 fn renders_the_python_citation_fixtures_byte_for_byte() -> Result<(), String> {

@@ -211,7 +211,7 @@ impl Record {
             contributors,
             doi: identifier(field("identifier")?, doi).unwrap_or_default(),
             swhid: identifier(field("swhid")?, swhid).unwrap_or_default(),
-            repo: repo(field("codeRepository")?),
+            repo: repo(field("codeRepository")?, format),
             license: license(field("license")?, xml),
             description: ordinary(field("description")?),
             keywords: match (cff, field("keywords")?) {
@@ -401,17 +401,34 @@ fn people(value: &Value, term: &str, format: &str) -> Result<(Vec<Person>, bool)
             if !xml || (node.get(given).is_none() && node.get(family).is_none()) {
                 family_name.clone_from(&whole);
             }
-        } else if prefer_whole
-            && family_name.is_empty()
-            && let Some(part) = remove_name_part(&whole, &given_name, false)
-        {
-            family_name = part.into();
-        } else if prefer_whole
-            && given_name.is_empty()
-            && let Some(part) = remove_name_part(&whole, &family_name, true)
-                .or_else(|| remove_name_part(&whole, &family_name, false))
-        {
-            given_name = part.into();
+        } else if prefer_whole {
+            let words: String = whole.nfc().collect();
+            if family_name.is_empty() {
+                let given: String = given_name.nfc().collect();
+                let leading = remove_name_part(&words, &given, false);
+                // Bibliographies split family-first author names, while JSON-LD keeps their declared parts.
+                let trailing = || {
+                    if term == "author"
+                        && format != "jsonld"
+                        && kind != Some("Organization")
+                        && !is_group_name(&words)
+                    {
+                        remove_name_part(&words, &given, true)
+                    } else {
+                        None
+                    }
+                };
+                if let Some(part) = leading.or_else(trailing) {
+                    family_name = part.into();
+                }
+            } else {
+                let family: String = family_name.nfc().collect();
+                if let Some(part) = remove_name_part(&words, &family, true)
+                    .or_else(|| remove_name_part(&words, &family, false))
+                {
+                    given_name = part.into();
+                }
+            }
         }
         let name = if prefer_whole || (given_name.is_empty() && family_name.is_empty()) {
             whole
@@ -472,8 +489,28 @@ fn remove_name_part<'a>(name: &'a str, part: &str, at_end: bool) -> Option<&'a s
     }
 }
 
+fn is_group_name(name: &str) -> bool {
+    name.split_whitespace().next_back().is_some_and(|last| {
+        last == "AI"
+            || crate::CATALOG
+                .group_words
+                .contains(last.to_lowercase().as_str())
+    })
+}
+
 fn unsafe_character(ch: char) -> bool {
     ch.is_control() || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+pub(crate) fn printable_export_metadata(data: &Value) -> bool {
+    match data {
+        Value::String(text) => !text
+            .chars()
+            .any(|ch| unsafe_character(ch) && !ch.is_whitespace()),
+        Value::Array(values) => values.iter().all(printable_export_metadata),
+        Value::Object(values) => values.values().all(printable_export_metadata),
+        _ => true,
+    }
 }
 
 fn clean(text: &str) -> String {
@@ -635,31 +672,9 @@ fn swhid(value: &str) -> Option<String> {
     .then(|| value.into())
 }
 
-fn repo(value: Option<&Value>) -> String {
-    let raw = value.and_then(Value::as_str).unwrap_or_default().trim();
-    let mut result = raw.strip_prefix("git+").unwrap_or(raw).to_owned();
-    if let Some((host, path)) = result.split_once(':') {
-        let target = match host {
-            "github" => Some("github.com"),
-            "gitlab" => Some("gitlab.com"),
-            "bitbucket" => Some("bitbucket.org"),
-            _ => None,
-        };
-        if let Some(host) = target.filter(|_| path.split_once('/').is_some()) {
-            result = format!("https://{host}/{path}");
-        }
-    }
-    while result.ends_with('/') || result.ends_with(".git") {
-        let trimmed = result.trim_end_matches('/');
-        result.truncate(
-            trimmed
-                .strip_suffix(".git")
-                .unwrap_or(trimmed)
-                .trim_end()
-                .len(),
-        );
-    }
-    clean(&result)
+fn repo(value: Option<&Value>, format: &str) -> String {
+    let raw = value.and_then(Value::as_str).unwrap_or_default();
+    clean(&crate::sync::repository_decode(raw, format))
 }
 
 fn keywords(value: Option<&Value>, xml: bool) -> Vec<String> {

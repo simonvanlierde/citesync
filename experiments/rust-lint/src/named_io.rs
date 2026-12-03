@@ -21,22 +21,12 @@ pub fn try_repository_export(request: &Value) -> Option<Value> {
         return None;
     }
     let data: Value = serde_json::from_str(input).ok()?;
-    if dataset::is_dataset(data.as_object()?) || !printable(&data) {
+    if dataset::is_dataset(data.as_object()?) || !citation_export::printable_export_metadata(&data)
+    {
         return None;
     }
     let exported = citation_export::render_metadata("codemeta.json", input, format).ok()?;
     Some(json!({"format": format, "text": exported.text, "notes": exported.notes}))
-}
-
-fn printable(data: &Value) -> bool {
-    match data {
-        Value::String(text) => !text
-            .chars()
-            .any(|ch| ch.is_control() && !ch.is_whitespace()),
-        Value::Array(values) => values.iter().all(printable),
-        Value::Object(values) => values.values().all(printable),
-        _ => true,
-    }
 }
 
 #[cfg(target_arch = "wasm32")]

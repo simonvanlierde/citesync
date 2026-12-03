@@ -7,6 +7,7 @@ fn main() -> io::Result<()> {
         "config_catalog.py",
         "../../pyproject.toml",
         "../../src/citesync/cli.py",
+        "../../src/citesync/codecs.py",
         "../../src/citesync/config.py",
         "../../src/citesync/export.py",
         "../../src/citesync/mapping.py",

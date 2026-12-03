@@ -133,7 +133,7 @@ pub(super) fn usable_repo(raw: &str) -> bool {
     })
 }
 
-pub(super) fn repository_decode(raw: &str, format: &str) -> String {
+pub(crate) fn repository_decode(raw: &str, format: &str) -> String {
     let raw = raw.trim();
     let mut url = raw.strip_prefix("git+").unwrap_or(raw).to_owned();
     if format == "npm" && repository_pair(&url) {

@@ -9,6 +9,7 @@ use yaml_edit::Document as YamlDocument;
 #[path = "sync_fields.rs"]
 mod fields;
 use fields::RepositorySlot;
+pub(crate) use fields::repository_decode;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "sync_gaps.rs"]
 mod gaps;

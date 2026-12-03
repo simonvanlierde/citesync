@@ -161,10 +161,48 @@ def _main() -> None:
         assert actual.stdout == ""
         assert "native export" in actual.stderr
         assert ".zenodo.json" in actual.stderr
+        _export_spellings(native, Path(temp) / "rust-spellings")
     print(  # noqa: T201
-        f"{len(EXPORTS) * 2} configured exports and 2 repository exports match Python; "
+        f"{len(EXPORTS) * 2} configured exports and 9 repository exports match Python; "
         "1 unsupported peer refuses an incomplete export"
     )
+
+
+def _export_spellings(native: Path, root: Path) -> None:
+    root.mkdir()
+    source = json.dumps(
+        {
+            "@context": "https://w3id.org/codemeta/4.0",
+            "@type": "SoftwareSourceCode",
+            "name": "Field compass",
+            "author": [
+                {"@type": "Person", "givenName": "Mira", "name": "Linden Mira"},
+                {"@type": "Person", "givenName": "Val", "name": "Val River"},
+                {"@type": "Person", "familyName": "Stone", "name": "Stone Jan"},
+                {"@type": "Person", "givenName": "Team", "name": "Field compass Team"},
+            ],
+            "codeRepository": "git+ssh://git@codeberg.org:2222/example/field-compass.git",
+            "identifier": "https://doi.org/10.5555/software",
+            "publisher": {"@type": "Organization", "name": "Field instruments"},
+            "datePublished": "2026-03-19",
+        }
+    )
+    (root / "codemeta.json").write_text(source, encoding="utf-8")
+    for fmt in ("bibtex", "ris", "csl-json", "apa", "endnote", "datacite", "jsonld"):
+        result = subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+            [native, "export", "--source", "codemeta.json", "--format", fmt],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+        reference = browser_repository(
+            "export", {"files": {"codemeta.json": source}, "source": "codemeta.json", "format": fmt}
+        )
+        assert result.returncode == 0, (fmt, result.stderr)
+        assert result.stdout == reference["text"], (fmt, result.stdout, reference["text"])
+        assert result.stderr.splitlines() == reference["notes"], (fmt, result.stderr, reference["notes"])
 
 
 if __name__ == "__main__":
