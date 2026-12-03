@@ -9,19 +9,30 @@ crate-type = ["rlib", "cdylib"]
 
 [features]
 default = ["writer"]
-writer  = ["dep:pep440_rs", "dep:spdx", "dep:unicode-normalization", "dep:yaml-edit"]
+writer  = [
+  "dep:base64",
+  "dep:pep440_rs",
+  "dep:spdx",
+  "dep:unicode-normalization",
+  "dep:yaml-edit",
+  "dep:zip"
+]
 
 [[bin]]
 name              = "citesync-rust"
 required-features = ["writer"]
 
 [dependencies]
+base64                = { version = "0.22.1", optional = true }
 pep440_rs             = { version = "=0.7.3", optional = true }
 indexmap              = { version = "2", features = ["serde"] }
 serde                 = { version = "1", features = ["derive"] }
 serde_json            = { version = "1", features = ["preserve_order"] }
 unicode-normalization = { version = "0.1.25", optional = true }
 yaml-edit             = { version = "=0.3.6", optional = true }
+zip                   = { version = "=9.9.0", default-features = false, features = [
+  "deflate-flate2-zlib-rs"
+], optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 sha2      = "0.10.9"
