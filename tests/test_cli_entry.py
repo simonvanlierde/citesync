@@ -367,3 +367,21 @@ def test_output_failure_also_flushes_and_discards_the_other_stream(monkeypatch: 
     assert _output_failed(_OutputError(BrokenPipeError(), stderr=True)) == 141
     assert flushed == [sys.stdout]
     assert discarded == [sys.stderr, sys.stdout]
+
+
+@pytest.mark.parametrize("args", [["--help"], ["--version"], ["rules", "--json"]])
+def test_lightweight_commands_do_not_import_metadata_readers(args: list[str]) -> None:
+    script = """
+import sys
+from citesync.cli import main
+try:
+    main(sys.argv[1:])
+finally:
+    assert "citesync.check" not in sys.modules
+    assert "citesync.formats" not in sys.modules
+    assert "ruamel.yaml" not in sys.modules
+"""
+    result = subprocess.run(  # noqa: S603 - fixed CLI
+        [sys.executable, "-c", script, *args], capture_output=True, check=False, timeout=5
+    )
+    assert result.returncode == 0, result.stderr.decode()

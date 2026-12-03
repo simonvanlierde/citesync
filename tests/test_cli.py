@@ -303,7 +303,7 @@ def test_ctrl_c_exits_130(tmp_path: Path, run: "Run", monkeypatch: pytest.Monkey
     def interrupt(*_: object) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr("citesync.cli.check", interrupt)
+    monkeypatch.setattr("citesync.check.check", interrupt)
     root = _repo(tmp_path, {"CITATION.cff": CFF})
     code, out, err = run("check", "--json", "--root", str(root))
     assert code == 130
