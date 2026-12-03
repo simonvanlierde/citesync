@@ -35,7 +35,7 @@ curl -s -H 'content-type: application/yaml' --data-binary @CITATION.cff \
   'https://simonvanlierde.com/citesync/api/v1/lint?filename=CITATION.cff'
 ```
 
-The API accepts records up to 100 kB. Send a record you already have with POST to skip the upstream fetch. Use the CLI for larger records or batches. Record structure as well as size affects CPU time.
+The API accepts records up to 100 kB. It uses LibYAML for simple block-style CFF and ruamel.yaml for other CFF, including parse errors. Send a record you already have with POST to skip the upstream fetch. Use the CLI for larger records or batches. Record structure as well as size affects CPU time.
 
 Lint reports use `Cache-Control: no-store`. The rules and OpenAPI description can be cached for one hour.
 GET responses have an `ETag`. Send `If-None-Match` to get 304 when the response is unchanged.

@@ -11,6 +11,7 @@ To upgrade:
 
 ### Changed
 
+- The [lint API](api/README.md) reads common `CITATION.cff` files faster without changing lint reports or how citesync writes YAML.
 - The lint API warms CodeMeta 4.0 before it starts accepting requests. Lint skips a redundant Unicode scan for ASCII JSON without Unicode escapes and avoids walking scalar values twice.
 - New [design decisions](docs/decisions/index.md) appear in the documentation menu automatically.
 - The [roadmap](docs/roadmap.md) puts checks on built Python releases and a stable v1.0 interface first. Browser validation and interoperability checks are still being explored.

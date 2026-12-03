@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from citesync.errors import CheckError, UnreadableError
 from citesync.formats import (
@@ -136,6 +138,84 @@ def test_cff_name_particle_suffix_and_entity(tmp_path: Path) -> None:
 def test_cff_scalars_read_as_written(tmp_path: Path) -> None:
     record = _read(tmp_path, "CITATION.cff", CFF + 'version: 1.10\nabstract: "null"\n')
     assert (record["version"], record["description"]) == ("1.10", "null")
+
+
+def test_cff_reads_simple_block_yaml_without_reference_reader(monkeypatch: pytest.MonkeyPatch) -> None:
+    pytest.importorskip("yaml", exc_type=ImportError)
+    from citesync import formats  # noqa: PLC0415 - observe the selected parser
+    from citesync._yaml_read import CBaseLoader  # noqa: PLC0415 - optional on the playground
+
+    if CBaseLoader is None:
+        pytest.skip("LibYAML is not installed")
+
+    def unexpected_yaml(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("ordinary CFF should use the C-backed reader")
+
+    monkeypatch.setattr(formats, "YAML", unexpected_yaml)
+    data = parse_data(
+        CFF + 'version: 1.10\nabstract: "null"\nauthors:\n  - name: Example Group\n',
+        Path("CITATION.cff"),
+        "CITATION.cff",
+    )
+    assert data["version"] == "1.10"
+    assert data["abstract"] == "null"
+    assert data["authors"] == [{"name": "Example Group"}]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("title: null\nversion: ~\n", {"title": None, "version": None}),
+        ("&empty null: label\ntitle: *empty\n", {"null": "label", "title": None}),
+        ("description: |-\n  Line one.\n  Line two.\n", {"description": "Line one.\nLine two."}),
+        ("authors: [{family-names: 'Carberry'}]\n", {"authors": [{"family-names": "Carberry"}]}),
+    ],
+)
+def test_cff_preserves_other_yaml_shapes(text: str, expected: object) -> None:
+    assert parse_data(text, Path("CITATION.cff"), "CITATION.cff") == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("title: First\ntitle: Second\n", 'found duplicate key "title" with value "Second" (original value: "First")'),
+        ('title: "unfinished\n', "found unexpected end of stream"),
+    ],
+)
+def test_cff_preserves_reference_yaml_diagnostics(text: str, message: str) -> None:
+    with pytest.raises(UnreadableError) as err:
+        parse_data(text, Path("CITATION.cff"), "CITATION.cff")
+    assert err.value.message == message
+    assert (err.value.line, err.value.column) == (2, 1)
+
+
+@given(st.lists(st.text(alphabet="aBéø1. _-'#\u00a0", max_size=30), min_size=1, max_size=5))
+def test_cff_c_reader_matches_reference_for_block_lists(names: list[str]) -> None:
+    from citesync import _yaml_read  # noqa: PLC0415 - compare the two parsers
+
+    if _yaml_read.CBaseLoader is None:
+        pytest.skip("LibYAML is not installed")
+    names = [name.replace("'", "''") for name in names]
+    text = "authors:\n" + "".join(f"  - family-names: '{name}'\n" for name in names)
+    ref = _read_reference_yaml(text)
+    assert _yaml_read.read_block(text) == ref
+
+
+def _read_reference_yaml(text: str) -> object:
+    from ruamel.yaml import YAML  # noqa: PLC0415 - compare the two parsers
+
+    from citesync.formats import _MetadataYAMLConstructor  # noqa: PLC0415 - same semantics as the reference reader
+
+    yaml = YAML(typ="base", pure=True)
+    yaml.Constructor = _MetadataYAMLConstructor
+    return yaml.load(text)
+
+
+def test_cff_reads_without_libyaml(monkeypatch: pytest.MonkeyPatch) -> None:
+    from citesync import _yaml_read  # noqa: PLC0415 - simulate a platform without the extension
+
+    monkeypatch.setattr(_yaml_read, "CBaseLoader", None)
+    assert parse_data("title: Example\n", Path("CITATION.cff"), "CITATION.cff") == {"title": "Example"}
 
 
 def test_cff_yaml_null_key_keeps_its_spelling(tmp_path: Path) -> None:
