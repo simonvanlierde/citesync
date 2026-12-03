@@ -8,6 +8,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from citesync.repository import run as browser_repository
+
 FIXTURE = Path(__file__).parent / "tests/fixtures/citation-export/datacite.codemeta.json"
 EXPORTS = (
     "citation.bib",
@@ -16,6 +18,7 @@ EXPORTS = (
     "citation.enw",
     "citation.ris",
     "citation.apa.txt",
+    "schema.jsonld",
 )
 
 
@@ -63,6 +66,14 @@ authors:
     assert written["written_files"] == sorted((*EXPORTS, "codemeta.json") if merged else EXPORTS)
     assert written["fixed"] == len(EXPORTS) + (2 if merged else 0)
     exported = {name: (root / name).read_bytes() for name in EXPORTS}
+    if not merged:
+        explicit = invoke("export", "--source", "codemeta.json", "--format", "jsonld", expected=0)
+        assert explicit.stdout.encode() == exported["schema.jsonld"]
+        browser = browser_repository(
+            "export", {"files": {"codemeta.json": source}, "source": "codemeta.json", "format": "jsonld"}
+        )
+        assert explicit.stdout == browser["text"]
+        assert explicit.stderr.splitlines() == browser["notes"]
     if merged:
         updated = json.loads((root / "codemeta.json").read_text(encoding="utf-8"))
         assert updated["name"] == "Orbit gauge"

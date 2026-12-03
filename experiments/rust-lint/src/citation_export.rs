@@ -1,7 +1,7 @@
 //! Render citations from metadata records.
 
 use crate::crosswalk::{path, resolve};
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::fmt::Write as _;
@@ -28,6 +28,7 @@ fn renderer(format: &str) -> Option<Renderer> {
         "apa" => apa,
         "endnote" => endnote,
         "datacite" => datacite::render,
+        "jsonld" => jsonld,
         _ => return None,
     })
 }
@@ -47,8 +48,9 @@ pub fn render_metadata(
     if !matches!(name, "codemeta.json" | "dataset.codemeta.json") {
         return Err("citation export requires a CodeMeta JSON file".into());
     }
-    let render = renderer(format)
-        .ok_or("citation export supports bibtex, ris, csl-json, apa, endnote and datacite")?;
+    let render = renderer(format).ok_or(
+        "citation export supports bibtex, ris, csl-json, apa, endnote, datacite and jsonld",
+    )?;
     if input.len() > crate::MAX_BYTES {
         return Err("use a metadata file smaller than 1 MB".into());
     }
@@ -61,17 +63,18 @@ pub fn render_metadata(
         return Err("expected a supported CodeMeta context".into());
     }
     let dataset = crate::dataset::is_dataset(object);
-    let record = Record::read(&raw, format == "datacite")?;
-    render_record(render, &record, dataset)
+    let record = Record::read(&raw, format)?;
+    render_record(render, &record, dataset, format)
 }
 
 fn render_record(
     render: Renderer,
     record: &Record,
     dataset: bool,
+    format: &str,
 ) -> Result<CitationExport, String> {
     let mut notes = Vec::new();
-    if record.invalid_date {
+    if record.invalid_date && format != "jsonld" {
         notes.push(DATE_NOTE.into());
     }
     if record.roles {
@@ -86,11 +89,17 @@ fn mapped<'a>(record: &'a Value, term: &str) -> Result<Option<&'a Value>, String
 }
 
 fn mapped_in<'a>(record: &'a Value, slot: &str) -> Result<Option<&'a Value>, String> {
-    Ok(resolve(record, slot)?.into_iter().find(|value| {
-        !value.is_null()
-            && value.as_str() != Some("")
-            && !value.as_array().is_some_and(Vec::is_empty)
-    }))
+    for alternative in slot.split(" | ") {
+        let value = resolve(record, alternative)?.into_iter().find(|value| {
+            !value.is_null()
+                && value.as_str() != Some("")
+                && !value.as_array().is_some_and(Vec::is_empty)
+        });
+        if value.is_some() {
+            return Ok(value);
+        }
+    }
+    Ok(None)
 }
 
 struct Person {
@@ -121,10 +130,10 @@ struct Record {
 }
 
 impl Record {
-    fn read(value: &Value, xml: bool) -> Result<Self, String> {
-        let record = Self::read_mapped(value, xml, "codemeta")?;
+    fn read(value: &Value, format: &str) -> Result<Self, String> {
+        let record = Self::read_mapped(value, format, "codemeta")?;
         if record.title.is_empty() {
-            return Err(if xml
+            return Err(if format == "datacite"
                 && mapped(value, "name")?
                     .and_then(Value::as_str)
                     .is_some_and(|text| !text.trim().is_empty())
@@ -138,19 +147,13 @@ impl Record {
         Ok(record)
     }
 
-    fn read_mapped(value: &Value, xml: bool, format: &str) -> Result<Self, String> {
+    fn read_mapped(value: &Value, render_format: &str, format: &str) -> Result<Self, String> {
+        let xml = render_format == "datacite";
+        let jsonld = render_format == "jsonld";
         let ordinary = |value| decode_text(value, xml);
         let number = |value| decode_number(value, xml);
         let cff = format == "cff-1.2.0";
         let field = |term| match path(format, term) {
-            Ok(slot) if cff => {
-                for alternative in slot.split(" | ") {
-                    if let Some(value) = mapped_in(value, alternative)? {
-                        return Ok(Some(value));
-                    }
-                }
-                Ok(None)
-            }
             Ok(slot) => mapped_in(value, slot),
             Err(_) if cff && term == "publisher" => Ok(None),
             Err(error) => Err(error),
@@ -167,14 +170,14 @@ impl Record {
         let parsed = date_parts(&date);
         let invalid_date = !date.is_empty() && parsed.is_none();
         let (authors, author_roles) = if cff {
-            (cff_people(value, xml)?, false)
+            (cff_people(value, render_format)?, false)
         } else {
-            people(value, "author", xml)?
+            people(value, "author", render_format)?
         };
         let (contributors, contributor_roles) = if cff {
             (Vec::new(), false)
-        } else if xml {
-            people(value, "contributor", true)?
+        } else if xml || jsonld {
+            people(value, "contributor", render_format)?
         } else {
             (Vec::new(), has_roles(value, "contributor")?)
         };
@@ -196,7 +199,11 @@ impl Record {
             });
         Ok(Self {
             title,
-            version: number(field("version")?),
+            version: if jsonld {
+                raw_number(field("version")?)
+            } else {
+                number(field("version")?)
+            },
             authors,
             contributors,
             doi: identifier(field("identifier")?, doi).unwrap_or_default(),
@@ -235,7 +242,7 @@ impl Record {
     }
 }
 
-fn cff_people(value: &Value, xml: bool) -> Result<Vec<Person>, String> {
+fn cff_people(value: &Value, render_format: &str) -> Result<Vec<Person>, String> {
     let format = "cff-1.2.0";
     let parent = path(format, "author")?;
     let relative = |field| {
@@ -250,7 +257,7 @@ fn cff_people(value: &Value, xml: bool) -> Result<Vec<Person>, String> {
     let mut authors = Vec::new();
     for node in resolve(value, parent)? {
         let organization = node.get(given).is_none() && node.get("name").is_some();
-        let part = |value| decode_text(value, xml);
+        let part = |value| person_text(value, render_format);
         let given = part(node.get(given));
         let declared_family = part(node.get(family));
         let base_family = if organization && declared_family.is_empty() {
@@ -291,20 +298,19 @@ pub(super) fn render_merged<'a>(
     format: &str,
 ) -> Result<CitationExport, String> {
     let render = renderer(format).ok_or("no native citation renderer for this export format")?;
-    let xml = format == "datacite";
     let mut docs = docs.into_iter().peekable();
     let (source_format, source) = docs.next().ok_or("no metadata files to export")?;
     if source_format == "codemeta" && docs.peek().is_none() {
-        return render_record(render, &Record::read(source, xml)?, false);
+        return render_record(render, &Record::read(source, format)?, false, format);
     }
-    let mut record = Record::read_mapped(source, xml, source_format)?;
+    let mut record = Record::read_mapped(source, format, source_format)?;
     for (peer_format, peer) in docs {
-        record.fill_from(Record::read_mapped(peer, xml, peer_format)?);
+        record.fill_from(Record::read_mapped(peer, format, peer_format)?);
     }
     if record.title.is_empty() {
         return Err("no file gives a title".into());
     }
-    render_record(render, &record, false)
+    render_record(render, &record, false, format)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -358,7 +364,8 @@ fn has_roles(value: &Value, term: &str) -> Result<bool, String> {
 }
 
 // CodeMeta exports use the mapped person subrows and keep unsplit organizations whole.
-fn people(value: &Value, term: &str, xml: bool) -> Result<(Vec<Person>, bool), String> {
+fn people(value: &Value, term: &str, format: &str) -> Result<(Vec<Person>, bool), String> {
+    let xml = format == "datacite";
     let parent = path("codemeta", term)?;
     let relative = |field| {
         path("codemeta", &format!("{term}.{field}"))?
@@ -374,8 +381,11 @@ fn people(value: &Value, term: &str, xml: bool) -> Result<(Vec<Person>, bool), S
         relative("@id")?,
     );
     let mut people = Vec::new();
-    let ordinary = |value| decode_text(value, xml);
-    for node in resolve(value, parent)? {
+    let ordinary = |value| person_text(value, format);
+    let list = parent
+        .strip_suffix("[]")
+        .ok_or("expected a mapped people list")?;
+    for node in resolve(value, list)?.into_iter().flat_map(crate::items) {
         let kind = person_type(node, kind);
         if kind == Some("Role") {
             continue;
@@ -408,7 +418,7 @@ fn people(value: &Value, term: &str, xml: bool) -> Result<(Vec<Person>, bool), S
             clean(&format!("{given_name} {family_name}"))
         };
         if !name.is_empty() {
-            let orcid = if xml {
+            let orcid = if xml || format == "jsonld" {
                 resolve(node, id)?
                     .first()
                     .and_then(|value| crate::orcid(value))
@@ -426,6 +436,18 @@ fn people(value: &Value, term: &str, xml: bool) -> Result<(Vec<Person>, bool), S
         }
     }
     Ok((people, has_roles(value, term)?))
+}
+
+fn person_text(value: Option<&Value>, format: &str) -> String {
+    if format == "jsonld" {
+        return value
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+    decode_text(value, format == "datacite")
 }
 
 fn person_type<'a>(person: &'a Value, path: &str) -> Option<&'a str> {
@@ -469,6 +491,17 @@ fn decode_text(value: Option<&Value>, xml: bool) -> String {
 
 fn string_or_number(value: Option<&Value>) -> String {
     decode_number(value, false)
+}
+
+fn raw_number(value: Option<&Value>) -> String {
+    if let Some(number) = value.and_then(Value::as_number) {
+        return number.to_string();
+    }
+    value
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .into()
 }
 
 fn decode_number(value: Option<&Value>, xml: bool) -> String {
@@ -913,6 +946,144 @@ fn csl(record: &Record, dataset: bool) -> Result<String, String> {
     serde_json::to_string_pretty(&[citation])
         .map(|text| text + "\n")
         .map_err(|error| error.to_string())
+}
+
+fn jsonld(record: &Record, dataset: bool) -> Result<String, String> {
+    if dataset {
+        return Err("jsonld does not support citation kind 'dataset'".into());
+    }
+    let mut node = serde_json::Map::new();
+    node.insert("@context".into(), "https://schema.org".into());
+    node.insert("@type".into(), "SoftwareSourceCode".into());
+    for (term, text) in [
+        ("name", record.title.as_str()),
+        ("description", &record.description),
+        ("version", &record.version),
+        ("codeRepository", &record.repo),
+        ("datePublished", schema_date(&record.date_source)),
+    ] {
+        if !text.is_empty() {
+            node.insert(schema_key(term)?.into(), text.into());
+        }
+    }
+    if !record.doi.is_empty() {
+        node.insert(
+            schema_key("identifier")?.into(),
+            format!("https://doi.org/{}", record.doi).into(),
+        );
+    }
+    if let Some(license) = schema_license(&record.license) {
+        node.insert(schema_key("license")?.into(), license);
+    }
+    if !record.keywords.is_empty() {
+        node.insert(schema_key("keywords")?.into(), json!(record.keywords));
+    }
+    for (term, people) in [
+        ("author", &record.authors),
+        ("contributor", &record.contributors),
+    ] {
+        if !people.is_empty() {
+            let people = people
+                .iter()
+                .map(|person| schema_person(term, person))
+                .collect::<Result<Vec<_>, _>>()?;
+            node.insert(schema_key(term)?.into(), people.into());
+        }
+    }
+
+    // The output may be embedded in a script tag.
+    let text = serde_json::to_string_pretty(&node).map_err(|error| error.to_string())?;
+    Ok(text.replace('<', "\\u003c") + "\n")
+}
+
+fn schema_key(term: &str) -> Result<&'static str, String> {
+    // CodeMeta's canonical names are the schema.org properties in this export.
+    let slot = path("codemeta", term)?;
+    let first = slot.split(" | ").next().unwrap_or(slot);
+    Ok(first
+        .rsplit('.')
+        .next()
+        .unwrap_or(first)
+        .trim_end_matches("[]"))
+}
+
+fn schema_person(term: &str, person: &Person) -> Result<Value, String> {
+    let mut data = serde_json::Map::new();
+    if person.organization {
+        data.insert("@type".into(), "Organization".into());
+        data.insert(
+            schema_key(&format!("{term}.name"))?.into(),
+            person.name.as_str().into(),
+        );
+    } else {
+        data.insert("@type".into(), "Person".into());
+        if let Some(id) = &person.orcid {
+            data.insert(
+                schema_key(&format!("{term}.@id"))?.into(),
+                format!("https://orcid.org/{id}").into(),
+            );
+        }
+        for (field, text) in [
+            ("givenName", &person.given),
+            ("familyName", &person.family),
+            ("name", &person.name),
+        ] {
+            if !text.is_empty() {
+                data.insert(
+                    schema_key(&format!("{term}.{field}"))?.into(),
+                    text.as_str().into(),
+                );
+            }
+        }
+    }
+    Ok(data.into())
+}
+
+fn schema_date(value: &str) -> &str {
+    if let Some((date, _)) = value.split_once('T')
+        && date.len() == 10
+        && date.bytes().enumerate().all(|(index, ch)| match index {
+            4 | 7 => ch == b'-',
+            _ => ch.is_ascii_digit(),
+        })
+    {
+        return date;
+    }
+    value
+}
+
+fn schema_license(value: &str) -> Option<Value> {
+    if let Some(url) = value
+        .strip_prefix("https://")
+        .or_else(|| value.strip_prefix("http://"))
+        && !url.is_empty()
+        && !url.chars().any(char::is_whitespace)
+    {
+        return Some(value.into());
+    }
+    let expression = value
+        .strip_prefix('(')
+        .and_then(|inner| inner.strip_suffix(')'))
+        .unwrap_or(value);
+    let ids = expression.split(" OR ").collect::<IndexSet<_>>();
+    if !ids.iter().all(|id| {
+        !id.is_empty()
+            && !id.eq_ignore_ascii_case("proprietary")
+            && !id.to_ascii_lowercase().starts_with("licenseref-")
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b".+-".contains(&byte))
+    }) {
+        return None;
+    }
+    let urls = ids
+        .into_iter()
+        .map(|id| format!("https://spdx.org/licenses/{id}"));
+    if urls.len() == 1 {
+        urls.into_iter().next().map(Value::String)
+    } else {
+        Some(Value::Array(urls.map(Value::String).collect()))
+    }
 }
 
 fn apa(record: &Record, dataset: bool) -> Result<String, String> {

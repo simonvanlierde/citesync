@@ -85,7 +85,8 @@ fn handles_refusals_and_leaves_unsupported_metadata_exports_alone()
             .as_str()
             .is_some_and(|s| s.starts_with("can't be made: no file gives a publisher"))
     );
-    assert_eq!(checked["findings"][2]["rule"], "not-checked");
+    assert_eq!(checked["findings"][2]["rule"], "export-stale");
+    assert_eq!(checked["findings"][2]["message"], "missing");
 
     fs::write(
         root.path().join(".zenodo.json"),

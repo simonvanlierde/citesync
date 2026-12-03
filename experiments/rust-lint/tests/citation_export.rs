@@ -101,6 +101,71 @@ fn renders_csl_json_for_software_and_dataset_subtypes() -> Result<(), String> {
 }
 
 #[test]
+fn renders_schema_jsonld_as_safe_website_metadata() -> Result<(), Box<dyn std::error::Error>> {
+    let source = r##"{
+        "@context": "https://w3id.org/codemeta/4.0",
+        "name": "Lens toolkit </script>",
+        "version": "",
+        "softwareVersion": "1.0.0",
+        "datePublished": "Oct 2026",
+        "license": "(MIT OR Apache-2.0 OR MIT)",
+        "author": {"@type": "Organization", "name": "Example Optics Institute"},
+        "contributor": [{
+            "@type": "Person",
+            "@id": "#curie",
+            "id": "https://orcid.org/0000-0002-1825-0097",
+            "givenName": "Marie",
+            "familyName": "Skłodowska-Curie"
+        }]
+    }"##;
+    let report = render_metadata("codemeta.json", source, "jsonld")?;
+    assert!(report.notes.is_empty());
+    assert!(!report.text.contains('<'));
+    assert!(report.text.contains("\\u003c/script>"));
+    let data: serde_json::Value = serde_json::from_str(&report.text)?;
+    assert_eq!(
+        data,
+        serde_json::json!({
+            "@context": "https://schema.org",
+            "@type": "SoftwareSourceCode",
+            "name": "Lens toolkit </script>",
+            "version": "1.0.0",
+            "datePublished": "Oct 2026",
+            "license": ["https://spdx.org/licenses/MIT", "https://spdx.org/licenses/Apache-2.0"],
+            "author": [{"@type": "Organization", "name": "Example Optics Institute"}],
+            "contributor": [{
+                "@type": "Person",
+                "@id": "https://orcid.org/0000-0002-1825-0097",
+                "givenName": "Marie",
+                "familyName": "Skłodowska-Curie",
+                "name": "Marie Skłodowska-Curie"
+            }]
+        })
+    );
+    for (license, expected) in [
+        ("LicenseRef-local", serde_json::Value::Null),
+        ("MIT AND Apache-2.0", serde_json::Value::Null),
+        (
+            "https://example.org/license",
+            serde_json::json!("https://example.org/license"),
+        ),
+    ] {
+        let source = source
+            .replace("(MIT OR Apache-2.0 OR MIT)", license)
+            .replace("Oct 2026", "2026-01-19T13:02:54Z");
+        let rendered = render_metadata("codemeta.json", &source, "jsonld")?;
+        let data: serde_json::Value = serde_json::from_str(&rendered.text)?;
+        assert_eq!(data["license"], expected, "{license}");
+        assert_eq!(data["datePublished"], "2026-01-19");
+    }
+    assert_eq!(
+        render_metadata("dataset.codemeta.json", DATASET, "jsonld").unwrap_err(),
+        "jsonld does not support citation kind 'dataset'",
+    );
+    Ok(())
+}
+
+#[test]
 fn renders_apa_for_software_only() -> Result<(), String> {
     let rendered = render_metadata("codemeta.json", SOFTWARE, "apa")?;
     assert_eq!(

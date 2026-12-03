@@ -157,23 +157,15 @@ fn export_input<'a>(path: &'a str, text: &str) -> Option<(&'a str, &'static str,
     if !matches!(format, "codemeta" | "cff-1.2.0") || text.len() > crate::MAX_BYTES {
         return None;
     }
-    let mut data = parse_required(format, text).ok()?;
+    let data = parse_required(format, text).ok()?;
     if format == "codemeta" {
-        let object = data.as_object_mut()?;
+        let object = data.as_object()?;
         if !matches!(
             crate::dataset::version(object),
             Some("2.0" | "3.0" | "3.1" | "4.0")
         ) || crate::dataset::is_dataset(object)
         {
             return None;
-        }
-        for term in ["author", "contributor"] {
-            let key = crosswalk::path(format, term).ok()?.strip_suffix("[]")?;
-            if let Some(value) = object.get_mut(key)
-                && value.is_object()
-            {
-                *value = Value::Array(vec![value.take()]);
-            }
         }
     }
     printable(&data).then_some((path, format, data))

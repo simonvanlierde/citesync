@@ -74,7 +74,7 @@ mod tests {
             ("dataset_license", json!("CC0-1.0")),
             ("dataset_codemeta", json!("measurements.json")),
             ("tags", json!(["v2.0.0"])),
-            ("format", json!("jsonld")),
+            ("format", json!("cff")),
             (
                 "files",
                 json!({"codemeta.json": record.to_string(), "citesync.toml": ""}),

@@ -144,7 +144,8 @@ metadata inputs leave exports untouched, as do links to export destinations.
 The native binary also has `rules`, `explain`, `lookup`, `config --json`, CFF `init` and
 `export` from explicit CodeMeta, and `cite --replay --format csl-json` for one
 successful recorded Crossref journal response. CodeMeta exports support
-BibTeX, RIS and CSL-JSON for software and datasets, and APA, EndNote and DataCite XML for software.
+BibTeX, RIS and CSL-JSON for software and datasets, and APA, EndNote, DataCite XML
+and schema.org JSON-LD for software.
 DataCite uses the pinned XML write profile, not the REST field paths.
 Replaying a citation does not contact the provider. The binary is still built
 from this checkout rather than installed through the shipped Python wheel or
@@ -224,8 +225,9 @@ the shipped Python paths. Each replacement still needs its own parity check.
    and Worker reports on the same fixtures, including unsupported formats and
    parser failures. Measure first lint and larger records again in that setup.
 3. Finish repository checks and edits for the remaining fields and formats,
-   including manifest author writes, more manifest and citation
-   shapes, and export freshness for other metadata formats. Port the remaining exports and citation providers.
+   including manifest author writes, more manifest and citation shapes, and
+   export freshness for other metadata formats. Port the remaining citation
+   providers.
    Prove package installation and both hooks before switching the installed command.
 
 - `uv tool install citesync` currently installs a Python wheel with a
