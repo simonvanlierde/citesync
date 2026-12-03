@@ -33,7 +33,9 @@ For DataCite XML, set `publisher` in codemeta.json to a name or an Organization
 with a name. From a list, citesync uses the first organization. An unusable
 required value gives exit 3 on export or `export-stale` on check. DataCite XML
 uses `Software` for the resource type and `Other` for contributor types. It
-does not translate contribution roles or include the SWHID.
+does not translate contribution roles or include the SWHID. A source repository from your
+project metadata is written as a related identifier. A DOI landing page alone does not identify a
+repository when reading DataCite REST metadata.
 
 RIS and EndNote cannot distinguish organizations from people. Review a name
 with a comma after importing it into your reference manager.

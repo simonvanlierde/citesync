@@ -44,9 +44,11 @@ The CLI uses the actual checkout. See [what runs where](parity.md).
 | Change citations | `export` renders citations. `cite`, `cite_sources`, `cite_http` and `cite_evidence` resolve public metadata. |
 | Change a shared operation | `surface` dispatches explicit inputs. `repository` shares patch and export logic with the CLI. `playground` generates citation bundles and `playground_exports` creates package templates. |
 
-`src/citesync/MAPPING_SOURCE` records the release, commit and hashes of the vendored
-files. `tests/test_mapping.py` checks the pin. Add missing field locations to
-codemeta-drift, then update the pin here. Keep value conversions in citesync.
+`src/citesync/MAPPING_SOURCE` records the source version, commit and hashes of the vendored
+files. For an unreleased commit the version is the `git describe` label. `tests/test_mapping.py`
+checks the pin. Add missing field locations to codemeta-drift, then update the pin here.
+The DataCite XML writer uses a separate vendored write profile, not the DataCite REST read paths.
+Keep value conversions in citesync.
 See [decision 0002](decisions/0002-vendored-mapping.md) and
 [decision 0006](decisions/0006-field-conversions-from-codemeta-drift-and-codemeta-3.md).
 

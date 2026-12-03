@@ -265,9 +265,9 @@ def _r(text: str, rel: str, notes: list[tuple[str, str]]) -> dict[str, Any]:
         data.pop("License", None)
     urls = re.findall(r"https?://[^\s,]+", fields.get("URL", ""))
     repos = _repositories(urls, rel)
-    data.pop("URL", None)
+    data.pop("_repository", None)
     if len(set(repos)) == 1:
-        data["URL"] = repos[0]
+        data["_repository"] = repos[0]
     elif urls:
         notes.append(
             ("codeRepository", "URL does not identify one supported repository URL; review the repository field.")

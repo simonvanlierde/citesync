@@ -295,7 +295,8 @@ def _read_doc(
         if fmt == "codemeta":
             roles = len(role_entries(data))
         for term in TERMS + EXPORT_TERMS:
-            path = mapping[fmt, term]
+            # The DESCRIPTION parser exposes this only after identifying one repository.
+            path = "_repository" if (fmt, term) == ("r-description", "codeRepository") else mapping[fmt, term]
             if path is None:
                 continue
             value = _read_term(fmt, term, data, path, mapping)

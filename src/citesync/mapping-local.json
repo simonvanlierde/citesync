@@ -2135,8 +2135,8 @@
     {
       "format": "r-description",
       "term": "codeRepository",
-      "path": "URL",
-      "source": "crosswalk:crosswalks/R Package Description.csv@3.1",
+      "path": null,
+      "source": "curated:the cell says URL, which lists general links such as the author's homepage (https://cran.r-project.org/doc/manuals/R-exts.html#The-DESCRIPTION-file). DESCRIPTION has no dedicated source repository field",
       "crosswalk_cell": "URL"
     },
     {
@@ -2533,9 +2533,10 @@
     {
       "format": "datacite",
       "term": "license",
-      "path": "rightsList[].rightsUri",
-      "source": "curated:the cell says rights, the free-text statement; bolognese's CodeMeta writer and commonmeta take the licence from rightsUri",
-      "comment": "Zenodo adds a second entry for access rights (rights 'Open Access', rightsUri info:eu-repo/semantics/openAccess), which is not a licence: skip URIs that are not http(s). When rightsIdentifierScheme is SPDX, rightsIdentifier holds the SPDX id, in Zenodo's lower case (gpl-3.0+).",
+      "path": "rightsList[rightsIdentifierScheme=SPDX].rightsUri",
+      "source": "curated:the cell says rights, which can include access restrictions and copyright statements. Read the licence URI only from a DataCite rights entry marked with the SPDX scheme",
+      "kind": "scope",
+      "comment": "An untyped rights URI is not enough to identify a licence. The generic path leaves untyped licences, including valid licence URLs without an SPDX scheme, to format-specific consumers.",
       "crosswalk_cell": "rights"
     },
     {
@@ -2550,18 +2551,17 @@
     {
       "format": "datacite",
       "term": "swhid",
-      "path": "relatedIdentifiers[relatedIdentifierType=SWHID].relatedIdentifier",
-      "source": "curated:the cell says identifier, the element that holds the DOI; DataCite 4.7 added SWHID as a relatedIdentifierType, so a SWHID is a related identifier",
-      "kind": "scope",
-      "comment": "Only schema 4.7 and later have this type, and the schema does not say which relationType goes with it, so read the first related identifier of that type whatever its relationType. Older records have none.",
+      "path": null,
+      "source": "curated:the cell says identifier, which holds the DOI. A related SWHID can identify a different resource, such as a dependency",
+      "comment": "An identity mapping would need both SWHID type and evidence that the related identifier denotes the registered software, not just a related work.",
       "crosswalk_cell": "identifier"
     },
     {
       "format": "datacite",
       "term": "codeRepository",
-      "path": "relatedIdentifiers[relationType=IsSupplementTo].relatedIdentifier | url",
-      "source": "curated:no cell; DataCite has no repository property. Zenodo records the repository as a related identifier with relationType IsSupplementTo; bolognese's CodeMeta writer uses url, which holds the repository for DOIs registered from codemeta.json",
-      "comment": "IsSupplementTo is Zenodo's convention: keep the one whose relatedIdentifierType is URL on a forge host (often a tag URL, …/tree/v1.0). url is the DOI's landing page: on Zenodo and most repositories it is the record page, not the code, so use it only when it is on a forge host.",
+      "path": null,
+      "source": "curated:no cell; the DOI landing URL and IsSupplementTo relation do not establish that the target is a source code repository",
+      "comment": "A consumer that knows the provider can check repository links separately. DataCite's url stays available as the DOI landing page.",
       "crosswalk_cell": ""
     },
     {
@@ -2898,8 +2898,8 @@
     {
       "format": "ruby-gem",
       "term": "codeRepository",
-      "path": "homepage",
-      "source": "crosswalk:crosswalks/Ruby Gem.csv@3.1",
+      "path": "metadata.source_code_uri",
+      "source": "curated:the cell says homepage, which can be a gem's landing page. RubyGems names the codebase in metadata.source_code_uri (https://guides.rubygems.org/specification-reference/#metadata)",
       "crosswalk_cell": "homepage"
     },
     {
@@ -3939,8 +3939,8 @@
     {
       "format": "github",
       "term": "author",
-      "path": "owner.login",
-      "source": "curated:the cell says login; the repository response has no top-level login, the account that owns the repository is owner.login",
+      "path": null,
+      "source": "curated:the cell says login; owner.login names the account that owns the repository, not the software's author (https://docs.github.com/en/rest/repos/repos#get-a-repository). The repository response has no author field",
       "comment": "owner.login is the owner's account name, which may be a user or an organisation. Only a user owner is an author in codemetapy; an organisation becomes producer.",
       "crosswalk_cell": "login"
     },
@@ -3948,7 +3948,7 @@
       "format": "github",
       "term": "author.givenName",
       "path": null,
-      "source": "curated:the cell is empty; the repository response holds only the owner's login, a person's real name needs a second call to /users/{login}",
+      "source": "curated:the project response does not give the software author's name",
       "comment": "codemetapy makes that second call and splits the name field; this export covers the repository response only.",
       "crosswalk_cell": ""
     },
@@ -3956,7 +3956,7 @@
       "format": "github",
       "term": "author.familyName",
       "path": null,
-      "source": "curated:the cell is empty; the repository response holds only the owner's login, a person's real name needs a second call to /users/{login}",
+      "source": "curated:the project response does not give the software author's name",
       "comment": "codemetapy makes that second call and splits the name field; this export covers the repository response only.",
       "crosswalk_cell": ""
     },

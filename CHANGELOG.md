@@ -34,6 +34,7 @@ To upgrade:
 
 ### Fixed
 
+- DataCite XML uses a dedicated write profile, so it still includes a known source repository even though DataCite REST lookup no longer guesses one from a landing page or supplement link.
 - Local filenames with a question mark or hash keep those characters when `citesync lint` picks the format.
 - Changing formats in the playground marks old findings stale and stops the pending check. Ambiguous pasted input moves focus to the format picker, and clean results describe what lint checked.
 - The JSON-LD export keeps a licence expression of SPDX ids joined by upper-case `OR`, such as `MIT OR Apache-2.0`, as a list of SPDX URLs. It used to leave `license` out. An expression with `AND`, `WITH` or a `LicenseRef-` id is still left out: a list reads back as `OR`, so an `AND` would change meaning.
