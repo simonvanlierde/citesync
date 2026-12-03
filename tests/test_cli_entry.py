@@ -385,3 +385,31 @@ finally:
         [sys.executable, "-c", script, *args], capture_output=True, check=False, timeout=5
     )
     assert result.returncode == 0, result.stderr.decode()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell redirection")
+def test_generate_reports_stdin_closed_by_the_shell() -> None:
+    result = subprocess.run(  # noqa: S603 - fixed CLI
+        ["/bin/sh", "-c", '"$@" <&-', "sh", *COMMAND, "generate", "-"],
+        capture_output=True,
+        check=False,
+        timeout=5,
+    )
+    assert (result.returncode, result.stderr) == (3, b"")
+    assert json.loads(result.stdout)["errors"][0]["message"] == (
+        "cannot read generation request: standard input is closed"
+    )
+
+
+def test_generate_reads_utf8_stdin_independently_of_the_locale() -> None:
+    payload = '{"details": {"title": "Métodos"}, "draft": true}'.encode()
+    result = subprocess.run(  # noqa: S603 - fixed CLI
+        [*COMMAND, "generate", "-"],
+        input=payload,
+        env=os.environ | {"PYTHONIOENCODING": "latin1"},
+        capture_output=True,
+        check=False,
+        timeout=5,
+    )
+    assert (result.returncode, result.stderr) == (0, b"")
+    assert json.loads(json.loads(result.stdout)["draft"])["name"] == "Métodos"
