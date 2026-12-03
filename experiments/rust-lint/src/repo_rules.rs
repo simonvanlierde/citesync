@@ -95,6 +95,134 @@ pub fn skipped<'a>(path: &'a str, message: &str, ignore: &[String]) -> Report<'a
     report(path, "not-checked", None, message, ignore)
 }
 
+/// A differing export, possibly with an edit that the caller can preview or persist.
+pub struct ExportPlan<'a> {
+    pub finding: Report<'a>,
+    pub replacement: Option<(Option<String>, String)>,
+}
+
+/// The native renderers can sanitize control characters differently from Python.
+pub fn is_export_source(text: &str) -> bool {
+    fn printable(data: &Value) -> bool {
+        match data {
+            Value::String(text) => !text
+                .chars()
+                .any(|ch| ch.is_control() && !ch.is_whitespace()),
+            Value::Array(values) => values.iter().all(printable),
+            Value::Object(values) => values.values().all(printable),
+            _ => true,
+        }
+    }
+
+    let Ok(data) = serde_json::from_str::<Value>(text) else {
+        return false;
+    };
+    data.as_object().is_some_and(|obj| {
+        crate::dataset::version(obj).is_some() && !crate::dataset::is_dataset(obj)
+    }) && printable(&data)
+}
+
+/// Check lexical components without following links in the destination or its parents.
+pub fn writable_export(root: &Path, path: &str) -> bool {
+    let mut parts = Path::new(path).components().peekable();
+    let mut parent = root.to_path_buf();
+    while let Some(part) = parts.next() {
+        let std::path::Component::Normal(name) = part else {
+            return false;
+        };
+        parent.push(name);
+        match std::fs::symlink_metadata(&parent) {
+            Ok(meta) if parts.peek().is_some() && meta.is_dir() => {}
+            Ok(meta) if parts.peek().is_none() && meta.is_file() => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+pub fn plan_export<'a>(
+    root: &Path,
+    name: &'a str,
+    source: Option<(&str, &str)>,
+    config: &config::Config,
+) -> Option<ExportPlan<'a>> {
+    if config.ignore.iter().any(|rule| rule == "export-stale") {
+        return None;
+    }
+    let finding = |rule, message: &str, replacement| ExportPlan {
+        finding: report(name, rule, None, message, &config.ignore),
+        replacement,
+    };
+    let Some((source_name, text)) = source else {
+        return Some(finding(
+            "not-checked",
+            "native export checking requires a single software CodeMeta source with printable metadata",
+            None,
+        ));
+    };
+    let format = config::configured_export_format(name)?;
+    if !crate::citation_export::supports_format(format) {
+        return Some(finding(
+            "not-checked",
+            "no native citation renderer for this export format",
+            None,
+        ));
+    }
+    if !writable_export(root, name)
+        || config.exports.iter().any(|other| {
+            other != name
+                && (Path::new(name).starts_with(other) || Path::new(other).starts_with(name))
+        })
+    {
+        return Some(finding(
+            "export-stale",
+            "can't be written: a link, a folder, or under a file",
+            None,
+        ));
+    }
+    let expected = match crate::citation_export::render_metadata(source_name, text, format) {
+        Ok(rendered) => rendered.text,
+        Err(error) => {
+            let error = error
+                .strip_suffix(", which a citation needs")
+                .unwrap_or(&error);
+            return Some(finding(
+                "export-stale",
+                &format!("can't be made: {error}"),
+                None,
+            ));
+        }
+    };
+    let path = root.join(name);
+    let original = match std::fs::symlink_metadata(&path) {
+        Ok(_) => match read_small(&path) {
+            Some(original) => Some(original),
+            None => {
+                return Some(finding(
+                    "export-stale",
+                    "can't be written: existing export is not readable UTF-8 below 1 MB",
+                    None,
+                ));
+            }
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => {
+            return Some(finding(
+                "export-stale",
+                "can't be written: existing export is not readable",
+                None,
+            ));
+        }
+    };
+    let message = match &original {
+        Some(text) if text.replace("\r\n", "\n") == expected => return None,
+        Some(_) => "differs from what the source gives",
+        None => "missing",
+    };
+    Some(finding("export-stale", message, Some((original, expected))))
+}
+
 pub fn skipped_term<'a>(
     path: &'a str,
     term: String,
@@ -338,6 +466,12 @@ pub fn apply_ignore(report: &mut Report<'_>, ignore: &[String]) {
 pub fn write_advice(report: &mut Report<'_>, config: &config::Config) {
     for finding in &mut report.findings {
         if finding.severity == "info" {
+            continue;
+        }
+        if finding.rule == "export-stale" && finding.message.starts_with("can't be made") {
+            finding
+                .message
+                .push_str(" (set the missing field in the source)");
             continue;
         }
         finding.message.push_str(" (edit it by hand");

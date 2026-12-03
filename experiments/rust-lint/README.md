@@ -116,6 +116,12 @@ rename authors with matching ORCIDs, insert authors, and reorder lists without
 detaching CFF comments. They refuse ambiguous identities, removals, anchors,
 aliases and unsupported scalar layouts.
 
+With a single software CodeMeta source containing printable metadata, `check`
+reports missing or stale configured exports and `write` regenerates them.
+Preview with `write --diff`. The checker skips unsupported export formats and
+repositories whose exports need several metadata inputs. It does not follow
+links to export destinations.
+
 The native binary also has `rules`, `explain`, `lookup`, `config --json`, CFF `init` and
 `export` from explicit CodeMeta, and `cite --replay --format csl-json` for one
 successful recorded Crossref journal response. CodeMeta exports support
@@ -199,8 +205,9 @@ the shipped Python paths. Each replacement still needs its own parity check.
    and Worker reports on the same fixtures, including unsupported formats and
    parser failures. Measure first lint and larger records again in that setup.
 3. Finish repository checks and edits for the remaining fields and formats,
-   including source gaps, more manifest and citation shapes, and export freshness. Port the remaining exports and citation providers. Prove
-   package installation and both hooks before switching the installed command.
+   including source gaps, more manifest and citation shapes, and export freshness
+   across multiple sources. Port the remaining exports and citation providers.
+   Prove package installation and both hooks before switching the installed command.
 
 - `uv tool install citesync` currently installs a Python wheel with a
   `citesync` entry point. To preserve this install, a future wheel could ship a

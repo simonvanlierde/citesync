@@ -25,7 +25,7 @@ struct Catalog {
     write_manifest_terms: Vec<String>,
     zenodo_contributor_types: Vec<String>,
     codemeta_versions: Vec<String>,
-    suffixes: Vec<String>,
+    export_suffixes: IndexMap<String, String>,
     rule_ids: Vec<String>,
     rule_aliases: IndexMap<String, String>,
     slots: IndexMap<String, Vec<String>>,
@@ -415,23 +415,34 @@ fn write_manifests(value: &Value, origin: &str) -> Result<Vec<String>, String> {
     })
 }
 
+fn export_format(path: &str) -> Option<&'static str> {
+    let name = basename(path);
+    CATALOG.export_suffixes.iter().find_map(|(suffix, format)| {
+        (name != suffix && name.ends_with(suffix)).then_some(format.as_str())
+    })
+}
+
+#[cfg(feature = "writer")]
+pub(super) fn configured_export_format(path: &str) -> Option<&'static str> {
+    export_format(path)
+}
+
 fn exports(value: &Value, origin: &str) -> Result<Vec<String>, String> {
     let list = value
         .as_array()
         .ok_or_else(|| format!("{origin}: exports must be a list of paths"))?;
     let mut paths = Vec::new();
     for value in list {
-        let Some(path) = value.as_str().filter(|path| {
-            let name = basename(path);
-            CATALOG
-                .suffixes
-                .iter()
-                .any(|suffix| name != suffix && name.ends_with(suffix))
-        }) else {
+        let Some(path) = value.as_str().filter(|path| export_format(path).is_some()) else {
             return Err(format!(
                 "{origin}: exports entry {} must end in one of {}",
                 repr(value),
-                CATALOG.suffixes.join(", ")
+                CATALOG
+                    .export_suffixes
+                    .keys()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ));
         };
         let path = relative(path, origin, "exports")?;

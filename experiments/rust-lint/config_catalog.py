@@ -54,7 +54,7 @@ def _main() -> None:
         "write_manifest_terms": ast.literal_eval(config["MANIFEST_TERMS"]),
         "zenodo_contributor_types": ast.literal_eval(config["ZENODO_CONTRIBUTOR_TYPES"]),
         "codemeta_versions": ast.literal_eval(formats["CODEMETA_VERSIONS"]),
-        "suffixes": list(ast.literal_eval(_assignments(source / "export.py")["SUFFIXES"])),
+        "export_suffixes": ast.literal_eval(_assignments(source / "export.py")["SUFFIXES"]),
         "rule_ids": list(rule_source["RULES"]),
         "rule_aliases": {rule.removesuffix("-mismatch"): term for term, rule in rule_source["MISMATCH"].items()},
         "slots": slots,

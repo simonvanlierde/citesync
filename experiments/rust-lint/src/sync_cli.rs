@@ -40,7 +40,8 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         let source = local_file(&root, source_name)?;
         let source_text = read(&source)?;
         let dataset = repo_rules::dataset_path(&root, &config)?;
-        let targets = if options.targets.is_empty() {
+        let all_targets = options.targets.is_empty();
+        let targets = if all_targets {
             repo_rules::discover(&root, &config)?
         } else {
             options.targets
@@ -106,6 +107,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                             path: root.join(name),
                             original: None,
                             replacement: generated.text,
+                            export: false,
                         });
                         fixed += 1;
                         checked_files += usize::from(!options.diff);
@@ -207,6 +209,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                     path,
                     original: Some(original),
                     replacement,
+                    export: false,
                 });
             } else {
                 reports.push(repo_rules::place_cff(plan.report, &original));
@@ -244,6 +247,38 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 reports.push(selection(None));
             }
         }
+        if automatic && !config.exports.is_empty() {
+            let export_source = (all_targets
+                && config::format_of(source_name) == Some("codemeta")
+                && repo_rules::is_export_source(&source_text)
+                && targets.iter().all(|target| {
+                    dataset.as_deref() == Some(target.as_str()) || !root.join(target).exists()
+                }))
+            .then_some((source_name, source_text.as_str()));
+            for name in &config.exports {
+                let Some(plan) = repo_rules::plan_export(&root, name, export_source, &config)
+                else {
+                    continue;
+                };
+                if write && let Some((original, replacement)) = plan.replacement {
+                    changes.push(Change {
+                        name: name.clone(),
+                        path: root.join(name),
+                        original,
+                        replacement,
+                        export: true,
+                    });
+                    fixed += 1;
+                    continue;
+                }
+                if !options.diff {
+                    reports.push(plan.finding);
+                }
+            }
+        }
+        if automatic {
+            changes.sort_by(|left, right| left.name.cmp(&right.name));
+        }
         for report in &mut reports {
             repo_rules::apply_ignore(report, &config.ignore);
             if automatic && write && !options.diff {
@@ -256,7 +291,8 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         if automatic {
             report["native_scope"] = serde_json::json!({
                 "comparison_terms": citesync_rust::sync::supported_terms(),
-                "not_covered": ["other metadata readers", "export freshness", "cross-file comparison without the source value"]
+                "export_freshness": "supported citation formats from a single software CodeMeta source with printable metadata",
+                "not_covered": ["other metadata readers", "multi-source export freshness", "cross-file comparison without the source value"]
             });
         }
         if write && !options.diff {
@@ -327,6 +363,7 @@ struct Change {
     path: PathBuf,
     original: Option<String>,
     replacement: String,
+    export: bool,
 }
 
 struct Options<'a> {
@@ -413,6 +450,9 @@ fn replace_all(root: &Path, changes: &[Change]) -> io::Result<()> {
         let parent = path
             .parent()
             .ok_or_else(|| io::Error::other("target has no parent directory"))?;
+        if change.export && !repo_rules::writable_export(root, &change.name) {
+            return Err(io::Error::other("export destination is no longer writable"));
+        }
         if change.original.is_none() {
             if !config::inside(root, &change.name) {
                 return Err(io::Error::other(
@@ -443,6 +483,9 @@ fn replace_all(root: &Path, changes: &[Change]) -> io::Result<()> {
         staged.push((temporary, change));
     }
     for change in changes {
+        if change.export && !repo_rules::writable_export(root, &change.name) {
+            return Err(io::Error::other("export destination is no longer writable"));
+        }
         let unchanged = if let Some(original) = &change.original {
             read(&change.path).map_err(io::Error::other)? == *original
         } else {

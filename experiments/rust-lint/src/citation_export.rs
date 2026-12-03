@@ -18,6 +18,25 @@ pub struct CitationExport {
     pub notes: Vec<String>,
 }
 
+type Renderer = fn(&Record, bool) -> Result<String, String>;
+
+fn renderer(format: &str) -> Option<Renderer> {
+    Some(match format {
+        "bibtex" => bibtex,
+        "ris" => ris,
+        "csl-json" => csl,
+        "apa" => apa,
+        "endnote" => endnote,
+        "datacite" => datacite::render,
+        _ => return None,
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn supports_format(format: &str) -> bool {
+    renderer(format).is_some()
+}
+
 /// Render existing metadata only. The caller owns any files or downloads.
 pub fn render_metadata(
     filename: &str,
@@ -28,19 +47,8 @@ pub fn render_metadata(
     if !matches!(name, "codemeta.json" | "dataset.codemeta.json") {
         return Err("citation export requires a CodeMeta JSON file".into());
     }
-    let render: fn(&Record, bool) -> Result<String, String> = match format {
-        "bibtex" => bibtex,
-        "ris" => ris,
-        "csl-json" => csl,
-        "apa" => apa,
-        "endnote" => endnote,
-        "datacite" => datacite::render,
-        _ => {
-            return Err(
-                "citation export supports bibtex, ris, csl-json, apa, endnote and datacite".into(),
-            );
-        }
-    };
+    let render = renderer(format)
+        .ok_or("citation export supports bibtex, ris, csl-json, apa, endnote and datacite")?;
     if input.len() > crate::MAX_BYTES {
         return Err("use a metadata file smaller than 1 MB".into());
     }
