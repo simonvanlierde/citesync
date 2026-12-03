@@ -498,6 +498,26 @@ pub(crate) fn plan(source: Vec<Author>, target: &[Author]) -> Result<Vec<AuthorE
         .collect())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn plan_same_position_renames(
+    source: Vec<Author>,
+    target: &[Author],
+) -> Option<Vec<AuthorEdit>> {
+    if source.len() != target.len()
+        || source.iter().zip(target).any(|(author, previous)| {
+            author.name_key() != previous.name_key()
+                && (author.id.is_none() || author.id != previous.id)
+        })
+    {
+        return None;
+    }
+    let edits = plan(source, target).ok()?;
+    // Even an unambiguous identity match must not move a CFF author's comments.
+    edits.iter().enumerate().all(|(position, edit)| {
+        matches!(edit, AuthorEdit::Existing { index, .. } if *index == position)
+    }).then_some(edits)
+}
+
 pub(crate) fn apply_json(
     doc: &mut Value,
     slots: AuthorSlots,

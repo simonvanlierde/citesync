@@ -8,6 +8,12 @@ use std::fmt::Write as _;
 use unicode_normalization::UnicodeNormalization;
 
 mod datacite;
+#[cfg(not(target_arch = "wasm32"))]
+mod manifest;
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) mod provider;
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) use manifest::{adapt as adapt_manifest, supported as supports_manifest};
 
 const DATE_NOTE: &str = "BibTeX, CSL-JSON, APA, DataCite, RIS and EndNote: release date omitted because it is not a YYYY, YYYY-MM or YYYY-MM-DD date.";
 const ROLE_NOTE: &str = "leaving out roles: no citation export has a field for CodeMeta contribution roles; codemeta.json keeps them";
@@ -157,9 +163,18 @@ impl Record {
         let number = |value| decode_number(value, xml);
         let cff = format == "cff-1.2.0";
         let zenodo = format == "zenodo";
+        let other = !matches!(format, "codemeta" | "cff-1.2.0" | "zenodo");
         let field = |term| match path(format, term) {
+            #[cfg(not(target_arch = "wasm32"))]
+            Ok(slot) if other && term == "codeRepository" => Ok(manifest::repository(value, slot)?
+                .filter(|node| {
+                    format != "maven" || node.as_str().is_some_and(crate::maven::literal)
+                })),
+            #[cfg(not(target_arch = "wasm32"))]
+            Ok(slot) if format == "maven" && term != "license" => Ok(mapped_in(value, slot)?
+                .filter(|node| node.as_str().is_none_or(crate::maven::literal))),
             Ok(slot) => mapped_in(value, slot),
-            Err(_) if (cff || zenodo) && term == "publisher" => Ok(None),
+            Err(_) if other || ((cff || zenodo) && term == "publisher") => Ok(None),
             Err(error) => Err(error),
         };
         let title = ordinary(field("name")?);
@@ -173,14 +188,38 @@ impl Record {
         };
         let parsed = date_parts(&date);
         let invalid_date = !date.is_empty() && parsed.is_none();
-        let (authors, author_roles) = if cff {
+        let (authors, author_roles) = if other {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                (
+                    manifest::people(value, format, "author", render_format)?,
+                    false,
+                )
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                return Err("unsupported export input format".into());
+            }
+        } else if cff {
             (cff_people(value, render_format)?, false)
         } else if zenodo {
             (zenodo_people(value, "author", render_format)?, false)
         } else {
             people(value, "author", render_format)?
         };
-        let (contributors, contributor_roles) = if cff {
+        let (contributors, contributor_roles) = if other {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                (
+                    manifest::people(value, format, "contributor", render_format)?,
+                    false,
+                )
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                return Err("unsupported export input format".into());
+            }
+        } else if cff {
             (Vec::new(), false)
         } else if zenodo {
             let needed = xml || jsonld;
@@ -243,9 +282,29 @@ impl Record {
             } else {
                 repo(field("codeRepository")?, format)
             },
-            license: license(field("license")?, xml),
+            license: {
+                #[cfg(not(target_arch = "wasm32"))]
+                if format == "maven" {
+                    crate::maven::licence(value, path(format, "license")?)?.unwrap_or_default()
+                } else {
+                    license(field("license")?, xml)
+                }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    license(field("license")?, xml)
+                }
+            },
             description: ordinary(field("description")?),
-            keywords: match (cff, field("keywords")?) {
+            keywords: match (cff || other, field("keywords")?) {
+                #[cfg(not(target_arch = "wasm32"))]
+                (_, _) if format == "composer" => {
+                    let values = resolve(value, path(format, "keywords")?)?;
+                    values
+                        .into_iter()
+                        .map(|node| ordinary(Some(node)))
+                        .filter(|word| !word.is_empty())
+                        .collect()
+                }
                 (true, Some(value @ Value::String(_))) => {
                     let text = ordinary(Some(value));
                     if text.is_empty() {
@@ -924,7 +983,51 @@ fn brace_safe(value: &str) -> String {
     value.replace('{', "%7B").replace('}', "%7D")
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    target_arch = "wasm32",
+    expect(
+        dead_code,
+        reason = "Wasm exports only repository software and dataset records"
+    )
+)]
+enum CitationKind {
+    Software,
+    Dataset,
+    Article,
+    Conference,
+    Preprint,
+}
+
+impl From<bool> for CitationKind {
+    fn from(dataset: bool) -> Self {
+        if dataset {
+            Self::Dataset
+        } else {
+            Self::Software
+        }
+    }
+}
+
+#[derive(Default)]
+struct Bibliography {
+    url: String,
+    container: String,
+    volume: String,
+    issue: String,
+    pages: String,
+    arxiv: String,
+}
+
 fn bibtex(record: &Record, dataset: bool) -> Result<String, String> {
+    bibtex_work(record, dataset.into(), &Bibliography::default())
+}
+
+fn bibtex_work(
+    record: &Record,
+    kind: CitationKind,
+    bibliography: &Bibliography,
+) -> Result<String, String> {
     let authors = record
         .authors
         .iter()
@@ -962,7 +1065,7 @@ fn bibtex(record: &Record, dataset: bool) -> Result<String, String> {
         ("keywords", tex(&record.keywords.join(", "))),
         (
             "publisher",
-            if dataset {
+            if kind != CitationKind::Software {
                 tex(&record.publisher)
             } else {
                 String::new()
@@ -981,7 +1084,21 @@ fn bibtex(record: &Record, dataset: bool) -> Result<String, String> {
             }
         }
     }
-    let kind = if dataset { "dataset" } else { "software" };
+    if !bibliography.url.is_empty()
+        && !fields.contains_key("url")
+        && let Some(slot) = path("bibtex", "codeRepository")?
+            .split(" | ")
+            .find(|slot| *slot == "url")
+    {
+        fields.insert(slot, brace_safe(&bibliography.url));
+    }
+    let kind = match kind {
+        CitationKind::Software => "software",
+        CitationKind::Dataset => "dataset",
+        CitationKind::Article => "article",
+        CitationKind::Conference => "inproceedings",
+        CitationKind::Preprint => "misc",
+    };
     let mut output = format!("@{kind}{{{},\n", citation_key(&record.title));
     for (field, value) in fields {
         let _ = writeln!(output, "  {field} = {{{value}}},");
@@ -991,17 +1108,32 @@ fn bibtex(record: &Record, dataset: bool) -> Result<String, String> {
 }
 
 fn ris(record: &Record, dataset: bool) -> Result<String, String> {
-    tagged(record, "ris", if dataset { "DATA" } else { "COMP" })
+    ris_work(record, dataset.into(), &Bibliography::default())
+}
+
+fn ris_work(
+    record: &Record,
+    kind: CitationKind,
+    bibliography: &Bibliography,
+) -> Result<String, String> {
+    let entry = match kind {
+        CitationKind::Software => "COMP",
+        CitationKind::Dataset => "DATA",
+        CitationKind::Article => "JOUR",
+        CitationKind::Conference => "CPAPER",
+        CitationKind::Preprint => "UNPB",
+    };
+    tagged(record, "ris", entry, &bibliography.url)
 }
 
 fn endnote(record: &Record, dataset: bool) -> Result<String, String> {
     if dataset {
         return Err("endnote does not support citation kind 'dataset'".into());
     }
-    tagged(record, "endnote", "Computer Program")
+    tagged(record, "endnote", "Computer Program", "")
 }
 
-fn tagged(record: &Record, format: &str, kind: &str) -> Result<String, String> {
+fn tagged(record: &Record, format: &str, kind: &str, url: &str) -> Result<String, String> {
     let mut output = String::new();
     let mut add = |term, value: &str| -> Result<(), String> {
         let value = clean(value);
@@ -1035,7 +1167,14 @@ fn tagged(record: &Record, format: &str, kind: &str) -> Result<String, String> {
         }
     }
     add("identifier", &record.doi)?;
-    add("codeRepository", &record.repo)?;
+    add(
+        "codeRepository",
+        if record.repo.is_empty() {
+            url
+        } else {
+            &record.repo
+        },
+    )?;
     add("description", &record.description)?;
     for keyword in &record.keywords {
         add("keywords", keyword)?;
@@ -1049,6 +1188,14 @@ fn tagged(record: &Record, format: &str, kind: &str) -> Result<String, String> {
 }
 
 fn csl(record: &Record, dataset: bool) -> Result<String, String> {
+    csl_work(record, dataset.into(), &Bibliography::default())
+}
+
+fn csl_work(
+    record: &Record,
+    kind: CitationKind,
+    bibliography: &Bibliography,
+) -> Result<String, String> {
     let authors: Vec<_> = record
         .authors
         .iter()
@@ -1064,21 +1211,45 @@ fn csl(record: &Record, dataset: bool) -> Result<String, String> {
         .collect();
     let mut citation = json!({
         "id": citation_key(&record.title),
-        "type": if dataset { "dataset" } else { "software" },
+        "type": match kind {
+            CitationKind::Software => "software",
+            CitationKind::Dataset => "dataset",
+            CitationKind::Article => "article-journal",
+            CitationKind::Conference => "paper-conference",
+            CitationKind::Preprint => "manuscript",
+        },
         "title": record.title,
         "author": authors,
     });
     for (field, value) in [
         ("DOI", &record.doi),
-        ("URL", &record.repo),
+        (
+            "URL",
+            if record.repo.is_empty() {
+                &bibliography.url
+            } else {
+                &record.repo
+            },
+        ),
         ("version", &record.version),
+        ("container-title", &bibliography.container),
+        ("volume", &bibliography.volume),
+        ("issue", &bibliography.issue),
+        ("page", &bibliography.pages),
     ] {
         if !value.is_empty() {
             citation[field] = json!(value);
         }
     }
-    if dataset && !record.publisher.is_empty() {
+    if kind != CitationKind::Software && !record.publisher.is_empty() {
         citation["publisher"] = json!(record.publisher);
+    }
+    if kind == CitationKind::Preprint {
+        citation["genre"] = json!("Preprint");
+        if !bibliography.arxiv.is_empty() {
+            citation["archive"] = json!("arXiv");
+            citation["archive_location"] = json!(bibliography.arxiv);
+        }
     }
     if let Some(date) = &record.date {
         citation["issued"] = json!({ "date-parts": [date] });

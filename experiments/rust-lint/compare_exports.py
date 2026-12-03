@@ -131,7 +131,7 @@ def _repository_export(
     if configured:
         files["citesync.toml"] = 'source = "codemeta.json"\n'
     if unsupported:
-        files["package.json"] = '{"name": "field-compass", "license": "MIT"}'
+        files["package.json"] = '{"name": "field-compass", "license": "MIT", "author": ["not a single author"]}'
     for path, content in files.items():
         (root / path).write_text(content, encoding="utf-8")
     nested = root / "notes"
@@ -147,6 +147,204 @@ def _repository_export(
     assert {path.name: path.read_text(encoding="utf-8") for path in root.iterdir() if path.is_file()} == files
     assert list(nested.iterdir()) == []
     return result
+
+
+MANIFESTS = (
+    (
+        "package.json",
+        (
+            '{"name":"lens-gauge","version":"1.0.0","repository":{"url":"git+https://github.com/example/lens.git"},'
+            '"author":"Riley van der Example <riley@example.org>","contributors":[{"name":"Field Lab"}],'
+            '"license":"MIT","description":"  Optical   measurements ","keywords":["one","two"]}'
+        ),
+    ),
+    (
+        "pyproject.toml",
+        (
+            '[build-system]\n[project]\nname = "lens-gauge"\nversion = "1.0.0"\n'
+            'authors = [{name = "Example, Riley, Jr."}]\nlicense = {text = "MIT"}\n'
+            'description = "Optical measurements"\nkeywords = ["one", "two"]\n'
+            '[project.urls]\n"Source-code" = "https://github.com/example/lens"\n'
+        ),
+    ),
+    (
+        "Cargo.toml",
+        (
+            '[workspace.package]\nversion = "1.0.0"\nlicense = "MIT"\n'
+            '[package]\nname = "lens-gauge"\nversion.workspace = true\nlicense.workspace = true\n'
+            'authors = ["Riley Example <riley@example.org>"]\nrepository = "https://github.com/example/lens"\n'
+        ),
+    ),
+    (
+        "typst.toml",
+        '[package]\nname = "lens-gauge"\nversion = "1.0.0"\nauthors = ["Riley Example <@riley>"]\nlicense = "MIT"\n',
+    ),
+    (
+        "DESCRIPTION",
+        (
+            "Package: lensgauge\nTitle: Lens gauge\nVersion: 1.0.0\nLicense: MIT\nDescription: Optical measurements.\n"
+            'Authors@R: c(person("Riley", "Example", role = c("aut", "cre"),\n'
+            '    comment = c(ORCID = "0000-0002-1825-0097")),\n'
+            '    person("Val", "River", role = "ctb"))\n'
+        ),
+    ),
+    (
+        "Project.toml",
+        (
+            'name = "lens-gauge"\nversion = "1.0.0"\n'
+            'authors = ["Riley Example <riley@example.org>", {given-names = "Val", family-names = "River", '
+            'orcid = "0000-0002-1825-0097"}, {name = "Field Lab"}]\n'
+        ),
+    ),
+    (
+        "composer.json",
+        (
+            '{"name":"example/lens-gauge","version":"1.0.0","time":"2026-03-19 10:20:30",'
+            '"source":{"url":"https://github.com/example/lens"},"authors":[{"name":"Riley Example"}],'
+            '"license":"MIT or Apache-2.0","keywords":["one","two"]}'
+        ),
+    ),
+    (
+        "pom.xml",
+        (
+            "<project><modelVersion>4.0.0</modelVersion><groupId>example</groupId><artifactId>lens-gauge</artifactId>"
+            "<name>Lens gauge</name><version>1.0.0</version><description>Optical measurements</description>"
+            "<scm><url>https://github.com/example/lens</url></scm>"
+            "<licenses><license><url>https://spdx.org/licenses/MIT</url></license></licenses>"
+            "<developers><developer><name>Riley Example</name></developer></developers>"
+            "<contributors><contributor><name>Val River</name></contributor></contributors></project>"
+        ),
+    ),
+    ("_extension.yml", "title: Lens gauge\nversion: '1.0.0'\nauthor: Riley Example\n"),
+    ("_extension.yaml", "maintainer: &person Riley Example\ntitle: Lens gauge\nversion: 1.0.0\nauthor: *person\n"),
+    (
+        "PKG-INFO",
+        (
+            "Metadata-Version: 2.4\nName: lens-gauge\nVersion: 1.0.0\nSummary: Optical measurements\n"
+            "Author-email: Riley Example <riley@example.org>\nLicense-Expression: MIT\n"
+            "Project-URL: Source Code, https://github.com/example/lens\nKeywords: one,two\n"
+        ),
+    ),
+)
+
+
+def _manifest_freshness(executable: Path, root: Path, filename: str, content: str) -> dict[str, bytes]:
+    root.mkdir()
+    manifest = root / filename
+    manifest.write_bytes(content.encode())
+    # Only the DOI, publisher and date come from this peer.
+    (root / "codemeta.json").write_text(
+        json.dumps(
+            {
+                "@context": "https://w3id.org/codemeta/4.0",
+                "publisher": {"@type": "Organization", "name": "Field instruments"},
+                "datePublished": "2026-03-19",
+                "identifier": "https://doi.org/10.5555/software",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (root / "citesync.toml").write_text(f'source = "{filename}"\nexports = {json.dumps(EXPORTS)}\n', encoding="utf-8")
+
+    def invoke(*args: str, expected: int) -> str:
+        result = subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+            [executable, *args], cwd=root, capture_output=True, text=True, check=False, timeout=30
+        )
+        assert result.returncode == expected, (executable, filename, args, result.stdout, result.stderr)
+        return result.stdout
+
+    obsolete = b"obsolete\r\n"
+    (root / "citation.ris").write_bytes(obsolete)
+    checked = json.loads(invoke("check", "--json", expected=1))
+    assert {f["file"] for f in checked["findings"] if f["rule"] == "export-stale"} == set(EXPORTS), checked
+    preview = invoke("write", "--diff", expected=1)
+    assert all(f"+++ b/{path}" in preview for path in EXPORTS), preview
+    assert (root / "citation.ris").read_bytes() == obsolete
+    assert not (root / "docs").exists()
+    written = json.loads(invoke("write", "--json", expected=0))
+    assert written["written_files"] == sorted(EXPORTS), written
+    exported = {path: (root / path).read_bytes() for path in EXPORTS}
+    assert json.loads(invoke("write", "--json", expected=0))["written_files"] == []
+    if filename == "DESCRIPTION":
+        for fmt, path in (("csl-json", "citation.csl.json"), ("jsonld", "schema.jsonld")):
+            explicit = invoke("export", "--source", filename, "--format", fmt, expected=0)
+            assert explicit.encode() == exported[path]
+        assert json.loads(exported["schema.jsonld"])["name"] == "lensgauge: Lens gauge"
+    assert manifest.read_bytes() == content.encode()
+    return exported
+
+
+def _write_import_author(executable: Path, root: Path, *, bom: bytes) -> bytes:
+    root.mkdir()
+    manifest = root / "DESCRIPTION"
+    source = (
+        b"Package: lensgauge\nVersion: 1.0.0\n"
+        b'Authors@R: c(person("Riley", "Example", role = c("aut", "cre"),\n'
+        b'  comment = c(ORCID = "0000-0002-1825-0097")),\n'
+        b'  person("Val", "River", role = "ctb"))\n'
+    )
+    manifest.write_bytes(source)
+    (root / "citesync.toml").write_text('source = "DESCRIPTION"\n', encoding="utf-8")
+    target = root / "CITATION.cff"
+    original = (
+        b"cff-version: 1.2.0\r\nmessage: Cite this.\r\ntitle: lensgauge\r\nversion: '1.0.0'\r\n"
+        b"authors:\r\n  - given-names: 'Robin'  # retained\r\n    family-names: Example\r\n"
+        b"    orcid: https://orcid.org/0000-0002-1825-0097\r\n"
+    )
+    original = bom + original
+    target.write_bytes(original)
+
+    def invoke(*args: str, expected: int) -> dict:
+        result = subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+            [executable, *args, "--json"], cwd=root, capture_output=True, text=True, check=False, timeout=30
+        )
+        assert result.returncode == expected, (executable, args, result.stdout, result.stderr)
+        return json.loads(result.stdout)
+
+    errors = [f for f in invoke("check", expected=1)["findings"] if f["severity"] == "error"]
+    assert [f["rule"] for f in errors] == ["author-mismatch"], errors
+    written = invoke("write", expected=0)
+    assert written["written_files"] == ["CITATION.cff"], written
+    assert invoke("write", expected=0)["written_files"] == []
+    assert manifest.read_bytes() == source
+    updated = target.read_bytes()
+    assert updated == original.replace(b"Robin", b"Riley")
+    return updated
+
+
+def _r_author_fallback(executable: Path, root: Path, case: str, *, native: bool) -> None:
+    root.mkdir()
+    authors = {
+        "reorder": ('c(person("Robin", "Example", role = "aut"), person("Riley", "Example", role = "aut"))'),
+        "insert": ('c(person("Riley", "Example", role = "aut"), person("Robin", "Example", role = "aut"))'),
+        "remove": 'person("Riley", "Example", role = "aut")',
+        "rename-without-orcid": 'person("Robin", "Example", role = "aut")',
+    }
+    source = f"Package: lensgauge\nVersion: 1.0.0\nAuthors@R: {authors[case]}\n".encode()
+    manifest = root / "DESCRIPTION"
+    manifest.write_bytes(source)
+    (root / "citesync.toml").write_text('source = "DESCRIPTION"\n', encoding="utf-8")
+    target = root / "CITATION.cff"
+    original = (
+        b"cff-version: 1.2.0\nmessage: Cite this.\ntitle: lensgauge\nversion: 1.0.0\n"
+        b"authors:\n  - given-names: Riley\n    family-names: Example\n"
+    )
+    if case in {"reorder", "remove"}:
+        original += b"  # preserve next\n  - given-names: Robin\n    family-names: Example\n"
+    target.write_bytes(original)
+    result = subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
+        [executable, "write", "--json"], cwd=root, capture_output=True, text=True, check=False, timeout=30
+    )
+    report = json.loads(result.stdout)
+    assert result.returncode == int(native), (case, report)
+    assert manifest.read_bytes() == source
+    if native:
+        assert report["written_files"] == []
+        assert any("use the Python writer" in f["message"] for f in report["findings"])
+        assert target.read_bytes() == original
+    else:
+        assert report["written_files"] == ["CITATION.cff"]
+        assert target.read_bytes() != original
 
 
 def _main() -> None:
@@ -179,18 +377,33 @@ def _main() -> None:
             assert data["version"] == "1.0.0"
             assert "identifier" not in data
             assert "leaving out roles" in actual.stderr
+        for idx, (filename, content) in enumerate(MANIFESTS):
+            expected_exports = _manifest_freshness(reference, Path(temp) / f"python-manifest-{idx}", filename, content)
+            actual_exports = _manifest_freshness(native, Path(temp) / f"rust-manifest-{idx}", filename, content)
+            assert actual_exports == expected_exports, {
+                name: (actual_exports[name], expected_exports[name])
+                for name in EXPORTS
+                if actual_exports[name] != expected_exports[name]
+            }
         expected = _repository_export(reference, Path(temp) / "python-unsupported", unsupported=True)
         actual = _repository_export(native, Path(temp) / "rust-unsupported", unsupported=True)
         assert expected.returncode == 0
-        assert json.loads(expected.stdout)["license"] == "https://spdx.org/licenses/MIT"
+        assert "license" not in json.loads(expected.stdout)
         assert actual.returncode == 3
         assert actual.stdout == ""
         assert "native export" in actual.stderr
         assert "package.json" in actual.stderr
+        for idx, bom in enumerate((b"", b"\xef\xbb\xbf")):
+            assert _write_import_author(native, Path(temp) / f"rust-r-author-{idx}", bom=bom) == _write_import_author(
+                reference, Path(temp) / f"python-r-author-{idx}", bom=bom
+            )
+        for case in ("reorder", "insert", "remove", "rename-without-orcid"):
+            _r_author_fallback(reference, Path(temp) / f"python-r-fallback-{case}", case, native=False)
+            _r_author_fallback(native, Path(temp) / f"rust-r-fallback-{case}", case, native=True)
         _export_spellings(native, Path(temp) / "rust-spellings")
     print(  # noqa: T201
-        f"{len(EXPORTS) * 4} configured exports and 9 repository exports match Python; "
-        "1 unsupported peer refuses an incomplete export"
+        f"{len(EXPORTS) * (4 + len(MANIFESTS))} configured exports and 9 repository exports match Python; "
+        "one unsupported peer refuses an incomplete export"
     )
 
 

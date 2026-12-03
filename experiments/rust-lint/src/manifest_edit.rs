@@ -75,7 +75,11 @@ impl Manifest {
                     .as_str()
                     .ok_or("PEP 621 dynamic must contain only field names")?;
                 if field == key {
-                    return Err(format!("PEP 621 field {key:?} is dynamic"));
+                    return if read {
+                        Ok(None)
+                    } else {
+                        Err(format!("PEP 621 field {key:?} is dynamic"))
+                    };
                 }
             }
         }
@@ -96,6 +100,14 @@ impl Manifest {
                 .and_then(Item::as_bool)
                 == Some(true)
         {
+            if read
+                && let Some(inherited) = root
+                    .get("workspace")
+                    .and_then(|workspace| workspace.get(parent))
+                    .and_then(|package| package.get(key))
+            {
+                return Ok(Some(inherited));
+            }
             return Err(format!(
                 "Cargo field {key:?} is inherited from [workspace.package]"
             ));
@@ -107,6 +119,15 @@ impl Manifest {
         let Some(item) = self.field_item(path, read)? else {
             return Ok(None);
         };
+        if self.format == "pep621"
+            && crosswalk::path(self.format, "license") == Ok(path)
+            && let Some(table) = item.as_table_like()
+        {
+            return Ok(table
+                .get("text")
+                .and_then(Item::as_value)
+                .filter(|value| value.is_str()));
+        }
         if !item.is_str() {
             return Err(format!("manifest field {path:?} must be a string"));
         }
@@ -200,6 +221,10 @@ impl Manifest {
             }
         }
         Ok(None)
+    }
+
+    pub(super) fn scalar_editable(&self, slot: &str) -> bool {
+        matches!(self.scalar_item(slot, false), Ok(Some(_)))
     }
 
     pub(super) fn replace(&mut self, slot: &str, value: &str) -> Result<(), String> {
@@ -324,7 +349,7 @@ impl Manifest {
     }
 }
 
-fn pep621_label(label: &str) -> Option<&'static str> {
+pub(super) fn pep621_label(label: &str) -> Option<&'static str> {
     let key: String = label
         .chars()
         .filter(|ch| ch.is_alphanumeric())
@@ -428,15 +453,15 @@ mod tests {
         ] {
             let mut manifest = Manifest::parse(format, text)?;
             let slot = crosswalk::path(format, "version")?;
-            for result in [
-                manifest.scalar(slot).map(|_| ()),
-                manifest.replace(slot, "2.0"),
-            ] {
-                assert!(
-                    matches!(result, Err(error) if error.contains(reason)),
-                    "{text}"
-                );
+            if format == "pep621" {
+                assert_eq!(manifest.scalar(slot)?, None);
+            } else {
+                assert!(matches!(manifest.scalar(slot), Err(error) if error.contains(reason)));
             }
+            assert!(
+                matches!(manifest.replace(slot, "2.0"), Err(error) if error.contains(reason)),
+                "{text}"
+            );
             assert_eq!(manifest.render()?, text);
         }
         Ok(())

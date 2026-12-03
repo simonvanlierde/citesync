@@ -156,7 +156,9 @@ fn author_lists_agree(
 ) -> bool {
     let manifests = (manifest(left_name), manifest(right_name));
     let names = [left_name, right_name];
-    let one_author = names.contains(&"package.json");
+    let one_author = names
+        .iter()
+        .any(|name| matches!(format(name), "npm" | "quarto"));
     if names
         .iter()
         .any(|name| matches!(format(name), "julia" | "r-description"))
@@ -179,6 +181,10 @@ fn compare(
     keywords: &Keywords,
 ) -> Option<(&'static str, String)> {
     match (earlier, value) {
+        (Held::Scalar(a), Held::Scalar(b)) if term.name == "license" => {
+            (!super::licence_equivalent(a, b))
+                .then(|| (term.rule, scalar_disagreement(reference, a, b)))
+        }
         (Held::Scalar(a), Held::Scalar(b)) if !same_scalar(term.name, a, b) => {
             Some((term.rule, scalar_disagreement(reference, a, b)))
         }
@@ -215,6 +221,11 @@ fn read(document: &Document, name: &str, term: &str) -> Result<Option<Held>, Str
     let Ok(path) = crosswalk::path(kind, term) else {
         return Ok(None);
     };
+    if term == "license" {
+        return document
+            .comparison_licence(kind)
+            .map(|value| value.map(Held::Scalar));
+    }
     if term == "keywords" {
         return document
             .keywords(kind)
@@ -262,11 +273,7 @@ fn read(document: &Document, name: &str, term: &str) -> Result<Option<Held>, Str
     let Some(raw) = raw.filter(|text| !text.trim().is_empty()) else {
         return Ok(None);
     };
-    let text = if kind == "r-description" && term == "license" {
-        normalize(term, &raw).or_else(|_| crate::core_metadata::licence(&raw))?
-    } else {
-        normalize(term, &raw)?
-    };
+    let text = normalize(term, &raw)?;
     if text.is_empty() || text.chars().any(char::is_control) {
         return Err("unsupported comparison value".into());
     }

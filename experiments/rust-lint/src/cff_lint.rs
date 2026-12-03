@@ -11,92 +11,14 @@ pub(super) fn lint<'a>(
     versions: &[&str],
     scalar_keys_only: bool,
 ) -> Report<'a> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let normal;
-    let text = if text.contains('\r') {
-        normal = text.replace("\r\n", "\n").replace('\r', "\n");
-        &normal
-    } else {
-        text
+    let text = normal_yaml(text);
+    let doc = match parse_mapping(file, &text, scalar_keys_only, &Validator::new()) {
+        Ok(doc) => doc,
+        Err(report) => return report,
     };
-    let parsed = YamlFile::parse(text);
-    if let Some(error) = parsed.positioned_errors().first() {
-        let pos = error.start_position(text);
-        let (message, line, column) = if matches!(
-            error.kind,
-            ParseErrorKind::UnclosedFlowSequence | ParseErrorKind::UnclosedFlowMapping
-        ) && error.range.start as usize == text.len()
-        {
-            (
-                "expected the node content, but found '<stream end>'",
-                pos.line,
-                pos.column,
-            )
-        } else {
-            (error.message.as_str(), pos.line, pos.column)
-        };
-        return located(file, message.into(), line, column);
-    }
-    let yaml = parsed.tree();
-    let mut docs = yaml.documents();
-    let Some(doc) = docs.next() else {
-        return unreadable(file, "the top level is not a mapping");
-    };
-    if let Some(second) = docs.next() {
-        let point = second.as_node().map(|node| {
-            yaml_edit::byte_offset_to_line_column(text, usize::from(node.text_range().start()))
-        });
-        return point.map_or_else(
-            || unreadable(file, "but found another document"),
-            |pos| {
-                located(
-                    file,
-                    "but found another document".into(),
-                    pos.line,
-                    pos.column,
-                )
-            },
-        );
-    }
-    if let Some(error) = Validator::new()
-        .validate(&doc)
-        .into_iter()
-        .find(|error| error.severity == Severity::Error)
-    {
-        let point = error
-            .text_range
-            .map(|span| yaml_edit::byte_offset_to_line_column(text, span.start as usize));
-        let message = if error.rule == Rule::InvalidAnchor
-            && let Some(alias) = error.message.strip_prefix("Undefined alias *")
-        {
-            format!("found undefined alias {}", quoted(alias))
-        } else {
-            error.message
-        };
-        return point.map_or_else(
-            || unreadable(file, message.clone()),
-            |pos| located(file, message.clone(), pos.line, pos.column),
-        );
-    }
-    if let Some(message) = invalid_unicode_escape(&doc) {
-        return unreadable(file, message);
-    }
     let Some(map) = doc.as_mapping() else {
         return unreadable(file, "the top level is not a mapping");
     };
-    // yaml-edit accepts collection keys that the Python loader can reject as unhashable.
-    if scalar_keys_only
-        && doc.as_node().is_some_and(|node| {
-            node.descendants()
-                .filter(|node| node.kind() == SyntaxKind::KEY)
-                .any(|key| {
-                    key.children()
-                        .any(|value| value.kind() != SyntaxKind::SCALAR)
-                })
-        })
-    {
-        return unreadable(file, "non-scalar YAML key");
-    }
     let version = map.get("cff-version");
     let version = match version {
         Some(YamlNode::Alias(alias)) => {
@@ -131,6 +53,102 @@ pub(super) fn lint<'a>(
         file,
         findings: Vec::new(),
     }
+}
+
+pub(crate) fn normal_yaml(text: &str) -> std::borrow::Cow<'_, str> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if text.contains('\r') {
+        text.replace("\r\n", "\n").replace('\r', "\n").into()
+    } else {
+        text.into()
+    }
+}
+
+pub(crate) fn parse_mapping<'a>(
+    file: &'a str,
+    text: &str,
+    scalar_keys_only: bool,
+    validator: &Validator,
+) -> Result<Document, Report<'a>> {
+    let parsed = YamlFile::parse(text);
+    if let Some(error) = parsed.positioned_errors().first() {
+        let pos = error.start_position(text);
+        let (message, line, column) = if matches!(
+            error.kind,
+            ParseErrorKind::UnclosedFlowSequence | ParseErrorKind::UnclosedFlowMapping
+        ) && error.range.start as usize == text.len()
+        {
+            (
+                "expected the node content, but found '<stream end>'",
+                pos.line,
+                pos.column,
+            )
+        } else {
+            (error.message.as_str(), pos.line, pos.column)
+        };
+        return Err(located(file, message.into(), line, column));
+    }
+    let yaml = parsed.tree();
+    let mut docs = yaml.documents();
+    let Some(doc) = docs.next() else {
+        return Err(unreadable(file, "the top level is not a mapping"));
+    };
+    if let Some(second) = docs.next() {
+        let point = second.as_node().map(|node| {
+            yaml_edit::byte_offset_to_line_column(text, usize::from(node.text_range().start()))
+        });
+        return Err(point.map_or_else(
+            || unreadable(file, "but found another document"),
+            |pos| {
+                located(
+                    file,
+                    "but found another document".into(),
+                    pos.line,
+                    pos.column,
+                )
+            },
+        ));
+    }
+    if let Some(error) = validator
+        .validate(&doc)
+        .into_iter()
+        .find(|error| error.severity == Severity::Error)
+    {
+        let point = error
+            .text_range
+            .map(|span| yaml_edit::byte_offset_to_line_column(text, span.start as usize));
+        let message = if error.rule == Rule::InvalidAnchor
+            && let Some(alias) = error.message.strip_prefix("Undefined alias *")
+        {
+            format!("found undefined alias {}", quoted(alias))
+        } else {
+            error.message
+        };
+        return Err(point.map_or_else(
+            || unreadable(file, message.clone()),
+            |pos| located(file, message.clone(), pos.line, pos.column),
+        ));
+    }
+    if let Some(message) = invalid_unicode_escape(&doc) {
+        return Err(unreadable(file, message));
+    }
+    if doc.as_mapping().is_none() {
+        return Err(unreadable(file, "the top level is not a mapping"));
+    }
+    // yaml-edit accepts collection keys that the Python loader can reject as unhashable.
+    if scalar_keys_only
+        && doc.as_node().is_some_and(|node| {
+            node.descendants()
+                .filter(|node| node.kind() == SyntaxKind::KEY)
+                .any(|key| {
+                    key.children()
+                        .any(|value| value.kind() != SyntaxKind::SCALAR)
+                })
+        })
+    {
+        return Err(unreadable(file, "non-scalar YAML key"));
+    }
+    Ok(doc)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -184,7 +202,7 @@ fn escape_error(raw: &str) -> Option<EscapeError> {
     error
 }
 
-fn located(file: &str, message: String, line: usize, column: usize) -> Report<'_> {
+pub(crate) fn located(file: &str, message: String, line: usize, column: usize) -> Report<'_> {
     let mut problem = finding(file, None, "unreadable", message);
     problem.line = Some(line);
     problem.column = Some(column);
@@ -194,7 +212,7 @@ fn located(file: &str, message: String, line: usize, column: usize) -> Report<'_
     }
 }
 
-fn repr(node: &YamlNode, depth: usize) -> String {
+pub(crate) fn repr(node: &YamlNode, depth: usize) -> String {
     if depth >= 16 {
         return "...".into();
     }

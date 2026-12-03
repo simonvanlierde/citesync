@@ -33,7 +33,7 @@ fn definition(value: &Value) -> Option<&str> {
     .as_str()
 }
 
-fn type_key(data: &Map<String, Value>) -> &'static str {
+pub(super) fn type_key(data: &Map<String, Value>) -> &'static str {
     if data.contains_key("@type") || !data.contains_key("type") {
         return "@type";
     }

@@ -77,8 +77,10 @@ fn replays_crossref_fixture_and_refuses_tampering() -> Result<(), Box<dyn std::e
     );
     assert!(result.stderr.is_empty());
     assert_eq!(result.stdout, EXPECTED.as_bytes());
-    assert_eq!(run(doi, "bibtex")?.status.code(), Some(2));
-    assert_eq!(run("2510.01234v2", "csl-json")?.status.code(), Some(2));
+    assert_eq!(run(doi, "bibtex")?.status.code(), Some(0));
+    assert_eq!(run(doi, "ris")?.status.code(), Some(0));
+    assert_eq!(run(doi, "cff")?.status.code(), Some(3));
+    assert_eq!(run("2510.01234v2", "csl-json")?.status.code(), Some(3));
 
     fs::write(&response_path, b"tampered")?;
     let result = run(doi, "csl-json")?;
@@ -215,7 +217,10 @@ fn replays_portable_crossref_and_rejects_broken_captures() -> Result<(), Box<dyn
             unmapped,
             "citation capture uses a different schema or mapping",
         ),
-        (wrong_url, "citation capture lacks a response for crossref"),
+        (
+            wrong_url,
+            "citation capture has an invalid response at position 1",
+        ),
     ] {
         fs::write(&path, serde_json::to_vec(&data)?)?;
         reject(&path, error)?;

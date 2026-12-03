@@ -1,12 +1,15 @@
-//! Offline DOI citation replay.
+//! Resolve citations over HTTPS or from a verified capture.
 
-use crate::citation_export::{citation_key, date_parts, family_comma_given};
-use crate::crosswalk::{path, resolve};
+mod http;
+pub(crate) mod identifiers;
+
+use crate::citation_export::{CitationExport, provider};
 use base64::Engine as _;
 use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
+use identifiers::Query;
 use serde::de::{MapAccess, Visitor, value::MapAccessDeserializer};
 use serde::{Deserialize, Deserializer};
-use serde_json::{Map, Value, json, value::RawValue};
+use serde_json::{Value, value::RawValue};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -15,50 +18,94 @@ use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::marker::PhantomData;
 use std::path::Path;
+use std::time::Duration;
 
-const HELP: &str = "Usage: citesync-rust cite DOI --replay PATH --format csl-json\nReplay saved Crossref or DataCite DOI responses offline from a directory or JSON file.";
+const HELP: &str = "Usage: citesync-rust cite IDENTIFIER [--replay PATH] [--format bibtex|ris|csl-json]\nResolve a DOI, arXiv ID, public GitHub URL or OpenAlex work ID. Supply --replay to read a capture offline.";
 const LIMIT: usize = 4_000_000;
 const CAPTURE_LIMIT: usize = 54_000_000;
 const CROSSREF: &str = "https://api.crossref.org/works/";
 const DATACITE: &str = "https://api.datacite.org/dois/";
 
-/// Render one verified record from a local Python-compatible capture.
+/// Render one verified record from a provider or a local Python-compatible capture.
 pub fn run(args: &[OsString], out: &mut impl Write) -> io::Result<u8> {
-    if args == ["--help"] {
+    if args == ["--help"] || args == ["-h"] {
         writeln!(out, "{HELP}")?;
         return Ok(0);
     }
     let mut args = args.iter();
-    let (mut replay, mut format, mut doi) = (None, None, None);
+    let (mut replay, mut format, mut query) = (None, None, None);
     while let Some(arg) = args.next() {
         match arg.to_str() {
-            Some("--replay") if replay.is_none() => replay = args.next().map(Path::new),
-            Some("--format") if format.is_none() => format = args.next().and_then(|s| s.to_str()),
-            Some(text) if !text.starts_with('-') && doi.is_none() => {
-                let Some(value) = normalise_doi(text) else {
-                    return error(2, "cite replay only supports a DOI");
+            Some("--replay") if replay.is_none() => {
+                let Some(path) = args.next() else {
+                    return error(2, "--replay requires a path");
                 };
-                doi = Some(value);
+                replay = Some(Path::new(path));
+            }
+            Some("--format") if format.is_none() => {
+                let Some(name) = args.next().and_then(|arg| arg.to_str()) else {
+                    return error(2, "--format requires a citation format");
+                };
+                format = Some(name);
+            }
+            Some(text) if text.starts_with("--format=") && format.is_none() => {
+                format = text.strip_prefix("--format=");
+            }
+            Some(text) if text.starts_with("--replay=") && replay.is_none() => {
+                replay = text.strip_prefix("--replay=").map(Path::new);
+            }
+            Some("--json" | "--capture" | "--save-responses" | "--openalex" | "--preferred") => {
+                return error(
+                    3,
+                    "use the Python citesync command for citation reports, capture or evidence options",
+                );
+            }
+            Some(text) if !text.starts_with('-') && query.is_none() => {
+                let Some(value) = Query::parse(text) else {
+                    return error(
+                        2,
+                        "use a DOI, an arXiv ID or URL, a public GitHub repository URL, or an OpenAlex work ID",
+                    );
+                };
+                query = Some(value);
             }
             _ => return error(2, HELP),
         }
     }
 
-    let (Some(source), Some(doi), Some("csl-json")) = (replay, doi, format) else {
+    let Some(query) = query else {
         return error(2, HELP);
     };
-    let (citation, invalid_date) = match replay_doi(source, &doi) {
+    let format = format.unwrap_or("bibtex");
+    if matches!(format, "cff" | "codemeta") {
+        return error(
+            3,
+            "use the Python citesync command to replay CFF or CodeMeta citations",
+        );
+    }
+    if !matches!(format, "bibtex" | "ris" | "csl-json") {
+        return error(2, HELP);
+    }
+    let resolved = if let Some(source) = replay {
+        Replay::load(source).and_then(|replay| {
+            resolve(
+                &mut |url| replay.get(url).map(|body| body.map(<[u8]>::to_vec)),
+                &query,
+                format,
+            )
+        })
+    } else {
+        let agent = http::agent(Duration::from_secs(15));
+        resolve(&mut |url| http::fetch(&agent, url), &query, format)
+    };
+    let citation = match resolved {
         Ok(citation) => citation,
         Err(message) => return error(3, &message),
     };
-    serde_json::to_writer_pretty(&mut *out, &[citation])?;
-    writeln!(out)?;
+    out.write_all(citation.text.as_bytes())?;
     out.flush()?;
-    if invalid_date {
-        let _ = writeln!(
-            io::stderr(),
-            "BibTeX, CSL-JSON, APA, DataCite, RIS and EndNote: release date omitted because it is not a YYYY, YYYY-MM or YYYY-MM-DD date."
-        );
+    for note in citation.notes {
+        let _ = writeln!(io::stderr(), "{note}");
     }
     Ok(0)
 }
@@ -261,131 +308,298 @@ fn decode_response(files: &HashMap<String, Box<RawValue>>, name: &str) -> Result
     Ok(body)
 }
 
-fn replay_doi(source: &Path, doi: &str) -> Result<(Value, bool), String> {
-    let read_response = |file| read(&source.join(file), LIMIT, "citation response exceeds 4 MB");
-    let (manifest, files) = if source.is_dir() {
-        let manifest = parse_capture(&capture_utf8(read_response("responses.json")?)?)?;
-        (manifest, None)
-    } else {
-        let capture = read_portable(source)?;
-        (capture.manifest, Some(capture.files))
+fn endpoint_provider(url: &str) -> Option<&'static str> {
+    let host = url.strip_prefix("https://")?.split(['/', '?']).next()?;
+    if url.contains('#') {
+        return None;
+    }
+    Some(match host {
+        "api.crossref.org" => "crossref",
+        "api.datacite.org" => "datacite",
+        "export.arxiv.org" => "arxiv",
+        "api.github.com" | "raw.githubusercontent.com" => "github",
+        "api.openalex.org" => "openalex",
+        _ => return None,
+    })
+}
+
+struct Replay(HashMap<String, (u16, Vec<u8>)>);
+
+impl Replay {
+    fn load(source: &Path) -> Result<Self, String> {
+        let read_response =
+            |file: &str| read(&source.join(file), LIMIT, "citation response exceeds 4 MB");
+        let (manifest, files) = if source.is_dir() {
+            let manifest = parse_capture(&capture_utf8(read_response("responses.json")?)?)?;
+            (manifest, None)
+        } else {
+            let capture = read_portable(source)?;
+            (capture.manifest, Some(capture.files))
+        };
+        let mapping = include_bytes!("../../../src/citesync/mapping-local.json");
+        if manifest.schema_version != 1 || manifest.mapping_sha256 != sha256(mapping) {
+            return Err("citation capture uses a different schema or mapping".into());
+        }
+        if manifest.responses.len() > 10 {
+            return Err("citation capture has an invalid response list".into());
+        }
+        let mut responses = HashMap::new();
+        for (index, ResponseObject(held)) in manifest.responses.into_iter().enumerate() {
+            let position = index + 1;
+            let file = format!("response-{position}.bin");
+            let timestamp = held
+                .retrieved_at
+                .parse::<toml::value::Datetime>()
+                .map_err(|_| "cannot read citation capture")?;
+            if timestamp.date.is_none_or(|date| date.year == 0)
+                || timestamp.time.is_none_or(|time| time.second == Some(60))
+                || held.retrieved_at.ends_with('z')
+            {
+                return Err("cannot read citation capture".into());
+            }
+            if !matches!(
+                timestamp.offset,
+                Some(toml::value::Offset::Z | toml::value::Offset::Custom { minutes: 0 })
+            ) || endpoint_provider(&held.url) != Some(&held.provider)
+                || held.file != file
+                || !matches!(held.status, 200 | 404)
+                || responses.contains_key(&held.url)
+            {
+                return Err(format!(
+                    "citation capture has an invalid response at position {position}"
+                ));
+            }
+            let body = if let Some(files) = &files {
+                decode_response(files, &file)?
+            } else {
+                read_response(&file)?
+            };
+            if sha256(&body) != held.sha256 {
+                return Err(format!("citation capture checksum differs for {file}"));
+            }
+            responses.insert(held.url, (held.status, body));
+        }
+        Ok(Self(responses))
+    }
+
+    fn get(&self, url: &str) -> Result<Option<&[u8]>, String> {
+        let provider = endpoint_provider(url).ok_or("unsupported citation metadata endpoint")?;
+        self.0
+            .get(url)
+            .map(|(status, body)| (*status == 200).then_some(body.as_slice()))
+            .ok_or_else(|| format!("citation capture lacks a response for {provider}"))
+    }
+}
+
+type Lookup<'a> = dyn FnMut(&str) -> Result<Option<Vec<u8>>, String> + 'a;
+
+fn resolve(get: &mut Lookup<'_>, query: &Query, format: &str) -> Result<CitationExport, String> {
+    match query {
+        Query::Doi(doi) => resolve_doi(get, doi, format),
+        Query::Arxiv(id) => resolve_arxiv(get, id, format),
+        Query::OpenAlex(id) => resolve_openalex(get, id, format),
+        Query::GitHub(repo) => resolve_github(get, repo, format),
+    }
+}
+
+fn resolve_openalex(
+    get: &mut Lookup<'_>,
+    id: &str,
+    format: &str,
+) -> Result<CitationExport, String> {
+    let body = required(get, &format!("https://api.openalex.org/works/{id}"))?;
+    let record = json_body(body, "OpenAlex returned invalid JSON")?;
+    let record = record
+        .as_object()
+        .ok_or("OpenAlex response is not an object")?;
+    let identity = match record.get("id") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) => identifiers::openalex(value),
+        _ => return Err("OpenAlex work.id is not text or null".into()),
     };
-    let mapping = include_bytes!("../../../src/citesync/mapping-local.json");
-    if manifest.schema_version != 1 || manifest.mapping_sha256 != sha256(mapping) {
-        return Err("citation capture uses a different schema or mapping".into());
+    if identity != Some(id) {
+        return Err(format!("OpenAlex returned another work or no ID for {id}"));
+    }
+    if let Some(doi) = record
+        .get("doi")
+        .and_then(Value::as_str)
+        .and_then(identifiers::doi)
+    {
+        return resolve_doi(get, &doi, format);
+    }
+    if let Some(arxiv) = record
+        .get("primary_location")
+        .and_then(|location| location.get("landing_page_url"))
+        .and_then(Value::as_str)
+        .and_then(identifiers::arxiv)
+    {
+        return resolve_arxiv(get, &arxiv, format);
+    }
+    Err(format!(
+        "OpenAlex {id}: no DOI or arXiv identifier to resolve"
+    ))
+}
+
+fn resolve_arxiv(get: &mut Lookup<'_>, id: &str, format: &str) -> Result<CitationExport, String> {
+    let source = format!("https://export.arxiv.org/api/query?id_list={}", quote(id));
+    let bytes = required(get, &source)?;
+    let xml = std::str::from_utf8(&bytes).map_err(|_| "arXiv: invalid Atom response")?;
+    if xml.contains("<!DOCTYPE") || xml.contains("<!ENTITY") {
+        return Err("arXiv: unexpected XML declaration".into());
+    }
+    let atom = roxmltree::Document::parse(xml).map_err(|_| "arXiv: invalid Atom response")?;
+    let (wanted_id, wanted_version) = identifiers::arxiv_parts(id);
+    for entry in atom
+        .root_element()
+        .children()
+        .filter(|node| node.has_tag_name(("http://www.w3.org/2005/Atom", "entry")))
+    {
+        let data = atom_object(entry, true);
+        let Some(canonical) = provider::arxiv_id(&data)? else {
+            continue;
+        };
+        let (found_id, version) = identifiers::arxiv_parts(&canonical);
+        if !found_id.eq_ignore_ascii_case(wanted_id)
+            || (!wanted_version.is_empty() && !version.eq_ignore_ascii_case(wanted_version))
+        {
+            continue;
+        }
+        let datacite = format!("{DATACITE}{}", quote(&format!("10.48550/arXiv.{found_id}")));
+        let names = get(&datacite)
+            .ok()
+            .flatten()
+            .and_then(|bytes| json_body(bytes, "invalid DataCite JSON").ok());
+        let structured = names
+            .as_ref()
+            .and_then(|data| data.get("data")?.get("attributes"));
+        return provider::render_arxiv(&data, &source, &canonical, version, structured, format);
+    }
+    Err(format!(
+        "arXiv {id:?}: no matching record for the requested identifier and version"
+    ))
+}
+
+fn atom_object(entry: roxmltree::Node<'_, '_>, authors: bool) -> Value {
+    let mut object = serde_json::Map::new();
+    for child in entry.children().filter(roxmltree::Node::is_element) {
+        let key = child.tag_name().name().replace('-', "_");
+        let attributes = || {
+            Value::Object(
+                child
+                    .attributes()
+                    .map(|attribute| (attribute.name().into(), attribute.value().into()))
+                    .collect(),
+            )
+        };
+        match key.as_str() {
+            "author" if authors => {
+                object
+                    .entry(key)
+                    .or_insert_with(|| Value::Array(Vec::new()))
+                    .as_array_mut()
+                    .into_iter()
+                    .for_each(|items| items.push(atom_object(child, false)));
+            }
+            "category" | "link" => {
+                object
+                    .entry(key)
+                    .or_insert_with(|| Value::Array(Vec::new()))
+                    .as_array_mut()
+                    .into_iter()
+                    .for_each(|items| items.push(attributes()));
+            }
+            _ if child.attributes().len() > 0 => {
+                object.entry(key).or_insert_with(attributes);
+            }
+            _ => {
+                if let Some(text) = child.text() {
+                    object
+                        .entry(key)
+                        .or_insert_with(|| Value::String(text.trim().into()));
+                }
+            }
+        }
+    }
+    Value::Object(object)
+}
+
+fn resolve_github(
+    get: &mut Lookup<'_>,
+    path: &str,
+    format: &str,
+) -> Result<CitationExport, String> {
+    let url = format!("https://github.com/{path}");
+    let commits = format!("https://api.github.com/repos/{path}/commits?per_page=1");
+    let history = json_body(
+        required(get, &commits)?,
+        &format!("{commits}: invalid JSON metadata"),
+    )?;
+    let revision = history
+        .get(0)
+        .and_then(|item| item.get("sha"))
+        .and_then(Value::as_str);
+    let revision = revision
+        .filter(|sha| {
+            sha.len() == 40
+                && sha
+                    .bytes()
+                    .all(|ch| ch.is_ascii_digit() || (b'a'..=b'f').contains(&ch))
+        })
+        .ok_or_else(|| format!("{url}: GitHub did not return a commit for the default branch"))?;
+    for (name, metadata_format) in [("CITATION.cff", "cff-1.2.0"), ("codemeta.json", "codemeta")] {
+        let source = format!("https://raw.githubusercontent.com/{path}/{revision}/{name}");
+        let Some(body) = get(&source)? else { continue };
+        let data = if metadata_format == "codemeta" {
+            json_body(body, &format!("{source}: invalid JSON metadata"))?
+        } else {
+            let text = std::str::from_utf8(&body)
+                .map_err(|_| format!("{source}: citation metadata is not UTF-8"))?;
+            crate::repo_rules::parse_cff_data(text, true).map_err(|err| {
+                format!(
+                    "{source}: {err}; use the Python citesync command for unsupported CFF input"
+                )
+            })?
+        };
+        return provider::render_repository(&data, &source, &url, metadata_format, format);
+    }
+    Err(format!(
+        "{url} at {revision}: no root CITATION.cff or codemeta.json"
+    ))
+}
+
+fn required(get: &mut Lookup<'_>, url: &str) -> Result<Vec<u8>, String> {
+    let provider = endpoint_provider(url).ok_or("unsupported citation metadata endpoint")?;
+    get(url)?.ok_or_else(|| format!("no record at {provider}"))
+}
+
+fn json_body(body: Vec<u8>, error: &str) -> Result<Value, String> {
+    let body = capture_utf8(body).map_err(|_| error)?;
+    serde_json::from_slice(&body).map_err(|_| error.into())
+}
+
+fn resolve_doi(get: &mut Lookup<'_>, doi: &str, format: &str) -> Result<CitationExport, String> {
+    if !doi.is_ascii() {
+        return Err("use the Python citesync command for a DOI with non-ASCII characters".into());
     }
     let quoted = quote(doi);
-    let response = |held: &Response, provider, url, file| {
-        let timestamp = held
-            .retrieved_at
-            .parse::<toml::value::Datetime>()
-            .map_err(|_| "cannot read citation capture")?;
-        if timestamp.date.is_none_or(|date| date.year == 0)
-            || timestamp.time.is_none_or(|time| time.second == Some(60))
-            || held.retrieved_at.ends_with('z')
-        {
-            return Err("cannot read citation capture".to_owned());
-        }
-        if !matches!(
-            timestamp.offset,
-            Some(toml::value::Offset::Z | toml::value::Offset::Custom { minutes: 0 })
-        ) {
-            let position = if provider == "crossref" { 1 } else { 2 };
-            return Err(format!(
-                "citation capture has an invalid response at position {position}"
-            ));
-        }
-        if held.provider != provider || held.file != file || !matches!(held.status, 200 | 404) {
-            return Err(format!(
-                "citation capture has an invalid {provider} response"
-            ));
-        }
-        if held.url != url {
-            return Err(format!("citation capture lacks a response for {provider}"));
-        }
-        let body = if let Some(files) = &files {
-            decode_response(files, file)?
-        } else {
-            read_response(file)?
-        };
-        if sha256(&body) != held.sha256 {
-            return Err(format!("citation capture checksum differs for {file}"));
-        }
-        Ok(body)
+    let crossref = format!("{CROSSREF}{quoted}");
+    let datacite = format!("{DATACITE}{quoted}");
+    let (provider, source, body) = if let Some(body) = get(&crossref)? {
+        ("crossref", crossref, body)
+    } else if let Some(body) = get(&datacite)? {
+        ("datacite", datacite, body)
+    } else {
+        return Err(format!("DOI {doi:?}: no record at Crossref or DataCite"));
     };
-    let (provider, body) = match manifest.responses.as_slice() {
-        [ResponseObject(first)] if first.status == 200 => (
-            "crossref",
-            response(
-                first,
-                "crossref",
-                format!("{CROSSREF}{quoted}"),
-                "response-1.bin",
-            )?,
-        ),
-        [ResponseObject(first), ResponseObject(second)] if first.status == 404 => {
-            response(
-                first,
-                "crossref",
-                format!("{CROSSREF}{quoted}"),
-                "response-1.bin",
-            )?;
-            let body = response(
-                second,
-                "datacite",
-                format!("{DATACITE}{quoted}"),
-                "response-2.bin",
-            )?;
-            if second.status == 404 {
-                return Err("no record at Crossref or DataCite".into());
-            }
-            ("datacite", body)
-        }
-        _ => {
-            return Err(
-                "expected a Crossref response, followed by DataCite only on HTTP 404".into(),
-            );
-        }
-    };
-    let body: Value =
-        serde_json::from_slice(&body).map_err(|_| format!("{provider}: invalid JSON metadata"))?;
+    let body = json_body(body, &format!("{source}: invalid JSON metadata"))?;
     let data = if provider == "crossref" {
         body.get("message")
     } else {
         body.get("data").and_then(|data| data.get("attributes"))
     }
     .filter(|item| item.is_object())
-    .ok_or_else(|| format!("{provider}: expected a metadata object"))?;
-    render(provider, data, doi)
-}
-
-fn normalise_doi(text: &str) -> Option<String> {
-    let text = text.trim();
-    let bare = match text.strip_prefix("https://doi.org/") {
-        Some(url_tail) => percent_decode(url_tail.split(['?', '#']).next()?)?,
-        None => text.to_owned(),
-    };
-    let (prefix, suffix) = bare.split_once('/')?;
-    let registrant = prefix.strip_prefix("10.")?;
-    ((4..=9).contains(&registrant.len())
-        && registrant.bytes().all(|ch| ch.is_ascii_digit())
-        && (1..=300).contains(&suffix.len())
-        && suffix.bytes().all(|ch| ch.is_ascii_graphic()))
-    .then_some(bare)
-}
-
-fn percent_decode(text: &str) -> Option<String> {
-    let mut bytes = text.bytes();
-    let mut decoded = Vec::new();
-    while let Some(ch) = bytes.next() {
-        decoded.push(if ch == b'%' {
-            let digit = |byte: u8| char::from(byte).to_digit(16).map(|d| d as u8);
-            digit(bytes.next()?)? * 16 + digit(bytes.next()?)?
-        } else {
-            ch
-        });
-    }
-    String::from_utf8(decoded).ok()
+    .ok_or_else(|| format!("{source}: expected a metadata object"))?;
+    provider::render_doi(provider, &source, data, doi, format)
 }
 
 fn quote(value: &str) -> String {
@@ -398,205 +612,4 @@ fn quote(value: &str) -> String {
         }
     }
     escaped
-}
-
-fn first<'a>(root: &'a Value, path: &str) -> Result<Option<&'a Value>, String> {
-    Ok(resolve(root, path)?.into_iter().find(|value| {
-        !value.is_null()
-            && value.as_str() != Some("")
-            && !value.as_array().is_some_and(Vec::is_empty)
-    }))
-}
-
-fn mapped<'a>(provider: &str, root: &'a Value, term: &str) -> Result<Option<&'a Value>, String> {
-    let Ok(slots) = path(provider, term) else {
-        return Ok(None);
-    };
-    first(root, slots)
-}
-
-fn cleaned(value: &str) -> String {
-    value
-        .split(|c: char| {
-            c.is_whitespace()
-                || c.is_control()
-                || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        })
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn text(value: Option<&Value>) -> Option<String> {
-    value
-        .and_then(Value::as_str)
-        .map(cleaned)
-        .filter(|s| !s.is_empty())
-}
-
-fn authors(provider: &str, data: &Value) -> Result<Vec<Value>, String> {
-    let parent = path(provider, "author")?;
-    let relative = |term| {
-        path(provider, term)?
-            .strip_prefix(parent)
-            .and_then(|tail| tail.strip_prefix('.'))
-            .ok_or_else(|| format!("unpaired {provider} mapping for {term}"))
-    };
-    let (family_slot, given_slot, name_slot) = (
-        relative("author.familyName")?,
-        relative("author.givenName")?,
-        relative("author.name")?,
-    );
-    let kind = (provider == "datacite")
-        .then(|| relative("author.resourceType"))
-        .transpose()?;
-    let mut authors = Vec::new();
-    for person in resolve(data, parent)? {
-        let mut family = text(first(person, family_slot)?);
-        let mut given = text(first(person, given_slot)?);
-        let name = text(first(person, name_slot)?);
-        let kind = kind
-            .map(|slot| first(person, slot))
-            .transpose()?
-            .flatten()
-            .and_then(Value::as_str);
-        if kind == Some("Personal")
-            && given.is_none()
-            && family.is_none()
-            && let Some(name) = name.as_deref()
-            && name.contains(',')
-        {
-            let (last, first) = family_comma_given(name);
-            if !first.is_empty() {
-                given = Some(first);
-                family = (!last.is_empty()).then_some(last);
-            }
-        }
-        if kind == Some("Organizational") {
-            let literal = [given, family]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" ");
-            if !literal.is_empty() || name.is_some() {
-                authors.push(json!({"literal": if literal.is_empty() { name.unwrap_or_default() } else { literal }}));
-            }
-        } else if let Some(family) = family {
-            let mut field = Map::from_iter([("family".to_owned(), json!(family))]);
-            if let Some(given) = given {
-                field.insert("given".into(), json!(given));
-            }
-            authors.push(Value::Object(field));
-        } else if let Some(name) = given.or(name) {
-            authors.push(json!({ "literal": name }));
-        }
-    }
-    Ok(authors)
-}
-
-fn scalar_text(value: Option<&Value>) -> Option<String> {
-    text(value).or_else(|| value.and_then(Value::as_number).map(ToString::to_string))
-}
-
-fn citation_type(raw: Option<&Value>) -> Option<&'static str> {
-    fn kind(raw: &Value) -> Option<&'static str> {
-        match raw.as_str()?.rsplit('/').next()? {
-            "Software" | "SoftwareSourceCode" | "software" => Some("software"),
-            "Dataset" | "dataset" => Some("dataset"),
-            "JournalArticle" | "ScholarlyArticle" | "journal-article" | "article" => {
-                Some("article-journal")
-            }
-            "ConferencePaper" | "proceedings-article" | "conference-paper" => {
-                Some("paper-conference")
-            }
-            "Preprint" | "posted-content" | "preprint" => Some("manuscript"),
-            _ => None,
-        }
-    }
-    let raw = raw?;
-    if let Some(items) = raw.as_array() {
-        let mut found = items.iter().filter_map(kind);
-        let expected = found.next()?;
-        found.all(|held| held == expected).then_some(expected)
-    } else {
-        kind(raw)
-    }
-}
-
-fn publication_date(raw: &Value) -> Option<String> {
-    if let Some(parts) = raw
-        .get(0)
-        .and_then(Value::as_array)
-        .filter(|parts| (1..=3).contains(&parts.len()))
-    {
-        let values = parts
-            .iter()
-            .take_while(|part| !part.is_null())
-            .enumerate()
-            .map(|(i, part)| {
-                let part = part.as_u64().filter(|n| (1..10_000).contains(n))?;
-                Some(if i == 0 {
-                    format!("{part:04}")
-                } else {
-                    format!("{part:02}")
-                })
-            })
-            .collect::<Option<Vec<_>>>()?;
-        return (!values.is_empty()).then(|| values.join("-"));
-    }
-    scalar_text(Some(raw))
-}
-
-fn render(provider: &str, data: &Value, requested: &str) -> Result<(Value, bool), String> {
-    let field = |term| mapped(provider, data, term);
-    let doi = field("identifier")?
-        .and_then(Value::as_str)
-        .and_then(normalise_doi)
-        .filter(|doi| doi.eq_ignore_ascii_case(requested))
-        .ok_or_else(|| format!("{provider}: returned DOI does not match the request"))?;
-    let title = text(field("name")?)
-        .ok_or_else(|| format!("{provider}: citation metadata has no title"))?;
-    let kind = citation_type(field("resourceType")?).ok_or_else(|| {
-        format!("{provider}: citation metadata does not identify a supported resource type")
-    })?;
-    let mut citation = json!({
-        "id": citation_key(&title),
-        "type": kind,
-        "title": title,
-        "author": authors(provider, data)?,
-        "DOI": doi,
-    });
-    for (term, key) in [
-        ("url", "URL"),
-        ("version", "version"),
-        ("containerTitle", "container-title"),
-        ("volume", "volume"),
-        ("issue", "issue"),
-        ("pagination", "page"),
-    ] {
-        let raw = field(term)?;
-        let value = if matches!(term, "version" | "volume" | "issue") {
-            scalar_text(raw)
-        } else {
-            text(raw)
-        };
-        if let Some(value) = value {
-            citation[key] = json!(value);
-        }
-    }
-    if kind != "software"
-        && let Some(publisher) = scalar_text(field("publisher")?)
-    {
-        citation["publisher"] = json!(publisher);
-    }
-    if kind == "manuscript" {
-        citation["genre"] = json!("Preprint");
-    }
-    let date = field("datePublished")?.and_then(publication_date);
-    let parts = date.as_deref().and_then(date_parts);
-    let invalid_date = date.is_some() && parts.is_none();
-    if let Some(date) = parts {
-        citation["issued"] = json!({ "date-parts": [date] });
-    }
-    Ok((citation, invalid_date))
 }

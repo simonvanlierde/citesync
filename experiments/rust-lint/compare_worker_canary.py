@@ -35,6 +35,14 @@ _CITATION_FILES = {"CITATION.cff", _INPUT_NAME, ".zenodo.json"} | {
     name for format_, name in DEFAULT_NAMES.items() if format_ != "datacite"
 }
 _UNSTABLE_SPDX = "Metadata-Version: 2.6\nName: lenses\nVersion: 1.0\nLicense: GPL-2.0++\n"
+_JULIA = 'name = "ClockStudy"\nversion = "1.0.0"\nauthors = ["A. Example"]\n'
+_QUARTO = "title: Clock study\nversion: 1.0.0\n"
+_PYTHON_METADATA = {
+    "_extension.yml": (_QUARTO, "application/yaml"),
+    "_extension.yaml": (_QUARTO, "application/yaml"),
+    "DESCRIPTION": ("Package: clockstudy\nVersion: 1.0.0\n", "text/plain"),
+    "pom.xml": ("<project><modelVersion>4.0.0</modelVersion><name>Clock study</name></project>", "application/xml"),
+}
 _TEMPLATE_FILES = {
     "pyproject.toml",
     "Cargo.toml",
@@ -347,6 +355,33 @@ def _cases() -> list[_Case]:
             headers={"content-type": "text/plain"},
         ),
         _Case("CFF stays on Python", cff, path="/lint?filename=CITATION.cff", trace=("declined",)),
+        *(
+            _Case(
+                f"lint {name} in Wasm",
+                _JULIA.encode(),
+                path=f"/lint?filename={name}",
+                headers={"content-type": "application/toml"},
+            )
+            for name in ("Project.toml", "JuliaProject.toml")
+        ),
+        _Case(
+            "Julia malformed author stays on Python",
+            b"authors = [1]",
+            path="/lint?filename=Project.toml",
+            headers={"content-type": "application/toml"},
+            trace=("declined",),
+            rule="unreadable",
+        ),
+        *(
+            _Case(
+                f"lint {name} stays on Python",
+                value.encode(),
+                path=f"/lint?filename={name}",
+                headers={"content-type": media},
+                trace=("declined",),
+            )
+            for name, (value, media) in _PYTHON_METADATA.items()
+        ),
         _Case("older CodeMeta", _document(**{"@context": "https://w3id.org/codemeta/3.0"})),
         _Case("context array", _document(**{"@context": [_CONTEXT]}), trace=("declined",)),
         _Case("UTF-8 BOM", b"\xef\xbb\xbf" + clean, trace=("declined",)),
@@ -433,10 +468,20 @@ def _validate_cases() -> list[_Case]:
                     "composer.json": '{"name":"example/clock-study"}',
                     ".zenodo.json": '{"title":"Clock study"}',
                     "PKG-INFO": "Metadata-Version: 2.6\nName: clock-study\nVersion: 1.0\n",
+                    "JuliaProject.toml": _JULIA,
                 },
                 format="jsonl",
             ),
             path="/validate",
+        ),
+        *(
+            _Case(
+                f"validate mixed {name} batch stays on Python",
+                _validate(files | {name: value}, format="jsonl"),
+                path="/validate",
+                trace=("declined",),
+            )
+            for name, (value, _) in _PYTHON_METADATA.items()
         ),
         _Case(
             "validate unreadable npm file declines the whole batch",
@@ -579,8 +624,8 @@ async def _run(backend: _Backend) -> None:
         "npm with a name-only author",
         "malformed npm author stays on Python",
         "distribution metadata omission",
-        "raw CR diagnostics",
-        "named CR diagnostics",
+        "lint JuliaProject.toml in Wasm",
+        "lint _extension.yaml stays on Python",
         "CFF stays on Python",
         "generate default filename",
         "generate named CodeMeta with canonical ORCID",

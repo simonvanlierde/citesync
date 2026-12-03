@@ -82,6 +82,7 @@ jobs:
           REFERENCE_PYTHON: ${{ matrix.python }}
           MACOSX_DEPLOYMENT_TARGET: "11.0"
           UV_MANAGED_PYTHON: "1"
+          CITESYNC_PROOF_REMOTE: ${{ github.server_url }}/${{ github.repository }}
         run: |-
           set -x
           proof="$(cd "$RUNNER_TEMP/native-wheel-run" && pwd)"

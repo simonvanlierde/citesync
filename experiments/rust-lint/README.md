@@ -45,8 +45,10 @@ and outcomes, and fails if lint attempts a request. To try it by hand, serve
 
 The local preview runs a TypeScript module worker in the metadata workbench.
 It tries Rust/Wasm for pasted or opened CodeMeta 2.0, 3.0, 3.1 and 4.0 and
-CFF 1.2.0. It also checks npm, Composer, Zenodo, RO-Crate, Croissant, and
-supported wheel `METADATA` and sdist `PKG-INFO`. Batches can return JSON or
+CFF 1.2.0. It also checks npm, Composer, Zenodo, RO-Crate, Croissant,
+supported wheel `METADATA` and sdist `PKG-INFO`, and both Julia project
+filenames. Julia files with syntax the two TOML readers handle differently,
+including inline tables, use Pyodide. Batches can return JSON or
 JSONL. One unsupported or unreadable file sends the whole batch to Pyodide.
 SARIF and Wasm startup failures also use Pyodide. In the preview, choose
 **Generate citation files** to convert a file. Wasm generates the citation
@@ -102,6 +104,11 @@ Run the preview's integration check from the repository root:
 ```sh
 node experiments/rust-lint/playground-check.mjs experiments/rust-lint/target/site
 ```
+
+Set `PLAYWRIGHT_BROWSER=firefox` or `PLAYWRIGHT_BROWSER=webkit` to run the
+same checks in another browser. For WebKit on hosts without its libraries,
+start a matching Playwright server on loopback and set
+`PW_TEST_CONNECT_WS_ENDPOINT` for both browser scripts.
 
 The check compares JSONL, generated files, templates and ZIP entry bytes with
 Python. It tests recovery when the Wasm download fails and checks that no
@@ -165,11 +172,13 @@ dataset licence. PEP 621, Cargo, npm, Composer and Typst author names also
 participate. The Julia reader accepts `Project.toml` and `JuliaProject.toml`
 as read-only inputs. Native checks also read a configured R `DESCRIPTION`
 source and Maven `pom.xml` without changing either file. The R reader accepts
-literal `Authors@R` only. It checks authors, versions, and licences, but does
-not copy authors out to another file or derive a repository URL from `URL`.
-Maven checks local POM fields without resolving a parent or evaluating
-property expressions. Custom and multiple Maven licences stay outside the
-native comparison. The browser and Worker still use Python for both formats.
+literal `Authors@R` only. It checks authors, versions, and licences, and can
+rename an existing citation author with the same ORCID. It does not derive
+a repository URL from `URL`. Maven checks local POM fields and their licence
+URLs without resolving a parent or evaluating property expressions. Both
+Quarto extension filenames support mapped name, version and author checks.
+R, Maven and Quarto stay on Python in the browser and Worker. Native writes
+leave these manifests untouched.
 If the source format has no ORCID field, paired names in other
 files still have their ORCIDs checked. `write` never uses peer values to
 choose an edit.
@@ -187,19 +196,21 @@ With both citation files present, the v0.9.0 artifacts pass, detect a stale
 CFF version, and pass again when it is restored. The production guide still
 uses the installed Python CLI.
 
-With software CodeMeta, CFF, and Zenodo metadata, `check` reports missing or stale
-configured exports and `write` regenerates them. Each field comes from the
+With software citation files and supported manifests, `check` reports missing
+or stale configured exports and `write` regenerates them. Each field comes from the
 first file that holds it, starting with the configured source. Dataset files do
 not supply fields for software exports. Preview with `write --diff`. Unsupported
 metadata inputs leave exports untouched, as do links to export destinations.
 
-The native binary also has `rules`, `explain`, `lookup`, `config --json`, CFF `init`
-from explicit CodeMeta, and `cite --replay --format csl-json` for a recorded
-Crossref journal response or a supported DataCite response after a recorded
-Crossref 404. It accepts a capture directory, a portable JSON capture, or a
-JSON report containing a capture. This subset does not replay a bundle
-containing additional provider evidence. Live lookups, replay for other
-providers, and other citation formats still need Python. CodeMeta exports support
+The native binary also has `rules`, `explain`, `lookup`, `config --json`, and CFF
+`init` from explicit CodeMeta. `cite` can look up DOI, arXiv, public GitHub and
+OpenAlex identifiers. Add `--replay` to read a capture directory, a portable
+JSON capture, or a JSON report containing a capture without network access.
+The native output supports CSL-JSON and supported BibTeX and RIS records.
+Use Python for non-ASCII DOIs, repository records with decomposed Unicode,
+citation reports, capture or evidence options, preferred citations, CFF
+and CodeMeta output, and journal or arXiv fields that the pinned BibTeX or RIS
+mapping cannot represent. CodeMeta exports support
 BibTeX, RIS and CSL-JSON for software and datasets, and APA, EndNote, DataCite XML
 and schema.org JSON-LD for software.
 The bibliographic `export` command uses the same repository inputs as `check`.
@@ -231,7 +242,7 @@ node experiments/rust-lint/write-browser-check.mjs experiments/rust-lint/target/
   still select CodeMeta 4.0. Remote contexts are never fetched.
 - The native CLI lints CodeMeta, CFF, wheel `METADATA`, sdist `PKG-INFO`,
   npm, Zenodo, Composer, RO-Crate, Croissant, Julia projects, R DESCRIPTION,
-  and Maven POM documents.
+  Maven POM documents, and both Quarto extension filenames.
   It discovers metadata in directories.
   Pass `--files-from FILE` for one path per line or
   `--files-from -` for stdin. Output defaults to text, with JSON, streaming
@@ -306,7 +317,8 @@ just worker-canary-check
 The check compares status, headers, body bytes and ETags with the
 unmodified Python router. It verifies which requests reached Wasm and which
 fell back. The validate canary uses the browser batch core for supported
-CodeMeta contexts and named JSON and distribution metadata files. Python
+CodeMeta contexts, named JSON and distribution metadata files, and supported
+Julia project files. Python
 renders JSON and JSONL. JSON sorts the findings. JSONL
 preserves both file submission order and finding order. Malformed records,
 unsupported filenames or contexts, and a bad backend response send the
@@ -344,10 +356,10 @@ the shipped Python paths. Each replacement still needs its own parity check.
 2. Keep the public URLs and API v1 response contract. Compare native, preview,
    and Worker reports on the same fixtures, including unsupported formats and
    parser failures. Measure first lint and larger records again in that setup.
-3. Finish repository checks and edits for the remaining fields and formats,
-   including manifest author writes, more manifest and citation shapes, and
-   export freshness for other metadata formats. Port the remaining citation
-   providers.
+3. Keep explicit fallbacks for repository checks and edits on unsupported
+   inputs, including cross-file Cargo inheritance, Quarto writes and complex
+   author edits. Verify the remaining citation formats and options against
+   the Python command before replacing it.
    Prove package installation and both hooks before switching the installed command.
 
 - `uv tool install citesync` currently installs a Python wheel with a
@@ -359,7 +371,10 @@ the shipped Python paths. Each replacement still needs its own parity check.
   proof wraps that checkout's binary in a preview wheel and installs it
   offline under Python 3.13 and 3.14. It also checks both hook entries with
   separate empty prek caches. It does not publish a wheel or test the
-  hooks' normal remote install path.
+  hooks' normal remote install path with a native binary. The same job also
+  runs `uv tool install` and both hooks from the exact remote Git revision,
+  with normal Python entry points and separate empty caches. The Git install
+  does not verify how a published native wheel would resolve from PyPI.
 - Both existing hooks use `language: python` and call `citesync check` or
   `citesync write` with `pass_filenames: false`. Neither calls standalone
   lint. Keep both hooks as they are until native repository checks and

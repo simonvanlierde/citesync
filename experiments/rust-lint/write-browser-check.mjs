@@ -31,7 +31,9 @@ await new Promise((listen, reject) => server.once("error", reject).listen(0, "12
 const origin = `http://127.0.0.1:${server.address().port}`;
 let browser;
 try {
-  browser = await engine.launch({ executablePath: engine === chromium ? process.env.CHROME_PATH : undefined });
+  browser = process.env.PW_TEST_CONNECT_WS_ENDPOINT
+    ? await engine.connect(process.env.PW_TEST_CONNECT_WS_ENDPOINT)
+    : await engine.launch({ executablePath: engine === chromium ? process.env.CHROME_PATH : undefined });
   const context = await browser.newContext();
   const requests = [];
   context.on("request", (request) => requests.push(request));

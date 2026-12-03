@@ -167,6 +167,10 @@ impl Document {
                 }
                 Ok(Self::Json(data))
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            "_extension.yml" | "_extension.yaml" => {
+                crate::quarto::parse_values(text).map(Self::Json)
+            }
             "CITATION.cff" => {
                 let text = text.strip_prefix('\u{feff}').unwrap_or(text);
                 let doc = parse_cff(text).map_err(|e| format!("{name}: {e}"))?;
@@ -223,6 +227,14 @@ impl Document {
         }
     }
 
+    fn scalar_editable(&self, _slot: &str) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Self::Manifest(doc) = self {
+            return doc.scalar_editable(_slot);
+        }
+        true
+    }
+
     fn replace(&mut self, slot: &'static str, value: &str) -> Result<(), String> {
         match self {
             #[cfg(not(target_arch = "wasm32"))]
@@ -248,10 +260,79 @@ impl Document {
             && crosswalk::path(format, "license") == Ok(path)
         {
             return crate::maven::licence(data, path)
-                .map(|license| license.map(|text| (path, text.to_owned())));
+                .map(|license| license.map(|text| (path, text)));
         }
         self.scalar(path)
             .map(|value| value.filter(|(_, text)| format != "maven" || !text.contains("${")))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn comparison_licence(&self, format: &str) -> Result<Option<String>, String> {
+        let Ok(path) = crosswalk::path(format, "license") else {
+            return Ok(None);
+        };
+        let collect = |items: Vec<&str>| {
+            let text = items
+                .into_iter()
+                .filter_map(licence_text)
+                .collect::<Vec<_>>()
+                .join(" OR ");
+            (!text.is_empty()).then_some(text)
+        };
+        match self {
+            Self::Json(data) if format == "maven" => crate::maven::licence(data, path),
+            Self::Json(data) => {
+                let Some(slot) = crosswalk::populated_scalar_slot(data, path)? else {
+                    return Ok(None);
+                };
+                let Some(value) = crosswalk::scalar_at(data, slot) else {
+                    return Ok(None);
+                };
+                Ok(if let Some(items) = value.as_array() {
+                    collect(items.iter().filter_map(Value::as_str).collect())
+                } else {
+                    value
+                        .get("text")
+                        .unwrap_or(value)
+                        .as_str()
+                        .and_then(licence_text)
+                        .map(str::to_owned)
+                })
+            }
+            Self::Cff(doc, _) => {
+                for key in path.split(" | ") {
+                    let Some(node) = doc.get(key) else {
+                        continue;
+                    };
+                    if let Some(items) = node.as_sequence() {
+                        let values: Vec<String> = items
+                            .values()
+                            .filter_map(|value| {
+                                value
+                                    .as_scalar()
+                                    .filter(|value| !value.is_null())
+                                    .map(|value| value.as_string())
+                            })
+                            .collect();
+                        if items.values().next().is_none() {
+                            continue;
+                        }
+                        return Ok(collect(values.iter().map(String::as_str).collect()));
+                    }
+                    if let Some(value) = node.as_scalar() {
+                        if value.is_null() || value.as_string().is_empty() {
+                            continue;
+                        }
+                        return Ok(licence_text(&value.as_string()).map(str::to_owned));
+                    }
+                    return Ok(None);
+                }
+                Ok(None)
+            }
+            Self::Manifest(_) => self
+                .scalar(path)
+                .map(|value| value.and_then(|(_, text)| licence_text(&text).map(str::to_owned))),
+        }
     }
 
     fn repository(&self, format: &str) -> Result<Option<(RepositorySlot, String)>, String> {
@@ -512,6 +593,7 @@ fn format(name: &str) -> &str {
         "package.json" => "npm",
         "composer.json" => "composer",
         "typst.toml" => "typst",
+        "_extension.yml" | "_extension.yaml" => "quarto",
         "METADATA" | "PKG-INFO" => "pkg-info",
         "Project.toml" | "JuliaProject.toml" => "julia",
         "DESCRIPTION" => "r-description",
@@ -527,6 +609,8 @@ fn manifest(name: &str) -> bool {
             | "Cargo.toml"
             | "package.json"
             | "typst.toml"
+            | "_extension.yml"
+            | "_extension.yaml"
             | "composer.json"
             | "METADATA"
             | "PKG-INFO"
@@ -566,6 +650,102 @@ fn same_scalar(term: &str, a: &str, b: &str) -> bool {
             "codeRepository" => fields::repository_key(a) == fields::repository_key(b),
             _ => false,
         }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn licence_text(raw: &str) -> Option<&str> {
+    let raw = raw.trim();
+    if raw.is_empty() || raw.starts_with('#') {
+        return None;
+    }
+    let lower = raw.to_ascii_lowercase();
+    for prefix in ["https://spdx.org/licenses/", "http://spdx.org/licenses/"] {
+        if lower.starts_with(prefix) {
+            let id = raw
+                .get(prefix.len()..)?
+                .strip_suffix('/')
+                .unwrap_or(&raw[prefix.len()..]);
+            if !id.is_empty() && !id.contains('/') {
+                let lower = id.to_ascii_lowercase();
+                for suffix in [".html", ".json"] {
+                    if lower.ends_with(suffix) && id.len() > suffix.len() {
+                        return id.get(..id.len() - suffix.len());
+                    }
+                }
+                return Some(id);
+            }
+        }
+    }
+    Some(raw)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn licence_key(text: &str) -> Vec<String> {
+    let is_url = |item: &str| {
+        ["http://", "https://", "ftp://", "sftp://"]
+            .iter()
+            .any(|prefix| {
+                item.get(..prefix.len())
+                    .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+            })
+    };
+    let grouped = text.split_whitespace().any(|word| {
+        ["and", "with"]
+            .iter()
+            .any(|op| word.eq_ignore_ascii_case(op))
+    });
+    let mut parts = Vec::new();
+    let mut start = 0;
+    for (pos, ch) in text.char_indices() {
+        if matches!(ch, 'o' | 'O')
+            && text
+                .get(pos..pos + 2)
+                .is_some_and(|word| word.eq_ignore_ascii_case("or"))
+            && pos > start
+            && text[start..pos].ends_with(char::is_whitespace)
+            && text[pos + 2..].starts_with(char::is_whitespace)
+        {
+            parts.push(text[start..pos].trim_end());
+            start = pos + 2 + (text[pos + 2..].len() - text[pos + 2..].trim_start().len());
+        }
+    }
+    parts.push(&text[start..]);
+    let sole_url = parts.len() == 1 && is_url(parts[0]);
+    let mut keys: Vec<String> = parts
+        .into_iter()
+        .map(|part| {
+            let mut item = part;
+            if !grouped && !sole_url {
+                item = item
+                    .trim_start_matches([' ', '(', '\t', '\r', '\n'])
+                    .trim_end();
+                let excess = item
+                    .matches(')')
+                    .count()
+                    .saturating_sub(item.matches('(').count());
+                for _ in 0..excess {
+                    let Some(trimmed) = item.strip_suffix(')') else {
+                        break;
+                    };
+                    item = trimmed.trim_end();
+                }
+            }
+            if is_url(item) {
+                item.to_owned()
+            } else {
+                item.to_lowercase()
+            }
+        })
+        .collect();
+    if !grouped {
+        keys.sort();
+    }
+    keys
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn licence_equivalent(a: &str, b: &str) -> bool {
+    a == b || licence_key(a) == licence_key(b)
 }
 
 fn scalar_disagreement(source: &str, left: &str, right: &str) -> String {
@@ -695,18 +875,21 @@ pub fn plan_repo_sync<'a>(
     let write = write
         && !matches!(
             format(target_name),
-            "pkg-info" | "julia" | "r-description" | "maven"
+            "pkg-info" | "julia" | "r-description" | "maven" | "quarto"
         );
     let npm_author =
         target_name == "package.json" && people::supports_author_format(format(source_name));
     let toml_author = cfg!(not(target_arch = "wasm32"))
         && matches!(target_name, "pyproject.toml" | "Cargo.toml" | "typst.toml")
         && people::supports_author_format(format(source_name));
+    let r_source_author = cfg!(not(target_arch = "wasm32"))
+        && source_name == "DESCRIPTION"
+        && people::supports_author_format(format(target_name));
     if !automatic
         && (manifest(source_name) || manifest(target_name))
         && terms.iter().any(|term| {
             !matches!(*term, "version" | "license" | "codeRepository" | "keywords")
-                && !(*term == "author" && (npm_author || toml_author))
+                && !(*term == "author" && (npm_author || toml_author || r_source_author))
         })
     {
         return Err(
@@ -755,7 +938,7 @@ pub fn plan_repo_sync<'a>(
     }) {
         if (manifest(source_name) || manifest(target_name))
             && !matches!(*term, "version" | "license" | "codeRepository" | "keywords")
-            && !(*term == "author" && (npm_author || toml_author))
+            && !(*term == "author" && (npm_author || toml_author || r_source_author))
         {
             continue;
         }
@@ -777,6 +960,27 @@ pub fn plan_repo_sync<'a>(
         if *term == "author" {
             let source_format = format(source_name);
             let target_format = format(target_name);
+            #[cfg(not(target_arch = "wasm32"))]
+            if r_source_author && let Document::Json(data) = &source {
+                let authors = crate::r_description::authors(data)?;
+                if authors.is_empty() || !target.has_authors(target_format) {
+                    continue;
+                }
+                let Ok((slots, previous)) = target.authors(target_format) else {
+                    continue;
+                };
+                if people::imported_names_agree(&authors, &previous, false) {
+                    continue;
+                }
+                let message = author_disagreement(source_path, &authors, &previous);
+                if edit && let Some(edits) = people::plan_same_position_renames(authors, &previous)
+                {
+                    target.sync_authors(slots, &previous, edits)?;
+                    fixed += 1;
+                }
+                findings.push(finding(target_path, Some("author".into()), rule, message));
+                continue;
+            }
             #[cfg(not(target_arch = "wasm32"))]
             if npm_author && let Document::Json(data) = &mut target {
                 let enabled = rules
@@ -933,7 +1137,10 @@ pub fn plan_repo_sync<'a>(
             if same_scalar(term, &left, &right) {
                 continue;
             }
-            if edit {
+            if edit
+                && (!automatic
+                    || !matches!(&slot, RepositorySlot::Scalar(slot) if !target.scalar_editable(slot)))
+            {
                 let held = raw.trim();
                 let prefix = if held.starts_with("git+") { "git+" } else { "" };
                 let suffix = if held.ends_with(".git") { ".git" } else { "" };
@@ -943,6 +1150,47 @@ pub fn plan_repo_sync<'a>(
             let message = scalar_disagreement(source_path, &left, &right);
             findings.push(finding(target_path, Some((*term).into()), rule, message));
             continue;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if *term == "license" && [format(source_name), format(target_name)].contains(&"maven") {
+            let reference = if rules.dataset
+                && let Some(override_value) = rules.dataset_license
+            {
+                licence_text(override_value).map(str::to_owned)
+            } else {
+                source.comparison_licence(format(source_name))?
+            };
+            let target_licence = target.comparison_licence(format(target_name))?;
+            if let (Some(a), Some(b)) = (&reference, &target_licence) {
+                if licence_equivalent(a, b) {
+                    continue;
+                }
+                // Compare custom URLs and alternatives without making them eligible for writes.
+                let scalar_target =
+                    crosswalk::path(format(target_name), term)
+                        .ok()
+                        .and_then(|path| {
+                            target
+                                .comparable_scalar(format(target_name), path)
+                                .ok()
+                                .flatten()
+                        });
+                if !edit
+                    || licence_id(a).is_none()
+                    || licence_id(b).is_none()
+                    || scalar_target.is_none()
+                {
+                    findings.push(finding(
+                        target_path,
+                        Some((*term).into()),
+                        rule,
+                        scalar_disagreement(source_path, a, b),
+                    ));
+                    continue;
+                }
+            } else if automatic {
+                continue;
+            }
         }
         let source_key = crosswalk::path(format(source_name), term);
         let target_key = crosswalk::path(format(target_name), term);
@@ -1061,7 +1309,7 @@ pub fn plan_repo_sync<'a>(
         } else {
             edit
         };
-        if edit {
+        if edit && (!automatic || target.scalar_editable(target_slot)) {
             let replacement = if *term == "license" {
                 match format(target_name) {
                     "zenodo" if !a.eq_ignore_ascii_case("proprietary") => a.to_ascii_lowercase(),

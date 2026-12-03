@@ -88,8 +88,11 @@ fn handles_refusals_and_leaves_unsupported_metadata_exports_alone()
     assert_eq!(checked["findings"][2]["rule"], "export-stale");
     assert_eq!(checked["findings"][2]["message"], "missing");
 
-    fs::write(root.path().join("package.json"), r#"{"name":"synthagree"}"#)?;
-    let written = report(root.path(), "write", 0)?;
+    fs::write(
+        root.path().join("package.json"),
+        r#"{"name":"synthagree","author":["not a single author"]}"#,
+    )?;
+    let written = report(root.path(), "write", 1)?;
     assert_eq!(written["written_files"], json!([]));
     assert!(written["findings"].as_array().is_some_and(|findings| {
         findings.iter().any(|finding| {

@@ -1,4 +1,6 @@
-use crate::{Report, crosswalk, orcid, people::Author, unreadable};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::people::Author;
+use crate::{Report, crosswalk, orcid, unreadable};
 use serde_json::Value;
 
 pub(super) struct Error {
@@ -34,14 +36,21 @@ impl Error {
     }
 }
 
-pub(super) fn parse(text: &str) -> Result<Value, Error> {
+fn table(text: &str) -> Result<toml::Table, Error> {
     if text.starts_with('\u{feff}') {
         return Err("starts with a byte order mark: save it as UTF-8 without one".into());
     }
-    let table: toml::Table = toml::from_str(text).map_err(|error| Error {
+    toml::from_str(text).map_err(|error| Error {
         message: error.message().into(),
         offset: error.span().map(|range| range.start),
-    })?;
+    })
+}
+
+pub(super) fn parse(text: &str) -> Result<Value, Error> {
+    validate(table(text)?)
+}
+
+fn validate(table: toml::Table) -> Result<Value, Error> {
     let data = serde_json::to_value(table).map_err(|error| Error {
         message: error.to_string(),
         offset: None,
@@ -70,6 +79,31 @@ pub(super) fn parse(text: &str) -> Result<Value, Error> {
         }
     }
     Ok(data)
+}
+
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(super) fn playground_lint<'a>(file: &'a str, text: &str) -> Option<Report<'a>> {
+    // Rust accepts TOML 1.1. Leave new escape, inline-table and time syntax to Python.
+    if text.contains(['\\', '{', '\r']) {
+        return None;
+    }
+    fn no_times(value: &toml::Value) -> bool {
+        match value {
+            toml::Value::Datetime(_) => false,
+            toml::Value::Array(values) => values.iter().all(no_times),
+            toml::Value::Table(values) => values.values().all(no_times),
+            _ => true,
+        }
+    }
+    let table = table(text).ok()?;
+    if !table.values().all(no_times) {
+        return None;
+    }
+    validate(table).ok()?;
+    Some(Report {
+        file,
+        findings: Vec::new(),
+    })
 }
 
 fn text_field<'a>(node: &'a Value, key: &str, prefix: &str) -> Result<Option<&'a str>, Error> {
@@ -153,6 +187,7 @@ fn validate_author(entry: &Value, slots: &Slots) -> Result<(), Error> {
     Ok(())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn authors(data: &Value) -> Vec<Author> {
     let Ok(slots) = author_slots() else {
         return Vec::new();
@@ -194,7 +229,7 @@ pub(super) fn authors(data: &Value) -> Vec<Author> {
         .collect()
 }
 
-fn strip_email(text: &str) -> &str {
+pub(super) fn strip_email(text: &str) -> &str {
     let text = text.trim();
     if let Some((name, email)) = text
         .strip_suffix('>')
@@ -205,5 +240,26 @@ fn strip_email(text: &str) -> &str {
         name.trim_end()
     } else {
         text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_defers_toml_syntax_and_validation_differences() {
+        let file = "JuliaProject.toml";
+        assert!(playground_lint(file, "name = 'LensGauge'\n[deps]\nOptics = 'example'").is_some());
+        for text in [
+            "authors = [1]",
+            "authors = [{ name = 'Lens Laboratory' }]",
+            "name = \"Lens\\x47auge\"",
+            "name = 'LensGauge'\n[extra]\ntime = 09:00",
+            "name = 'LensGauge'\r",
+            "\u{feff}name = 'LensGauge'",
+        ] {
+            assert!(playground_lint(file, text).is_none(), "{text}");
+        }
     }
 }

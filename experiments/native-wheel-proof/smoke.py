@@ -1,4 +1,4 @@
-"""Check a private native wheel and the two existing hooks from empty caches."""
+"""Check the native preview and, if requested, the shipped Git install and hooks."""
 
 # ruff: noqa: INP001, PLR2004, S101, T201
 
@@ -41,6 +41,7 @@ def _main() -> None:  # noqa: C901, PLR0915
     if not __debug__:
         sys.exit("Run the smoke test without -O or PYTHONOPTIMIZE.")
     expected_head, *paths = sys.argv[1:]
+    remote = os.environ.get("CITESYNC_PROOF_REMOTE")
     checkout, binary, wheel, run = (Path(arg).resolve() for arg in paths)
     run.mkdir()  # A previous success must not warm either install path.
     fixture = run / "consumer"
@@ -149,46 +150,79 @@ def _main() -> None:  # noqa: C901, PLR0915
         consume(command, "write")
         assert snapshot() == expected_bytes
 
+    def check_hooks(config_repo: dict, mode: str, install_env: dict[str, str], *, native: bool) -> None:
+        config_path = fixture / f"{mode}-hooks.json"
+        config_path.write_text(json.dumps({"repos": [config_repo]}), encoding="utf-8")
+        meta.write_bytes(clean)
+        for hook_id in ("citesync", "citesync-write"):
+            state = run / mode / hook_id
+            hook_env = install_env | {"PREK_HOME": str(state / "prek"), "UV_CACHE_DIR": str(state / "uv-cache")}
+            assert not state.exists()
+
+            def hook_run(*args: str, code: int = 0, environment: dict[str, str] = hook_env) -> bytes:
+                proc = consume(prek, "run", "--config", config_path, *args, code=code, environment=environment)
+                return (proc.stdout + proc.stderr).lower()
+
+            if hook_id == "citesync":
+                result = hook_run("--all-files")
+                assert b"passed" in result
+                assert b"citesync write" not in result
+                assert b"skipped" in hook_run("citesync", "--files", "README.md")
+                meta.write_bytes(stale)
+                result = hook_run("--all-files", code=1)
+                assert b"old clocks" in result
+                assert b"clock study" in result
+                assert snapshot() == dirty
+            else:
+                manual = ("citesync-write", "--stage", "manual", "--all-files")
+                assert b"files were modified" in hook_run(*manual, code=1)
+                assert snapshot() == expected_bytes
+                assert b"passed" in hook_run(*manual)
+                assert snapshot() == expected_bytes
+            scripts = "Scripts" if EXE else "bin"
+            installed = [
+                cfg.with_name(scripts) / CLI
+                for cfg in (state / "prek").rglob("pyvenv.cfg")
+                if (cfg.with_name(scripts) / CLI).is_file()
+            ]
+            assert len(installed) == 1, installed
+            assert (hashlib.sha256(installed[0].read_bytes()).hexdigest() == digest) == native
+            print(f"Verified cached {mode} {hook_id} entry point: {installed[0]}", flush=True)
+
     hooks = YAML(typ="safe").load(checkout / ".pre-commit-hooks.yaml")
     assert [hook["id"] for hook in hooks] == ["citesync", "citesync-write"]
-    config = {"repos": [{"repo": "local", "hooks": [h | {"additional_dependencies": [str(wheel)]} for h in hooks]}]}
-    config_path = fixture / "preview-hooks.json"
-    config_path.write_text(json.dumps(config), encoding="utf-8")
-    for hook in hooks:
-        state = run / hook["id"]
-        hook_env = env | {"PREK_HOME": str(state / "prek"), "UV_CACHE_DIR": str(state / "uv-cache")}
-        assert not state.exists()
-
-        def hook_run(*args: str, code: int = 0, environment: dict[str, str] = hook_env) -> bytes:
-            proc = consume(prek, "run", "--config", config_path, *args, code=code, environment=environment)
-            return (proc.stdout + proc.stderr).lower()
-
-        if hook["id"] == "citesync":
-            result = hook_run("--all-files")
-            assert b"passed" in result
-            assert b"citesync write" not in result
-            assert b"skipped" in hook_run("citesync", "--files", "README.md")
-            meta.write_bytes(stale)
-            result = hook_run("--all-files", code=1)
-            assert b"old clocks" in result
-            assert b"clock study" in result
-            assert snapshot() == dirty
-        else:
-            manual = ("citesync-write", "--stage", "manual", "--all-files")
-            assert b"files were modified" in hook_run(*manual, code=1)
-            assert snapshot() == expected_bytes
-            assert b"passed" in hook_run(*manual)
-            assert snapshot() == expected_bytes
-        scripts = "Scripts" if EXE else "bin"
-        installed = [
-            cfg.with_name(scripts) / CLI
-            for cfg in (state / "prek").rglob("pyvenv.cfg")
-            if (cfg.with_name(scripts) / CLI).is_file()
-        ]
-        assert len(installed) == 1, installed
-        assert hashlib.sha256(installed[0].read_bytes()).hexdigest() == digest
-        print(f"Verified cached {hook['id']} binary: {installed[0]}", flush=True)
+    check_hooks(
+        {"repo": "local", "hooks": [h | {"additional_dependencies": [str(wheel)]} for h in hooks]},
+        "preview",
+        env,
+        native=True,
+    )
     print("PASS: compiler-free offline installs, two cold hook caches, Python byte parity, and idempotence")
+    if remote:
+        # Git uses host shell utilities when it clones a remote package.
+        online = env | {"UV_OFFLINE": "0", "PATH": os.pathsep.join((env["PATH"], os.environ["PATH"]))}
+        install = run / "remote-tool"
+        assert not install.exists()
+        tool_env = online | {
+            "UV_CACHE_DIR": str(install / "uv-cache"),
+            "UV_TOOL_DIR": str(install / "state"),
+            "UV_TOOL_BIN_DIR": str(install / "bin"),
+        }
+        source = f"citesync @ git+{remote}@{expected_head}"
+        consume(uv, "tool", "install", "--python", pythons["3.14"], source, environment=tool_env)
+        command = install / "bin" / CLI
+        meta.write_bytes(stale)
+        assert json.loads(consume(command, "check", "--json", code=1).stdout) == expected_report
+        assert snapshot() == dirty
+        consume(command, "write")
+        assert snapshot() == expected_bytes
+        check_hooks(
+            {"repo": remote, "rev": expected_head, "hooks": [{"id": hook["id"]} for hook in hooks]},
+            "remote",
+            online,
+            native=False,
+        )
+        print("PASS: shipped Python entry point and both cold hooks installed from the exact remote revision")
 
 
 if __name__ == "__main__":

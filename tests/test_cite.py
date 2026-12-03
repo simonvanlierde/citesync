@@ -48,8 +48,7 @@ def test_cite_crossref_cli(monkeypatch: pytest.MonkeyPatch, capsys: pytest.Captu
 _ARXIV_DATACITE = "https://api.datacite.org/dois/10.48550%2FarXiv.2510.01234"
 
 
-@pytest.fixture
-def responses() -> dict[str, tuple[int, bytes]]:
+def provider_responses() -> dict[str, tuple[int, bytes]]:
     crossref = "https://api.crossref.org/works/"
     datacite = "https://api.datacite.org/dois/"
     work = "https://api.openalex.org/works/W1234"
@@ -168,6 +167,11 @@ preferred-citation:
     )
     result[_ARXIV_DATACITE] = (404, b"")
     return result
+
+
+@pytest.fixture
+def responses() -> dict[str, tuple[int, bytes]]:
+    return provider_responses()
 
 
 def test_shared_citation_example(

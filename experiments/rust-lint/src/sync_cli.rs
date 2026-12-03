@@ -89,6 +89,13 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         };
         let mut seen = std::collections::HashSet::new();
         let mut reports: Vec<_> = source_problem.into_iter().collect();
+        if automatic
+            && !write
+            && !source_readable
+            && config::format_of(source_name) == Some("quarto")
+        {
+            reports.push(repo_rules::quarto_source_notes(source_name));
+        }
         if automatic && !write {
             reports.extend(skipped_manifests);
         }
@@ -421,12 +428,12 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         if automatic {
             report["native_scope"] = serde_json::json!({
                 "comparison_terms": citesync_rust::sync::supported_terms(),
-                "export_freshness": "supported citation formats from software CodeMeta, CFF and Zenodo records with printable metadata",
+                "export_freshness": "supported citation formats from software citation files and supported manifests with printable metadata",
                 "fallback_comparison_terms": GAP_TERMS,
                 "not_covered": [
-                    "other metadata readers", "export freshness from other metadata formats",
-                    "DESCRIPTION repository URLs and source author writes",
-                    "custom and multiple Maven licences",
+                    "other metadata readers", "export freshness from unsupported metadata inputs",
+                    "Quarto manifest writes and custom Maven licence writes",
+                    "DESCRIPTION repository URLs and R author changes without matching ORCIDs and positions",
                     "other manifest author writes", "other author and dataset fields"
                 ]
             });
@@ -536,6 +543,7 @@ fn metadata_problem<'a>(
         repo_rules::malformed_json_target(file, text, dataset)
             .or_else(|| repo_rules::julia_problem(file, text))
             .or_else(|| repo_rules::maven_problem(file, text))
+            .or_else(|| repo_rules::quarto_problem(file, text))
             .unwrap_or_else(|| unreadable(file, error)),
     )
 }

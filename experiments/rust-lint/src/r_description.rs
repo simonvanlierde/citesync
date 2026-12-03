@@ -47,17 +47,19 @@ fn record(text: &str) -> Result<(Value, Vec<Notice>), String> {
     {
         return Err("Save DESCRIPTION as UTF-8 and update Encoding before importing".into());
     }
-    if !fields
-        .get(crosswalk::path(FORMAT, "name")?)
-        .is_some_and(|pkg| {
-            let b = pkg.as_bytes();
-            b.len() >= 2
-                && b[0].is_ascii_alphabetic()
-                && b.last().is_some_and(u8::is_ascii_alphanumeric)
-                && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'.')
-        })
-    {
+    let name = crosswalk::path(FORMAT, "name")?;
+    let Some(package) = fields.get(name).filter(|pkg| {
+        let b = pkg.as_bytes();
+        b.len() >= 2
+            && b[0].is_ascii_alphabetic()
+            && b.last().is_some_and(u8::is_ascii_alphanumeric)
+            && b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'.')
+    }) else {
         return Err("DESCRIPTION needs a valid Package field".into());
+    };
+    // The pinned Package mapping composes the citation name with the optional DCF Title.
+    if let Some(title) = fields.get("Title").filter(|title| !title.is_empty()) {
+        fields.insert(name, format!("{package}: {title}"));
     }
     let mut notes = Vec::new();
     let date = crosswalk::path(FORMAT, "datePublished")?;

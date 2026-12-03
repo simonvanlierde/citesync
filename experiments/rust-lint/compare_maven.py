@@ -29,12 +29,66 @@ authors:
 """
 
 
-def _run(command: list[str], args: list[str], cwd: Path) -> tuple[int, list[dict]]:
+def _run(command: list[str], args: list[str], cwd: Path, file: str = "pom.xml") -> tuple[int, list[dict]]:
     process = subprocess.run(  # noqa: S603 - compare explicitly selected local CLIs
         [*command, *args], cwd=cwd, capture_output=True, check=False, timeout=30
     )
     report = json.loads(process.stdout)
-    return process.returncode, [item for item in report["findings"] if item["file"] == "pom.xml"]
+    return process.returncode, [item for item in report["findings"] if item["file"] == file]
+
+
+def _compare_licences(native: list[str], reference: list[str], root: Path) -> None:
+    config = root / "citesync.toml"
+    pom = root / "pom.xml"
+    cff = root / "CITATION.cff"
+    config.write_text(
+        'manifests = ["pom.xml"]\n[required-fields]\n"pom.xml" = ["license"]\n',
+        encoding="utf-8",
+    )
+    check = ["check", "--json"]
+    for urls, held, terms in (
+        (["https://example.org/License"], "https://example.org/License", ["version"]),
+        (["https://[v1.x]/license"], "https://[v1.x]/license", ["version"]),
+        (["https://[v1.AbC]:8443/license"], "https://[v1.AbC]:8443/license", ["version"]),
+        (["https://example.org/License"], "https://example.org/license", ["license", "version"]),
+        (
+            ["https://spdx.org/licenses/apache-2.0.html", "https://spdx.org/licenses/MIT/"],
+            "[MIT, Apache-2.0]",
+            ["version"],
+        ),
+        (
+            ["https://spdx.org/licenses/apache-2.0.html", "https://example.org/License"],
+            "[https://example.org/License, Apache-2.0]",
+            ["version"],
+        ),
+        (
+            ["https://spdx.org/licenses/apache-2.0.html", "https://example.org/License"],
+            "[https://example.org/other, Apache-2.0]",
+            ["license", "version"],
+        ),
+    ):
+        licences = "".join(f"<license><url>{url}</url></license>" for url in urls)
+        pom.write_text(POM.replace("</project>", f"<licenses>{licences}</licenses></project>"), encoding="utf-8")
+        (root / "CITATION.cff").write_text(CFF.replace("license: MIT", f"license: {held}"), encoding="utf-8")
+        expected = _run(reference, check, root)
+        assert sorted(finding["term"] for finding in expected[1]) == terms, expected
+        actual = _run(native, check, root)
+        assert actual == expected, (urls, held, actual, expected)
+        original = pom.read_bytes()
+        _run(native, ["write", "--json"], root)
+        assert pom.read_bytes() == original
+
+    config.write_text('source = "pom.xml"\nfiles = ["CITATION.cff"]\n', encoding="utf-8")
+    cff.write_text(
+        CFF.replace("license: MIT", "license: https://example.org/other").replace("1.0.0", "2.3.4"),
+        encoding="utf-8",
+    )
+    expected = _run(reference, check, root, file="CITATION.cff")
+    assert [finding["term"] for finding in expected[1]] == ["license"], expected
+    assert _run(native, check, root, file="CITATION.cff") == expected
+    original = cff.read_bytes()
+    _run(native, ["write", "--json"], root, file="CITATION.cff")
+    assert cff.read_bytes() == original
 
 
 def _main() -> None:
@@ -102,6 +156,11 @@ def _main() -> None:
             "https://example.org:abc/License",
             "https://example.org:99999/License",
             "https://user@/License",
+            "https://exam\uff0fple.org/License",
+            "https://user\uff20example.org/License",
+            "https://exam\uff1aple.org/License",
+            "https://[v.invalid]/License",
+            "https://[v1.]/License",
         ):
             pom.write_text(partial.replace("file:///LICENSE", invalid), encoding="utf-8")
             check = ["check", "--json"]
@@ -112,14 +171,7 @@ def _main() -> None:
         assert status == 1
         assert [f["rule"] for f in findings] == ["unreadable"]
 
-        custom = POM.replace(
-            "</project>", "<licenses><license><url>https://example.org/License</url></license></licenses></project>"
-        )
-        pom.write_text(custom, encoding="utf-8")
-        status, findings = _run(native, ["check", "--json"], root)
-        assert status == 1
-        assert {finding["rule"] for finding in findings} == {"not-checked", "version-mismatch"}, findings
-        assert all(finding["term"] == "license" for finding in findings if finding["rule"] == "not-checked")
+        _compare_licences(native, reference, root)
 
         for text in (
             POM,

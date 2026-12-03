@@ -5,6 +5,7 @@ use roxmltree::{Document, Node, TextPos};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
+use unicode_normalization::UnicodeNormalization;
 
 const FORMAT: &str = "maven";
 const DTD: &str = "Maven POMs must not contain a document type declaration";
@@ -112,9 +113,9 @@ pub(super) fn literal(text: &str) -> bool {
     !text.contains("${")
 }
 
-pub(super) fn licence(data: &Value, path: &str) -> Result<Option<&'static str>, String> {
+pub(super) fn licence(data: &Value, path: &str) -> Result<Option<String>, String> {
     let values = crosswalk::resolve(data, path)?;
-    let mut urls = values.into_iter().filter_map(Value::as_str).filter(|text| {
+    let urls = values.into_iter().filter_map(Value::as_str).filter(|text| {
         literal(text)
             && !text.chars().any(char::is_whitespace)
             && text.split_once("://").is_some_and(|(scheme, rest)| {
@@ -127,33 +128,38 @@ pub(super) fn licence(data: &Value, path: &str) -> Result<Option<&'static str>, 
                     .is_some_and(licence_authority)
             })
     });
-    let Some(url) = urls.next() else {
-        return Ok(None);
-    };
-    let supported = || {
-        let (_, tail) = url.split_once("://")?;
-        if !tail.to_ascii_lowercase().starts_with("spdx.org/licenses/") {
-            return None;
-        }
-        let id = crate::sync::licence_id(url)?;
-        spdx::identifiers::LICENSES
-            .iter()
-            .find(|entry| entry.name.eq_ignore_ascii_case(id))
-            .map(|entry| entry.name)
-    };
-    match (urls.next(), supported()) {
-        (None, Some(id)) => Ok(Some(id)),
-        _ => Err("native Maven comparisons support one SPDX licence URL".into()),
-    }
+    let text = urls
+        .filter_map(crate::sync::licence_text)
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    Ok((!text.is_empty()).then_some(text))
 }
 
 fn licence_authority(authority: &str) -> bool {
+    if !authority.is_ascii()
+        && authority
+            .chars()
+            .filter(|ch| !matches!(ch, '@' | ':' | '#' | '?'))
+            .nfkc()
+            .any(|ch| matches!(ch, '/' | '?' | '#' | '@' | ':'))
+    {
+        return false;
+    }
     let server = authority.rsplit('@').next().unwrap_or_default();
     let (host, port) = if let Some(server) = server.strip_prefix('[') {
         let Some((address, suffix)) = server.split_once(']') else {
             return false;
         };
-        if address.parse::<std::net::Ipv6Addr>().is_err() {
+        let allowed = if let Some(tail) = address.strip_prefix('v') {
+            tail.split_once('.').is_some_and(|(version, endpoint)| {
+                !version.is_empty()
+                    && version.bytes().all(|byte| byte.is_ascii_hexdigit())
+                    && !endpoint.is_empty()
+            })
+        } else {
+            address.parse::<std::net::Ipv6Addr>().is_ok()
+        };
+        if !allowed {
             return false;
         }
         let Some(port) = (if suffix.is_empty() {

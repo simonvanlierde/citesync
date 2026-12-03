@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join, relative, resolve } from "node:path";
+import { buffer, text as streamText } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import { chromium, expect, firefox, webkit } from "@playwright/test";
 
@@ -12,6 +13,7 @@ const site = resolve(process.argv[2] ?? "experiments/rust-lint/target/site");
 const pyodide = process.env.PYODIDE_DIR;
 const privateName = "Local draft Zürich";
 const batchOnly = process.env.BATCH_ONLY === "1";
+const julia = 'name = "LensGauge"\nversion = "1.0.0"\nauthors = ["A. Example"]\n';
 const exportRecord = JSON.stringify({
   "@context": "https://w3id.org/codemeta/4.0",
   "@type": "SoftwareSourceCode",
@@ -86,6 +88,32 @@ const cases = [
     next: "Metadata-Version: 2.6\nName: lensgrind\nVersion: 1.0\nLicense-Expression: MIT\n",
     summary: "1 warning in METADATA.",
   },
+  ...["Project.toml", "JuliaProject.toml"].map((filename) => ({
+    label: `${filename} uses Wasm without Pyodide`,
+    filename,
+    input: julia,
+    next: julia.replace("1.0.0", "2.0.0"),
+    summary: `No findings in ${filename}.`,
+  })),
+  {
+    label: "Julia inline author tables stay on Python",
+    filename: "Project.toml",
+    input: 'authors = [{ name = "Lens Laboratory" }]\n',
+    summary: "No findings in Project.toml.",
+    python: true,
+  },
+  ...Object.entries({
+    "_extension.yml": `title: ${privateName}\nversion: 1.0.0\n`,
+    "_extension.yaml": `title: ${privateName}\nversion: 1.0.0\n`,
+    DESCRIPTION: "Package: lensgauge\nVersion: 1.0.0\n",
+    "pom.xml": `<project><modelVersion>4.0.0</modelVersion><name>${privateName}</name></project>`,
+  }).map(([filename, input]) => ({
+    label: `${filename} stays on Python`,
+    filename,
+    input,
+    summary: `No findings in ${filename}.`,
+    python: true,
+  })),
 ].map((fixture) => ({
   ...fixture,
   filename: fixture.filename ?? (fixture.cff ? "CITATION.cff" : "codemeta.json"),
@@ -102,7 +130,8 @@ const cases = [
               name: privateName,
               "ex:Maßeinheit": "mm",
             })),
-  summary: fixture.summary ??
+  summary:
+    fixture.summary ??
     (fixture.cff && fixture.malformed
       ? "1 error in CITATION.cff."
       : fixture.cff
@@ -113,7 +142,7 @@ const cases = [
             ? "No findings in codemeta.json."
             : "1 warning in codemeta.json."),
   selectFilename: Boolean(fixture.filename || fixture.malformed),
-  python: Boolean(fixture.malformed || fixture.denyWasm),
+  python: Boolean(fixture.python || fixture.malformed || fixture.denyWasm),
 }));
 const engine = { chromium, firefox, webkit }[process.env.PLAYWRIGHT_BROWSER ?? "chromium"];
 assert.ok(engine, "unknown browser");
@@ -214,7 +243,9 @@ async function openDisclosure(section) {
 }
 let browser;
 try {
-  browser = await engine.launch({ executablePath: engine === chromium ? process.env.CHROME_PATH : undefined });
+  browser = process.env.PW_TEST_CONNECT_WS_ENDPOINT
+    ? await engine.connect(process.env.PW_TEST_CONNECT_WS_ENDPOINT)
+    : await engine.launch({ executablePath: engine === chromium ? process.env.CHROME_PATH : undefined });
   if (!batchOnly) {
     const context = await browser.newContext();
     try {
@@ -289,10 +320,9 @@ try {
             "--no-sync",
             "python",
             "-c",
-            "import json, sys, zipfile; z=zipfile.ZipFile(sys.argv[1]); print(json.dumps([(n, z.read(n).decode()) for n in z.namelist()]))",
-            await download.path(),
+            "import io, json, sys, zipfile; z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())); print(json.dumps([(n, z.read(n).decode()) for n in z.namelist()]))",
           ],
-          { cwd: project, encoding: "utf8" },
+          { cwd: project, encoding: "utf8", input: await buffer(await download.createReadStream()) },
         ),
       );
       assert.deepEqual(contents, Object.entries(expected.files));
@@ -487,7 +517,7 @@ try {
       await select.selectOption("codemeta.json");
       const download = page.waitForEvent("download");
       await repository.getByRole("button", { name: "Download output" }).click();
-      assert.equal(await readFile(await (await download).path(), "utf8"), expected[1].files["codemeta.json"]);
+      assert.equal(await streamText(await (await download).createReadStream()), expected[1].files["codemeta.json"]);
 
       const remove = (name) => repository.getByRole("button", { name: `Remove ${name} (file` }).click();
       await remove("CITATION.cff");
@@ -574,7 +604,7 @@ try {
         await choose.selectOption(fileNames[index]);
         const download = page.waitForEvent("download");
         await repository.getByRole("button", { name: "Download output" }).click();
-        assert.equal(await readFile(await (await download).path(), "utf8"), expectedExports[format].text);
+        assert.equal(await streamText(await (await download).createReadStream()), expectedExports[format].text);
         if (index === 0) {
           assert.ok(!requests.some((request) => pythonRuntime.test(new URL(request.url()).pathname)));
           assert.ok(
@@ -614,7 +644,9 @@ try {
       await context.close();
     }
   }
-  for (const { label, input, summary, filename, cff, version, denyWasm, python, selectFilename, next } of batchOnly ? [] : cases) {
+  for (const { label, input, summary, filename, cff, version, denyWasm, python, selectFilename, next } of batchOnly
+    ? []
+    : cases) {
     const context = await browser.newContext();
     try {
       const requests = [];
@@ -638,7 +670,7 @@ try {
       await openDisclosure(page.locator("#findings-pane"));
       const download = page.waitForEvent("download");
       await page.getByRole("button", { name: "Download findings (.jsonl)" }).click();
-      assert.equal(await readFile(await (await download).path(), "utf8"), expected.get(label), label);
+      assert.equal(await streamText(await (await download).createReadStream()), expected.get(label), label);
 
       const paths = requests.map((request) => {
         const url = new URL(request.url());
@@ -679,15 +711,16 @@ try {
           name: filename,
           mimeType: cff ? "text/plain" : "application/json",
           buffer: Buffer.from(
-            next ?? (cff
-              ? input.replace(privateName, "Revised local title")
-              : JSON.stringify({
-                  "@context": "https://w3id.org/codemeta/4.0",
-                  "@type": "SoftwareSourceCode",
-                  name: privateName,
-                  identifier: "https://doi.org/10.12345/lens-gauge",
-                  author: [{ "@type": "Person", givenName: "Ada", familyName: "Lovelace" }],
-                })),
+            next ??
+              (cff
+                ? input.replace(privateName, "Revised local title")
+                : JSON.stringify({
+                    "@context": "https://w3id.org/codemeta/4.0",
+                    "@type": "SoftwareSourceCode",
+                    name: privateName,
+                    identifier: "https://doi.org/10.12345/lens-gauge",
+                    author: [{ "@type": "Person", givenName: "Ada", familyName: "Lovelace" }],
+                  })),
           ),
         });
         await page.getByRole("button", { name: "Discard edits" }).click();
@@ -720,11 +753,12 @@ try {
     ["CodeMeta", {}],
     ["CFF and CodeMeta", { "CITATION.cff": `cff-version: 1.2.0\ntitle: ${privateName}\n` }],
     [
-      "CodeMeta, package, dataset and distribution metadata",
+      "CodeMeta, package, dataset, distribution and Julia metadata",
       {
         "package.json": '{"name":"lens-gauge"}',
         "ro-crate-metadata.json": '{"@graph":[{"@id":"./"}]}',
         METADATA: "Metadata-Version: 2.6\nName: lens-gauge\nVersion: 1.0\nLicense: Ask the author\n",
+        "JuliaProject.toml": julia,
       },
     ],
   ]) {
@@ -800,9 +834,7 @@ try {
         paths.some((path) => path.includes("/writer/")),
         Object.keys(extras).length > 0,
       );
-      console.log(
-        `PASS: Batch ${label} JSON/JSONL matches Python and runs offline after Wasm loads`,
-      );
+      console.log(`PASS: Batch ${label} JSON/JSONL matches Python and runs offline after Wasm loads`);
     } finally {
       await context.close();
     }

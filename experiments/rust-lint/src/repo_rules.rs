@@ -113,6 +113,7 @@ pub fn native_readable(path: &str) -> bool {
                 | "cargo"
                 | "npm"
                 | "typst"
+                | "quarto"
                 | "composer"
                 | "pkg-info"
                 | "julia"
@@ -152,7 +153,8 @@ type ExportDocument<'a> = (&'a str, &'static str, Value);
 
 pub struct ExportInputs<'a>(Result<Vec<ExportDocument<'a>>, &'a str>);
 
-const EXPORT_INPUTS: &str = "native export requires supported software CodeMeta, CFF or Zenodo records with printable metadata";
+const EXPORT_INPUTS: &str =
+    "native export requires supported software records with printable metadata";
 
 impl<'a> ExportInputs<'a> {
     pub fn new(path: &'a str, text: &str) -> Self {
@@ -194,10 +196,14 @@ impl<'a> ExportInputs<'a> {
 
 fn export_input<'a>(path: &'a str, text: &str) -> Option<(&'a str, &'static str, Value)> {
     let format = config::format_of(path)?;
-    if !matches!(format, "codemeta" | "cff-1.2.0" | "zenodo") || text.len() > crate::MAX_BYTES {
+    if text.len() > crate::MAX_BYTES
+        || !(matches!(format, "codemeta" | "cff-1.2.0" | "zenodo")
+            || crate::citation_export::supports_manifest(format))
+    {
         return None;
     }
-    let data = parse_required(format, text).ok()?;
+    let mut data = parse_required(format, text).ok()?;
+    crate::citation_export::adapt_manifest(&mut data, format).ok()?;
     if format == "codemeta" {
         let object = data.as_object()?;
         if !matches!(
@@ -375,6 +381,7 @@ pub fn select_required<'a>(
             Err(message) => {
                 return julia_problem(file, text)
                     .or_else(|| maven_problem(file, text))
+                    .or_else(|| quarto_problem(file, text))
                     .unwrap_or_else(|| unreadable(file, message));
             }
         }
@@ -387,17 +394,6 @@ pub fn select_required<'a>(
             let Ok(path) = crosswalk::path(fmt, term) else {
                 continue;
             };
-            if fmt == "maven"
-                && term == "license"
-                && let Err(message) = crate::maven::licence(data, path)
-            {
-                if !ignore.iter().any(|name| name == "not-checked") {
-                    report
-                        .findings
-                        .push(finding(file, Some(term.clone()), "not-checked", message));
-                }
-                continue;
-            }
             if required_present(data, fmt, term, path) {
                 continue;
             }
@@ -440,6 +436,30 @@ pub fn maven_problem<'a>(file: &'a str, text: &str) -> Option<Report<'a>> {
                 .err()
                 .map(|error| error.report(file))
         })
+        .flatten()
+}
+
+pub fn quarto_source_notes(file: &str) -> Report<'_> {
+    Report {
+        file,
+        findings: ["version", "author"]
+            .into_iter()
+            .filter(|term| crosswalk::path("quarto", term).is_ok())
+            .map(|term| {
+                finding(
+                    file,
+                    Some(term.into()),
+                    "not-checked",
+                    "not compared with the source: it can't be read".into(),
+                )
+            })
+            .collect(),
+    }
+}
+
+pub fn quarto_problem<'a>(file: &'a str, text: &str) -> Option<Report<'a>> {
+    (config::format_of(file) == Some("quarto"))
+        .then(|| crate::quarto::parse(file, text).err())
         .flatten()
 }
 
@@ -522,16 +542,18 @@ pub fn release_finding<'a>(
         }
     }
     let newest_tag = newest_tag?;
-    Some(place_cff(
-        report(
-            file,
-            "version-behind-tag",
-            Some("version".into()),
-            &format!("{version}, the newest tag is {newest_tag}"),
-            ignore,
-        ),
-        text,
-    ))
+    let report = report(
+        file,
+        "version-behind-tag",
+        Some("version".into()),
+        &format!("{version}, the newest tag is {newest_tag}"),
+        ignore,
+    );
+    Some(if fmt == "quarto" {
+        place_check_target(report, text, false)
+    } else {
+        place_cff(report, text)
+    })
 }
 
 /// Place repository findings at the first key held by a mapped CFF path.
@@ -594,11 +616,36 @@ pub fn place_check_target<'a>(report: Report<'a>, text: &str, dataset: bool) -> 
     match format {
         "cff-1.2.0" => place_cff(report, text),
         "r-description" => place_yaml_keys(report, text, format),
+        "quarto" => place_quarto_check(report, text),
         "codemeta" | "zenodo" | "npm" | "composer" => place_json_check(report, text, format, false),
         "pep621" | "cargo" | "typst" | "julia" => place_toml_check(report, text, format),
         "maven" => place_maven_check(report, text),
         _ => report,
     }
+}
+
+fn place_quarto_check<'a>(mut report: Report<'a>, text: &str) -> Report<'a> {
+    if !report
+        .findings
+        .iter()
+        .any(|finding| finding.term.is_some() && finding.line.is_none())
+    {
+        return report;
+    }
+    let Ok((_, positions)) = crate::quarto::read(report.file, text) else {
+        return report;
+    };
+    for finding in report
+        .findings
+        .iter_mut()
+        .filter(|finding| finding.line.is_none())
+    {
+        if let Some((line, column)) = finding.term.as_deref().and_then(|term| positions.get(term)) {
+            finding.line = Some(*line);
+            finding.column = Some(*column);
+        }
+    }
+    report
 }
 
 fn place_maven_check<'a>(mut report: Report<'a>, text: &str) -> Report<'a> {
@@ -807,6 +854,18 @@ pub fn write_advice(report: &mut Report<'_>, config: &config::Config) {
                 .push_str(" (set the missing field in the source)");
             continue;
         }
+        if finding.rule == "author-mismatch"
+            && config::format_of(&config.source) == Some("r-description")
+            && matches!(
+                config::format_of(finding.file),
+                Some("cff-1.2.0" | "codemeta")
+            )
+        {
+            finding
+                .message
+                .push_str(" (use the Python writer for this author change)");
+            continue;
+        }
         finding.message.push_str(" (edit it by hand");
         if let Some(term) = &finding.term
             && config::manifest_files()
@@ -878,6 +937,7 @@ fn parse_required(fmt: &str, text: &str) -> Result<Value, String> {
         "pkg-info" => crate::core_metadata::parse(text),
         "julia" => crate::julia::parse(text).map_err(|error| error.to_string()),
         "r-description" => crate::r_description::parse(text),
+        "quarto" => crate::quarto::parse_values(text),
         "maven" => crate::maven::parse(text).map_err(|error| error.to_string()),
         "cff-1.2.0" => parse_cff_data(text, false),
         "pep621" | "cargo" | "typst" => {
@@ -898,7 +958,7 @@ fn parse_required(fmt: &str, text: &str) -> Result<Value, String> {
     }
 }
 
-fn parse_cff_data(text: &str, lexical: bool) -> Result<Value, String> {
+pub(super) fn parse_cff_data(text: &str, lexical: bool) -> Result<Value, String> {
     let doc = crate::writer::parse_cff(text.strip_prefix('\u{feff}').unwrap_or(text))
         .map_err(|e| e.to_string())?;
     if doc.get_string("cff-version").as_deref() != Some("1.2.0") {

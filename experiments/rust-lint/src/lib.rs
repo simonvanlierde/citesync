@@ -20,7 +20,7 @@ pub mod generation;
 mod generation_templates;
 #[cfg(feature = "writer")]
 pub mod init_cff;
-#[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+#[cfg(feature = "writer")]
 mod julia;
 #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
 pub mod lint_output;
@@ -36,6 +36,8 @@ pub mod named_repo;
 pub mod new_dataset;
 #[cfg(feature = "writer")]
 mod people;
+#[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+mod quarto;
 #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
 mod r_description;
 #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
@@ -200,11 +202,11 @@ pub fn supported_filename(file: &str) -> bool {
     if mapped_json(format) || (cfg!(feature = "writer") && format == Some("cff-1.2.0")) {
         return true;
     }
-    if cfg!(feature = "writer") && format == Some("pkg-info") {
+    if cfg!(feature = "writer") && matches!(format, Some("pkg-info" | "julia")) {
         return true;
     }
     if cfg!(all(feature = "writer", not(target_arch = "wasm32")))
-        && matches!(format, Some("julia" | "r-description" | "maven"))
+        && matches!(format, Some("r-description" | "maven" | "quarto"))
     {
         return true;
     }
@@ -250,7 +252,7 @@ pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
     if format == Some("pkg-info") {
         return core_metadata::lint(file, input);
     }
-    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+    #[cfg(feature = "writer")]
     if format == Some("julia") {
         return match julia::parse(input) {
             Ok(_) => Report {
@@ -273,6 +275,10 @@ pub fn lint<'a>(file: &'a str, input: &[u8]) -> Report<'a> {
             },
             Err(error) => error.report(file),
         };
+    }
+    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+    if format == Some("quarto") {
+        return quarto::lint(file, input);
     }
     if input.starts_with('\u{feff}') {
         return unreadable(
@@ -590,13 +596,17 @@ fn playground_file<'a>(file: &'a str, input: &str) -> Option<Report<'a>> {
     let format = lint_format(file);
     if !matches!(basename(file), "codemeta.json" | "dataset.codemeta.json")
         && !mapped_json(format)
-        && !(cfg!(feature = "writer") && matches!(format, Some("cff-1.2.0" | "pkg-info")))
+        && !(cfg!(feature = "writer") && matches!(format, Some("cff-1.2.0" | "pkg-info" | "julia")))
     {
         return None;
     }
     #[cfg(feature = "writer")]
     if format == Some("pkg-info") {
         return core_metadata::playground_lint(file, input);
+    }
+    #[cfg(feature = "writer")]
+    if format == Some("julia") {
+        return julia::playground_lint(file, input);
     }
     let report = match format {
         #[cfg(feature = "writer")]
@@ -611,7 +621,7 @@ fn playground_file<'a>(file: &'a str, input: &str) -> Option<Report<'a>> {
 #[wasm_bindgen::prelude::wasm_bindgen]
 pub fn supports_adapter_lint(file: &str) -> bool {
     let format = lint_format(file);
-    mapped_json(format) || format == Some("pkg-info")
+    mapped_json(format) || matches!(format, Some("pkg-info" | "julia"))
 }
 
 #[cfg(any(test, target_arch = "wasm32"))]

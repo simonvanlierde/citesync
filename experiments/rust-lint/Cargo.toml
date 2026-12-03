@@ -15,6 +15,7 @@ writer  = [
   "dep:roxmltree",
   "dep:spdx",
   "dep:unicode-normalization",
+  "dep:ureq",
   "dep:yaml-edit",
   "dep:zip"
 ]
@@ -35,6 +36,12 @@ yaml-edit             = { version = "=0.3.6", optional = true }
 zip                   = { version = "=9.9.0", default-features = false, features = [
   "deflate-flate2-zlib-rs"
 ], optional = true }
+toml                  = { version = "=1.2.3", default-features = false, features = [
+  "std",
+  "serde",
+  "parse",
+  "preserve_order"
+] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 roxmltree  = { version = "=0.21.2", optional = true }
@@ -43,12 +50,7 @@ sha2       = "0.10.9"
 similar    = "2"
 tempfile   = "3"
 toml_edit  = { version = "=0.25.21", default-features = false, features = ["parse"] }
-toml       = { version = "=1.2.3", default-features = false, features = [
-  "std",
-  "serde",
-  "parse",
-  "preserve_order"
-] }
+ureq       = { version = "=3.5.2", default-features = false, features = ["rustls"], optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "=0.2.130"
