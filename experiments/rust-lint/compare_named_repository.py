@@ -42,8 +42,33 @@ CASES = (
 )
 
 
+def _init_payload(**fields: object) -> dict:
+    record = {
+        "@context": "https://w3id.org/codemeta/4.0",
+        "@type": "SoftwareSourceCode",
+        "name": "Clock study",
+        "version": "2.0.0",
+        "description": "Tools for clocks",
+        "author": [{"@type": "Person", "givenName": "Jordan", "familyName": "Example"}],
+    } | fields
+    return {"source": TARGET, "files": {TARGET: json.dumps(record)}}
+
+
 def _main(executable: Path) -> None:
     requests = [(operation, data) for data in CASES for operation in ("check", "write")]
+    requests.extend(
+        ("init", data)
+        for data in (
+            _init_payload(),
+            _init_payload(name="Étude des horloges", author=[{"@type": "Person", "familyName": "Example"}]),
+            _init_payload(
+                author=[
+                    {"@type": "Person", "givenName": "Jordan", "familyName": "Example"},
+                    {"@type": "Person", "familyName": "Sample", "@id": "https://orcid.org/0000-0002-1825-0097"},
+                ]
+            ),
+        )
+    )
     result = subprocess.run(  # noqa: S603 - explicitly selected local Rust example
         [executable.resolve()],
         input="".join(json.dumps({"operation": operation, "payload": data}) + "\n" for operation, data in requests),

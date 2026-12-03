@@ -1,9 +1,10 @@
-//! The in-memory subset of repository check and write. Unsupported inputs go to the caller's full reader.
+//! The in-memory subset of repository check, write and init. Other requests go to the full reader.
 
 use crate::{CATALOG, Report, crosswalk, finding, json_report, lint, sync::plan_sync, writer};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
+use unicode_normalization::UnicodeNormalization;
 
 const SOURCE: &str = "CITATION.cff";
 const TARGET: &str = "codemeta.json";
@@ -11,13 +12,10 @@ const CFF: &str = "cff-1.2.0";
 const CODEMETA: &str = "codemeta";
 const SCALARS: &[&str] = &["name", "version", "description"];
 
-/// Check a CFF/CodeMeta pair or return a write preview. Never accesses a filesystem.
+/// Check a CFF/CodeMeta pair or preview a write or initial CFF file without accessing a filesystem.
 /// `None` means the request needs features that this boundary does not yet support.
 pub fn try_repository_plan(operation: &str, request: &Value) -> Option<Value> {
-    if !matches!(operation, "check" | "write")
-        || request
-            .get("source")
-            .is_some_and(|source| !source.is_null() && source.as_str() != Some(SOURCE))
+    if !matches!(operation, "check" | "write" | "init")
         || request
             .get("report_format")
             .is_some_and(|format| format.as_str() != Some("json"))
@@ -31,11 +29,21 @@ pub fn try_repository_plan(operation: &str, request: &Value) -> Option<Value> {
         return None;
     }
     let files = request.get("files")?.as_object()?;
-    if files.len() != 2 {
+    let target = files.get(TARGET)?.as_str()?;
+    if operation == "init" {
+        if files.len() != 1 || request.get("source")?.as_str() != Some(TARGET) {
+            return None;
+        }
+        return preview_init(target);
+    }
+    if files.len() != 2
+        || request
+            .get("source")
+            .is_some_and(|source| !source.is_null() && source.as_str() != Some(SOURCE))
+    {
         return None;
     }
     let source = files.get(SOURCE)?.as_str()?;
-    let target = files.get(TARGET)?.as_str()?;
     if [source, target].iter().any(|text| {
         let crlf = text.matches("\r\n").count();
         text.len() > crate::MAX_BYTES
@@ -113,6 +121,121 @@ pub fn try_repository_plan(operation: &str, request: &Value) -> Option<Value> {
     result_object.insert("unreadable".into(), json!([]));
     result_object.insert("fixed_findings".into(), fixed);
     result_object.insert("errors".into(), errors);
+    bounded_report(result)
+}
+
+fn preview_init(input: &str) -> Option<Value> {
+    if input.len() > crate::MAX_BYTES || !lint(TARGET, input.as_bytes()).findings.is_empty() {
+        return None;
+    }
+    let object = serde_json::from_str::<Value>(input).ok()?;
+    let data = object.as_object()?;
+    if data.get("@context")?.as_str()? != "https://w3id.org/codemeta/4.0"
+        || data.get("@type")?.as_str()? != "SoftwareSourceCode"
+    {
+        return None;
+    }
+    let mapped_authors = crosswalk::path(CODEMETA, "author").ok()?;
+    let authors = mapped_authors.strip_suffix("[]")?;
+    let leaf = |term| {
+        crosswalk::path(CODEMETA, term)
+            .ok()?
+            .strip_prefix(mapped_authors)?
+            .strip_prefix('.')
+    };
+    let kind = leaf("author.resourceType")?;
+    let given = leaf("author.givenName")?;
+    let family = leaf("author.familyName")?;
+    let id = leaf("author.@id")?;
+    let people = data.get(authors)?.as_array()?;
+    if people.is_empty() {
+        return None;
+    }
+    for item in people {
+        let person = item.as_object()?;
+        if person.get(kind)?.as_str() != Some("Person")
+            || !plain_yaml(person.get(family)?.as_str()?)
+        {
+            return None;
+        }
+        for (key, value) in person {
+            let supported = match key.as_str() {
+                key if key == kind || key == family => true,
+                key if key == given => plain_yaml(value.as_str()?),
+                key if key == id => {
+                    let bare = crate::orcid(value)?;
+                    value.as_str()? == format!("https://orcid.org/{bare}")
+                }
+                _ => false,
+            };
+            if !supported {
+                return None;
+            }
+        }
+    }
+    let mut present = HashSet::new();
+    for (key, value) in data {
+        if key == "@context" || key == "@type" || key == authors {
+            continue;
+        }
+        let term = mapped_term(CODEMETA, key)?;
+        let value = value.as_str()?;
+        if !present.insert(term)
+            || !(if term == "version" {
+                dotted_version(value)
+            } else {
+                plain_yaml(value)
+            })
+        {
+            return None;
+        }
+    }
+    let citation = crate::init_cff::init_cff(input).ok()?;
+    if !citation.skipped.is_empty() {
+        return None;
+    }
+    let count = citation.text.lines().count();
+    let mut diff = format!("--- /dev/null\n+++ b/{SOURCE}\n@@ -0,0 +1,{count} @@\n");
+    for line in citation.text.split_inclusive('\n') {
+        patch_line(&mut diff, '+', line);
+    }
+    let base = json_report(Vec::new());
+    bounded_report(json!({
+        "schema_version": base["schema_version"],
+        "tool": base["tool"],
+        "written": SOURCE,
+        "skipped": [],
+        "name_splits": [],
+        "notes": [],
+        "files": {(SOURCE): citation.text},
+        "diff": diff,
+        "errors": []
+    }))
+}
+
+fn plain_yaml(value: &str) -> bool {
+    // Restrict generated text to the scalars both serializers emit without quoting.
+    if value.len() > 4096
+        || !value.starts_with(char::is_alphabetic)
+        || !value.nfc().eq(value.chars())
+        || !value
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || matches!(ch, ' ' | '.' | '_' | '-'))
+    {
+        return false;
+    }
+    let clean = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    yaml_edit::ScalarValue::string(&clean).to_yaml_string() == clean
+}
+
+fn dotted_version(value: &str) -> bool {
+    value.matches('.').count() == 2
+        && value
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn bounded_report(result: Value) -> Option<Value> {
     // Python limits the size of its ASCII JSON response. This bound also leaves room for escapes.
     (serde_json::to_string(&result).ok()?.len() <= crate::MAX_BYTES / 6).then_some(result)
 }
@@ -174,11 +297,7 @@ fn cff_fields(text: &str) -> Option<HashSet<&'static str>> {
                 let term = mapped_term(CFF, key)?;
                 if !scalar.is_quoted()
                     && !value.starts_with(char::is_alphabetic)
-                    && !(term == "version"
-                        && value.matches('.').count() == 2
-                        && value.split('.').all(|part| {
-                            !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit())
-                        }))
+                    && !(term == "version" && dotted_version(&value))
                 {
                     return None;
                 }
@@ -362,18 +481,66 @@ mod tests {
             TARGET_TEXT.replace("1.0.0", "2.0.0")
         );
         assert_eq!(request["files"][TARGET], TARGET_TEXT);
-        assert!(
-            preview["diff"]
-                .as_str()
-                .ok_or("diff")?
-                .starts_with("--- a/codemeta.json\n+++ b/codemeta.json\n@@ -1 +1 @@\n")
+        let updated = TARGET_TEXT.replace("1.0.0", "2.0.0");
+        assert_eq!(
+            preview["diff"],
+            format!(
+                "--- a/{TARGET}\n+++ b/{TARGET}\n@@ -1 +1 @@\n-{TARGET_TEXT}\n\\ No newline at end of file\n+{updated}\n\\ No newline at end of file\n"
+            )
         );
+        Ok(())
+    }
+
+    #[test]
+    fn previews_initial_cff_only_for_explicit_software_and_structured_authors()
+    -> Result<(), &'static str> {
+        let init_input = json!({
+            "@context": "https://w3id.org/codemeta/4.0", "@type": "SoftwareSourceCode", "name": "Clock study",
+            "author": [{"@type": "Person", "givenName": "Jordan", "familyName": "Example"}]
+        });
+        let init_request =
+            |record: &Value| json!({"files": {(TARGET): record.to_string()}, "source": TARGET});
+        let ordinary = init_request(&init_input);
+        let expected = concat!(
+            "cff-version: 1.2.0\nmessage: If you use this software, please cite it as below.\n",
+            "type: software\ntitle: Clock study\nauthors:\n  - given-names: Jordan\n    family-names: Example\n"
+        );
+        let preview = try_repository_plan("init", &ordinary).ok_or("expected init")?;
+        assert_eq!(preview["written"], SOURCE);
+        assert_eq!(preview["files"][SOURCE], expected);
+        assert_eq!(preview["name_splits"], json!([]));
+        assert_eq!(preview["skipped"], json!([]));
+        for (key, value) in [
+            ("@type", json!("Dataset")),
+            ("name", json!("An ambiguous title: section two")),
+            (
+                "author",
+                json!([{"@type": "Person", "name": "Jordan Example"}]),
+            ),
+            (
+                "author",
+                json!([{"@type": "Person", "familyName": "Example", "affiliation": "Example lab"}]),
+            ),
+            ("datePublished", json!("2026-01-01")),
+        ] {
+            let mut unsupported = init_input.clone();
+            unsupported[key] = value;
+            assert!(try_repository_plan("init", &init_request(&unsupported)).is_none());
+        }
+        let mut existing = ordinary.clone();
+        existing["files"][SOURCE] = json!(SOURCE_TEXT);
+        assert!(try_repository_plan("init", &existing).is_none());
+        let mut unnamed = ordinary;
+        unnamed["source"] = Value::Null;
+        assert!(try_repository_plan("init", &unnamed).is_none());
         Ok(())
     }
 
     #[test]
     fn declines_inputs_beyond_the_exact_subset() {
         let ordinary = request(SOURCE_TEXT, TARGET_TEXT);
+        let explicit = TARGET_TEXT.replacen('{', r#"{"@type":"SoftwareSourceCode","#, 1);
+        assert!(try_repository_plan("check", &request(SOURCE_TEXT, &explicit)).is_some());
         for (key, value) in [
             ("source", json!("codemeta.json")),
             ("tags", json!(["v2.0.0"])),
