@@ -7,7 +7,7 @@ Opened files, pasted text and form details stay in the browser and aren't saved 
 
 In **Use a file**, paste, drop or open one metadata file, up to 1 MB.
 If the playground detects the wrong format, select the input filename yourself.
-The playground opens with an editable example you can export. It asks before replacing an edited draft. To start from a blank form, choose **Clear**, then **Enter details**.
+The playground opens with an editable example you can export. It asks before replacing an edited draft. To start from a blank form, choose **More** then **Clear**. Select **Enter details**.
 
 The playground reads [citation files](../docs/formats.md) and package metadata from Python,
 Rust, JavaScript, R, Julia, PHP and Java. It doesn't execute package code, fetch repository links
@@ -29,22 +29,23 @@ The [export guide](../docs/export.md) describes the citation formats, including
 `CITATION.cff`, `codemeta.json`, BibTeX and CSL-JSON. Package manifest downloads are
 templates, so add your build settings and dependencies before use.
 
-**All citation files (.zip)** preserves filenames. If your browser saves
+**Citation ZIP** preserves filenames. If your browser saves
 `.zenodo.json` without the leading dot, rename it or use the ZIP.
 If copying is unavailable, download the file instead.
 
 ## Check a metadata file
 
-Findings and citation files update from the same source. The playground checks your
-draft after a short pause. Press Ctrl/⌘ + Enter to check it now. Select a line
+Findings and citation files update from the same source. Expand the findings row
+below the editor to see each finding and download the report. The playground checks
+your draft after a short pause. Press Ctrl/⌘ + Enter to check it now. Select a line
 number in **Findings** to jump to that line in the file.
 
 [`citesync lint`](../docs/check.md#lint-many-files) checks CodeMeta property names,
 value types and Role references. For other formats, it reports parse and import
 problems. It doesn't check required fields or validate the full schema.
 
-To check a published record, open **Fetch from a URL**, enter its address and
-choose **Fetch**. The citesync service retrieves up to 100 kB of metadata and places
+To check a published record, choose **More** then **Fetch from a URL**. Enter
+its address and choose **Fetch**. The citesync service retrieves up to 100 kB of metadata and places
 it in the editor. If that fails, open the address in your browser and paste the metadata.
 Don't fetch an address that holds a token or password. The service receives the
 address, and the playground adds it to the page link when the fetch succeeds.

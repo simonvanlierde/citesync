@@ -11,7 +11,7 @@ To upgrade:
 
 ### Changed
 
-- The [playground](playground/README.md) opens with an example you can edit and export. It asks before replacing an edited draft. One source drives live findings and a citation preview. Jump from a finding to its source line, or fetch a public file to edit and check it in the browser.
+- The [playground](playground/README.md) opens with an example you can edit and export. It asks before replacing an edited draft. One source drives expandable findings and a citation preview, with the files beside the editor on wide screens. Jump from a finding to its source line, or fetch a public file to edit and check it in the browser.
 - The lint API warms CodeMeta 4.0 before it starts accepting requests. Lint skips a redundant Unicode scan for ASCII JSON without Unicode escapes and avoids walking scalar values twice.
 - New [design decisions](docs/decisions/index.md) appear in the documentation menu automatically.
 - The [roadmap](docs/roadmap.md) puts checks on built Python releases and a stable v1.0 interface first. Interoperability and assistive-technology checks are still being explored.

@@ -1,6 +1,6 @@
 ---
 name: citesync
-description: Field Atlas design for the citation playground, with shared documentation guidance.
+description: Proof Sheet design for the citation playground, with shared documentation guidance.
 colors:
   primary: '#204b45'
   ground: '#f3eddf'
@@ -31,13 +31,13 @@ colors:
 typography:
   display:
     fontFamily: '"Newsreader", Georgia, serif'
-    fontSize: 64px
+    fontSize: 28px
     fontWeight: 400
-    lineHeight: 0.98
-    letterSpacing: -0.035em
+    lineHeight: 1.25
+    letterSpacing: -0.015em
   headline:
     fontFamily: '"Newsreader", Georgia, serif'
-    fontSize: 48px
+    fontSize: 30px
     fontWeight: 400
     lineHeight: 1.25
     letterSpacing: -0.015em
@@ -140,17 +140,17 @@ components:
 
 ## Overview
 
-**Creative North Star: "Field Atlas"**
-The playground puts an editable metadata file beside an index of findings. The
-citation specimen sits below both. File labels, line numbers and severity marks help
-readers refer to the same piece of metadata as they move between those sections.
+**Creative North Star: "Proof Sheet"**
+The playground pairs an editable metadata file with its citation preview. Findings
+sit under the source, with line numbers and severity marks linking them to the
+editor. The files move beneath the findings on narrow screens.
 
 The playground and documentation share a wordmark, type families and colophon. The
-playground uses Field Atlas colors. The documentation keeps its own reading palette.
+playground uses Proof Sheet colors. The documentation keeps its own reading palette.
 
 **Key Characteristics:**
 
-- A wide source editor with a narrower findings index.
+- A wide source editor beside a narrower citation preview.
 - Warm paper, green-black type and teal actions in light mode.
 - Rules and square file sheets rather than shadows or raised cards.
 
@@ -180,9 +180,8 @@ rule, term or line marker to help readers find it.
 
 ## Typography
 
-- **Display.** Newsreader for the page title (34–64px) and citation specimen heading
-  (30–48px). The source and findings headings use the smaller title role (24px on
-  wide screens).
+- **Display.** Newsreader for the wordmark and for the source and citation headings.
+  Set both headings at 30px on desktop and 24px on narrow screens.
 - **Body.** IBM Plex Sans for prose, labels, actions and finding descriptions.
 - **Code.** IBM Plex Mono for source, output, filenames, field names, line references
   and rule identifiers. Source text and gutter numbers share the same size and line
@@ -190,11 +189,11 @@ rule, term or line marker to help readers find it.
 
 ## Layout
 
-Use a centered container (1280px max) with a source-to-findings column ratio of
-2.45:1. Separate the findings with a vertical rule. At 800px and below, put findings
-directly after the source and use a horizontal rule. Put the citation specimen below
-both in either layout. Page gutters step from 32px to 18px at 800px and to 12px at
-400px.
+Use a centered workbench (1280px max) with one toolbar for source actions.
+Above 850px, put the source and citation files in columns at about 62:38.
+Use a vertical rule, not separate cards. At 850px and below, stack the source,
+findings and citation files. Put a link to the files at the top on narrow screens.
+Place the compact findings disclosure directly under the source at every width.
 
 ### Documentation
 
@@ -230,9 +229,10 @@ Announce loading, errors and completed actions without announcing each keystroke
 
 ### File sheets and exports
 
-Use a tinted filename strip over the paper sheet. The source sheet pairs a native
-editor with a numbered gutter. The output sheet uses the same header and code face
-without a gutter. Keep whitespace-sensitive files horizontally scrollable.
+Use a tinted filename strip over the paper sheet. Put the input format picker in
+that strip. The source sheet pairs a native
+editor with a numbered gutter. The output sheet uses the same code face without
+a gutter. Its format picker identifies the file. Keep whitespace-sensitive files horizontally scrollable.
 
 Place **Copy file** and **Download file** before the preview. Offer the citation ZIP
 separately. Label package templates as incomplete and keep copy icons labelled.
@@ -241,7 +241,8 @@ correction separate from export eligibility. Field lookup runs without the conve
 
 ### Findings and source jump
 
-Group findings under named severity headings with counts. Separate rows with a
+Show the count and first finding in a collapsed disclosure. Inside, group findings
+under named severity headings with counts. Separate rows with a
 fine rule, set field terms in monospace and keep rule links distinct from line
 controls. Rule links open in a new tab and carry an inline external-link icon.
 
@@ -269,6 +270,5 @@ an explicit choice. Without JavaScript, the theme follows the system.
 
 ### Don't
 
-- **Don't** give the source and findings equal weight or put the specimen in a
-  competing pane.
+- **Don't** give the two desktop columns equal weight or let the findings push exports down.
 - **Don't** make a severity or stale result depend on color alone.

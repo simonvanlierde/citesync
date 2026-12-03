@@ -19,7 +19,17 @@ const clean = JSON.stringify(
 const cff = "cff-version: 1.2.0\ntitle: Tidal Notes\nmessage: Cite this.\nauthors:\n  - family-names: Curie\n";
 const api = "**/api/v1/source?*";
 
+async function openSourceOptions(page) {
+  const more = page.locator("#source-more");
+  if (!(await more.evaluate((node) => node.open))) await more.locator("summary").first().click();
+}
+async function sourceAction(page, id) {
+  await openSourceOptions(page);
+  await page.locator(id).click();
+}
+
 async function openFetch(page) {
+  await openSourceOptions(page);
   await page.getByText("Fetch from a URL", { exact: true }).click();
   await page.locator("#address").fill(address);
 }
@@ -34,6 +44,9 @@ test("the editable example opens in one workspace, and findings select their sou
   await expect(page.locator("#findings-summary")).toHaveText("2 warnings in codemeta.json.", {
     timeout: 90000,
   });
+  await expect(page.locator("#findings-pane")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#findings-lead")).toContainText("publisher");
+  await page.locator("#findings-pane > summary").click();
   await expect(page.locator("#findings h3")).toHaveText(["Warnings (2)"]);
   await expect(page.locator("#output")).toContainText("Rain Gauge Reader");
   const item = page.locator(".findings li").first();
@@ -92,7 +105,7 @@ test("one edit invalidates both downloads and refreshes both results without mov
   await expect(page.locator("#download-findings")).toBeEnabled();
   await expect(input).toBeFocused();
   page.once("dialog", (dialog) => dialog.accept());
-  await page.locator("#clear-input").click();
+  await sourceAction(page, "#clear-input");
   await expect(page.locator("#findings")).toBeEmpty();
   await expect(page.locator("#download")).toBeDisabled();
 });
@@ -201,6 +214,7 @@ test("the download matches citesync lint --format jsonl byte for byte", async ({
   await page.locator("#input").fill(record);
   await expect(page.locator("#findings-summary")).toHaveText("1 warning in codemeta.json.", { timeout: 90000 });
   const download = page.waitForEvent("download");
+  await page.locator("#findings-pane > summary").click();
   await page.getByRole("button", { name: "Download findings (.jsonl)" }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe("citesync-lint.jsonl");
@@ -256,8 +270,8 @@ for (const action of ["clear", "example", "open", "drop", "fetch"]) {
       prompted = true;
       await dialog.dismiss();
     });
-    if (action === "clear") await page.locator("#clear-input").click();
-    if (action === "example") await page.locator("#example").click();
+    if (action === "clear") await sourceAction(page, "#clear-input");
+    if (action === "example") await sourceAction(page, "#example");
     if (action === "open") {
       await page.locator("#file-picker").setInputFiles({
         name: "CITATION.cff",

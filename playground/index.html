@@ -28,29 +28,31 @@
 </head>
 <body>
 <a class="skip" href="#workspace">Skip to metadata workbench</a>
-<header><div class="header-inner"><h1><svg class="brand-mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect width="24" height="24" rx="3" fill="#0f5c43"/><path d="M9 6H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/><path d="M9.5 10h5M9.5 14h5" fill="none" stroke="#a5dbc0" stroke-width="2.1" stroke-linecap="round"/></svg>citesync</h1><p>Software citation tools</p><nav class="site-nav" aria-label="Site"><a href="./" aria-current="page">Playground</a><a href="https://simonvanlierde.com/citesync/docs/">Documentation</a></nav></div></header>
+<header><div class="header-inner"><h1><svg class="brand-mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect width="24" height="24" rx="3" fill="#0f5c43"/><path d="M9 6H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2M15 6h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/><path d="M9.5 10h5M9.5 14h5" fill="none" stroke="#a5dbc0" stroke-width="2.1" stroke-linecap="round"/></svg>citesync</h1><nav class="site-nav" aria-label="Site"><a href="./" aria-current="page">Playground</a><a href="https://simonvanlierde.com/citesync/docs/">Documentation</a></nav></div></header>
 <div class="wrap">
 <main id="workspace" tabindex="-1">
-<div class="atlas-intro"><h2>Metadata workbench</h2><p>Check project metadata and turn it into citation files.</p></div>
-<p class="privacy-note" id="privacy-note">Drafts stay in this browser and are not saved. Fetch sends the URL to citesync and adds it to the page link. Use a public URL without secrets. The converter loads from cdn.jsdelivr.net.</p>
-<div class="workspace">
-<section class="atlas-source" aria-label="Source">
-<div class="workspace-heading" id="entry-heading"><div class="tabs" id="entry-tabs" role="tablist" aria-label="Edit source"><button type="button" id="file-tab" role="tab" aria-selected="true" aria-controls="file-panel">Use a file</button><button type="button" id="form-tab" role="tab" aria-selected="false" aria-controls="form-panel" tabindex="-1">Enter details</button></div></div>
-<div id="file-panel" role="tabpanel" aria-labelledby="file-tab">
-<div class="panehead"><h2><label for="input">Project metadata</label></h2><label for="source-format" class="sr-only">Input filename</label><select id="source-format"><option value="auto">Detect automatically</option><optgroup label="Citation files"><option>CITATION.cff</option><option>codemeta.json</option><option>.zenodo.json</option></optgroup><optgroup label="Java"><option>pom.xml</option></optgroup><optgroup label="JavaScript"><option>package.json</option></optgroup><optgroup label="Julia"><option>JuliaProject.toml</option><option>Project.toml</option></optgroup><optgroup label="PHP"><option>composer.json</option></optgroup><optgroup label="Python"><option>METADATA</option><option>PKG-INFO</option><option>pyproject.toml</option></optgroup><optgroup label="R"><option>DESCRIPTION</option></optgroup><optgroup label="Rust"><option>Cargo.toml</option></optgroup></select></div>
-<div class="file-tools"><button type="button" id="open">Open a file</button><button type="button" class="link" id="example">Try an example</button><button type="button" class="link" id="clear-input" hidden>Clear</button><input type="file" id="file-picker" hidden></div>
+<div class="workbar">
+<div class="source-actions"><div class="tabs" id="entry-tabs" role="tablist" aria-label="Edit source"><button type="button" id="file-tab" role="tab" aria-selected="true" aria-controls="file-panel">Use a file</button><button type="button" id="form-tab" role="tab" aria-selected="false" aria-controls="form-panel" tabindex="-1">Enter details</button></div><div class="file-actions" id="file-actions"><button type="button" id="open">Open a file</button><details id="source-more"><summary>More</summary><div class="source-options"><div class="more-tools"><button type="button" class="link" id="example">Try an example</button><button type="button" class="link" id="clear-input" hidden>Clear</button><input type="file" id="file-picker" hidden></div>
 <details id="fetch-source">
 <summary>Fetch from a URL</summary>
 <label for="address">Published metadata URL</label>
-<div class="address-row"><input id="address" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2000" placeholder="https://example.org/codemeta.json" aria-describedby="privacy-note"><button type="button" id="fetch">Fetch</button></div>
+<p class="hint" id="fetch-privacy">Fetch sends the URL to citesync and adds it to the page link. Use a public address without credentials.</p>
+<div class="address-row"><input id="address" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2000" placeholder="https://example.org/codemeta.json" aria-describedby="fetch-privacy"><button type="button" id="fetch">Fetch</button></div>
 <button type="button" class="link" id="cancel-fetch" hidden>Cancel fetch</button>
 </details>
+</div></details></div></div>
+<p class="privacy-note" id="privacy-note">Drafts aren’t uploaded or saved.</p>
+<a class="output-jump" href="#output-pane">Citation files</a>
+</div>
+<div class="workspace">
+<section class="source-workspace" aria-label="Source">
+<div id="file-panel" role="tabpanel" aria-labelledby="file-tab">
+<div class="panehead"><h2><label for="input">Project metadata</label></h2><p class="hint" id="input-hint">Paste or drop a file (1 MB max).</p></div>
 <p id="validate-message" role="status"></p>
 <div class="editor-sheet">
-<div class="sheet-label"><span id="source-name">Source file</span><span class="hint" id="detected-format" role="status"></span></div>
+<div class="sheet-label"><div class="source-label"><span id="source-name">Source file</span><span class="hint" id="detected-format" role="status"></span></div><label for="source-format" class="sr-only">Input filename</label><select id="source-format"><option value="auto">Detect automatically</option><optgroup label="Citation files"><option>CITATION.cff</option><option>codemeta.json</option><option>.zenodo.json</option></optgroup><optgroup label="Java"><option>pom.xml</option></optgroup><optgroup label="JavaScript"><option>package.json</option></optgroup><optgroup label="Julia"><option>JuliaProject.toml</option><option>Project.toml</option></optgroup><optgroup label="PHP"><option>composer.json</option></optgroup><optgroup label="Python"><option>METADATA</option><option>PKG-INFO</option><option>pyproject.toml</option></optgroup><optgroup label="R"><option>DESCRIPTION</option></optgroup><optgroup label="Rust"><option>Cargo.toml</option></optgroup></select></div>
 <div class="editor-body"><div id="line-gutter" aria-hidden="true"></div><textarea id="input" wrap="off" spellcheck="false" aria-describedby="input-hint message"></textarea></div>
 </div>
-<p class="hint" id="input-hint">Paste or drop metadata, up to 1 MB.</p>
 </div>
 <form class="form" novalidate id="form-panel" role="tabpanel" aria-labelledby="form-tab" aria-describedby="message form-hint" hidden>
 <div class="panehead"><h2>Project details</h2></div>
@@ -61,33 +63,32 @@
 <button type="button" class="link" id="add-author">Add another author</button>
 <details><summary>Version, licence and repository</summary><label for="version">Version</label><p class="hint field-hint" id="version-hint">Example: 1.4.0</p><input id="version" name="version" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="100" aria-describedby="version-hint"><details class="field-help"><summary>Which version format?</summary><p>Use your software’s release version. Python templates use <a href="https://packaging.python.org/en/latest/specifications/version-specifiers/">PEP 440</a>; Cargo and npm templates use <a href="https://semver.org/">Semantic Versioning</a>.</p></details><label for="licence">SPDX licence identifier</label><p class="hint field-hint" id="licence-hint">Examples: Apache-2.0 or MIT</p><input id="licence" name="license" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200" aria-describedby="licence-hint"><details class="field-help"><summary>Find a licence identifier</summary><p>Enter the identifier rather than the licence text. Browse the <a href="https://spdx.org/licenses/">SPDX licence list</a>.</p></details><label for="repo">Repository URL</label><p class="hint field-hint" id="repo-hint">The full address, starting with https://</p><input id="repo" name="repository" type="url" maxlength="2000" aria-describedby="repo-hint"></details>
 </form>
-<p id="runtime" role="status">Loading the converter… You can keep editing.</p>
+<p id="runtime" role="status">Loading the converter from cdn.jsdelivr.net… You can keep editing.</p>
 <div id="message" role="status" tabindex="-1"></div><button type="button" id="retry" hidden>Retry conversion</button>
-</section>
-<section aria-labelledby="findings-title" id="findings-pane">
-<div class="workspace-heading"><h2 id="findings-title" tabindex="-1">Findings</h2></div>
-<div id="findings-empty" class="empty-state"><h3>Check a metadata file</h3><p>Findings appear as you edit the source. Press Ctrl or ⌘ + Enter to check now.</p></div>
-<p id="findings-summary" role="status" hidden></p>
 <p id="findings-stale" class="stale-banner" role="status" hidden>Previous check. These findings do not reflect your latest edit.</p>
+<details id="findings-pane">
+<summary><strong id="findings-title">Findings</strong><strong id="findings-summary" role="status" hidden></strong> <span id="findings-lead"></span></summary>
+<div id="findings-empty" class="empty-state"><h3>Check a metadata file</h3><p>Findings appear as you edit the source. Press Ctrl or ⌘ + Enter to check now.</p></div>
 <div id="findings"></div>
 <div class="findings-actions" id="findings-actions" hidden><button type="button" id="copy-findings">Copy findings</button><button type="button" id="download-findings">Download findings (.jsonl)</button><span id="findings-copy-status" class="hint" role="status"></span></div>
+</details>
 </section>
-</div>
-<section aria-label="Generated citation files" id="output-pane">
-<div class="workspace-heading"><h2 id="result-title">Citation specimen</h2></div>
+<section aria-labelledby="result-title" id="output-pane" tabindex="-1">
+<div class="workspace-heading"><h2 id="result-title">Citation files</h2><span class="ready" id="export-ready" hidden>Ready to export</span></div>
 <div id="empty-result" class="empty-state"><h3>Ready to convert</h3><p id="empty-file-hint">Your citation files will appear here when you add project metadata.</p><p id="empty-form-hint" hidden>Enter a software title and each author’s family name to see your files.</p><button type="button" class="primary" id="empty-example">Load an example</button></div>
 <div class="panehead" id="output-choice" hidden><label for="output-file">Output file</label><select id="output-file"></select></div>
 <div class="output-toolbar">
-<div class="controls" id="exports" hidden><button type="button" class="primary" id="copy" disabled>Copy file</button><button type="button" id="download" disabled>Download file</button><button type="button" class="link" id="zip" disabled>All citation files (.zip)</button></div>
+<div class="controls" id="exports" hidden><button type="button" class="primary" id="download" disabled>Download file</button><button type="button" id="copy" disabled>Copy file</button><button type="button" class="link" id="zip" disabled>Citation ZIP</button></div>
 <p class="status" id="status" role="status"></p>
 
 </div>
-<div id="output-panel" hidden><div class="sheet-label" id="specimen-filename"></div><pre tabindex="0" id="output" aria-label="Generated file"></pre></div>
+<div id="output-panel" hidden><pre tabindex="0" id="output" aria-label="Generated file"></pre></div>
 <p class="hint" id="filename-note" hidden>Save this file as .zenodo.json, including the first dot. Some browsers remove it; the ZIP keeps the exact filenames.</p>
 <div id="template-warning" hidden><p class="hint">Metadata only. Add build settings and dependencies before use.</p><ul id="template-notes"></ul></div>
 <details class="review" id="name-review" hidden><summary id="review-title">Author names</summary><p>Names were split automatically. You can correct them here.</p><div id="review-fields"></div><button type="button" id="names-right">Names look right</button></details>
 <details id="details-notes" hidden><summary>What changed or could not be converted</summary><ul id="notes"></ul></details>
 </section>
+</div>
 
 <details id="field-lookup">
 <summary>Field lookup</summary>

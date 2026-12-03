@@ -160,6 +160,7 @@ function progress(waiting) {
   $("#output-panel").setAttribute("aria-busy", String(waiting));
 }
 function exportsEnabled(enabled) {
+  $("#export-ready").hidden = !enabled;
   for (const id of ["zip", "copy", "download"]) $(`#${id}`).disabled = !enabled;
 }
 function invalidate(resetNames = true) {
@@ -274,7 +275,7 @@ function syncRuntime() {
   $("#runtime").hidden = ready || blocked;
 }
 function startWorker() {
-  $("#runtime").textContent = "Loading the converter… You can keep editing.";
+  $("#runtime").textContent = "Loading the converter from cdn.jsdelivr.net… You can keep editing.";
   syncRuntime();
   startupTimeout = setTimeout(failedLoad, 90000);
   worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
@@ -391,7 +392,6 @@ function isTemplate() {
 }
 function selectOutput(filename) {
   selected = filename;
-  $("#specimen-filename").textContent = filename;
   $("#output-file").value = filename;
   $("#output").textContent = isTemplate() ? result.templates[filename] : result.files[filename];
   $("#filename-note").hidden = filename !== ".zenodo.json";
@@ -581,6 +581,8 @@ function showMode(entry, resetNames = true) {
     $(`#${other}-tab`).setAttribute("aria-selected", String(active));
     $(`#${other}-tab`).tabIndex = active ? 0 : -1;
   }
+  $("#file-actions").hidden = entry !== "file";
+  $("#source-more").open = false;
   $("#empty-file-hint").hidden = entry !== "file";
   $("#empty-form-hint").hidden = entry !== "form";
   $("#empty-example").hidden = entry !== "file";
@@ -681,6 +683,7 @@ $("#clear-input").addEventListener("click", () => {
   fileHint = undefined;
   sourceAddress = undefined;
   clearPermalink();
+  $("#source-more").open = false;
   $("#input").value = "";
   $("#clear-input").hidden = true;
   invalidate();
@@ -733,6 +736,7 @@ $("#names-right").addEventListener("click", () => {
 });
 function loadSource(text, filename, { example = false, address, edited = false } = {}) {
   sourceEdited = edited;
+  $("#source-more").open = false;
   const input = $("#input");
   input.value = text;
   input.setSelectionRange(0, 0);
@@ -758,11 +762,22 @@ function loadExample() {
     $("#source-format").value = chosen;
     $("#source-format").dispatchEvent(new Event("change"));
   }
+  return true;
 }
-$("#example").addEventListener("click", loadExample);
-$("#empty-example").addEventListener("click", () => {
-  loadExample();
-  $("#input").focus();
+for (const id of ["example", "empty-example"]) {
+  $(`#${id}`).addEventListener("click", () => {
+    if (loadExample()) $("#input").focus();
+  });
+}
+const more = $("#source-more");
+more.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !more.open || event.defaultPrevented) return;
+  event.preventDefault();
+  more.open = false;
+  more.querySelector("summary").focus();
+});
+document.addEventListener("click", (event) => {
+  if (more.open && !more.contains(event.target)) more.open = false;
 });
 $("#open").addEventListener("click", () => $("#file-picker").click());
 $("#file-picker").addEventListener("change", (event) => openFile(event.target.files[0]));
@@ -897,6 +912,7 @@ function resetFindingsEmpty() {
   $("#findings-copy-status").textContent = "";
   $("#findings-summary").hidden = true;
   $("#findings-summary").textContent = "";
+  $("#findings-lead").textContent = "";
   $("#findings-empty").hidden = false;
   lintLine = undefined;
 }
@@ -957,6 +973,8 @@ function showFindings(line, { filename, text }) {
     ...severities.map((severity) => [severity, line.findings.filter((finding) => finding.severity === severity[0])]),
     [otherSeverity, line.findings.filter((finding) => !known.includes(finding.severity))],
   ].filter(([, found]) => found.length);
+  const first = groups[0]?.[1][0];
+  $("#findings-lead").textContent = first ? [first.term, first.message].filter(Boolean).join(": ") : "";
   const counts = groups.map(([severity, found]) => count(found.length, severity)).join(", ");
   const nodes = [];
   if (!groups.length) {
@@ -1146,6 +1164,7 @@ $("#workspace").addEventListener("keydown", (event) => {
 });
 function invalidateLint() {
   markedLines.clear();
+  $("#findings-lead").textContent = "";
   if (lintFetch) {
     stopFetch();
     validateMessage("");
@@ -1189,6 +1208,7 @@ if (permalink) {
   } catch {
     // A malformed link still opens Fetch with an empty address.
   }
+  $("#source-more").open = true;
   $("#fetch-source").open = true;
 }
 

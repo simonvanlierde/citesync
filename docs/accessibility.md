@@ -10,7 +10,8 @@ Use Tab to move between controls. In a file selector, type to filter names. Use 
 arrow keys to move through options, Enter to select one or Escape to close the list.
 In the entry tabs, use arrow keys to move focus and Enter or Space to switch views.
 While you edit, focus stays where it is. After a check, the playground announces
-the counts by severity. Each group has a heading that names its severity.
+the counts by severity. Expand the findings row to read each group. Its heading
+names the severity.
 If a finding shows a **Line** button, select it to focus that line in the editor.
 Press Ctrl/⌘ + Enter to check without waiting for the automatic refresh.
 
