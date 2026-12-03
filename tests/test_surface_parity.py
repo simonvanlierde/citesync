@@ -115,7 +115,7 @@ def test_large_import_is_unreadable_in_both_input_modes(tmp_path: Path) -> None:
     text = "Metadata-Version: 2.4\r\nName: lensgrind\r\nSummary: " + "\r\n " * 340_000
     path.write_text(text, encoding="utf-8", newline="")
     found = lint_file(str(path))
-    assert found == lint_text(text, str(path))
+    assert found == lint_text(text, path.as_posix())
     assert [finding.rule for finding in found] == ["unreadable"]
 
 
