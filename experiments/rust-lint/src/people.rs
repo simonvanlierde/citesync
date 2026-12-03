@@ -45,11 +45,15 @@ impl Author {
         )
     }
 
-    pub(crate) fn shown(&self) -> String {
-        let name = self.given.as_ref().map_or_else(
+    pub(crate) fn plain_name(&self) -> String {
+        self.given.as_ref().map_or_else(
             || self.family.clone(),
             |given| format!("{given} {}", self.family),
-        );
+        )
+    }
+
+    pub(crate) fn shown(&self) -> String {
+        let name = self.plain_name();
         self.id
             .as_ref()
             .map_or_else(|| name.clone(), |id| format!("{name} ({id})"))
@@ -173,7 +177,7 @@ impl AuthorSlots {
         })
     }
 
-    pub(crate) fn read_json(self, doc: &Value) -> Result<Vec<Author>, String> {
+    pub(crate) fn read_json(self, doc: &Value, first_only: bool) -> Result<Vec<Author>, String> {
         let list = doc
             .get(self.list)
             .and_then(Value::as_array)
@@ -181,6 +185,7 @@ impl AuthorSlots {
             .ok_or("expected a nonempty mapped author array")?;
         let tag = self.kind.ok_or("expected a mapped author type")?;
         list.iter()
+            .take(if first_only { 1 } else { usize::MAX })
             .map(|author| {
                 let author = author.as_object().ok_or("expected an author mapping")?;
                 if !matches!(
@@ -206,12 +211,13 @@ impl AuthorSlots {
             .collect()
     }
 
-    pub(crate) fn read_cff(self, doc: &Document) -> Result<Vec<Author>, String> {
+    pub(crate) fn read_cff(self, doc: &Document, first_only: bool) -> Result<Vec<Author>, String> {
         let list = doc
             .get_sequence(self.list)
             .filter(|list| !list.is_empty())
             .ok_or("expected a nonempty mapped author sequence")?;
         list.values()
+            .take(if first_only { 1 } else { usize::MAX })
             .map(|author| {
                 let person = author.as_mapping().ok_or("expected an author mapping")?;
                 let held = |field: &str| {

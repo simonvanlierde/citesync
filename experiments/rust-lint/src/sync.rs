@@ -327,14 +327,22 @@ impl Document {
     }
 
     fn authors(&self, format: &str) -> Result<(AuthorSlots, Vec<Author>), String> {
+        self.authors_with_limit(format, false)
+    }
+
+    fn authors_with_limit(
+        &self,
+        format: &str,
+        first_only: bool,
+    ) -> Result<(AuthorSlots, Vec<Author>), String> {
         let slots = AuthorSlots::load(format)?;
         let authors = match self {
             #[cfg(not(target_arch = "wasm32"))]
             Self::Manifest(_) => {
                 return Err("native TOML manifest sync does not read authors".into());
             }
-            Self::Json(data) => slots.read_json(data)?,
-            Self::Cff(doc, _) => slots.read_cff(doc)?,
+            Self::Json(data) => slots.read_json(data, first_only)?,
+            Self::Cff(doc, _) => slots.read_cff(doc, first_only)?,
         };
         Ok((slots, authors))
     }
@@ -628,11 +636,14 @@ pub fn plan_repo_sync<'a>(
     };
     // Imported headers are read-only even when a write-manifests selection or fill rule names them.
     let write = write && format(target_name) != "pkg-info";
+    let npm_author =
+        target_name == "package.json" && people::supports_author_format(format(source_name));
     if !automatic
         && (manifest(source_name) || manifest(target_name))
-        && terms
-            .iter()
-            .any(|term| !matches!(*term, "version" | "license" | "codeRepository" | "keywords"))
+        && terms.iter().any(|term| {
+            !matches!(*term, "version" | "license" | "codeRepository" | "keywords")
+                && !(*term == "author" && npm_author)
+        })
     {
         return Err(
             "native sync compares only version, licence, repository URLs and keywords from package manifests"
@@ -680,6 +691,7 @@ pub fn plan_repo_sync<'a>(
     }) {
         if (manifest(source_name) || manifest(target_name))
             && !matches!(*term, "version" | "license" | "codeRepository" | "keywords")
+            && !(*term == "author" && npm_author)
         {
             continue;
         }
@@ -701,6 +713,19 @@ pub fn plan_repo_sync<'a>(
         if *term == "author" {
             let source_format = format(source_name);
             let target_format = format(target_name);
+            #[cfg(not(target_arch = "wasm32"))]
+            if npm_author && let Document::Json(data) = &mut target {
+                let enabled = rules
+                    .manifest_write_terms
+                    .is_some_and(|terms| terms.iter().any(|term| term == "author"));
+                if let Some((message, changed)) =
+                    plan_npm_author(source_path, &source, source_format, data, edit && enabled)?
+                {
+                    findings.push(finding(target_path, Some("author".into()), rule, message));
+                    fixed += usize::from(changed);
+                }
+                continue;
+            }
             if automatic {
                 if !source.has_authors(source_format) || !target.has_authors(target_format) {
                     continue;
@@ -943,6 +968,72 @@ pub fn plan_repo_sync<'a>(
         replacement,
         fixed,
     })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn plan_npm_author(
+    source_path: &str,
+    source: &Document,
+    source_format: &str,
+    target: &mut Value,
+    edit: bool,
+) -> Result<Option<(String, bool)>, String> {
+    let slot = crosswalk::path("npm", "author")?;
+    let path = crosswalk::path("npm", "author.givenName")?;
+    let name = path
+        .strip_prefix(slot)
+        .and_then(|path| path.strip_prefix('.'))
+        .filter(|name| {
+            !name.is_empty()
+                && !name.contains('.')
+                && crosswalk::path("npm", "author.familyName") == Ok(path)
+        })
+        .ok_or("expected one mapped npm author name")?;
+    let Some(entry) = target.get_mut(slot) else {
+        return Ok(None);
+    };
+    let Some(name_value) = entry
+        .as_str()
+        .or_else(|| entry.get(name).and_then(Value::as_str))
+    else {
+        return Ok(None);
+    };
+    let Some(previous) = people::manifest_author(name_value, "npm") else {
+        return Ok(None);
+    };
+    let Ok((_, first)) = source.authors_with_limit(source_format, true) else {
+        return Ok(None);
+    };
+    let Some(person) = first.first() else {
+        return Ok(None);
+    };
+    let previous = [previous];
+    if people::manifest_names_agree(&first, &previous, (false, true), true) {
+        return Ok(None);
+    }
+
+    let name_text = person.plain_name();
+    let changed = edit
+        && !name_value.contains(['<', '>', '(', ')'])
+        && !name_text.contains(['<', '>', '(', ')'])
+        && (entry.is_string() || entry.as_object().is_some_and(|object| object.len() == 1));
+    if changed {
+        let value = if entry.is_string() {
+            entry
+        } else {
+            entry
+                .get_mut(name)
+                .ok_or("the npm author name disappeared")?
+        };
+        *value = name_text.into();
+    }
+    let authors = source
+        .authors(source_format)
+        .map_or(first, |(_, authors)| authors);
+    Ok(Some((
+        author_disagreement(source_path, &authors, &previous),
+        changed,
+    )))
 }
 
 /// Build a write plan in the browser without reading or changing files.
