@@ -45,9 +45,6 @@ pub(crate) fn render(record: &TemplateRecord<'_>) -> Option<(Map<String, Value>,
             .is_some_and(|v| !short_printable(v) || !v.is_ascii() || v.len() > 32)
         || record.description.is_some_and(|v| !short_printable(v))
         || record.license.is_some_and(|v| r_license(v).is_none())
-        || record.repository.is_some_and(|v| {
-            !short_printable(v) || !v.starts_with("https://") || v.contains(char::is_whitespace)
-        })
         || record.keywords.iter().any(|v| !short_printable(v))
     {
         return None;
@@ -381,9 +378,13 @@ fn quarto(r: &TemplateRecord<'_>, names: &[String], notes: &mut Vec<String>) -> 
 }
 
 fn description(r: &TemplateRecord<'_>, notes: &mut Vec<String>) -> Option<String> {
+    // DESCRIPTION has no pinned slot for codeRepository or for a title split from name.
+    if r.repository.is_some() || r.name.contains(": ") {
+        return None;
+    }
     let field = |term| path("r-description", term).ok();
     let mut out = String::new();
-    let (name, title) = r.name.split_once(": ").unwrap_or((r.name, ""));
+    let name = r.name;
     if name.len() > 1
         && name.starts_with(|c: char| c.is_ascii_alphabetic())
         && name.ends_with(|c: char| c.is_ascii_alphanumeric())
@@ -396,11 +397,7 @@ fn description(r: &TemplateRecord<'_>, notes: &mut Vec<String>) -> Option<String
                 .into(),
         );
     }
-    if title.is_empty() {
-        notes.push("DESCRIPTION: add a Title, a one-line summary in title case.".into());
-    } else {
-        writeln!(out, "Title: {title}").ok()?;
-    }
+    notes.push("DESCRIPTION: add a Title, a one-line summary in title case.".into());
     if let Some(v) = r.version.filter(|v| {
         v.contains(['.', '-'])
             && v.split(['.', '-'])
@@ -435,9 +432,6 @@ fn description(r: &TemplateRecord<'_>, notes: &mut Vec<String>) -> Option<String
             "DESCRIPTION: check License against R's licence names; MIT and BSD add + file LICENSE."
                 .into(),
         );
-    }
-    if let Some(value) = r.repository {
-        writeln!(out, "URL: {value}").ok()?;
     }
     out.push_str("Encoding: UTF-8\n");
     Some(out)
@@ -640,9 +634,30 @@ mod tests {
             })
             .is_none()
         );
+    }
+
+    #[test]
+    fn declines_records_requiring_unmapped_description_fields() {
+        let record = TemplateRecord {
+            name: "lensgrind",
+            version: Some("1.2.3"),
+            description: None,
+            license: None,
+            repository: None,
+            keywords: &[],
+            authors: &[],
+        };
+        assert!(render(&record).is_some());
         assert!(
             render(&TemplateRecord {
-                repository: Some("http://example.org/lensgrind"),
+                repository: Some("https://example.org/lensgrind"),
+                ..record
+            })
+            .is_none()
+        );
+        assert!(
+            render(&TemplateRecord {
+                name: "Lensgrind: Gauge field instruments",
                 ..record
             })
             .is_none()
@@ -657,16 +672,15 @@ mod tests {
     "version": "1.2.3",
     "description": "Gauge field instruments",
     "license": "MIT",
-    "repository": "https://example.org/lensgrind",
     "keywords": ["gauges", "optics"],
     "authors": [{"given": "Ada", "family": "Lens"}],
     "files": [
-      ["pyproject.toml", "# Incomplete metadata template: review build settings, sources and dependencies.\n[project]\nname = \"lensgrind\"\ndescription = \"Gauge field instruments\"\nlicense = \"MIT\"\nversion = \"1.2.3\"\n\n[[project.authors]]\nname = \"Ada Lens\"\n\n[project.urls]\nRepository = \"https://example.org/lensgrind\"\n"],
-      ["Cargo.toml", "# Incomplete metadata template: review build settings, sources and dependencies.\n[package]\nname = \"lensgrind\"\ndescription = \"Gauge field instruments\"\nlicense = \"MIT\"\nversion = \"1.2.3\"\nrepository = \"https://example.org/lensgrind\"\nauthors = [\"Ada Lens\"]\n"],
-      ["package.json", "{\n  \"name\": \"lensgrind\",\n  \"description\": \"Gauge field instruments\",\n  \"license\": \"MIT\",\n  \"version\": \"1.2.3\",\n  \"repository\": \"https://example.org/lensgrind\",\n  \"private\": true,\n  \"author\": {\n    \"name\": \"Ada Lens\"\n  }\n}\n"],
-      ["DESCRIPTION", "Package: lensgrind\nVersion: 1.2.3\nAuthors@R: c(\n    person(\"Ada\", \"Lens\", role = \"aut\")\n  )\nDescription: Gauge field instruments\nLicense: MIT\nURL: https://example.org/lensgrind\nEncoding: UTF-8\n"],
+      ["pyproject.toml", "# Incomplete metadata template: review build settings, sources and dependencies.\n[project]\nname = \"lensgrind\"\ndescription = \"Gauge field instruments\"\nlicense = \"MIT\"\nversion = \"1.2.3\"\n\n[[project.authors]]\nname = \"Ada Lens\"\n"],
+      ["Cargo.toml", "# Incomplete metadata template: review build settings, sources and dependencies.\n[package]\nname = \"lensgrind\"\ndescription = \"Gauge field instruments\"\nlicense = \"MIT\"\nversion = \"1.2.3\"\nauthors = [\"Ada Lens\"]\n"],
+      ["package.json", "{\n  \"name\": \"lensgrind\",\n  \"description\": \"Gauge field instruments\",\n  \"license\": \"MIT\",\n  \"version\": \"1.2.3\",\n  \"private\": true,\n  \"author\": {\n    \"name\": \"Ada Lens\"\n  }\n}\n"],
+      ["DESCRIPTION", "Package: lensgrind\nVersion: 1.2.3\nAuthors@R: c(\n    person(\"Ada\", \"Lens\", role = \"aut\")\n  )\nDescription: Gauge field instruments\nLicense: MIT\nEncoding: UTF-8\n"],
       ["Project.toml", "# Incomplete metadata template: review dependencies and compat bounds.\nname = \"lensgrind\"\nversion = \"1.2.3\"\n\n[[authors]]\ngiven-names = \"Ada\"\nfamily-names = \"Lens\"\n"],
-      ["typst.toml", "# Incomplete metadata template: review entrypoint, compiler and exclude.\n[package]\nname = \"lensgrind\"\nversion = \"1.2.3\"\nauthors = [\"Ada Lens\"]\nlicense = \"MIT\"\ndescription = \"Gauge field instruments\"\nrepository = \"https://example.org/lensgrind\"\nkeywords = [\"gauges\", \"optics\"]\n"],
+      ["typst.toml", "# Incomplete metadata template: review entrypoint, compiler and exclude.\n[package]\nname = \"lensgrind\"\nversion = \"1.2.3\"\nauthors = [\"Ada Lens\"]\nlicense = \"MIT\"\ndescription = \"Gauge field instruments\"\nkeywords = [\"gauges\", \"optics\"]\n"],
       ["_extension.yml", "# Incomplete metadata template: review quarto-required and contributes.\ntitle: lensgrind\nversion: 1.2.3\nauthor: Ada Lens\n"]
     ],
     "notes": [
@@ -680,16 +694,16 @@ mod tests {
     ]
   },
   {
-    "name": "Lensgrind: Gauge field instruments",
+    "name": "Lensgrind Gauge field instruments",
     "authors": [{"given": "Ada", "family": "Lens"}, {"given": "Léonie", "family": "D’Alembert"}],
     "files": [
       ["pyproject.toml", "# Incomplete metadata template: review build settings, sources and dependencies.\n[[project.authors]]\nname = \"Ada Lens\"\n\n[[project.authors]]\nname = \"Léonie D’Alembert\"\n"],
       ["Cargo.toml", "# Incomplete metadata template: review build settings, sources and dependencies.\n[package]\nauthors = [\"Ada Lens\", \"Léonie D’Alembert\"]\n"],
       ["package.json", "{\n  \"private\": true,\n  \"author\": {\n    \"name\": \"Ada Lens\"\n  }\n}\n"],
-      ["DESCRIPTION", "Package: Lensgrind\nTitle: Gauge field instruments\nAuthors@R: c(\n    person(\"Ada\", \"Lens\", role = \"aut\"),\n    person(\"Léonie\", \"D’Alembert\", role = \"aut\")\n  )\nEncoding: UTF-8\n"],
+      ["DESCRIPTION", "Authors@R: c(\n    person(\"Ada\", \"Lens\", role = \"aut\"),\n    person(\"Léonie\", \"D’Alembert\", role = \"aut\")\n  )\nEncoding: UTF-8\n"],
       ["Project.toml", "# Incomplete metadata template: review dependencies and compat bounds.\n[[authors]]\ngiven-names = \"Ada\"\nfamily-names = \"Lens\"\n\n[[authors]]\ngiven-names = \"Léonie\"\nfamily-names = \"D’Alembert\"\n"],
       ["typst.toml", "# Incomplete metadata template: review entrypoint, compiler and exclude.\n[package]\nauthors = [\"Ada Lens\", \"Léonie D’Alembert\"]\n"],
-      ["_extension.yml", "# Incomplete metadata template: review quarto-required and contributes.\ntitle: 'Lensgrind: Gauge field instruments'\nauthor: Ada Lens\n"]
+      ["_extension.yml", "# Incomplete metadata template: review quarto-required and contributes.\ntitle: Lensgrind Gauge field instruments\nauthor: Ada Lens\n"]
     ],
     "notes": [
       "pyproject.toml: name omitted; choose an identifier that meets the package naming rules.",
@@ -699,6 +713,8 @@ mod tests {
       "package.json: name omitted; choose an identifier that meets the package naming rules.",
       "package.json: add a release version before using this template.",
       "package.json: only the first author is carried over; npm has one author slot.",
+      "DESCRIPTION: Package omitted; use letters, numbers and dots, starting with a letter.",
+      "DESCRIPTION: add a Title, a one-line summary in title case.",
       "DESCRIPTION: Version omitted; R needs two or more numbers, such as 1.4.0.",
       "DESCRIPTION: give the maintainer the role cre and an email, as CRAN asks.",
       "Project.toml: name omitted; a Julia package name is an identifier, such as Lensgrind.",
