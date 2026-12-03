@@ -259,6 +259,19 @@ pub(crate) fn agree(source: &[Author], target: &[Author]) -> bool {
         })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn matching_names_have_different_orcids(left: &[Author], right: &[Author]) -> bool {
+    left.iter().zip(right).any(|(a, b)| {
+        let key = |person: &Author| {
+            (
+                person.given.as_deref().map(name_key),
+                name_key(&person.family),
+            )
+        };
+        key(a) == key(b) && conflicting_ids(a, b)
+    })
+}
+
 fn conflicting_ids(author: &Author, existing: &Author) -> bool {
     author
         .id

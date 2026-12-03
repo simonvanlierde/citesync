@@ -27,7 +27,14 @@ pub struct GapCheck<'a> {
 struct Term<'a> {
     name: &'static str,
     rule: &'static str,
+    source_authors: Option<SourceAuthors<'a>>,
     holders: Vec<(&'a str, Held)>,
+}
+
+struct SourceAuthors<'a> {
+    path: &'a str,
+    authors: Vec<Author>,
+    orcid_slot: bool,
 }
 
 enum Held {
@@ -37,7 +44,7 @@ enum Held {
 }
 
 impl<'a> GapCheck<'a> {
-    pub fn new(source_path: &str, source_text: &str, config: &Config) -> Option<Self> {
+    pub fn new(source_path: &'a str, source_text: &str, config: &Config) -> Option<Self> {
         let name = filename(source_path);
         let source = Document::parse(name, source_text).ok()?;
         let terms = GAP_TERMS
@@ -45,11 +52,20 @@ impl<'a> GapCheck<'a> {
             .copied()
             .filter_map(|term| {
                 let rule = mismatch_rule(term).ok()?;
-                let compare = (term == "keywords" && manifest(name))
-                    || matches!(read(&source, name, term), Ok(None));
-                compare.then_some(Term {
+                let source_authors = match read(&source, name, term) {
+                    Ok(Some(Held::Authors(authors))) => Some(SourceAuthors {
+                        path: source_path,
+                        authors,
+                        orcid_slot: crosswalk::path(format(name), "author.@id").is_ok(),
+                    }),
+                    Ok(None) => None,
+                    _ if term == "keywords" && manifest(name) => None,
+                    _ => return None,
+                };
+                Some(Term {
                     name: term,
                     rule,
+                    source_authors,
                     holders: Vec::new(),
                 })
             })
@@ -85,9 +101,16 @@ impl<'a> GapCheck<'a> {
                 continue;
             };
             // Python retains just the first finding for the same file, term and rule.
-            if let Some((rule, message)) = term.holders.iter().find_map(|(reference, earlier)| {
-                compare(term, reference, earlier, path, name, &value, &self.keywords)
-            }) {
+            let mismatch =
+                if let (Some(source), Held::Authors(authors)) = (&term.source_authors, &value) {
+                    source_author_mismatch(source, name, authors, &term.holders)
+                        .map(|message| (term.rule, message))
+                } else {
+                    term.holders.iter().find_map(|(reference, earlier)| {
+                        compare(term, reference, earlier, path, name, &value, &self.keywords)
+                    })
+                };
+            if let Some((rule, message)) = mismatch {
                 report
                     .findings
                     .push(finding(path, Some(term.name.into()), rule, message));
@@ -95,6 +118,49 @@ impl<'a> GapCheck<'a> {
             term.holders.push((path, value));
         }
         report
+    }
+}
+
+fn source_author_mismatch(
+    source: &SourceAuthors<'_>,
+    target: &str,
+    authors: &[Author],
+    holders: &[(&str, Held)],
+) -> Option<String> {
+    let source_name = filename(source.path);
+    if (manifest(source_name) || manifest(target))
+        && !author_lists_agree(source_name, &source.authors, target, authors)
+    {
+        return Some(author_disagreement(source.path, &source.authors, authors));
+    }
+    if source.orcid_slot || manifest(target) {
+        return None;
+    }
+    holders.iter().find_map(|(path, prior)| {
+        let Held::Authors(earlier) = prior else {
+            return None;
+        };
+        people::matching_names_have_different_orcids(earlier, authors)
+            .then(|| author_disagreement(path, earlier, authors))
+    })
+}
+
+fn author_lists_agree(
+    left_name: &str,
+    left: &[Author],
+    right_name: &str,
+    right: &[Author],
+) -> bool {
+    let manifests = (manifest(left_name), manifest(right_name));
+    if manifests.0 || manifests.1 {
+        people::manifest_names_agree(
+            left,
+            right,
+            manifests,
+            [left_name, right_name].contains(&"package.json"),
+        )
+    } else {
+        people::agree(left, right)
     }
 }
 
@@ -112,18 +178,7 @@ fn compare(
             Some((term.rule, scalar_disagreement(reference, a, b)))
         }
         (Held::Authors(a), Held::Authors(b)) => {
-            let source = filename(reference);
-            let manifests = (manifest(source), manifest(target_name));
-            let agree = if manifests.0 || manifests.1 {
-                people::manifest_names_agree(
-                    a,
-                    b,
-                    manifests,
-                    [source, target_name].contains(&"package.json"),
-                )
-            } else {
-                people::agree(a, b)
-            };
+            let agree = author_lists_agree(filename(reference), a, target_name, b);
             (!agree).then(|| (term.rule, author_disagreement(reference, a, b)))
         }
         (Held::Keywords(a), Held::Keywords(b)) => {

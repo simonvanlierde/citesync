@@ -22,6 +22,46 @@ fn run(root: &Path, command: &str, status: i32) -> Result<Value, Box<dyn std::er
 }
 
 #[test]
+fn malformed_sources_are_reported_without_driving_writes() -> Result<(), Box<dyn std::error::Error>>
+{
+    for (name, broken) in [
+        ("CITATION.cff", "cff-version: ["),
+        ("codemeta.json", "{ broken"),
+        (".zenodo.json", "[]"),
+        ("package.json", "["),
+        ("pyproject.toml", "[project"),
+    ] {
+        let repo = tempfile::tempdir()?;
+        let root = repo.path();
+        fs::write(root.join(name), broken)?;
+        fs::write(root.join("citesync.toml"), format!("source = '{name}'\n"))?;
+
+        let checked = run(root, "check", 1)?;
+        assert_eq!(checked["findings"][0]["file"], name);
+        assert_eq!(checked["findings"][0]["rule"], "unreadable");
+
+        let peer = if name == "CITATION.cff" {
+            "codemeta.json"
+        } else {
+            "CITATION.cff"
+        };
+        let original = if peer == "codemeta.json" {
+            CODEMETA
+        } else {
+            CFF
+        };
+        fs::write(root.join(peer), original)?;
+        let written = run(root, "write", 1)?;
+        assert_eq!(written["findings"][0]["file"], name);
+        assert_eq!(written["findings"][0]["rule"], "unreadable");
+        assert_eq!(written["written_files"], json!([]));
+        assert_eq!(written["fixed"], 0);
+        assert_eq!(fs::read_to_string(root.join(peer))?, original);
+    }
+    Ok(())
+}
+
+#[test]
 fn missing_source_checks_all_holders_in_python_order_but_never_writes_a_guess()
 -> Result<(), Box<dyn std::error::Error>> {
     let repo = tempfile::tempdir()?;

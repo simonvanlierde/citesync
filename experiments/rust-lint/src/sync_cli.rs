@@ -1,4 +1,6 @@
-use citesync_rust::sync::{GAP_TERMS, GapCheck, SyncRules, plan_repo_sync, supports_term};
+use citesync_rust::sync::{
+    GAP_TERMS, GapCheck, SyncRules, plan_repo_sync, supports_term, validate_repo_source,
+};
 use citesync_rust::{config, json_report, repo_rules, unreadable};
 use similar::TextDiff;
 use std::ffi::OsString;
@@ -39,6 +41,29 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
         let source_name = config.source.as_str();
         let source = local_file(&root, source_name)?;
         let source_text = read(&source)?;
+        if automatic {
+            if !repo_rules::native_readable(source_name) {
+                return Err(format!(
+                    "{source_name}: no native metadata reader for this format"
+                ));
+            }
+            if let Err(message) = validate_repo_source(source_name, &source_text) {
+                let mut report =
+                    repo_rules::malformed_json_target(source_name, &source_text, false)
+                        .unwrap_or_else(|| unreadable(source_name, message));
+                repo_rules::apply_ignore(&mut report, &config.ignore);
+                let status = report.exit_code();
+                if write && !options.diff {
+                    repo_rules::write_advice(&mut report, &config);
+                }
+                let mut report = json_report(vec![report]);
+                if write && !options.diff {
+                    report["written_files"] = serde_json::json!([]);
+                    report["fixed"] = 0.into();
+                }
+                return Ok((status, report, Vec::new()));
+            }
+        }
         let dataset = repo_rules::dataset_path(&root, &config)?;
         let all_targets = options.targets.is_empty();
         let mut targets = if all_targets {
@@ -314,7 +339,7 @@ pub(super) fn run(args: &[OsString], write: bool, stdout: &mut impl Write) -> io
                 "comparison_terms": citesync_rust::sync::supported_terms(),
                 "export_freshness": "supported citation formats from a single software CodeMeta source with printable metadata",
                 "fallback_comparison_terms": GAP_TERMS,
-                "not_covered": ["other metadata readers", "multi-source export freshness", "source-backed manifest author checks and writes", "other author and dataset fields"]
+                "not_covered": ["other metadata readers", "multi-source export freshness", "manifest author writes", "other author and dataset fields"]
             });
         }
         if write && !options.diff {

@@ -1,4 +1,4 @@
-"""Compare read-only repository source gaps against Python."""
+"""Compare read-only repository source gaps and author checks against Python."""
 
 # ruff: noqa: INP001, S101
 
@@ -13,6 +13,9 @@ CODEMETA = {"@context": "https://w3id.org/codemeta/4.0", "name": "Lens gauge"}
 DATASET = CODEMETA | {"@type": "https://schema.org/Dataset"}
 ADA = {"@type": "Person", "givenName": "Ada", "familyName": "Lovelace"}
 GRACE = {"@type": "Person", "givenName": "Grace", "familyName": "Hopper"}
+CFF_ADA = CFF + "authors:\n  - given-names: Ada\n    family-names: Lovelace\n"
+CFF_ADA_ORCID = CFF_ADA + "    orcid: https://orcid.org/0000-0002-1825-0097\n"
+ADA_OTHER_ORCID = ADA | {"@id": "https://orcid.org/0000-0001-5109-3700"}
 
 CASES = (
     {
@@ -76,10 +79,31 @@ CASES = (
         "archive/data.json": DATASET | {"version": "1.0.0", "license": "https://spdx.org/licenses/CC0-1.0"},
         "citesync.toml": 'dataset-codemeta = "archive/data.json"\n',
     },
+    {
+        "CITATION.cff": CFF_ADA,
+        "package.json": {"name": "lens-gauge", "author": {"name": "Grace Hopper", "email": "grace@example.org"}},
+    },
+    {
+        "CITATION.cff": CFF_ADA_ORCID,
+        "codemeta.json": CODEMETA | {"author": [ADA_OTHER_ORCID, GRACE]},
+        "package.json": {"name": "lens-gauge", "author": "Lovelace Ada <ada@example.org>"},
+        "citesync.toml": 'source = "package.json"\n',
+    },
+)
+
+# Python's writer explains why it refused a rename that would drop an ORCID.
+# Compare finding precedence here without assuming the native writer plans that edit.
+CHECK_ONLY = (
+    {
+        "CITATION.cff": CFF_ADA_ORCID,
+        "codemeta.json": CODEMETA | {"author": [ADA_OTHER_ORCID]},
+        "Cargo.toml": "[package]\nname = 'lens-gauge'\nauthors = ['Grace Hopper']\n",
+        "citesync.toml": 'source = "Cargo.toml"\n',
+    },
 )
 
 
-def _run(executable: Path, root: Path, files: dict[str, str | dict]) -> list[list[dict]]:
+def _run(executable: Path, root: Path, files: dict[str, str | dict], *, check_only: bool) -> list[list[dict]]:
     root.mkdir()
     original = {name: text if isinstance(text, str) else json.dumps(text) for name, text in files.items()}
     for name, text in original.items():
@@ -87,7 +111,10 @@ def _run(executable: Path, root: Path, files: dict[str, str | dict]) -> list[lis
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(text.encode())
     reports = []
-    for args, expected in ((("check", "--json"), 1), (("write", "--diff"), 0), (("write", "--json"), 1)):
+    commands = [(("check", "--json"), 1)]
+    if not check_only:
+        commands += [(("write", "--diff"), 0), (("write", "--json"), 1)]
+    for args, expected in commands:
         result = subprocess.run(  # noqa: S603 - compare two explicitly selected local CLIs
             [executable, *args], cwd=root, capture_output=True, text=True, check=False, timeout=30
         )
@@ -112,11 +139,12 @@ def _main() -> None:
     native = Path(sys.argv[1]).resolve()
     reference = Path(sys.executable).absolute().with_name("citesync")
     with tempfile.TemporaryDirectory() as temp:
-        for index, files in enumerate(CASES):
-            expected = _run(reference, Path(temp) / f"python-{index}", files)
-            actual = _run(native, Path(temp) / f"rust-{index}", files)
+        for index, files in enumerate(CASES + CHECK_ONLY):
+            check_only = index >= len(CASES)
+            expected = _run(reference, Path(temp) / f"python-{index}", files, check_only=check_only)
+            actual = _run(native, Path(temp) / f"rust-{index}", files, check_only=check_only)
             assert actual == expected, (index, actual, expected)
-    print(f"{len(CASES)} source-gap cases match Python findings and leave the files unchanged")  # noqa: T201
+    print(f"{len(CASES) + len(CHECK_ONLY)} repository comparison cases match Python")  # noqa: T201
 
 
 if __name__ == "__main__":

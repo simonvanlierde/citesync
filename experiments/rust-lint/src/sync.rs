@@ -34,6 +34,17 @@ pub(super) fn is_repository(text: &str) -> bool {
     fields::usable_repo(text)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+pub fn validate_repo_source(path: &str, text: &str) -> Result<(), String> {
+    let name = filename(path);
+    Document::parse(name, text).map(|_| ()).map_err(|error| {
+        error
+            .strip_prefix(&format!("{name}: "))
+            .unwrap_or(&error)
+            .to_owned()
+    })
+}
+
 pub fn supported_terms() -> &'static [&'static str] {
     TERMS
 }
