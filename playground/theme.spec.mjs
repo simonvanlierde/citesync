@@ -38,12 +38,17 @@ test("theme choice overrides the system and follows navigation between both surf
     for (const [width, height] of [
       [1440, 900],
       [390, 844],
+      [360, 844],
       [320, 844],
     ]) {
       await page.setViewportSize({ width, height });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await expect(masthead.locator(".theme-toggle")).toBeVisible();
-      if (width === 320) continue;
+      const themeButton = masthead.locator(".theme-toggle");
+      await expect(themeButton).toBeVisible();
+      const nav = await masthead.getByRole("navigation").boundingBox();
+      const theme = await themeButton.boundingBox();
+      expect(theme.y).toBeCloseTo(nav.y, 0);
+      if (width < 390) continue;
       for (const [part, locator] of [
         ["header", masthead],
         ["footer", page.getByRole("contentinfo")],
