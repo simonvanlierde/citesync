@@ -1,4 +1,6 @@
 import type {
+  ExportInput,
+  ExportReport,
   LintBatchInput,
   LintBatchReport,
   LintInput,
@@ -30,6 +32,11 @@ export async function lintBatchInWasm(input: LintBatchInput): Promise<LintBatchR
     return undefined;
   const result = await send({ kind: "batch", input });
   return result?.kind === "batch" ? result.report : undefined;
+}
+
+export async function exportInWasm(input: ExportInput): Promise<ExportReport | undefined> {
+  const result = await send({ kind: "export", input });
+  return result?.kind === "export" ? result.report : undefined;
 }
 
 function send(operation: LintOperation): Promise<LintReply | undefined> {

@@ -1,7 +1,9 @@
 # Stage the local Wasm validation preview without replacing the Pages artifact.
-playground-wasm-build:
+playground-wasm-build: wasm-writer-build
     cargo build --locked --release --no-default-features --target wasm32-unknown-unknown --lib --manifest-path experiments/rust-lint/Cargo.toml --target-dir experiments/rust-lint/target
     wasm-bindgen --target web --out-dir experiments/rust-lint/target/playground-wasm experiments/rust-lint/target/wasm32-unknown-unknown/release/citesync_rust.wasm
+    mkdir -p experiments/rust-lint/target/playground-wasm/writer
+    cp experiments/rust-lint/target/writer-wasm/citesync_rust.js experiments/rust-lint/target/writer-wasm/citesync_rust.d.ts experiments/rust-lint/target/writer-wasm/citesync_rust_bg.wasm experiments/rust-lint/target/playground-wasm/writer/
     cp playground/rust-lint-*.mts experiments/rust-lint/target/playground-wasm/
     tsc --strict --target es2024 --module esnext --moduleResolution bundler --lib es2024,DOM experiments/rust-lint/target/playground-wasm/rust-lint-client.mts
     tsc --strict --target es2024 --module esnext --moduleResolution bundler --lib es2024,WebWorker experiments/rust-lint/target/playground-wasm/rust-lint-worker.mts

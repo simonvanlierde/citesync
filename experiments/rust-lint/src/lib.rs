@@ -13,6 +13,8 @@ pub mod init_cff;
 #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
 mod manifest_edit;
 #[cfg(feature = "writer")]
+pub mod named_io;
+#[cfg(feature = "writer")]
 pub mod new_dataset;
 #[cfg(feature = "writer")]
 mod people;

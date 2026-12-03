@@ -50,6 +50,10 @@ batches, SARIF and Wasm startup failures use Pyodide. In the preview, choose
 **Generate citation files** to start local conversion for file inputs. Form
 conversion and Fetch keep their existing paths.
 
+The repository workflow can export BibTeX, CSL-JSON, APA, DataCite XML, RIS
+and EndNote in Wasm when you add only `codemeta.json` and name it as the source.
+The renderer loads separately from lint. Other export requests use Pyodide.
+
 With the Rust target and wasm-bindgen version above and TypeScript's `tsc`
 (Tested with 7.0.2), build and serve the separate preview:
 
@@ -69,9 +73,9 @@ Run the preview's integration check from the repository root:
 node experiments/rust-lint/playground-check.mjs experiments/rust-lint/target/site
 ```
 
-The check compares JSONL downloads with the Python CLI, denies the Wasm
-download in one case to exercise recovery, and checks that validation sends
-no requests containing input. Set `PYODIDE_DIR` to the local runtime mirror
+The check compares JSONL and citation downloads with Python, denies the Wasm
+download in one case to exercise recovery, and checks that no requests carry
+input. Set `PYODIDE_DIR` to the local runtime mirror
 described below to run the fallback cases without CDN access. Set
 `BATCH_ONLY=1` to test the Wasm batch path without starting Pyodide.
 

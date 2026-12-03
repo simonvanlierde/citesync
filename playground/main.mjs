@@ -695,6 +695,15 @@ installWorkflows(async (operation, payload) => {
     const report = await tryWasmLint(payload, true);
     if (report !== undefined) return report;
   }
+  if (operation === "export" && wasmLintPreview) {
+    try {
+      const { exportInWasm } = await import("./rust-lint-client.mjs");
+      const result = await exportInWasm(payload);
+      if (result !== undefined) return result;
+    } catch {
+      // The Python worker still supports repositories beyond the direct Wasm export.
+    }
+  }
   if (blocked) blocked = false;
   return transferRequest(payload, operation);
 }, download);

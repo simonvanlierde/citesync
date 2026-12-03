@@ -12,6 +12,36 @@ const site = resolve(process.argv[2] ?? "experiments/rust-lint/target/site");
 const pyodide = process.env.PYODIDE_DIR;
 const privateName = "Local draft Zürich";
 const batchOnly = process.env.BATCH_ONLY === "1";
+const exportRecord = JSON.stringify({
+  "@context": "https://w3id.org/codemeta/4.0",
+  "@type": "SoftwareSourceCode",
+  name: privateName,
+  author: [{ "@type": "Person", givenName: "Ada", familyName: "Lovelace" }],
+  version: "2.1.0",
+  datePublished: "2025-01-02",
+  license: "https://spdx.org/licenses/MIT",
+  identifier: "https://doi.org/10.12345/lens-gauge",
+  publisher: { "@type": "Organization", name: "Lens Laboratory" },
+});
+const exportFormats = ["csl-json", "bibtex", "ris", "endnote", "apa", "datacite"];
+const expectedExports = batchOnly
+  ? {}
+  : JSON.parse(
+      execFileSync(
+        "uv",
+        [
+          "run",
+          "--frozen",
+          "--no-sync",
+          "python",
+          "-c",
+          "import json, sys; from citesync.surface import run_local; files=json.load(sys.stdin); print(json.dumps({f:run_local('export', {'files':files, 'source':'codemeta.json', 'format':f}) for f in sys.argv[1:]}))",
+          ...exportFormats,
+          "jsonld",
+        ],
+        { cwd: project, encoding: "utf8", input: JSON.stringify({ "codemeta.json": exportRecord }) },
+      ),
+    );
 const cases = [
   { label: "CodeMeta 4.0 uses Wasm without Pyodide or uploads", version: "4.0" },
   { label: "CodeMeta 3.0 uses Wasm without Pyodide or uploads", version: "3.0" },
@@ -135,6 +165,83 @@ async function openDisclosure(section) {
 let browser;
 try {
   browser = await engine.launch({ executablePath: engine === chromium ? process.env.CHROME_PATH : undefined });
+  if (!batchOnly) {
+    const context = await browser.newContext();
+    try {
+      const requests = [];
+      context.on("request", (request) => requests.push(request));
+      const page = await context.newPage();
+      await page.goto(origin);
+      await openDisclosure(page.locator("#additional-workflows"));
+      const repository = page.locator("#repository-workflow");
+      await openDisclosure(repository);
+      await repository.getByLabel("Add repository files").setInputFiles({
+        name: "codemeta.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(exportRecord),
+      });
+      await repository.getByLabel("Operation").selectOption("export");
+      await repository.getByText("Source, dataset and release tags", { exact: true }).click();
+      await repository.getByLabel("Source path (optional)").fill("codemeta.json");
+      const preview = repository.getByRole("region", { name: "Repository output preview" });
+      const choose = repository.getByLabel("Output file");
+      const fileNames = [
+        "citation.csl.json",
+        "citation.bib",
+        "citation.ris",
+        "citation.enw",
+        "citation.apa.txt",
+        "citation.datacite.xml",
+      ];
+      for (const [index, format] of exportFormats.entries()) {
+        await repository.getByLabel("Export format").selectOption(format);
+        await repository.getByRole("button", { name: "Run repository operation" }).click();
+        await expect(repository.getByRole("status")).toHaveText("Output ready.", { timeout: 90000 });
+        await choose.selectOption("repository-report.json");
+        assert.deepEqual(JSON.parse(await preview.textContent()), expectedExports[format]);
+        await choose.selectOption(fileNames[index]);
+        const download = page.waitForEvent("download");
+        await repository.getByRole("button", { name: "Download output" }).click();
+        assert.equal(await readFile(await (await download).path(), "utf8"), expectedExports[format].text);
+        if (index === 0) {
+          assert.ok(!requests.some((request) => pythonRuntime.test(new URL(request.url()).pathname)));
+          assert.ok(
+            requests.some((request) => /\/writer\/citesync_rust_bg\.wasm$/.test(new URL(request.url()).pathname)),
+          );
+          await context.setOffline(true);
+        }
+      }
+      for (const request of requests) {
+        const url = new URL(request.url());
+        assert.equal(url.origin, origin);
+        assert.equal(request.method(), "GET");
+        assert.equal(request.postData(), null);
+        assert.ok(!url.pathname.includes("/api/"));
+        assert.ok(!decodeURI(url.href).includes(privateName));
+      }
+      console.log("PASS: Six repository citation exports match Python downloads and work offline after Wasm loads");
+      await context.setOffline(false);
+      const requestCount = requests.length;
+      await repository.getByLabel("Export format").selectOption("jsonld");
+      await repository.getByRole("button", { name: "Run repository operation" }).click();
+      await expect(repository.getByLabel("Output file")).toHaveValue("schema.jsonld", { timeout: 90000 });
+      await repository.getByLabel("Output file").selectOption("repository-report.json");
+      assert.deepEqual(JSON.parse(await preview.textContent()), expectedExports.jsonld);
+      const fallback = requests.slice(requestCount);
+      assert.ok(fallback.some((request) => pythonRuntime.test(new URL(request.url()).pathname)));
+      for (const request of fallback) {
+        const url = new URL(request.url());
+        assert.ok(url.origin === origin || (!pyodide && url.origin === "https://cdn.jsdelivr.net"));
+        assert.equal(request.method(), "GET");
+        assert.equal(request.postData(), null);
+        assert.ok(!url.pathname.includes("/api/"));
+        assert.ok(!decodeURI(url.href).includes(privateName));
+      }
+      console.log("PASS: Repository export falls back to Python for an unsupported format");
+    } finally {
+      await context.close();
+    }
+  }
   for (const { label, input, summary, version, denyWasm, python, malformed } of batchOnly ? [] : cases) {
     const context = await browser.newContext();
     try {
@@ -185,6 +292,7 @@ try {
       assert.equal(usedPython, python, label);
       if (denyWasm) assert.ok(denied > 0, label);
       if (!usedPython) {
+        assert.ok(!paths.some((path) => path.includes("/writer/")), "lint does not load the citation renderer");
         assert.ok(
           paths.every((path) => path === "/" || (!path.startsWith(mirrorPrefix) && extname(path) in mime)),
           label,

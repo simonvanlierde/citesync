@@ -150,6 +150,7 @@ def _site(manifest: dict[str, object], wasm: Path | None, frontend: Path) -> Non
             (name, wasm / name)
             for name in ("rust-lint-client.mjs", "rust-lint-worker.mjs", "citesync_rust.js", "citesync_rust_bg.wasm")
         )
+        sources.update((name, wasm / name) for name in ("writer/citesync_rust.js", "writer/citesync_rust_bg.wasm"))
     digest = hashlib.sha256(json.dumps(manifest).encode())
     for source in sources.values():
         digest.update(source.read_bytes())

@@ -8,6 +8,17 @@ export type LintBatchInput = {
   format: string;
 };
 
+export type ExportInput = {
+  files: Record<string, string>;
+  format?: string;
+  source?: string;
+  tags: string[];
+  dataset_codemeta?: string;
+  dataset_license?: string;
+};
+
+export type ExportReport = { format: string; text: string; notes: string[] };
+
 export type LintReport = {
   file: string;
   findings: {
@@ -33,9 +44,13 @@ export type LintBatchReport =
       errors: unknown[];
     };
 
-export type LintOperation = { kind: "single"; input: LintInput } | { kind: "batch"; input: LintBatchInput };
+export type LintOperation =
+  | { kind: "single"; input: LintInput }
+  | { kind: "batch"; input: LintBatchInput }
+  | { kind: "export"; input: ExportInput };
 export type LintRequest = { id: number } & LintOperation;
 export type LintReply = { id: number } & (
   | { kind: "single"; report?: LintReport }
   | { kind: "batch"; report?: LintBatchReport }
+  | { kind: "export"; report?: ExportReport }
 );
