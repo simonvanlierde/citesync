@@ -95,6 +95,7 @@
 </section>
 </div>
 
+<div class="workspace-support">
 <details id="field-lookup">
 <summary>Field lookup</summary>
 <p>Compare field paths across six metadata formats. A mapped path does not mean citesync can write it.</p>
@@ -106,6 +107,10 @@
 <noscript><p>Field lookup needs JavaScript.</p></noscript>
 <p id="lookup-status" class="hint" role="status"></p>
 <button type="button" id="lookup-retry" hidden>Retry field lookup</button>
+<div id="lookup-matches" class="field-query" hidden>
+<label for="lookup-match">Matching term</label>
+<select id="lookup-match"></select>
+</div>
 <div id="lookup-results"></div>
 <p id="lookup-source-note" class="hint" hidden>Mapping source <a id="lookup-source"></a></p>
 </details>
@@ -123,6 +128,7 @@
 <li><a href="https://simonvanlierde.com/citesync/docs/getting-started/#run-in-github-actions">GitHub Actions</a></li>
 </ul>
 </section>
+</div>
 </main>
 <footer aria-label="About citesync"><!-- footer --></footer>
 <noscript>This playground needs JavaScript and WebAssembly. You can also run citesync from the command line.</noscript>

@@ -61,7 +61,8 @@ A local build has no Fetch service. Browser tests simulate it.
 ## Look up a field
 
 Open **Field lookup** to search for a CodeMeta term or field path across six formats.
-Each matching term lists the paths by filename. The lookup uses the pinned mapping
+The table lists paths by filename. If several terms match, select one to see its paths.
+The lookup uses the pinned mapping
 and works even when the converter hasn't loaded.
 See [supported files](../docs/formats.md) for what citesync can write.
 

@@ -256,12 +256,16 @@ pause in editing.
 
 ### Field lookup and repository setup
 
-Keep field lookup in a disclosure below the workbench. Group matches by CodeMeta
-term, then compare filenames and paths in a compact table that wraps long paths.
-Credit the pinned mapping below the results. Lookup runs without the converter.
+Use one supporting row below the workbench. On desktop, align lookup under the
+editor and repository setup under citation files. On phones, stack lookup then
+setup. Use rules to separate the supporting content from the workbench.
 
-Show the one-off repository check with a text-labelled copy button. Link to the
-setup guides for pre-commit and GitHub Actions.
+Keep lookup in a disclosure. Show one table of filenames and paths. Open a single
+match directly and offer a term selector when there are several matches. Wrap long
+paths and credit the pinned mapping below the table. Lookup runs without the converter.
+
+Show the one-off repository check with a text-labelled copy button and links to
+pre-commit and GitHub Actions.
 
 ### Masthead and colophon
 

@@ -52,8 +52,20 @@ test("field lookup uses the pinned mapping without waiting for Python", async ({
   await search.fill("   ");
   await expect(results.getByRole("table")).toHaveCount(0);
   await expect(page.locator("#lookup-status")).toBeEmpty();
+  const match = page.getByRole("combobox", { name: "Matching term", exact: true });
+  await expect(match).toBeHidden();
   await search.fill("author");
-  await expect(results.getByRole("table", { name: "author.givenName", exact: true })).toBeVisible();
+  await expect(results.getByRole("table")).toHaveCount(1, { timeout: 3000 });
+  await expect(match).toHaveValue("author");
+  await expect(results.getByRole("table", { name: "author", exact: true })).toBeVisible();
+  await expect(match.getByRole("option")).toContainText(["author.givenName", "author.familyName"]);
+  await match.focus();
+  await match.selectOption("author.familyName");
+  await expect(match).toBeFocused();
+  await expect(results.getByRole("table", { name: "author.familyName", exact: true })).toBeVisible();
+  await expect(results.getByRole("table")).toHaveCount(1);
+  await search.fill("author.family");
+  await expect(match).toBeHidden();
   await expect(results.getByRole("table", { name: "author.familyName", exact: true })).toBeVisible();
 
   await search.fill("codeRepository");
@@ -77,6 +89,29 @@ test("field lookup uses the pinned mapping without waiting for Python", async ({
       }
     }
   }
+});
+
+test("lookup expands beside repository setup on desktop and stacks above it on phones", async ({ page }) => {
+  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const lookup = page.locator("#field-lookup");
+  const heading = page.getByRole("heading", { name: "Use citesync in your repository" });
+  const resultTitle = page.locator("#result-title");
+  const before = await heading.boundingBox();
+  expect(before.x).toBeCloseTo((await resultTitle.boundingBox()).x, 0);
+  await lookup.locator("summary").click();
+  await page.getByRole("searchbox", { name: "Find a field" }).fill("author");
+  await expect(lookup.getByRole("table")).toHaveCount(1);
+  const position = await heading.evaluate((node) => node.getBoundingClientRect().top + window.scrollY);
+  expect(position).toBeCloseTo(before.y, 0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const left = await lookup.boundingBox();
+  const repo = await heading.boundingBox();
+  expect(repo.x).toBeCloseTo(left.x, 0);
+  expect(repo.y).toBeGreaterThan(left.y + left.height);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
 test("field lookup retains a typed search when loading fails and retries", async ({ page }) => {

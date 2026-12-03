@@ -24,6 +24,8 @@ export function fieldLookup() {
   const search = document.querySelector("#field-search");
   const status = document.querySelector("#lookup-status");
   const results = document.querySelector("#lookup-results");
+  const matches = document.querySelector("#lookup-matches");
+  const match = document.querySelector("#lookup-match");
   const retry = document.querySelector("#lookup-retry");
   let mapping;
   let loading = false;
@@ -36,44 +38,53 @@ export function fieldLookup() {
       : terms.length
         ? `${terms.length} matching ${terms.length === 1 ? "field" : "fields"}`
         : "No matching fields. Try a CodeMeta term or a field name.";
-    results.replaceChildren();
-    for (const [index, term] of terms.entries()) {
-      const section = document.createElement("section");
-      const heading = document.createElement("h3");
-      heading.id = `lookup-term-${index}`;
-      const field = document.createElement("code");
-      field.textContent = term;
-      heading.append(field);
+    const previous = match.value;
+    matches.hidden = terms.length < 2;
+    match.replaceChildren(...terms.map((term) => new Option(term, term)));
+    const exact = terms.find((term) => term.toLowerCase() === query.toLowerCase());
+    const selected = exact ?? (terms.includes(previous) ? previous : terms[0]);
+    if (selected) match.value = selected;
+    renderTerm(selected);
+  }
 
-      const table = document.createElement("table");
-      table.setAttribute("aria-labelledby", heading.id);
-      const header = table.createTHead().insertRow();
-      for (const text of ["File", "Path"]) {
-        const cell = document.createElement("th");
-        cell.scope = "col";
-        cell.textContent = text;
-        header.append(cell);
-      }
-      const body = table.createTBody();
-      for (const [format, filename] of formats) {
-        const row = body.insertRow();
-        const name = document.createElement("th");
-        name.scope = "row";
-        name.textContent = filename;
-        row.append(name);
-        const value = row.insertCell();
-        const path = mapping.rows.find((entry) => entry.format === format && entry.term === term)?.path;
-        if (path) {
-          const content = document.createElement("code");
-          content.textContent = path;
-          value.append(content);
-        } else {
-          value.textContent = "Not represented in this mapping";
-        }
-      }
-      section.append(heading, table);
-      results.append(section);
+  function renderTerm(term) {
+    if (!term) {
+      results.replaceChildren();
+      return;
     }
+    const heading = document.createElement("h3");
+    heading.id = "lookup-term-heading";
+    const field = document.createElement("code");
+    field.textContent = term;
+    heading.append(field);
+
+    const table = document.createElement("table");
+    table.setAttribute("aria-labelledby", heading.id);
+    const header = table.createTHead().insertRow();
+    for (const text of ["File", "Path"]) {
+      const cell = document.createElement("th");
+      cell.scope = "col";
+      cell.textContent = text;
+      header.append(cell);
+    }
+    const body = table.createTBody();
+    for (const [format, filename] of formats) {
+      const row = body.insertRow();
+      const name = document.createElement("th");
+      name.scope = "row";
+      name.textContent = filename;
+      row.append(name);
+      const value = row.insertCell();
+      const path = mapping.rows.find((entry) => entry.format === format && entry.term === term)?.path;
+      if (path) {
+        const content = document.createElement("code");
+        content.textContent = path;
+        value.append(content);
+      } else {
+        value.textContent = "Not represented in this mapping";
+      }
+    }
+    results.replaceChildren(heading, table);
   }
 
   async function load() {
@@ -106,6 +117,7 @@ export function fieldLookup() {
   search.disabled = false;
   if (disclosure.open) load();
   retry.addEventListener("click", load);
+  match.addEventListener("change", () => renderTerm(match.value));
   search.addEventListener("input", () => {
     if (mapping) render();
   });

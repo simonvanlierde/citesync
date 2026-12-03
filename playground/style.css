@@ -319,13 +319,15 @@ p {
   align-items: center;
   font-size: 14px;
 }
-.workspace {
+.workspace,
+.workspace-support {
   display: grid;
   grid-template-columns: minmax(0, 1.67fr) minmax(0, 1fr);
   align-items: start;
   gap: clamp(20px, 2.2vw, 32px);
 }
-.workspace > section {
+.workspace > section,
+.workspace-support > * {
   min-width: 0;
 }
 .workspace-heading {
@@ -730,14 +732,23 @@ details p {
 #template-warning .hint {
   color: inherit;
 }
-#field-lookup {
+.workspace-support {
   margin-top: 28px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
-#field-lookup > summary {
+#field-lookup {
+  margin-top: 0;
+  padding-top: 0;
+  border: 0;
+}
+#field-lookup > summary,
+.use h2 {
   font-family: var(--font-display);
   font-size: 22px;
   font-weight: 400;
   letter-spacing: -0.015em;
+  line-height: 1.35;
 }
 #field-lookup > p:not(.hint),
 .use > p:not(.hint) {
@@ -746,6 +757,9 @@ details p {
 }
 .field-query {
   max-width: 36rem;
+}
+#lookup-match {
+  width: 100%;
 }
 #lookup-results {
   max-width: 48rem;
@@ -789,16 +803,12 @@ details p {
   min-height: 44px;
 }
 .use {
-  margin-top: 32px;
-  border-top: 1px solid var(--line);
-  padding-top: 24px;
+  padding-inline-start: calc(clamp(16px, 2vw, 24px) + 1px);
 }
 .use h2 {
-  font-family: var(--font-display);
-  font-size: 26px;
-  font-weight: 400;
-  letter-spacing: -0.015em;
-  margin: 0 0 12px;
+  min-height: 44px;
+  align-content: center;
+  margin: 0;
 }
 .repo-command {
   display: flex;
@@ -1009,7 +1019,8 @@ footer a {
   .output-jump {
     display: inline-flex;
   }
-  .workspace {
+  .workspace,
+  .workspace-support {
     grid-template-columns: minmax(0, 1fr);
     gap: 20px;
   }
@@ -1043,7 +1054,8 @@ footer a {
     padding: 16px 4px;
   }
   .use {
-    margin-top: 24px;
+    padding: 8px 0 0;
+    border-top: 1px solid var(--line);
   }
   footer {
     margin-top: 24px;
