@@ -194,7 +194,14 @@ try {
         name: "lensgrind",
         version: "2.1.0",
         description: privateName,
-        author: [{ "@type": "Person", givenName: "Ada", familyName: "Lovelace" }],
+        author: [
+          {
+            "@type": "Person",
+            givenName: "Ada",
+            familyName: "Lovelace",
+            "@id": "https://orcid.org/0000-0002-1825-0097",
+          },
+        ],
       });
       const expected = JSON.parse(
         execFileSync(

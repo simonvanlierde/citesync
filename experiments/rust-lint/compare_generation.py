@@ -12,6 +12,7 @@ from citesync.playground import generate
 
 CONTEXT = "https://w3id.org/codemeta/4.0"
 AUTHOR = {"@type": "Person", "givenName": "Jordan", "familyName": "Example"}
+ORCID = "https://orcid.org/0000-0002-1825-0097"
 
 
 def _request(**fields: object) -> dict[str, Any]:
@@ -41,6 +42,16 @@ def _main(executable: Path) -> None:
             keywords=["Clock study", "Timing"],
         ),
         _request(license="https://spdx.org/licenses/MIT"),
+        _request(author=[AUTHOR | {"@id": ORCID}]),
+        _request(
+            author=[
+                AUTHOR | {"@id": ORCID},
+                AUTHOR | {"givenName": "Lee Ann", "@id": ORCID},
+                AUTHOR | {"@id": "https://orcid.org/0000-0002-1694-233X"},
+                AUTHOR | {"familyName": "Other"},
+            ],
+        )
+        | {"archive": True},
         base | {"archive": True},
         base | {"draft": False, "edit": False, "archive": False},
     ]
@@ -68,7 +79,11 @@ def _main(executable: Path) -> None:
         _request(keywords=["Clock Study", "clock study"]),
         _request(keywords=[]),
         _request(author=[{"@type": "Person", "name": "Jordan Example"}]),
-        _request(author=[AUTHOR | {"@id": "https://orcid.org/0000-0002-1825-0097"}]),
+        _request(author=[AUTHOR | {"@id": ORCID.replace("https:", "http:")}]),
+        _request(author=[AUTHOR | {"@id": "https://orcid.org/0000-0002-1694-233x"}]),
+        _request(author=[AUTHOR | {"@id": ORCID.rsplit("/", 1)[-1]}]),
+        _request(author=[AUTHOR | {"@id": "#author"}]),
+        _request(author=[AUTHOR | {"@id": "https://orcid.org/not-an-id"}]),
     ]
     result = subprocess.run(  # noqa: S603 - explicitly selected local Rust example
         [executable.resolve()],

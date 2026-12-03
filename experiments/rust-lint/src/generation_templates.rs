@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 pub(crate) struct TemplatePerson<'a> {
     pub(crate) given: &'a str,
     pub(crate) family: &'a str,
+    pub(crate) orcid: Option<&'a str>,
 }
 
 pub(crate) struct TemplateRecord<'a> {
@@ -273,12 +274,17 @@ fn julia(r: &TemplateRecord<'_>, notes: &mut Vec<String>) -> Option<String> {
             .authors
             .iter()
             .map(|person| {
-                Value::Object(Map::from_iter([
+                let mut author = Map::from_iter([
                     (given.into(), person.given.into()),
                     (family.into(), person.family.into()),
-                ]))
+                ]);
+                if let Some(orcid) = person.orcid {
+                    let key = own_key("julia", "author.@id", "author")?;
+                    author.insert(key.into(), format!("https://orcid.org/{orcid}").into());
+                }
+                Some(Value::Object(author))
             })
-            .collect::<Vec<_>>();
+            .collect::<Option<Vec<_>>>()?;
         put(&mut out, "julia", "author", authors)?;
     }
     toml(JULIA_HEADER, &out)
@@ -409,15 +415,25 @@ fn description(r: &TemplateRecord<'_>, notes: &mut Vec<String>) -> Option<String
             "DESCRIPTION: Version omitted; R needs two or more numbers, such as 1.4.0.".into(),
         );
     }
-    let role_slot = field("author")?.strip_suffix("[role=aut]")?;
+    let role = field("author")?;
+    let role_slot = role.strip_suffix("[role=aut]")?;
     if !r.authors.is_empty() {
         let mut people = Vec::new();
         for p in r.authors {
-            people.push(format!(
-                "    person({}, {}, role = \"aut\")",
+            let mut person = format!(
+                "    person({}, {}, role = \"aut\"",
                 quote(p.given)?,
                 quote(p.family)?
-            ));
+            );
+            if let Some(orcid) = p.orcid {
+                let (comment, identifier) = field("author.@id")?
+                    .strip_prefix(role)?
+                    .strip_prefix('.')?
+                    .split_once('.')?;
+                write!(person, ", {comment} = c({identifier} = {})", quote(orcid)?).ok()?;
+            }
+            person.push(')');
+            people.push(person);
         }
         writeln!(out, "{role_slot}: c(\n{}\n  )", people.join(",\n")).ok()?;
     }
@@ -581,6 +597,7 @@ mod tests {
                 .map(|author| TemplatePerson {
                     given: author.given,
                     family: author.family,
+                    orcid: None,
                 })
                 .collect::<Vec<_>>();
             let record = TemplateRecord {

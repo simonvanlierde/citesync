@@ -50,7 +50,8 @@ SARIF and Wasm startup failures use Pyodide. In the preview, choose
 **Generate citation files** to convert a file. Wasm generates the citation
 files, seven incomplete package templates and the optional citation ZIP
 for plain CodeMeta 4.0 software records with structured personal authors.
-The preview uses Pyodide for other records, form input and reviewed name
+Canonical ORCID URLs carry through to the citation files and templates
+whose formats have an ORCID field. The preview uses Pyodide for other records, form input and reviewed name
 corrections. Records with repository URLs also use Pyodide until the pinned
 mapping covers their R package template. Fetch keeps its existing path.
 

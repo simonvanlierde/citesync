@@ -328,7 +328,23 @@ def _cases() -> list[_Case]:
         _Case("lint rate limit", clean, 429, (), allowed=False),
         _Case("lint preflight", clean, 204, (), method="OPTIONS", allowed=False),
         _Case("generate default filename", _generate(), path="/generate"),
-        _Case("generate named file", _generate(filename=_INPUT_NAME), path="/generate"),
+        _Case(
+            "generate named CodeMeta with canonical ORCID",
+            _generate(
+                filename=_INPUT_NAME,
+                fields={
+                    "author": [
+                        {
+                            "@type": "Person",
+                            "givenName": "Jordan",
+                            "familyName": "Example",
+                            "@id": "https://orcid.org/0000-0002-1825-0097",
+                        }
+                    ],
+                },
+            ),
+            path="/generate",
+        ),
         _Case(
             "unmapped repository template stays on Python",
             _generate(fields={"codeRepository": "https://example.org/clock-study"}),

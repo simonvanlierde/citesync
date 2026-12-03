@@ -21,7 +21,7 @@ struct Record<'a> {
     license: Option<&'a str>,
     repository: Option<&'a str>,
     keywords: Vec<&'a str>,
-    people: Vec<(&'a str, &'a str)>,
+    people: Vec<TemplatePerson<'a>>,
 }
 
 /// Generate the citation files, templates, review, notes and findings without reading a repository.
@@ -84,11 +84,6 @@ pub fn generate_preview(payload: &Value) -> Option<Value> {
             present.push(term);
         }
     }
-    let authors: Vec<_> = record
-        .people
-        .iter()
-        .map(|&(given, family)| TemplatePerson { given, family })
-        .collect();
     let (templates, template_notes) = render(&TemplateRecord {
         name: record.name,
         version: record.version,
@@ -96,7 +91,7 @@ pub fn generate_preview(payload: &Value) -> Option<Value> {
         license: record.license,
         repository: record.repository,
         keywords: &record.keywords,
-        authors: &authors,
+        authors: &record.people,
     })?;
     Some(json!({
         "files": files,
@@ -128,17 +123,33 @@ fn read_record<'a>(text: &str, data: &'a Value) -> Option<Record<'a>> {
     let kind_key = leaf("author.resourceType")?;
     let given_key = leaf("author.givenName")?;
     let family_key = leaf("author.familyName")?;
+    let orcid_key = leaf("author.@id")?;
     let mut entries = object.len();
     let mut people = Vec::new();
     for author in authors {
         let person = author.as_object()?;
         entries += person.len();
-        if person.len() != 3 || person.get(kind_key)?.as_str()? != "Person" {
+        let orcid = if let Some(value) = person.get(orcid_key) {
+            let bare = value.as_str()?.strip_prefix("https://orcid.org/")?;
+            if crate::orcid(value).as_deref() != Some(bare) {
+                return None;
+            }
+            Some(bare)
+        } else {
+            None
+        };
+        if person.len() != 3 + usize::from(orcid.is_some())
+            || person.get(kind_key)?.as_str()? != "Person"
+        {
             return None;
         }
         let given = canonical_text(person.get(given_key)?)?;
         let family = canonical_text(person.get(family_key)?)?;
-        people.push((given, family));
+        people.push(TemplatePerson {
+            given,
+            family,
+            orcid,
+        });
     }
     if people.is_empty() || object_entries(text) != entries {
         return None;
@@ -260,11 +271,20 @@ fn zenodo(record: &Record<'_>) -> Option<String> {
     let full_name_key = field("author.familyName")?
         .strip_prefix(author_path)?
         .strip_prefix('.')?;
-    let authors: Vec<_> = record
+    let authors = record
         .people
         .iter()
-        .map(|(given, family)| json!({(full_name_key): format!("{family}, {given}")}))
-        .collect();
+        .map(|author| {
+            let mut item = json!({(full_name_key): format!("{}, {}", author.family, author.given)});
+            if let Some(orcid) = author.orcid {
+                let key = field("author.@id")?
+                    .strip_prefix(author_path)?
+                    .strip_prefix('.')?;
+                item[key] = orcid.into();
+            }
+            Some(item)
+        })
+        .collect::<Option<Vec<_>>>()?;
     let mut data = Map::new();
     data.insert("upload_type".into(), json!("software"));
     data.insert(field("name")?.into(), json!(record.name));

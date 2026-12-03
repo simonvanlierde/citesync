@@ -14,13 +14,14 @@ from pathlib import Path
 from citesync.playground import generate
 
 CONTEXT = "https://w3id.org/codemeta/4.0"
+AUTHOR = {"@type": "Person", "givenName": "Ada", "familyName": "Lovelace"}
 RECORD = {
     "@context": CONTEXT,
     "@type": "SoftwareSourceCode",
     "name": "lensgrind",
     "version": "2.1.0",
     "description": "Tools for clocks",
-    "author": [{"@type": "Person", "givenName": "Ada", "familyName": "Lovelace"}],
+    "author": [AUTHOR],
 }
 
 
@@ -37,6 +38,10 @@ def _main(executable: Path) -> None:
     supported = [
         _request(RECORD),
         _request(RECORD, archive=True),
+        _request(
+            RECORD | {"author": [AUTHOR | {"@id": "https://orcid.org/0000-0002-1825-0097"}]},
+            archive=True,
+        ),
         _request(RECORD | {"description": "Étude des horloges", "name": "clock-study"}),
         _request({key: value for key, value in RECORD.items() if key != "description"}),
     ]
