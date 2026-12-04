@@ -75,8 +75,8 @@ and OpenAPI. Its OpenAPI document lists the supported endpoints.
 The switch does not require ports of the Python-only endpoints
 (`/check`, `/config`, `/explain`, `/export`, `/generate`, `/init`,
 `/lookup`, and `/write`) or exact legacy format parity. Generate and
-export run locally in the Rust Playground and CLI. The existing Worker
-continues to answer its current routes until the production switch.
+export run locally in the Rust Playground and CLI. The removed routes
+answer 404.
 
 Run the public smoke tests with synthetic citation data and a pinned
 public CFF:
@@ -113,22 +113,17 @@ version ID. Record that ID after the merge for Worker rollback.
    [run 47236438260](https://github.com/simonvanlierde/citesync/actions/runs/47236438260).
    To roll back, rerun the workflow with `rollback_run` set to that run ID. Do not roll back the Worker for a
    Pages-only fault.
-3. **Worker.** Keep the existing deployment and record its active Worker
-   version ID before any traffic change. The last production deploy at this
-   rehearsal was [run 47207941808](https://github.com/simonvanlierde/citesync/actions/runs/47207941808),
-   Worker version `dee2f591-2e55-49ae-a408-7d1d937cd7af`. Recheck that ID at cutover.
-   Use a separate approved preview
-   with the same plan and compatibility flags, without a production
-   route. Run the public wire checks against it. Compare raw CodeMeta,
-   small and large CFF, a mixed validation batch, and citation replay
-   before adding live-provider cases. Compare findings and headers first.
-   Record CPU percentiles, errors, and cold-start behavior separately
-   from wall time. Use [Worker Preview profiling](https://developers.cloudflare.com/changelog/post/2026-11-23-previews-profiling/)
-   to investigate CPU. A local workerd run does not establish plan
-   headroom. Once the supported workflows and plan measurements pass, schedule the
-   production switch as its own change. To roll back, restore the pinned
-   [Worker version](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)
-   and recheck v1, without rebuilding or reverting Pages.
+3. **Worker.** The hosted preview passed the public wire checks, live
+   Fetch and Cite, and the CLI's hosted commands. On the Workers Free plan
+   its CPU was at most 2 ms at p90 on every route except lint of a 55 kB,
+   400-author CFF (25 ms p50, 40 ms p90), where the Python Worker took 56 ms
+   and 74 ms. Merging the switch change deploys the Rust build to
+   `citesync-api` through the api workflow. Before merging, record the
+   active version with `wrangler deployments status --name citesync-api`.
+   To roll back, run `wrangler rollback <that version> --name citesync-api`
+   and recheck v1, without rebuilding or reverting Pages. A rollback
+   between the Python and Rust builds was rehearsed on the preview Worker
+   in both directions.
 
 Remove the Python Worker after the switch once the rollback window closes.
 Keep Zensical as a separate docs-build dependency.
