@@ -327,6 +327,19 @@ fn run_generation(
     Ok(0)
 }
 
+/// Escapes control characters, which upstream error text can use to drive the terminal.
+fn printable(message: &str) -> String {
+    let mut shown = String::with_capacity(message.len());
+    for c in message.chars() {
+        if c.is_control() {
+            shown.extend(c.escape_default());
+        } else {
+            shown.push(c);
+        }
+    }
+    shown
+}
+
 fn report_error(out: &mut impl Write, message: &str, json: bool, code: u8) -> ExitCode {
     if json {
         let _ = emit(
@@ -340,7 +353,7 @@ fn report_error(out: &mut impl Write, message: &str, json: bool, code: u8) -> Ex
         );
         let _ = out.flush();
     } else {
-        let _ = writeln!(io::stderr().lock(), "error: {message:?}");
+        let _ = writeln!(io::stderr().lock(), "error: {}", printable(message));
     }
     ExitCode::from(code)
 }
@@ -391,5 +404,14 @@ fn main() -> ExitCode {
     match result {
         Ok(code) => ExitCode::from(code),
         Err(error) => report_error(&mut out, &error, json, 3),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn printable_escapes_only_control_characters() {
+        assert_eq!(super::printable("it's \"fine\""), "it's \"fine\"");
+        assert_eq!(super::printable("a\u{1b}[2Jb\n"), "a\\u{1b}[2Jb\\n");
     }
 }

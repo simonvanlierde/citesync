@@ -283,7 +283,10 @@ fn replays_openalex_identifier_and_scoped_evidence() {
     assert_eq!(parse(&global_json, 0), result);
     let no_json = run_for("W1234", &path, &["--openalex", "W1234"]);
     assert_eq!(no_json.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&no_json.stderr).contains("--openalex requires --json"));
+    assert_eq!(
+        String::from_utf8_lossy(&no_json.stderr),
+        "error: --openalex requires --json to include its evidence\n"
+    );
     assert_eq!(
         result["input"],
         json!({"provider":"openalex","value":"W1234"})
