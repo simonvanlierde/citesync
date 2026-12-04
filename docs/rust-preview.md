@@ -92,10 +92,9 @@ mocked upstreams.
 
 ## Release and rollback gates
 
-Keep the CLI, Pages, and Worker release decisions separate. The draft
-builds candidates but does not deploy them. The existing production
-workflows still deploy on main. Check their triggers before merging or
-changing any production routing.
+Keep the CLI, Pages, and Worker release decisions separate. Merging deploys
+only the existing Python Worker, unchanged in behaviour but with a new
+version ID. Record that ID after the merge for Worker rollback.
 
 1. **CLI.** Run the [native distribution matrix](../packaging/native/README.md)
    on the release commit. Check the Cargo version and the hashes of the
@@ -105,17 +104,15 @@ changing any production routing.
    version and restore the old hook revision and project configuration.
    Do not assume a pre-release binary can read the previous configuration.
    Publishing and tagging require a separate release decision.
-2. **Pages.** Build with `just playground-build`, then `just docs`. Check
-   Fetch and Cite against the existing Worker before switching any
-   traffic. Follow the [Playground preview procedure](../playground/README.md#publish).
-   Save the previous successful `github-pages` artifact and its
-   commit and deployment ID. For this rehearsal the artifact was from
+2. **Pages.** Merging does not deploy the site. Follow the
+   [Playground publish procedure](../playground/README.md#publish): record
+   the run ID of the last Pages deployment, run the Pages workflow by hand
+   on `main`, then recheck docs URLs, anchors, CSP and the two hosted
+   forms. For this rehearsal the previous artifact was from
    [run 47211838726](https://github.com/simonvanlierde/citesync/actions/runs/47211838726)
-   at `68d2b9d`. Copy the old content-hashed asset directories into the
-   candidate before deployment. For rollback, start with the saved site
-   and retain the candidate's hashed directories so tabs opened during
-   the rollout continue to load. Recheck docs URLs, anchors, CSP and the
-   two hosted forms. Do not roll back the Worker for a Pages-only fault.
+   at `68d2b9d`. To roll back, rerun the workflow with
+   `rollback_run` set to that run ID. Do not roll back the Worker for a
+   Pages-only fault.
 3. **Worker.** Keep the existing deployment and record its active Worker
    version ID before any traffic change. The last production deploy at this
    rehearsal was [run 47207941808](https://github.com/simonvanlierde/citesync/actions/runs/47207941808),

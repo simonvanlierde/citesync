@@ -123,15 +123,13 @@ The test forwards only a pinned public CFF URL and a public DOI to the hosted AP
 
 ## Publish
 
-The [Rust proof workflow](../.github/workflows/rust-playground.yml) builds the app and docs and uploads `rust-pages-preview`. The artifact is a static GitHub Pages preview and does not deploy a site or a Worker. To serve the artifact locally, set `PLAYGROUND_DIR` to the extracted directory and run `node playground/serve-proof.mjs`. A different public origin also needs the same-origin API paths before Fetch and Cite will work there. Do not weaken the content security policy to add them.
+The [Pages workflow](../.github/workflows/pages.yml) builds the Rust Playground and docs, runs both browser suites, and uploads `rust-pages-preview`. It deploys only when run by hand from `main`. To serve the artifact locally, set `PLAYGROUND_DIR` to the extracted directory and run `node playground/serve-proof.mjs`. A different public origin also needs the same-origin API paths before Fetch and Cite will work there. Do not weaken the content security policy to add them.
 
-The [Pages workflow](../.github/workflows/pages.yml) still publishes the existing site. Prepare the release in a Rust checkout with an empty `site/` directory. Keep the previous archive and rollback directory outside `site/`.
+1. Note the run ID of the last successful Pages deployment, for rollback.
+2. Publish `main`: `gh workflow run pages.yml --ref main`. Then check docs URLs and anchors, CSP, offline processing and Fetch and Cite on the live site.
+3. To roll back, republish that run's `github-pages` artifact: `gh workflow run pages.yml --ref main -f rollback_run=<run ID>`. Neither step changes or redeploys the Worker.
 
-1. Save the last successful production `github-pages` artifact outside Actions retention. Record its commit and archive SHA-256. Extract it as the rollback site. Check that its entry page and content-hashed assets match production.
-2. Copy the previous `assets/` directory into `site/`. Run `just playground-build` and `just docs`. The app adds its new hash without deleting the old directory. Only the old page references the previous runtime files.
-3. Check that the old hashed files still match the rollback copy byte for byte. Test the candidate's docs URLs, anchors, offline processing and live form contracts. Keep `/citesync/` and its same-origin API paths unchanged.
-4. Copy the candidate's `assets/` into the rollback directory. Test that it serves the old entry page and the new Wasm at its original URL. Keep both staged sites.
-5. After approval, use the GitHub Pages artifact upload and deploy jobs to publish the tested candidate from the release commit. If Pages needs to roll back, publish the staged rollback directory through the same jobs. Neither step changes or redeploys the Worker.
+Content-hashed assets from the previous deployment are not kept, so a tab opened before a switch may need a reload.
 
 ## Social card
 
