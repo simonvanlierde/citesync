@@ -65,7 +65,7 @@ Run `pnpm exec wrangler tail preflight-citesync-api --format json` and send the 
 
 The [api workflow](../.github/workflows/api.yml) runs after a relevant push to `main` or a manual dispatch from `main`. It builds the Worker once and runs the local wire tests. It deploys to a separate preflight Worker in the same account, with no production routes. The account needs a registered `workers.dev` subdomain. The workflow tests the candidate's version-specific URL before deploying the same build to production.
 
-The release checks add a live Crossref test DOI, replay of the captured response, and three lint requests with a 400-author CFF. A failed preflight leaves production untouched. The workflow repeats the release checks against the production route after switching.
+The release checks add a live Crossref test DOI, replay of the captured response, and three lint requests with a 400-author CFF. A failed preflight leaves production untouched. After switching, the workflow confirms that the new production version serves all traffic. It then repeats the release checks against the production route.
 
 The workflow installs Wrangler from `pnpm-lock.yaml` before any secret is in the environment. It needs two secrets in the `cloudflare` environment, with deployment branches limited to `main`:
 
@@ -74,7 +74,7 @@ The workflow installs Wrangler from `pnpm-lock.yaml` before any secret is in the
 
 ### Restore the previous version
 
-Before switching, the workflow saves the active production version and its restore command in the run summary. If the production deploy or smoke test fails, the cutover owner checks the active deployment before retrying. Restore the recorded version for a Worker regression or repeated CPU-limit errors. A provider outage alone does not call for a rollback.
+Before switching, the workflow saves the active production version and its restore command in the run summary. If the deploy, version check or smoke test fails, check the active deployment before retrying. Restore the recorded version for a Worker regression or repeated CPU-limit errors. A provider outage alone does not call for a rollback.
 
 Run the recorded command from `api/`, with the same credentials or after `wrangler login`:
 

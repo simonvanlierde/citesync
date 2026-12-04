@@ -114,7 +114,9 @@ switch does not publish the CLI or deploy Pages.
    [Playground publish procedure](../playground/README.md#publish): record
    the run ID of the last Pages deployment, run the Pages workflow by hand
    on `main`, then recheck docs URLs, anchors, CSP and the two hosted
-   forms. The site live before the switch, built at `68d2b9d`, is kept
+   forms. After the Worker switch, check that the published
+   [parity guide](parity.md) links to the current HTTP API reference.
+   The site live before the switch, built at `68d2b9d`, is kept
    until 2027-03-04 as the artifact of
    [run 47236438260](https://github.com/simonvanlierde/citesync/actions/runs/47236438260).
    To roll back, rerun the workflow with `rollback_run` set to that run ID. Do not roll back the Worker for a
