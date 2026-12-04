@@ -92,9 +92,8 @@ mocked upstreams.
 
 ## Release and rollback gates
 
-Keep the CLI, Pages, and Worker release decisions separate. Merging deploys
-only the existing Python Worker, unchanged in behaviour but with a new
-version ID. Record that ID after the merge for Worker rollback.
+Keep the CLI, Pages, and Worker release decisions separate. The Worker
+switch does not publish the CLI or deploy Pages.
 
 1. **CLI.** Run the [native distribution matrix](../packaging/native/README.md)
    on the release commit. Check the Cargo version and the hashes of the
@@ -113,17 +112,17 @@ version ID. Record that ID after the merge for Worker rollback.
    [run 47236438260](https://github.com/simonvanlierde/citesync/actions/runs/47236438260).
    To roll back, rerun the workflow with `rollback_run` set to that run ID. Do not roll back the Worker for a
    Pages-only fault.
-3. **Worker.** The hosted preview passed the public wire checks, live
-   Fetch and Cite, and the CLI's hosted commands. On the Workers Free plan
-   its CPU was at most 2 ms at p90 on every route except lint of a 55 kB,
-   400-author CFF (25 ms p50, 40 ms p90), where the Python Worker took 56 ms
-   and 74 ms. Merging the switch change deploys the Rust build to
-   `citesync-api` through the api workflow. Before merging, record the
-   active version with `wrangler deployments status --name citesync-api`.
-   To roll back, run `wrangler rollback <that version> --name citesync-api`
-   and recheck v1, without rebuilding or reverting Pages. A rollback
-   between the Python and Rust builds was rehearsed on the preview Worker
-   in both directions.
+3. **Worker.** The [API deploy workflow](../api/README.md#deploy) checks
+   the exact candidate before switching traffic. The large CFF rehearsals
+   exceeded the Free plan's nominal CPU budget. The three large CFF
+   requests are a release gate, not a capacity measurement. If the gate
+   fails, leave production unchanged and check the preview's CPU percentiles
+   and quota errors before deciding which input sizes or plan to support.
+   Compare GitHub rate-limit failures separately from Worker errors.
+   For a production regression, use the
+   [recorded restore command](../api/README.md#restore-the-previous-version).
+   A rollback between the Python and Rust builds was rehearsed on the
+   preview Worker in both directions.
 
 Remove the Python Worker after the switch once the rollback window closes.
 Keep Zensical as a separate docs-build dependency.

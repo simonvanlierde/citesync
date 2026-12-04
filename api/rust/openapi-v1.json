@@ -3,7 +3,7 @@
   "info": {
     "title": "citesync API",
     "version": "0.9.0",
-    "description": "Rust Worker candidate contract for local verification. This document does not describe the deployed service. The citation candidate supports DOI, arXiv and public GitHub citation resolution and replay.",
+    "description": "Lint and fetch public metadata, or cite a DOI, arXiv work, public GitHub repository or OpenAlex work. Cite supports capturing provider responses and replaying them.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
