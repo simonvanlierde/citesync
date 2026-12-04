@@ -4,6 +4,7 @@
     "module": "NodeNext",
     "lib": ["ES2024", "ESNext.Disposable", "WebWorker"],
     "strict": true,
+    "allowJs": true,
     "noEmit": true,
     "erasableSyntaxOnly": true
   },

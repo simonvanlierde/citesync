@@ -11,6 +11,7 @@ on:
       - "Cargo.*"
       - "rust-toolchain.toml"
       - "playground/**"
+      - "shared/sarif.mjs"
       - "docs/**"
       - "docs-overrides/**"
       - "zensical.toml"

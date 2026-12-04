@@ -48,7 +48,7 @@ pub(super) struct Person {
     pub(super) kind: Option<String>,
 }
 
-fn normalized(value: &str) -> String {
+pub(super) fn normalized(value: &str) -> String {
     value
         .split_whitespace()
         .collect::<Vec<_>>()

@@ -1,3 +1,4 @@
+import { encodeSarifPath } from "../../shared/sarif.mjs";
 import { type CiteEngine, cite } from "./cite";
 import openapi from "./openapi-v1.json";
 import {
@@ -107,7 +108,7 @@ function sarif(findings: Finding[], engine: Engine, version: string) {
   const results = findings
     .filter((finding) => finding.file)
     .map((finding) => {
-      const path = finding.file.split("/").map(encodeURIComponent).join("/");
+      const path = encodeSarifPath(finding.file);
       const physicalLocation = {
         artifactLocation: { uri: path.startsWith("/") ? `file://${path}` : path },
         ...(finding.line && { region: { startLine: finding.line, startColumn: finding.column ?? 1 } }),

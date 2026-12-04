@@ -16,6 +16,11 @@ Releases before 1.0 may include breaking changes.
 - The Rust Playground still downloads citation captures. Replay now runs offline in the CLI rather than in the browser.
 - Pages rollback accepts artifacts from successful main deployments and the pinned backup from before the Rust switch. An open tab may need a reload when a deployment replaces its old hashed assets.
 
+### Fixed
+
+- In the Rust Playground, correcting an author name leaves the other source metadata alone.
+- The Playground encodes reserved characters in filenames in downloaded SARIF reports.
+
 ## [0.10.0] - 2026-12-03
 
 To upgrade from 0.9.0:

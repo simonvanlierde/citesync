@@ -439,6 +439,14 @@ test("mixed validation uses the deployed v1 wire contract", async () => {
   }
 });
 
+test("SARIF escapes URI delimiters without escaping path separators", async () => {
+  const name = "draft#2/codemeta.json";
+  const response = await request("/validate", json({ files: { [name]: mixedFiles["codemeta.json"] }, format: "sarif" }));
+  assert.equal(response.status, 200);
+  const { runs } = await response.json();
+  assert.equal(runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri, "draft%232/codemeta.json");
+});
+
 test("citation people do not expose a checksum-invalid Crossref ORCID", async () => {
   const response = await request("/cite", json({ identifier: "10.1234/river" }));
   assert.equal(response.status, 200);

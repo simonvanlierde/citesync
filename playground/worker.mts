@@ -1,3 +1,5 @@
+import { encodeSarifPath } from "./sarif.mjs";
+
 type Source = { filename?: string; text?: string };
 type RequestPayload = Source & {
   archive?: boolean;
@@ -29,12 +31,6 @@ type Line = { file: string; findings: Finding[] };
 type Plan = { source: string; edits: { path: string; bytes: number[] }[] };
 
 type Wasm = typeof import("./citesync_wasm.js");
-type ReviewName = { index?: number; original: string; given: string; family: string };
-type Generation = {
-  files: Record<string, string>;
-  review: ReviewName[];
-};
-type Details = { authors: { given: string; family: string }[] };
 type Rule = { rule: string; severity: string; summary: string; url?: string };
 
 const worker = self as DedicatedWorkerGlobalScope;
@@ -91,7 +87,7 @@ function sarif(findings: Finding[]) {
           locations: [
             {
               physicalLocation: {
-                artifactLocation: { uri: encodeURI(finding.file ?? "") },
+                artifactLocation: { uri: encodeSarifPath(finding.file ?? "") },
                 ...(finding.line && {
                   region: {
                     startLine: finding.line,
@@ -132,22 +128,6 @@ function repository(wasm: Wasm, operation: string, payload: RequestPayload) {
   }
 }
 
-function applyNames(wasm: Wasm, file: string, bytes: Uint8Array, names: NonNullable<RequestPayload["names"]>) {
-  const initial: Generation = JSON.parse(wasm.generate(file, bytes, false));
-  const details: Details = JSON.parse(wasm.details(file, bytes));
-  if (names.length !== initial.review.length)
-    throw new Error("The authors changed. Open Author names and review them again.");
-  for (const [position, review] of initial.review.entries()) {
-    const author = review.index === undefined ? undefined : details.authors[review.index];
-    const correction = names[position];
-    if (!author)
-      throw new Error("This name cannot be edited in the preview. Enter the author’s name in Project details.");
-    author.given = correction.given;
-    author.family = correction.family;
-  }
-  return { bytes: wasm.draft(JSON.stringify(details)), details, review: initial.review };
-}
-
 function generate(wasm: Wasm, payload: RequestPayload) {
   let filename = payload.filename ?? "codemeta.json";
   let bytes = textBytes(payload.text ?? "");
@@ -156,14 +136,9 @@ function generate(wasm: Wasm, payload: RequestPayload) {
     filename = "codemeta.json";
     if (payload.draft) return { draft: decoder.decode(bytes) };
   }
-  if (payload.names?.length) {
-    const corrected = applyNames(wasm, filename, bytes, payload.names);
-    if (payload.edit) return { details: corrected.details };
-    const generated: Generation = JSON.parse(wasm.generate("codemeta.json", corrected.bytes, Boolean(payload.archive)));
-    return { ...generated, review: corrected.review };
-  }
-  if (payload.edit) return { details: JSON.parse(wasm.details(filename, bytes)) };
-  return JSON.parse(wasm.generate(filename, bytes, Boolean(payload.archive)));
+  const names = payload.names?.length ? JSON.stringify(payload.names) : undefined;
+  if (payload.edit) return { details: JSON.parse(wasm.details(filename, bytes, names)) };
+  return JSON.parse(wasm.generate(filename, bytes, Boolean(payload.archive), names));
 }
 
 function rules(wasm: Wasm, version: string, name?: string) {

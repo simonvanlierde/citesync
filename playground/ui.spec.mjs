@@ -821,6 +821,38 @@ test("a one-word Latin name is listed but doesn't open the name review", async (
   await expect(page.locator("#name-review")).not.toHaveAttribute("open", "");
 });
 
+test("name corrections keep other authored CodeMeta fields", async ({ page }) => {
+  await page.goto("/");
+  const metadata = {
+    "@context": "https://w3id.org/codemeta/3.0",
+    name: "Lens Toolkit",
+    license: { "@id": "https://spdx.org/licenses/MIT" },
+    author: [
+      { "@type": "Role", roleName: "Maintainer" },
+      { givenName: "Dylan", familyName: "Lake" },
+      { "@type": "Person", name: "Riley River", "@id": "https://example.org/people/riley" },
+    ],
+  };
+  await choose(page, "source-format", "codemeta.json");
+  await page.locator("#input").fill(JSON.stringify(metadata));
+  await expect(page.locator("#review-0-given")).toHaveValue("Riley");
+  const review = page.locator("#name-review");
+  await expect(review).not.toHaveAttribute("open", "");
+  await review.locator("summary").click();
+  await page.locator("#review-0-given").fill("R.");
+  await expect(page.locator("#output")).toContainText(/given-names: *"?R\."? *$/m);
+  await choose(page, "output-file", "codemeta.json");
+  const output = page.locator("#output");
+  await expect(output).toContainText('"givenName": "R."');
+  expect(JSON.parse(await output.textContent())).toEqual({
+    ...metadata,
+    author: [
+      ...metadata.author.slice(0, 2),
+      { "@type": "Person", "@id": "https://example.org/people/riley", givenName: "R.", familyName: "River" },
+    ],
+  });
+});
+
 test("name corrections survive a source edit, and a refresh keeps a typed search", async ({ page }) => {
   await page.goto("/");
   const pyproject = '[project]\nname = "lensgrind"\nversion = "1.4.0"\nauthors = [{name = "华罗庚"}]\n';
