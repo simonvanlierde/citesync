@@ -1,6 +1,8 @@
 # What runs where
 
-The [current HTTP API guide](../api/README.md) lists the routes that the hosted Worker serves. The Python HTTP API column below is historical. Routes retired at the switch to Rust return 404 on the hosted Worker.
+The [current HTTP API guide](../api/README.md) lists the routes that the hosted Worker serves. The [OpenAPI description](https://simonvanlierde.com/citesync/api/v1/openapi.json) defines the current request and response fields.
+
+The Python HTTP API column below is historical. Routes retired at the switch to Rust return 404 on the hosted Worker.
 
 The [Rust integration preview](rust-preview.md) changes the local repository contract. The [Playground guide](../playground/README.md) lists its supported inputs. Fetch and online citation still use the hosted API. The Rust Playground can download a citation capture but cannot replay one in the browser.
 
