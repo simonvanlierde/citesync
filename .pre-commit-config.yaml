@@ -112,15 +112,6 @@ repos:
       - id: nbstripout
         exclude: ^(data|tests/fixtures)/
 
-  # Scientific Python's repo-review: packaging, pytest and CI config against their
-  # development guide. Checks this project skips on purpose are listed, each with its
-  # reason, under [tool.repo-review.ignore] in pyproject.toml.
-  - repo: https://github.com/scientific-python/cookie
-    rev: 1589a99867d6cac494ac7545fe6a83108580a3ee # frozen: 2026.08.14
-    hooks:
-      - id: sp-repo-review
-        # Upstream leaves repo-review unpinned.
-        additional_dependencies: ["repo-review[cli]==1.3.0"]
   - repo: https://github.com/rvben/rumdl-pre-commit
     rev: 539ea2e1c5a0eb8adeb5fe0b1e2eb66fa5827042 # frozen: v0.3.5
     hooks:
@@ -180,19 +171,3 @@ repos:
         language: system
         pass_filenames: false
         types: [python]
-
-      # citesync checks its own citation files. It runs from the project's venv because
-      # a hook can't pin a release of the tool it releases.
-      - id: citesync
-        name: citesync check
-        entry: uv run --frozen citesync check
-        language: system
-        pass_filenames: false
-        files: (^|/)(CITATION\.cff|codemeta\.json|\.zenodo\.json|pyproject\.toml|\.?citesync\.toml)$
-      - id: citesync-write
-        name: citesync write
-        entry: uv run --frozen citesync write
-        language: system
-        pass_filenames: false
-        stages: [manual]
-        files: (^|/)(CITATION\.cff|codemeta\.json|\.zenodo\.json|pyproject\.toml|\.?citesync\.toml)$

@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      # As in python.yml: uv checks every package against OSV's malware advisories before
+      # uv checks every package against OSV's malware advisories before
       # its code runs. The preview flag only silences the "experimental" warning.
       UV_MALWARE_CHECK: "1"
       UV_PREVIEW_FEATURES: malware-check

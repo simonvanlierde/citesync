@@ -50,7 +50,7 @@ def script_hashes(html: str) -> set[str]:
 
 def secure_docs(site: Path, root: Path) -> None:
     """Put the CSP before executable resources and keep static site links site-relative."""
-    metadata = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    metadata = tomllib.loads((root / "crates/cli/Cargo.toml").read_text(encoding="utf-8"))["package"]
     footer = (root / "playground/footer.html").read_text(encoding="utf-8").replace("{version}", metadata["version"])
     pinned = set((root / "playground/docs-script-hashes.txt").read_text(encoding="utf-8").splitlines())
     observed: set[str] = set()

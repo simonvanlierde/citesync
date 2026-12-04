@@ -12,5 +12,3 @@ intoto    = "intoto"
 pilar     = "pilar"
 
 # Name hashes, copied byte for byte from CRediT Matrix and pinned by hash.
-[files]
-extend-exclude = ["tests/contracts/shared-names/real-names-v2.json"]

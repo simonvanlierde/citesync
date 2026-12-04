@@ -5,10 +5,19 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
-### Added
+To upgrade from 0.10.0, use the [Rust CLI](docs/rust-preview.md) and list
+writable outputs in `[managed]`. Run `citesync write --dry-run` before applying
+changes. Install the pinned Rust executable on PATH before using the hooks.
 
-- The [Rust integration preview](docs/rust-preview.md) checks authored files and regenerates only explicitly managed citation files. Native archives and wheels contain the same executable. Both hooks use a pinned binary on PATH. The write hook still runs only when requested.
-- The Rust preview CLI replays saved [citation captures](docs/cite.md#replay-a-citation-offline) without a connection. Online citation and URL lint use the existing hosted API.
+### Changed
+
+- The CLI, Wasm Playground and HTTP Worker use the Rust metadata engine. Native archives and wheels contain the same executable.
+- The CLI replays saved [citation captures](docs/cite.md#replay-a-citation-offline) without a connection. Online citation and URL lint use the hosted API.
+
+### Removed
+
+- Removed the Python CLI, Python Worker and Pyodide Playground from the development branch. The Python release remains rebuildable from `v0.10.0`.
+- Removed the old repository and generation endpoints from the hosted API. Use the [CLI or Playground](docs/parity.md) for local generation, exports and repository checks.
 
 ## [0.10.0] - 2026-12-03
 

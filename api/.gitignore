@@ -1,5 +1,2 @@
-# pywrangler sync output
-python_modules/
-.venv-workers/
 .wrangler/
 /rust/generated/

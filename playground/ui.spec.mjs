@@ -354,14 +354,14 @@ test("the repository command copies independently of the converter and recovers 
   await page.route("**/citesync_wasm_bg.wasm", (route) => route.abort());
   await page.goto("/");
   const section = page.getByRole("region", { name: "Use citesync in your repository" });
-  const command = section.getByText("uvx citesync check", { exact: true });
+  const command = section.getByText("citesync check", { exact: true });
   const copy = section.getByRole("button", { name: "Copy command" });
   const status = section.getByRole("status");
   await expect(status).toBeEmpty();
   await copy.click();
   await expect(status).toHaveText("Command copied.");
   if (browserName === "chromium")
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("uvx citesync check");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("citesync check");
 
   await page.evaluate(() => {
     Object.defineProperty(navigator.clipboard, "writeText", {
@@ -484,7 +484,7 @@ test("search metadata and project information are present without JavaScript", a
   await expect(citationHelp.locator("p")).toBeHidden();
   await expect(page.getByRole("heading", { name: "Use citesync in your repository" })).toBeVisible();
   const repository = page.getByRole("region", { name: "Use citesync in your repository" });
-  await expect(repository.getByText("uvx citesync check", { exact: true })).toBeVisible();
+  await expect(repository.getByText("citesync check", { exact: true })).toBeVisible();
   await expect(repository.getByRole("button", { name: "Copy command" })).toBeHidden();
   await expect(repository.getByRole("link", { name: "Set up pre-commit" })).toHaveAttribute(
     "href",
