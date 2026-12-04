@@ -123,7 +123,28 @@ pub(super) fn document(
         let Some(key) = root_slot(format, term)? else {
             continue;
         };
-        let value = if format == "zenodo" && term == "license" {
+        let value = if matches!(format, CFF | "cff-preferred") && term == "license" {
+            if let Some((scheme, rest)) = text.split_once("://")
+                && ["https", "http", "sftp", "ftp"]
+                    .iter()
+                    .any(|kind| scheme.eq_ignore_ascii_case(kind))
+                && !rest.is_empty()
+                && !rest.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+            {
+                let (_, url) = path(format, term)?
+                    .split_once(" | ")
+                    .ok_or("no CFF license URL slot")?;
+                set_simple(&mut body, url, text.as_str().into())?;
+                continue;
+            }
+            let ids = metadata::license_alternatives(text).ok_or(
+                "CFF license needs an SPDX ID, alternatives joined by OR, or a license URL",
+            )?;
+            match ids.as_slice() {
+                [id] => (*id).into(),
+                _ => json!(ids),
+            }
+        } else if format == "zenodo" && term == "license" {
             if !spdx::identifiers::LICENSES
                 .iter()
                 .any(|license| license.name.eq_ignore_ascii_case(text))

@@ -30,29 +30,9 @@
           {
             "name": "filename",
             "in": "query",
-            "description": "Override the format inferred from the URL's filename. If there is no supported filename in the path, the default is CodeMeta JSON-LD.",
+            "description": "Override the format inferred from the URL's filename. A known but unsupported format returns 400. An unrecognized filename defaults to CodeMeta JSON-LD.",
             "schema": {
-              "type": "string",
-              "enum": [
-                ".zenodo.json",
-                "CITATION.cff",
-                "Cargo.toml",
-                "DESCRIPTION",
-                "JuliaProject.toml",
-                "METADATA",
-                "PKG-INFO",
-                "Project.toml",
-                "_extension.yaml",
-                "_extension.yml",
-                "codemeta.json",
-                "composer.json",
-                "croissant.json",
-                "package.json",
-                "pom.xml",
-                "pyproject.toml",
-                "ro-crate-metadata.json",
-                "typst.toml"
-              ]
+              "$ref": "#/components/schemas/LintFilename"
             }
           }
         ],
@@ -145,27 +125,7 @@
             "in": "query",
             "description": "Select the format by its filename. The default is codemeta.json.",
             "schema": {
-              "type": "string",
-              "enum": [
-                ".zenodo.json",
-                "CITATION.cff",
-                "Cargo.toml",
-                "DESCRIPTION",
-                "JuliaProject.toml",
-                "METADATA",
-                "PKG-INFO",
-                "Project.toml",
-                "_extension.yaml",
-                "_extension.yml",
-                "codemeta.json",
-                "composer.json",
-                "croissant.json",
-                "package.json",
-                "pom.xml",
-                "pyproject.toml",
-                "ro-crate-metadata.json",
-                "typst.toml"
-              ],
+              "$ref": "#/components/schemas/LintFilename",
               "default": "codemeta.json"
             }
           }
@@ -1295,6 +1255,19 @@
           {
             "required": ["rules"]
           }
+        ]
+      },
+      "LintFilename": {
+        "type": "string",
+        "enum": [
+          ".zenodo.json",
+          "CITATION.cff",
+          "Cargo.toml",
+          "METADATA",
+          "PKG-INFO",
+          "codemeta.json",
+          "package.json",
+          "pyproject.toml"
         ]
       },
       "Source": {

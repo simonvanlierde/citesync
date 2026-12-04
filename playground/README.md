@@ -71,7 +71,7 @@ Nothing writes back to the checkout. Use the [CLI or pre-commit hook](../docs/ge
 ## Cite an identifier
 
 Open **Cite a public identifier** to look up a DOI, arXiv ID, OpenAlex work ID or public GitHub URL. The citesync API contacts the providers.
-Select **Include source responses** to download a capture. The Rust playground does not replay saved captures offline.
+Select **Include source responses** to download a capture. The Rust Playground has no offline replay form. To replay a saved capture without a network connection, use [the CLI](../docs/cite.md#replay-a-citation-offline).
 
 ## Browse rules and fields
 
@@ -127,7 +127,7 @@ The [Pages workflow](../.github/workflows/pages.yml) builds the Rust Playground 
 
 1. Note the run ID of the last successful Pages deployment, for rollback.
 2. Publish `main`: `gh workflow run pages.yml --ref main`. Then check docs URLs and anchors, CSP, offline processing and Fetch and Cite on the live site.
-3. To roll back, republish that run's `github-pages` artifact: `gh workflow run pages.yml --ref main -f rollback_run=<run ID>`. Neither step changes or redeploys the Worker.
+3. To roll back, republish that run's `github-pages` artifact: `gh workflow run pages.yml --ref main -f rollback_run=<run ID>`. The workflow accepts only successful Pages deployments from `main` or the [pinned migration backup](../docs/rust-preview.md#release-and-rollback-gates). Neither step redeploys the Worker.
 
 Content-hashed assets from the previous deployment are not kept, so a tab opened before a switch may need a reload.
 

@@ -443,3 +443,32 @@ fn rejects_sequence_shaped_objects_and_a_null_capture_wrapper() {
         "cannot read citation capture"
     );
 }
+
+#[test]
+fn replay_accepts_ten_verified_rows_and_refuses_eleven() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("capture.json");
+    let other_urls: Vec<_> = (0..10)
+        .map(|index| format!("https://api.crossref.org/works/10.12345/Example-{index}"))
+        .collect();
+    let mut entries = vec![("crossref", URL, 200, BODY)];
+    entries.extend(
+        other_urls[..9]
+            .iter()
+            .map(|url| ("crossref", url.as_str(), 404, "")),
+    );
+    fs::write(&path, capture_with(&entries).to_string()).unwrap();
+    assert_eq!(
+        parse(&run(&path, &["--json"]), 0)["provenance"]["responses"]
+            .as_array()
+            .unwrap()
+            .len(),
+        10
+    );
+    entries.push(("crossref", other_urls[9].as_str(), 404, ""));
+    fs::write(&path, capture_with(&entries).to_string()).unwrap();
+    assert_eq!(
+        parse(&run(&path, &["--json"]), 3)["error"],
+        "citation capture has an invalid response list"
+    );
+}

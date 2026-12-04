@@ -13,7 +13,6 @@ import {
   isDocument,
   LIMIT,
   media,
-  NAMES,
   Problem,
   TIMEOUT_MS,
   TOO_BIG,
@@ -70,6 +69,7 @@ const TITLES: Record<number, string> = {
 const JSON_TYPE = "application/json";
 const NO_STORE = "no-store";
 const STATIC = "public, max-age=3600";
+const LINT_NAMES = new Set(openapi.components.schemas.LintFilename.enum);
 
 function reply(body: string | null, status: number, headers: HeadersInit = {}): Response {
   const values = new Headers(headers);
@@ -250,7 +250,7 @@ export function createWorker(engine: Engine, { version, mapping, upstream = fetc
     if (path === "/source" && [...query.keys()].some((key) => key !== "url")) {
       throw new Problem(400, "give only ?url= and URL-encode the record URL");
     }
-    if (names.length > 1 || (names.length === 1 && !NAMES.has(names[0]))) {
+    if (names.length > 1 || (names.length === 1 && !LINT_NAMES.has(names[0]))) {
       throw new Problem(400, "give at most one supported metadata filename as ?filename=");
     }
     const explicit = names[0];
@@ -280,6 +280,9 @@ export function createWorker(engine: Engine, { version, mapping, upstream = fetc
     const reason = checkUrl(target);
     if (reason) throw new Problem(400, reason);
     const inferred = explicit === undefined ? filename(target) : undefined;
+    if (path === "/lint" && inferred !== undefined && !LINT_NAMES.has(inferred)) {
+      throw new Problem(400, `${inferred}: unsupported metadata format`);
+    }
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]);
     const bytes = await fetchRecord(target, Boolean(explicit ?? inferred), signal, upstream, userAgent);
     if (path === "/source") {

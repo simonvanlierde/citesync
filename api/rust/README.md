@@ -18,8 +18,17 @@ The build pins the read mapping hash from `MAPPING_SOURCE` and takes the
 version from the Cargo CLI package. Requests are bounded before buffering.
 A single deadline covers upstream redirects and response reads. Citation
 requests use fixed Crossref, DataCite, arXiv, GitHub and OpenAlex endpoints
-without following provider redirects. Offline replay verifies the mapping
-and response digests before using a capture.
+without following provider redirects. Replay uses the
+[v1 capture checks](../../docs/cite.md#replay-a-citation-offline), then renders
+with this build of the engine.
+
+URL lint and source fetch check the URL text before each fetch, including
+redirects. The Worker does not check the resolved address. Keep hosted global
+fetch on the public network with Cloudflare's
+[`global_fetch_strictly_public` flag](https://developers.cloudflare.com/workers/configuration/compatibility-flags/#global-fetch-strictly-public).
+If the runtime or egress changes, ensure public-only access at connection
+time for every hop before exposing these routes. The local workerd tests use
+mocked upstreams and do not verify hosted egress.
 
 The candidate supports lint, source fetch, batch validation, rules, OpenAPI
 and citation lookup, capture and replay. It keeps Crossref CRediT and optional
@@ -29,7 +38,10 @@ If DataCite is unavailable, the citation still works. RIS preprints keep
 their arXiv URL but do not yet include the separate arXiv note tag.
 
 The Rust Worker does not port the Python-only endpoints or preserve
-every legacy input format. The existing deployment is unchanged. See
+every legacy input format. `/lint` returns 400 for a known unsupported
+filename. `/validate` reports it as a finding and still checks the other
+files. `/source` can return the original text and filename hint without
+linting it. The existing deployment is unchanged. See
 the [cutover checklist](../../docs/rust-preview.md#hosted-api-cutover)
 for the supported routes and rollback steps.
 

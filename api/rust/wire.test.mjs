@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { after, before, test } from "node:test";
@@ -117,6 +118,42 @@ test("GET lint follows an approved redirect and honors weak ETags and HEAD witho
   assert.equal(await reads(), initial + 3);
 });
 
+test("redirects to invalid destinations do not trigger another upstream fetch", async () => {
+  const reads = async () => Number((await (await request(`/source?${target("/fetches")}`)).json()).text);
+  const initial = await reads();
+  await problem(await request(`/lint?${target("/redirect-http")}`), 502, /must start with https/);
+  await problem(await request(`/source?${target("/redirect-port")}`), 502, /default HTTPS port/);
+  assert.equal(await reads(), initial);
+});
+
+test("lint distinguishes supported formats and retired names without changing source hints", async () => {
+  const pom = "<project><modelVersion>4.0.0</modelVersion></project>";
+  const cff = "cff-version: 1.2.0\ntitle: River notebook\n";
+  const raw = { method: "POST", headers: { "content-type": "application/xml" }, body: pom };
+  await problem(await request("/lint?filename=pom.xml", raw), 400, /supported metadata filename/);
+  await problem(await request(`/lint?${target("/pom.xml")}`), 400, /unsupported metadata format/);
+  const source = await request(`/source?${target("/pom.xml")}`);
+  assert.equal(source.status, 200);
+  assert.deepEqual(await source.json(), { filename: "pom.xml", text: pom });
+
+  const accepted = await request("/lint?filename=CITATION.cff", {
+    ...raw,
+    headers: { "content-type": "application/yaml" },
+    body: cff,
+  });
+  assert.equal(accepted.status, 200);
+  assert.equal((await accepted.json()).summary.errors, 0);
+  const url = await request(`/lint?${target("/CITATION%2Ecff")}`);
+  assert.equal(url.status, 200);
+  assert.equal((await url.json()).summary.errors, 0);
+  const batch = await request("/validate", json({ files: { "project/pom.xml": pom, "CITATION.cff": cff } }));
+  assert.equal(batch.status, 200);
+  const { findings } = await batch.json();
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].file, "project/pom.xml");
+  assert.match(findings[0].message, /unsupported metadata format/);
+});
+
 test("source keeps the UTF-8 bytes visible in the original text and never sets an ETag", async () => {
   const res = await request(`/source?${target("/CITATION%2Ecff")}`);
   assert.equal(res.status, 200);
@@ -211,6 +248,33 @@ test("cite uses Crossref and falls back only to DataCite on 404 with verified po
   await problem(await request("/cite", json({ identifier: "10.1234/moved" })), 502, /moved/);
   await problem(await request("/cite", json({ identifier: "10.1234/overflow" })), 502, /4 MB/);
   await problem(await request("/cite", json({ identifier: "10.1234/slow" })), 504, /timed out/);
+});
+
+test("citation replay accepts ten response rows but rejects eleven", async () => {
+  const identifier = "10.1234/river";
+  const response = await request("/cite", json({ identifier, capture: true }));
+  assert.equal(response.status, 200);
+  const { capture } = await response.json();
+  const sha256 = createHash("sha256").digest("hex");
+  const append = () => {
+    const position = capture.manifest.responses.length + 1;
+    const file = `response-${position}.bin`;
+    capture.manifest.responses.push({
+      provider: "crossref",
+      url: `https://api.crossref.org/works/10.1234/fixture-${position}`,
+      status: 404,
+      retrieved_at: "2026-01-01T00:00:00Z",
+      sha256,
+      file,
+    });
+    capture.files[file] = "";
+  };
+  while (capture.manifest.responses.length < 10) append();
+  const replay = await request("/cite", json({ identifier, replay: capture }));
+  assert.equal(replay.status, 200);
+  assert.equal((await replay.json()).provenance.responses.length, 10);
+  append();
+  await problem(await request("/cite", json({ identifier, replay: capture })), 400, /invalid response list/);
 });
 
 test("cite checks the arXiv version, records the returned revision and replays its Atom bytes offline", async () => {
