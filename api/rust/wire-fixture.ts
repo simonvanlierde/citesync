@@ -191,8 +191,16 @@ const upstream: FetchOne = async (target, init) => {
         return new Response(cff, { headers: { "content-type": "application/octet-stream" } });
       case "/bad.json":
         return new Response(new Uint8Array([0x61, 0xff]), { headers });
+      case "/pom.xml":
+        return new Response("<project><modelVersion>4.0.0</modelVersion></project>", {
+          headers: { "content-type": "application/xml" },
+        });
       case "/redirect":
         return new Response(null, { status: 302, headers: { location: "/codemeta.json" } });
+      case "/redirect-http":
+        return new Response(null, { status: 302, headers: { location: "http://example.test/codemeta.json" } });
+      case "/redirect-port":
+        return new Response(null, { status: 307, headers: { location: "//example.test:444/codemeta.json" } });
       case "/loop":
         return new Response(null, { status: 301, headers: { location: "/loop" } });
       case "/overflow":

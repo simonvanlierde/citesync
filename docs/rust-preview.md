@@ -65,6 +65,13 @@ to replace it with 3.0.
 Each file replacement is separate. If a replacement fails after another
 file landed, the CLI does not roll back the file it already wrote.
 
+Use a filesystem that supports hard links. Close editors that write in place
+before running `write`. During a replacement, the old file moves out of the
+way before the new file appears. If the command is interrupted or cannot
+restore the old file, look for a `.citesync-write-*` directory beside the
+output. Its `destination` file names the original path. Recover the file
+named `previous` without overwriting any newer file at that path.
+
 ## Hosted API cutover
 
 The Rust Worker serves the routes used by the Playground and CLI. Keep

@@ -58,3 +58,18 @@ fn reports_invalid_utf8_as_a_finding() {
     let report = hosted_lint_report("codemeta.json", None, b"{\xff}", "0.11.0-alpha.1");
     assert_eq!(report["findings"][0]["message"], "not UTF-8 at byte 1");
 }
+
+#[test]
+fn reports_unsupported_manifests_without_trying_to_parse_them_as_codemeta() {
+    let maven = b"<project><modelVersion>4.0.0</modelVersion></project>";
+    let report = hosted_lint_report("project/pom.xml", Some("pom.xml"), maven, "0.11.0-alpha.1");
+    assert_eq!(
+        report["findings"][0]["message"],
+        "unsupported metadata format"
+    );
+    assert_eq!(
+        report["findings"][0]["help"],
+        "Use a supported metadata format."
+    );
+    assert_eq!(report["findings"][0]["line"], serde_json::Value::Null);
+}

@@ -36,4 +36,4 @@ def test_files_pattern_skips_other_files(path: str) -> None:
 
 def test_write_hook_runs_only_when_asked() -> None:
     check, write = YAML(typ="safe").load(Path(__file__).parent.parent / ".pre-commit-hooks.yaml")
-    assert (write["entry"], write["stages"], write["files"]) == ("citesync write", ["manual"], check["files"])
+    assert (write["entry"], write["stages"], write["files"]) == ("citesync hook-write", ["manual"], check["files"])

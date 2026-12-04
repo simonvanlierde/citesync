@@ -287,3 +287,38 @@ fn zenodo_refuses_license_syntax_beyond_one_id() {
         );
     }
 }
+
+#[test]
+fn cff_license_encodes_only_representable_choices() -> Result<(), String> {
+    let cargo = |license| {
+        format!(
+            "[package]\nname = 'ripple-counter'\nversion = '1.0.0'\nlicense = '{license}'\nauthors = ['Ada Example']\n"
+        )
+    };
+    for (input, expected) in [
+        ("MIT", "license: \"MIT\""),
+        (
+            "MIT OR Apache-2.0",
+            "license:\n  - \"MIT\"\n  - \"Apache-2.0\"",
+        ),
+        (
+            "https://example.org/license",
+            "license-url: \"https://example.org/license\"",
+        ),
+    ] {
+        let cff = export("Cargo.toml", cargo(input).as_bytes(), "cff")?;
+        assert!(cff.contains(expected), "{cff}");
+        assert_eq!(export("CITATION.cff", cff.as_bytes(), "cff")?, cff);
+    }
+    for input in [
+        "MIT AND Apache-2.0",
+        "GPL-2.0-only WITH Classpath-exception-2.0",
+        "LicenseRef-Example",
+    ] {
+        assert!(
+            matches!(export("Cargo.toml", cargo(input).as_bytes(), "cff"), Err(error) if error.contains("CFF license")),
+            "{input}"
+        );
+    }
+    Ok(())
+}

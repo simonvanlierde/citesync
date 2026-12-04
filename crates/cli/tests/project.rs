@@ -240,3 +240,34 @@ fn an_unchanged_unreadable_authored_peer_is_not_a_stale_input() {
     );
     assert!(root.join("package.json").is_symlink());
 }
+
+#[test]
+fn rejects_managed_citation_that_would_exceed_the_read_limit() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let source = format!(
+        "{}\nabstract: '{}'\n",
+        String::from_utf8_lossy(CFF),
+        "%".repeat(510_000)
+    );
+    fs::write(root.join("CITATION.cff"), source).unwrap();
+    fs::write(
+        root.join("citesync.toml"),
+        b"source = 'CITATION.cff'\n[managed]\n'citation.bib' = 'bibtex'\n",
+    )
+    .unwrap();
+    let target = root.join("citation.bib");
+    fs::write(&target, b"previous citation").unwrap();
+    for extra in [&["--dry-run"][..], &[]] {
+        let (code, report) = run(root, "write", extra);
+        assert_eq!(code, 3, "{report}");
+        assert!(
+            report["error"]
+                .as_str()
+                .unwrap()
+                .contains("exceeds 1000000 bytes"),
+            "{report}"
+        );
+        assert_eq!(fs::read(&target).unwrap(), b"previous citation");
+    }
+}

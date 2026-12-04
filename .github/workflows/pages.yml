@@ -1,8 +1,8 @@
 name: playground
 
 # Builds the Rust Playground and docs as one static site. Nothing deploys on push: a manual run on main
-# publishes its site, or with rollback_run republishes that run's github-pages artifact. A manual run
-# on another branch only uploads the artifact, kept 90 days so it can serve as a rollback.
+# publishes its site, or with rollback_run republishes a verified previous deployment. A manual run
+# on another branch only uploads the preview.
 on:
   pull_request:
     paths:
@@ -17,6 +17,7 @@ on:
       - "uv.lock"
       - "pyproject.toml"
       - "src/citesync/mapping*"
+      - "src/citesync/*-write-*.json"
       - "src/citesync/MAPPING_SOURCE"
       - "package.json"
       - "pnpm-lock.yaml"
@@ -27,7 +28,7 @@ on:
   workflow_dispatch:
     inputs:
       rollback_run:
-        description: "Run ID whose github-pages artifact to republish instead of building"
+        description: "Run ID of a successful Pages deployment to republish"
         required: false
         default: ""
 
@@ -53,6 +54,7 @@ jobs:
           install: false
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
+      - run: python3 -m unittest discover -s playground -p pages_rollback_test.py
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - name: Build the Playground without Python
         run: |
@@ -105,25 +107,38 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         with:
           path: site
           retention-days: 90
 
   rollback:
-    if: inputs.rollback_run != ''
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.rollback_run != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      contents: read
       actions: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the previous Pages deployment
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROLLBACK_RUN: ${{ inputs.rollback_run }}
+        run: |
+          artifact=$(python3 playground/pages_rollback.py select "$ROLLBACK_RUN")
+          echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: github-pages
+          artifact-ids: ${{ steps.previous.outputs.artifact }}
           run-id: ${{ inputs.rollback_run }}
           github-token: ${{ github.token }}
+          digest-mismatch: error
           path: ${{ runner.temp }}/previous
-      - run: mkdir site && tar -xf "$RUNNER_TEMP/previous/artifact.tar" -C site
+      - run: python3 playground/pages_rollback.py unpack "$RUNNER_TEMP/previous/artifact.tar" site
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
@@ -134,7 +149,8 @@ jobs:
     # One of build and rollback is always skipped.
     if: >-
       always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+      && ((inputs.rollback_run == '' && needs.build.result == 'success')
+          || (inputs.rollback_run != '' && needs.rollback.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

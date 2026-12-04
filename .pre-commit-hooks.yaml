@@ -11,7 +11,7 @@
 - id: citesync-write
   name: citesync write
   description: regenerates only the outputs listed in the project's managed table
-  entry: citesync write
+  entry: citesync hook-write
   language: system
   pass_filenames: false
   stages: [manual]

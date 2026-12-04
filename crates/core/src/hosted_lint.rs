@@ -201,13 +201,27 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
             Err(error) => unreadable(file, error.to_string()),
         };
     }
-    if crate::metadata::is_supported(filename) && name != "codemeta.json" {
-        return match crate::metadata::read(filename, input.as_bytes(), None, None) {
+    if crate::metadata::is_supported(name) && name != "codemeta.json" {
+        return match crate::metadata::read(name, input.as_bytes(), None, None) {
             Ok(_) => Report {
                 file,
                 findings: Vec::new(),
             },
             Err(message) => unreadable(file, message),
+        };
+    }
+    if crate::metadata::read_only_path(name) {
+        return Report {
+            file,
+            findings: vec![Finding {
+                help: "Use a supported metadata format.",
+                ..finding(
+                    file,
+                    None,
+                    "unreadable",
+                    "unsupported metadata format".into(),
+                )
+            }],
         };
     }
     if input.starts_with('\u{feff}') {

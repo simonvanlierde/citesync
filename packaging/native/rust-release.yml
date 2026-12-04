@@ -78,9 +78,33 @@ jobs:
             gh attestation verify "$asset" --repo "$REPO" --bundle "$BUNDLE" --source-digest "$GITHUB_SHA"
             cp "$BUNDLE" "$asset.intoto.jsonl"
           done
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-release-files
           path: native/
+          overwrite: true
           if-no-files-found: error
+      - name: Require existing PyPI wheels to match this build
+        run: |
+          set -euo pipefail
+          wheels=( dist/*.whl )
+          version=$(basename "${wheels[0]}" | cut -d- -f2)
+          response="$RUNNER_TEMP/pypi.json"
+          code=$(curl -sS -A "citesync release workflow" -o "$response" -w '%{http_code}' "https://pypi.org/pypi/citesync/$version/json")
+          case $code in
+            404) exit 0 ;;
+            200) ;;
+            *) echo "::error::PyPI answered $code"; exit 1 ;;
+          esac
+          for wheel in "${wheels[@]}"; do
+            name=$(basename "$wheel")
+            remote=$(jq -r --arg name "$name" '.urls[] | select(.filename == $name) | .digests.sha256' "$response")
+            [ -z "$remote" ] && continue
+            [ "$remote" = "$(sha256sum "$wheel" | cut -d' ' -f1)" ] || {
+              echo "::error::$name is on PyPI with other content than this build"
+              exit 1
+            }
+          done
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          skip-existing: true
