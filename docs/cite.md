@@ -60,14 +60,20 @@ citesync cite 10.7717/peerj.4375 --replay citation-capture
 
 To replay a capture downloaded from the Playground or returned by the API,
 pass the capture JSON file to `--replay`. To take a CLI capture into the
-Playground, save the `capture` object from the JSON report:
+Playground on the Python build, save the `capture` object from the JSON
+report. The Rust Playground can download captures. Use the CLI to replay
+them offline.
 
 ```sh
 citesync cite 10.7717/peerj.4375 --json --capture | jq .capture > citation-capture.json
 citesync cite 10.7717/peerj.4375 --replay citation-capture.json
 ```
 
-Replay verifies the response hashes and mapping hash in the capture manifest.
+Replay checks each response against its hash in the capture manifest. It also
+checks that the capture's primary read mapping matches `mapping-local.json` in
+this build. These checks do not prove that the manifest or bytes came from the
+named providers. Replay uses the current engine and write mappings, so the same
+verified capture can render differently in a different release.
 Keep the manifest and response files together with their original filenames.
 Use the same identifier and lookup options. You can change `--format`
 without making a network request. To archive a response with Sourceledger,

@@ -28,9 +28,10 @@ tells them where to find fields. Codecs translate values between formats.
 update selected fields, and `export` renders citations from it. `lint` checks each
 metadata file on its own, without a source or configuration. `cite` builds a record
 from public metadata and uses the same export renderers. The playground calls the
-same Python engine in Pyodide as the HTTP API. Both use `surface` for operations
-on explicit inputs, and `repository` stages files in an isolated temporary directory.
-The CLI uses the actual checkout. See [what runs where](parity.md).
+same Python engine in Pyodide as the HTTP API in the released version. Both use
+`surface` for operations on explicit inputs, and `repository` stages files in an
+isolated temporary directory. The CLI uses the actual checkout. See [what runs
+where](parity.md) and the [Rust integration preview](rust-preview.md).
 
 ## Modules
 

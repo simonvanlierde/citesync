@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' https://cdn.jsdelivr.net; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <title>citesync — software citation file generator</title>
 <meta name="description" content="Generate CITATION.cff, CodeMeta, BibTeX, CSL-JSON, APA, JSON-LD, DataCite XML, RIS and EndNote from package metadata or project details. Files are processed locally in your browser.">
 <link rel="canonical" href="https://simonvanlierde.com/citesync/">
@@ -64,7 +64,7 @@
 <div class="inline-confirm-actions"><button type="button" id="undo-clear">Undo</button></div>
 </div>
 <div class="editor-sheet">
-<div class="sheet-label"><div class="source-label"><span id="source-name">Source file</span><span class="hint" id="detected-format" role="status"></span></div><label for="source-format" class="sr-only">Input filename</label><select id="source-format"><option value="auto">Detect automatically</option><optgroup label="Citation files"><option>CITATION.cff</option><option>codemeta.json</option><option>.zenodo.json</option></optgroup><optgroup label="Java"><option>pom.xml</option></optgroup><optgroup label="JavaScript"><option>package.json</option></optgroup><optgroup label="Julia"><option>JuliaProject.toml</option><option>Project.toml</option></optgroup><optgroup label="PHP"><option>composer.json</option></optgroup><optgroup label="Python"><option>METADATA</option><option>PKG-INFO</option><option>pyproject.toml</option></optgroup><optgroup label="R"><option>DESCRIPTION</option></optgroup><optgroup label="Rust"><option>Cargo.toml</option></optgroup><optgroup label="Other metadata"><option>typst.toml</option><option>_extension.yml</option><option>_extension.yaml</option><option>ro-crate-metadata.json</option><option>croissant.json</option></optgroup></select></div>
+<div class="sheet-label"><div class="source-label"><span id="source-name">Source file</span><span class="hint" id="detected-format" role="status"></span></div><label for="source-format" class="sr-only">Input filename</label><select id="source-format"><option value="auto">Detect automatically</option><optgroup label="Citation files"><option>CITATION.cff</option><option>codemeta.json</option><option>.zenodo.json</option></optgroup><optgroup label="JavaScript"><option>package.json</option></optgroup><optgroup label="Python"><option>METADATA</option><option>PKG-INFO</option><option>pyproject.toml</option></optgroup><optgroup label="Rust"><option>Cargo.toml</option></optgroup></select></div>
 <div class="editor-body"><div id="line-gutter" aria-hidden="true"></div><textarea id="input" wrap="off" spellcheck="false" aria-describedby="input-hint message"></textarea></div>
 <span id="editor-status" class="sr-only" role="status"></span>
 </div>
@@ -78,7 +78,7 @@
 <button type="button" class="link" id="add-author">Add another author</button>
 <details><summary>Version, licence and repository</summary><label for="version">Version</label><p class="hint field-hint" id="version-hint">Example: 1.4.0</p><input id="version" name="version" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="100" aria-describedby="version-hint"><details class="field-help"><summary>Which version format?</summary><p>Use your software’s release version. Python templates use <a href="https://packaging.python.org/en/latest/specifications/version-specifiers/">PEP 440</a>; Cargo and npm templates use <a href="https://semver.org/">Semantic Versioning</a>.</p></details><label for="licence">SPDX licence identifier</label><p class="hint field-hint" id="licence-hint">Examples: Apache-2.0 or MIT</p><input id="licence" name="license" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="200" aria-describedby="licence-hint"><details class="field-help"><summary>Find a licence identifier</summary><p>Enter the identifier rather than the licence text. Browse the <a href="https://spdx.org/licenses/">SPDX licence list</a>.</p></details><label for="repo">Repository URL</label><p class="hint field-hint" id="repo-hint">The full address, starting with https://</p><input id="repo" name="repository" type="url" maxlength="2000" aria-describedby="repo-hint"></details>
 </form>
-<p id="runtime" role="status">Loading the converter from cdn.jsdelivr.net… You can keep&nbsp;editing.</p>
+<p id="runtime" role="status">Loading the local converter… You can keep&nbsp;editing.</p>
 <div id="message" role="status" tabindex="-1"></div><button type="button" id="retry" hidden>Retry conversion</button>
 <p id="findings-stale" class="stale-banner" role="status" hidden>Previous check. These findings do not reflect your latest edit.</p>
 <details id="findings-pane">
@@ -168,19 +168,17 @@
 </details>
 <details class="workflow" id="repository-workflow">
 <summary>Check or update a repository</summary>
-<p>Add the files you want to check, including the project’s citesync config if it has one. You can add files from multiple folders. Edit paths relative to the repository root. Files stay in your browser and previews never overwrite them.</p>
+<p>Add the files you want to check, including the project’s citesync config if it has one. You can add files from multiple folders. Edit paths relative to the repository root. A write preview only regenerates files listed in <code>[managed]</code>. Files stay in your browser and previews never overwrite them.</p>
 <form id="repository-form" class="workflow-form">
 <label for="repository-files">Add repository files</label><input id="repository-files" type="file" multiple aria-describedby="repository-limit">
 <p class="hint" id="repository-limit">Up to 64 files, 1 MB per file and 16 MB in total.</p>
 <div id="repository-paths"></div>
-<label for="repository-operation">Operation</label><select id="repository-operation"><option value="check">Check consistency</option><option value="write">Preview updates</option><option value="init">Create CITATION.cff</option><option value="export">Export a citation</option><option value="config">Show effective config</option></select>
+<label for="repository-operation">Operation</label><select id="repository-operation"><option value="check">Check consistency</option><option value="write">Preview updates</option><option value="init">Create CITATION.cff</option><option value="export">Export a citation</option></select>
 <div id="repository-export" hidden><label for="repository-format">Export format</label><select id="repository-format"><option>bibtex</option><option>csl-json</option><option>apa</option><option>jsonld</option><option>datacite</option><option>ris</option><option>endnote</option><option>cff</option><option>codemeta</option><option>zenodo</option></select></div>
-<div id="repository-report"><label for="repository-report-format">Report format</label><select id="repository-report-format"><option value="json">JSON</option><option value="sarif">SARIF</option></select></div>
-<details class="field-help"><summary>Source, dataset and release tags</summary>
+<div id="repository-migration" hidden><label class="workflow-check"><input id="repository-migrate-codemeta" type="checkbox"> Allow migration from CodeMeta 4.0 to 3.0</label></div>
+<details class="field-help"><summary>Authority and Cargo workspace</summary>
 <label for="repository-source">Source path (optional)</label><input id="repository-source" spellcheck="false">
-<label for="repository-dataset-codemeta">Dataset CodeMeta path (optional)</label><input id="repository-dataset-codemeta" spellcheck="false">
-<label for="repository-dataset-license">Dataset licence (optional)</label><input id="repository-dataset-license" spellcheck="false" aria-describedby="repository-licence-hint"><p id="repository-licence-hint" class="hint">Use an SPDX ID, expression or URL.</p>
-<label for="repository-tags">Git tags (optional, one per line)</label><textarea id="repository-tags" rows="3" spellcheck="false"></textarea>
+<label for="repository-cargo-workspace">Cargo workspace path (optional)</label><input id="repository-cargo-workspace" spellcheck="false">
 </details>
 <button type="submit" class="primary">Run repository operation</button>
 </form>
@@ -188,16 +186,13 @@
 </details>
 <details class="workflow" id="cite-workflow">
 <summary>Cite a public identifier</summary>
-<p>Look up a DOI, arXiv ID, OpenAlex work ID or GitHub repository. An online lookup sends the public identifier to the citesync API. To work offline, choose a saved capture. Capture files stay in your browser.</p>
+<p>Look up a DOI, arXiv ID, OpenAlex work ID or GitHub repository. An online lookup sends the public identifier to the citesync API. You can download the source responses with the citation. Offline capture replay is not available in this preview.</p>
 <form id="cite-form" class="workflow-form">
 <label for="cite-identifier">Public identifier</label><input id="cite-identifier" required placeholder="10.12345/example" spellcheck="false">
 <label for="cite-format">Citation format</label><select id="cite-format"><option>bibtex</option><option>ris</option><option>csl-json</option><option>cff</option><option>codemeta</option></select>
-<fieldset class="workflow-options"><legend>Optional: OpenAlex and offline capture</legend>
+<fieldset class="workflow-options"><legend>Optional: OpenAlex and source responses</legend>
 <label for="cite-openalex">OpenAlex work ID (optional)</label><input id="cite-openalex" placeholder="W1234" spellcheck="false">
 <label class="workflow-check"><input id="cite-preferred" type="checkbox"> Use the preferred citation in CITATION.cff</label>
-<label for="cite-replay">Replay a capture (optional)</label><input id="cite-replay" type="file" accept=".json,application/json" aria-describedby="replay-limit">
-<p class="hint" id="replay-limit">Choose a JSON capture up to 54 MB.</p>
-<button type="button" class="link" id="cite-clear-replay" hidden>Clear capture</button>
 <label class="workflow-check"><input id="cite-capture" type="checkbox"> Include source responses in a downloadable capture</label>
 </fieldset>
 <button type="submit" class="primary">Get citation</button>
@@ -216,7 +211,7 @@
 </details>
 </details>
 </main>
-<footer aria-label="About citesync"><p>The converter downloads from cdn.jsdelivr.net.</p><!-- footer --></footer>
+<footer aria-label="About citesync"><p>The converter runs in this browser. Fetch and online citation lookup contact the CiteSync API.</p><!-- footer --></footer>
 <noscript>This playground needs JavaScript and WebAssembly. You can also run citesync from the command line.</noscript>
 </div>
 </body>

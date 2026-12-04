@@ -31,6 +31,7 @@ def test_vendored_files_match_mapping_source() -> None:
         "mapping.schema.json",
         "mapping-vectors.json",
         "datacite-xml-write-4.7.json",
+        "bibliography-write-1.json",
     }
     for name, digest in pinned.items():
         assert hashlib.sha256(PACKAGE.joinpath(name).read_bytes()).hexdigest() == digest, (

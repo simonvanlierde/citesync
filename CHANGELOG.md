@@ -5,6 +5,21 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- The [Rust integration preview](docs/rust-preview.md) checks authored files and regenerates only explicitly managed citation files. Native archives and wheels contain the same executable. Both hooks use a pinned binary on PATH. The write hook still runs only when requested.
+- The Rust preview CLI replays saved [citation captures](docs/cite.md#replay-a-citation-offline) without a connection. Online citation and URL lint use the existing hosted API.
+
+### Changed
+
+- The Rust Playground still downloads citation captures. Replay now runs offline in the CLI rather than in the browser.
+- Pages rollback accepts artifacts from successful main deployments and the pinned backup from before the Rust switch. An open tab may need a reload when a deployment replaces its old hashed assets.
+
+### Fixed
+
+- In the Rust Playground, correcting an author name leaves the other source metadata alone.
+- The Playground encodes reserved characters in filenames in downloaded SARIF reports.
+
 ## [0.10.0] - 2026-12-03
 
 To upgrade from 0.9.0:

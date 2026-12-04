@@ -1,7 +1,7 @@
 # Check metadata and generate citations in the browser
 
 [Open the playground](https://simonvanlierde.com/citesync/) to check project metadata and make citation files without installing Python.
-Opened files, pasted text and form details stay in the browser and aren't saved between visits. **Fetch** sends a public address and online citation lookup sends a public identifier to the citesync service. The converter downloads from `cdn.jsdelivr.net`, so you need a network connection to load it.
+Opened files, pasted text and form details stay in the browser and aren't saved between visits. The converter loads from the same site and runs locally. **Fetch** sends a public address to the CiteSync API. **Cite a public identifier** sends the identifier.
 
 ## Paste a file or enter project details
 
@@ -9,9 +9,9 @@ In **Use a file**, paste, drop or open one metadata file, up to 1 MB.
 If the playground detects the wrong format, select the input filename yourself.
 The playground opens with Radium Atlas, a fictional project credited to Marie Skłodowska-Curie. Each example uses the package name `radiumatlas`. You can edit and export the example. The playground asks before replacing a draft. To start from a blank form, choose **More** then **Clear**. Select **Enter details**.
 
-The playground reads [citation files](../docs/formats.md) and package metadata from Python,
-Rust, JavaScript, R, Julia, PHP, Java, Typst and Quarto, as well as RO-Crate and Croissant records. It doesn't execute package code, follow repository links
-or use settings embedded in your input file.
+The Rust playground reads CFF, CodeMeta, Zenodo, PEP 621, Cargo, npm, and installed Python metadata (`METADATA` and `PKG-INFO`). It does not execute package code or follow repository links.
+
+Use the earlier Python release for Java, Julia, PHP, R, Typst, Quarto, RO-Crate, and Croissant inputs. They are not available in this playground.
 
 ## Review author names
 
@@ -53,8 +53,7 @@ A link ending in `#validate=url:` and the encoded address fills in the field
 without starting a fetch.
 
 **Copy findings** copies a plain-text summary. **Download findings (.jsonl)**
-saves one line of `citesync lint --format jsonl` output. Source jumps are shown in
-the playground only when a location is known and do not change the report.
+saves one JSON Lines record with the filename and findings. The browser only offers a source jump when it can identify a line. Source jumps do not change the report.
 
 A local build has no Fetch service. Browser tests simulate it.
 
@@ -65,14 +64,14 @@ Under **More metadata tools**, open **Validate a batch** for multiple files. Cho
 
 Open **Check or update a repository** and add files, including your citesync config if you use one.
 You can add files from multiple folders. Edit each path relative to the repository root.
-Check consistency, preview updates, create a `CITATION.cff`, export a citation, or inspect the effective config.
-Add tag names for release-version checks. Download replacement files or a patch after previewing updates.
+Check consistency, create a `CITATION.cff` preview, or export a citation. For inherited Cargo metadata, add the workspace manifest and enter its path. Preview updates only for files listed in `[managed]`. Download the replacements or the JSON report. Effective-config views, release-tag checks, and advanced dataset comparisons are not available in the browser.
+
 Nothing writes back to the checkout. Use the [CLI or pre-commit hook](../docs/getting-started.md) to check the whole checkout or apply changes in place.
 
 ## Cite an identifier
 
 Open **Cite a public identifier** to look up a DOI, arXiv ID, OpenAlex work ID or public GitHub URL. The citesync API contacts the providers.
-Select **Include source responses** to download a capture. To repeat a lookup without contacting a provider, choose the saved capture or a report from `citesync cite --json --capture` and enter the same identifier.
+Select **Include source responses** to download a capture. The Rust Playground has no offline replay form. To replay a saved capture without a network connection, use [the CLI](../docs/cite.md#replay-a-citation-offline).
 
 ## Browse rules and fields
 
@@ -96,9 +95,10 @@ To check metadata or generate citations from a script, use the HTTP API. The [AP
 
 ## Run locally
 
-From a development checkout, run `just playground` and open <http://127.0.0.1:8468>.
-The build downloads locked Python wheels. It generates the playground samples from one record and uses the same writers as the converter where available. It serves the browser tool and documentation from `site/`.
-The local static server has no API, so run URL validation and online citation on the deployed playground.
+From a development checkout, install the locked Node dependencies and the `wasm-bindgen` CLI version in `Cargo.lock`. Run `just playground` and open <http://127.0.0.1:8468>.
+
+Run `just playground-build` for the Python-free app build. The native CLI generates the samples from one record. Node stages the app and Wasm in `site/`. The separate `just docs` recipe adds documentation with Zensical.
+The local static server has no API. Fetch and online citation use the hosted API on the deployed playground.
 To build only the documentation, run `just docs`. Edit the original Markdown, not the staged copy in `_docs-source/`.
 
 ## Check
@@ -110,15 +110,26 @@ To build only the documentation, run `just docs`. Edit the original Markdown, no
 just playground-check
 ```
 
-Playwright tests Chromium, Firefox and WebKit. Conversion tests need access to jsDelivr. Set `CHROME_PATH` to use a different
-Chromium executable. Screenshots and retained traces are in `test-results/`.
-Extra arguments reach Playwright: `just playground-check --project=chromium` runs one engine.
+Playwright tests Chromium, Firefox and WebKit. The Rust proof blocks uploads and remote processing. Set `CHROME_PATH` to use a different Chromium executable in the full browser suite. Screenshots and retained traces are in `test-results/`.
+`just playground-check --project=chromium` runs one engine.
+
+To test the shipped Fetch and Cite forms against the current API, run this after building the app:
+
+```sh
+CITESYNC_LIVE_API=1 pnpm run test:browser:rust -- rust-hosted.spec.mjs --workers=1
+```
+
+The test forwards only a pinned public CFF URL and a public DOI to the hosted API. It checks the forms and exact citation and capture downloads without changing the app's same-origin policy. The regular browser suite does not contact the hosted API.
 
 ## Publish
 
-The [Pages workflow](../.github/workflows/pages.yml) builds and tests the combined
-site. It deploys the build from `main`. See the `playground-browser-results`
-artifact for browser screenshots from pull requests.
+The [Pages workflow](../.github/workflows/pages.yml) builds the Rust Playground and docs, runs both browser suites, and uploads `rust-pages-preview`. It deploys only when run by hand from `main`. To serve the artifact locally, set `PLAYGROUND_DIR` to the extracted directory and run `node playground/serve-proof.mjs`. A different public origin also needs the same-origin API paths before Fetch and Cite will work there. Do not weaken the content security policy to add them.
+
+1. Note the run ID of the last successful Pages deployment, for rollback.
+2. Publish `main`: `gh workflow run pages.yml --ref main`. Then check docs URLs and anchors, CSP, offline processing and Fetch and Cite on the live site.
+3. To roll back, republish that run's `github-pages` artifact: `gh workflow run pages.yml --ref main -f rollback_run=<run ID>`. The workflow accepts only successful Pages deployments from `main` or the [pinned migration backup](../docs/rust-preview.md#release-and-rollback-gates). Neither step redeploys the Worker.
+
+Content-hashed assets from the previous deployment are not kept, so a tab opened before a switch may need a reload.
 
 ## Social card
 

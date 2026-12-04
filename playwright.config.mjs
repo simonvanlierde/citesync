@@ -3,7 +3,9 @@ import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "playground",
   testMatch: "*.spec.mjs",
+  testIgnore: "rust-*.spec.mjs",
   timeout: 120000,
+  outputDir: process.env.PLAYWRIGHT_OUTPUT_DIR ?? "test-results",
   use: {
     baseURL: "http://127.0.0.1:8469",
   },
@@ -13,7 +15,8 @@ export default defineConfig({
     { name: "webkit", use: { browserName: "webkit" } },
   ],
   webServer: {
-    command: `uv run --no-project python -m http.server 8469 --bind 127.0.0.1 --directory ${process.env.PLAYGROUND_DIR || "site"}`,
+    command: "node playground/serve-proof.mjs",
+    env: { PLAYGROUND_PORT: "8469" },
     reuseExistingServer: false,
     url: "http://127.0.0.1:8469",
   },

@@ -1,9 +1,10 @@
 # Vendored from simonvanlierde/codemeta-drift; tests/test_mapping.py checks the sha256 lines.
 # The tag field is the git describe label when the source has not been released.
-tag v0.11.0-11-g90ad62e
-commit 90ad62e1e17546c1f577f4dbe4b18fe302e45db8
+tag v0.11.0-22-g9db2e1a
+commit 9db2e1ae22f42843cad5b3fbbe3e3e2b66e759e1
 sha256 7ddcf1628ece0c6825d7d87476cc9af171c12d5827f8dae1a7bd059b0ce3aac9 mapping-local.json examples/mapping-3.1.json
 sha256 f335552e86f9cb2075eb6067b475bf63bdf6614ade946fbffa5476d444d38c2d mapping-4.0.json examples/mapping-4.0.json
 sha256 7cb67cc7e623d76372f3859b895f2bea4d9ab8a9dbbe8647fae2aa24125dd35d mapping.schema.json src/codemeta_drift/mapping.schema.json
 sha256 35d58f8afa99663d5309d170924335c4c07f3241416c7119d1dc7a3f4024b87c mapping-vectors.json src/codemeta_drift/mapping-vectors.json
 sha256 892aee0e7e1a563ffd59f1947e736b8587071cb7ad3b86b7c104cc0e8d7e6f34 datacite-xml-write-4.7.json examples/datacite-xml-write-4.7.json
+sha256 239e88e0dab5a4be6e4c8baab48239913e51068688c93188c9e021fbd290320c bibliography-write-1.json examples/bibliography-write-1.json

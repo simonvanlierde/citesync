@@ -1,0 +1,55 @@
+name: Rust core
+
+on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "Cargo.*"
+      - "rust-toolchain.toml"
+      - "src/citesync/*mapping*"
+      - "src/citesync/*write-*.json"
+      - "src/citesync/MAPPING_SOURCE"
+      - ".github/workflows/rust-core.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain
+      - name: Verify the vendored mapping and write profiles
+        run: |
+          set -o pipefail
+          awk '$1 == "sha256" {print $2 "  src/citesync/" $3}' src/citesync/MAPPING_SOURCE |
+            sha256sum --strict --check -
+      - name: Check formatting and lint
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Build native and Wasm without Python on PATH
+        run: |-
+          set -euo pipefail
+          proof="$RUNNER_TEMP/rust-no-python"
+          mkdir -p "$proof/bin"
+          for name in cc as ld ar; do
+            ln -s "$(command -v "$name")" "$proof/bin/$name"
+          done
+          rust_bin="$(dirname "$(rustup which rustc)")"
+          export PATH="$proof/bin:$rust_bin"
+          if command -v python || command -v python3; then exit 1; fi
+          export CARGO_TARGET_DIR="$proof/target"
+          cargo build --locked --bin citesync
+          cargo build --locked --target wasm32-unknown-unknown -p citesync-wasm
+          "$CARGO_TARGET_DIR/debug/citesync" --version
+          cargo test --locked --workspace

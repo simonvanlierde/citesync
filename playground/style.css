@@ -100,10 +100,8 @@ button {
   padding: 8px 14px;
   cursor: pointer;
   font-weight: 500;
-  transition:
-    background-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 140ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 100ms cubic-bezier(0.22, 1, 0.36, 1);
+  /* Keep foreground and background colours in sync when the theme changes. */
+  transition: transform 100ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 button:not(:disabled):active {
   transform: scale(0.97);
@@ -261,7 +259,6 @@ p {
   border-radius: var(--radius);
   font-size: 14px;
   font-weight: 500;
-  transition: background-color 140ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .site-nav a:hover {
   color: var(--accent);
@@ -1107,7 +1104,6 @@ footer a {
   min-height: 44px;
   padding: 4px 12px;
   cursor: pointer;
-  transition: background-color 120ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .picker [role="option"][aria-selected="true"] {
   font-weight: 600;
@@ -1555,9 +1551,7 @@ footer a {
 
 @media (prefers-reduced-motion: reduce) {
   button,
-  .site-nav a,
-  #output,
-  .picker [role="option"] {
+  #output {
     transition: none;
   }
   button:not(:disabled):active {

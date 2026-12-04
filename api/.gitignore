@@ -2,3 +2,4 @@
 python_modules/
 .venv-workers/
 .wrangler/
+/rust/generated/

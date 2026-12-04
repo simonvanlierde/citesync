@@ -325,9 +325,11 @@ repo-settings:
 repo-about:
     gh repo edit --description 'Generate and synchronize software citation files from package metadata. CLI, pre-commit hook and browser playground.' --homepage 'https://simonvanlierde.com/citesync/' --add-topic python --add-topic citation --add-topic codemeta --add-topic zenodo --add-topic software-metadata --add-topic pre-commit
 
-# Build the browser wheel bundle and Zensical docs into one Pages artifact.
+# Build the native CLI, browser Wasm, and static Playground without Python.
 playground-build:
-    uv run playground/build.py
+    cargo build --locked --release --bin citesync
+    cargo build --locked --release --target wasm32-unknown-unknown -p citesync-wasm
+    pnpm run build:app
 
 # Build the shared documentation theme and check its links and script hashes.
 docs:
@@ -339,14 +341,15 @@ og-card:
     uv run --no-project python -c 'from hashlib import sha256; from pathlib import Path; import re; config = Path("zensical.toml"); digest = sha256(Path("playground/og.png").read_bytes()).hexdigest()[:8]; config.write_text(re.sub(r"og\.png(?:\?v=[0-9a-f]+)?", f"og.png?v={digest}", config.read_text()))'
 
 # Build and serve the playground locally; no citation data leaves the browser.
-playground: playground-build
-    uv run --no-project python -m http.server 8468 --bind 127.0.0.1 --directory site
+playground: playground-build docs
+    PLAYGROUND_PORT=8468 node playground/serve-proof.mjs
 
 # Frontend checks and browser tests against a fresh build; the tests start their own server.
 # Extra arguments reach Playwright (`just playground-check --project=chromium`).
 [positional-arguments]
-playground-check *args: playground-build
+playground-check *args: playground-build docs
     pnpm run check
+    pnpm run test:browser:rust "$@"
     pnpm run test:browser "$@"
 
 # What CI runs beyond `just check`: the real-name test, the 80% coverage gate, and the playground
