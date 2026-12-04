@@ -198,7 +198,8 @@ fn draft_keeps_codemeta_extras_and_agent_roles() -> Result<(), String> {
         "author": [
             {"type": "Organization", "name": "Example Lab", "url": "https://example.org"},
             {"type": "Person", "givenName": "Ada", "familyName": "Example", "id": "https://orcid.org/0000-0002-1825-0097"},
-            {"type": "Role", "schema:author": "https://orcid.org/0000-0002-1825-0097", "roleName": "Software"}
+            {"type": "Role", "schema:author": "https://orcid.org/0000-0002-1825-0097", "roleName": "Software"},
+            {"@type": " Role ", "roleName": "Documentation"}
         ]
     }"#;
     let mut details = citesync_core::details("codemeta.json", source)?;
@@ -214,6 +215,7 @@ fn draft_keeps_codemeta_extras_and_agent_roles() -> Result<(), String> {
         "https://orcid.org/0000-0002-1825-0097"
     );
     assert_eq!(changed["author"][2]["type"], "Role");
+    assert_eq!(changed["author"][3]["@type"], " Role ");
     assert_eq!(changed["programmingLanguage"], "Rust");
     Ok(())
 }

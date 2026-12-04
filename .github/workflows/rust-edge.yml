@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "api/rust/**"
+      - "shared/sarif.mjs"
       - "api/wire-cases.mjs"
       - "api/pnpm-lock.yaml"
       - "crates/**"
