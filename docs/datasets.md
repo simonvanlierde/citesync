@@ -1,5 +1,8 @@
 # Keep software and dataset metadata separate
 
+This page describes the v0.10.0 Python CLI. For the Rust CLI, see
+[Getting started](getting-started.md) and [what runs where](parity.md).
+
 Use a separate CodeMeta file when your data has a different licence from your software. citesync can copy shared release fields and keep the two licences separate.
 
 ## Configure dataset CodeMeta

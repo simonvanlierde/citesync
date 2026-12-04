@@ -1,70 +1,65 @@
 # Getting started
 
-Install citesync with [uv](https://docs.astral.sh/uv/). citesync needs Python 3.13 or newer.
+Install the native executable on your PATH. For this checkout, build it with
+the [pinned Rust toolchain](../README.md#development). The executable is
+`target/release/citesync` (`citesync.exe` on Windows).
 
 ```sh
-uv tool install citesync
+cargo build --locked --release --bin citesync
 ```
 
-Run the commands below from your repository. To run a one-off check in a repository
-with a `CITATION.cff`, use `uvx citesync check` without installing the tool.
+See the [native packages guide](../packaging/native/README.md) for other ways to
+install it. To use the last Python release, follow the
+[v0.10.0 guide](https://github.com/simonvanlierde/citesync/blob/v0.10.0/docs/getting-started.md).
 
 ## Create your citation file
 
-If you don't have a `CITATION.cff` yet, generate one from your existing metadata.
+Generate a citation from an existing metadata file. Review it before using it
+as your source. The [playground](../playground/README.md) can generate the same
+file in the browser.
 
 ```sh
-citesync init
+citesync export pyproject.toml --format cff > CITATION.cff
 ```
-
-Review the new file before treating it as your source. See [what init reads](init.md).
-To generate citations without installing Python, use the [browser playground](../playground/README.md).
 
 ## Review and fix differences
 
-Check your repository. By default, citesync compares files against `CITATION.cff`.
+In your repository, set the source and name each file CiteSync may replace in
+`citesync.toml`. Other files can be compared but are not written.
+
+```toml
+source = "CITATION.cff"
+
+[managed]
+"codemeta.json" = "codemeta-3.0"
+```
+
+Check the project, preview the exact replacements, then apply them once you've
+reviewed the diff.
 
 ```sh
 citesync check
-```
-
-To keep a different source, set it in [the project config](config.md) before running these commands.
-For a one-off check against pyproject.toml, pass `--source pyproject.toml` to `check`, the preview and `write`.
-[Check](check.md#findings-and-exit-codes) explains the findings and exit codes.
-
-Preview the edits. An exit code of 1 can mean that the preview found changes to make.
-
-```sh
-citesync write --diff
-```
-
-If the edits are correct, apply them and look for any remaining findings.
-
-```sh
+citesync write --dry-run
 citesync write
 ```
 
-[Write](write.md) explains what changes and what stays untouched.
+The [Rust CLI guide](rust-preview.md#authority-and-exit-status) explains how the
+source is selected and what exit codes mean.
 
 ## Add checks to your workflow
 
-[Set up the pre-commit hook](../README.md#pre-commit-hook) or
-[require fields for a release](config.md#require-values-in-selected-files).
+[Set up the pre-commit hook](../README.md#pre-commit-hook) to check metadata
+before committing.
 
 ### Run in GitHub Actions
 
-Commit your citation and source files, then add these steps to a job that runs on
-`ubuntu-latest`. Pin the citesync version so that a new release does not change
-the checks until you update the workflow.
+Install a pinned executable from a verified archive before running the check.
+The executable must be on PATH in the job that checks your checkout.
 
 ```yaml
-steps:
-  - uses: actions/checkout@3d3c42e5aac5ba805da76410c181273ba90b1 # v7.0.1
-  - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
-  - run: uvx --from citesync==0.10.0 citesync check
+- run: citesync check
 ```
 
 ## Verify a release download
 
-[Verify a wheel or signed Git tag](assurance.md#verify-a-release-download)
-before installing a release download.
+See [download verification](assurance.md#verify-a-release-download).

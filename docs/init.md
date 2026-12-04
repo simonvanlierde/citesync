@@ -1,5 +1,8 @@
 # How `citesync init` works
 
+This page describes the v0.10.0 Python CLI. For the Rust CLI, see
+[Getting started](getting-started.md) and [what runs where](parity.md).
+
 `citesync init` creates a CITATION.cff from the metadata you already have. It
 needs a title and at least one author. It never overwrites an existing
 CITATION.cff or looks up missing values online.

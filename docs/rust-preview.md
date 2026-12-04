@@ -1,7 +1,7 @@
 # Rust integration preview
 
-This branch builds a native CLI and a Wasm module from the same Rust planner.
-The existing Python release and hosted API are separate from this preview.
+The native CLI, Wasm Playground and Rust Worker share the Rust planner.
+The last Python release remains available from its tag.
 
 ```toml
 source = "CITATION.cff"
@@ -92,9 +92,9 @@ mocked upstreams.
 
 ## Release and rollback gates
 
-Keep the CLI, Pages, and Worker release decisions separate. Merging deploys
-only the existing Python Worker, unchanged in behaviour but with a new
-version ID. Record that ID after the merge for Worker rollback.
+Keep the CLI, Pages and Worker release decisions separate. Merge the Python
+runtime removal only after the Worker and Pages switches and their rollback
+window.
 
 1. **CLI.** Run the [native distribution matrix](../packaging/native/README.md)
    on the release commit. Check the Cargo version and the hashes of the
@@ -117,7 +117,7 @@ version ID. Record that ID after the merge for Worker rollback.
    Fetch and Cite, and the CLI's hosted commands. On the Workers Free plan
    its CPU was at most 2 ms at p90 on every route except lint of a 55 kB,
    400-author CFF (25 ms p50, 40 ms p90), where the Python Worker took 56 ms
-   and 74 ms. Merging the switch change deploys the Rust build to
+   and 74 ms. The switch change deploys the Rust build to
    `citesync-api` through the api workflow. Before merging, record the
    active version with `wrangler deployments status --name citesync-api`.
    To roll back, run `wrangler rollback <that version> --name citesync-api`
@@ -125,5 +125,5 @@ version ID. Record that ID after the merge for Worker rollback.
    between the Python and Rust builds was rehearsed on the preview Worker
    in both directions.
 
-Remove the Python Worker after the switch once the rollback window closes.
-Keep Zensical as a separate docs-build dependency.
+The [v0.10.0 tag](https://github.com/simonvanlierde/citesync/tree/v0.10.0) retains the
+old Python source and release build. Zensical remains a separate docs dependency.

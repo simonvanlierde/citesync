@@ -3,8 +3,7 @@ name: cold install
 # Runs the README's setup and task commands as written, in a container that has none
 # of the tools the README asks for, so a step the README leaves out fails here before
 # it fails a new contributor. It runs the ```sh blocks under `## Development`, from
-# the checkout: a `pip install` or `npm install` of the published package can't pass
-# before the first release, so keep those under another heading.
+# the checkout. Commands for installing published assets go under another heading.
 on:
   pull_request:
     paths: [README.md, .github/workflows/cold-install.yml, justfile, "just/**"]
@@ -58,15 +57,10 @@ jobs:
           components: clippy, rustfmt
 
       - name: Run the README's Development blocks
-        # NOTE: drops the task lines that need Docker, a browser's system libraries,
-        # live source URLs or hours (their own workflows run them); list a new slow
-        # recipe here when the README gains one. The parser reads only ``` fences, not
-        # ~~~ ones or nested fences, and a `## ` line inside a block ends the section.
         run: |-
           awk '/^## /{dev = ($0 == "## Development")}
                dev && /^```/{code = !code && /^```(sh|bash|shell)[[:space:]]*$/; next}
-               dev && code' README.md |
-            grep -vE '^[[:space:]]*just +(up|pipeline|ts-e2e|[a-z]+-(mutation|property))( |$)' >"$RUNNER_TEMP/readme.sh" || true
+               dev && code' README.md >"$RUNNER_TEMP/readme.sh"
           if ! test -s "$RUNNER_TEMP/readme.sh"; then
             echo "README.md has no sh block under ## Development to run. Add one with the setup commands, or delete .github/workflows/cold-install.yml." >&2
             exit 1

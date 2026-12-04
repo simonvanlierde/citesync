@@ -12,8 +12,8 @@ Playground for local previews and validation, or the HTTP API for integrations.
 
 ## Work with a repository
 
-- [Create a CITATION.cff](init.md) if you don't have one.
-- [Check for differences](check.md) and [preview edits before applying them](write.md).
+- [Create a CITATION.cff](getting-started.md#create-your-citation-file) if you don't have one.
+- [Check for differences and preview edits before applying them](getting-started.md#review-and-fix-differences).
 - [Check a Python release](release-metadata.md) against both the wheel and source distribution.
 - [Export a citation](export.md) or [cite software by DOI, arXiv ID or GitHub URL](cite.md).
 - [Keep software and dataset metadata separate](datasets.md).
@@ -22,8 +22,8 @@ Playground for local previews and validation, or the HTTP API for integrations.
 
 - [HTTP API guide](../api/README.md) for integrations and the [OpenAPI description](https://simonvanlierde.com/citesync/api/v1/openapi.json) for request and response schemas.
 - [What runs where](parity.md) across the CLI, Playground and HTTP API.
-- [Supported files](formats.md) and [configuration](config.md).
-- [Rule IDs and fixes](rules.md) and [report formats](output.md).
+- [Rust CLI configuration and supported outputs](rust-preview.md).
+- [Rule IDs and fixes](rules.md).
 - [How people and roles carry over](contributions.md).
 
 ## About the project

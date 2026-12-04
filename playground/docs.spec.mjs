@@ -126,7 +126,7 @@ test("documentation search stays local and opens the matching section", async ({
   await expect(page).toHaveURL(/\/docs\/rules\/#required-field-missing$/);
   await expect(page.locator("#required-field-missing")).toBeInViewport();
   await page.getByRole("button", { name: /^Search(?: Ctrl|$)/ }).click();
-  await search.fill("uv tool install");
+  await search.fill("cargo build --locked");
   await expect(page.locator('dialog a[href*="getting-started"]').first()).toBeVisible();
   expect(externalRequests).toEqual([]);
   expect(policyViolations).toEqual([]);
@@ -218,7 +218,7 @@ test("installation commands copy exactly and report blocked clipboard access", a
   });
   await page.goto("docs/getting-started/");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Getting started");
-  await expect(page.locator("article pre").first()).toContainText("uv tool install citesync");
+  await expect(page.locator("article pre").first()).toContainText("cargo build --locked --release --bin citesync");
   const copy = page.getByRole("button", { name: "Copy to clipboard", exact: true }).first();
   await copy.focus();
   await expect(copy).toBeFocused();

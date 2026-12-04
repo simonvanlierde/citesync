@@ -1,5 +1,8 @@
 # How `citesync check` works
 
+This page describes the v0.10.0 Python CLI. For the Rust CLI, see
+[Getting started](getting-started.md) and [what runs where](parity.md).
+
 `citesync check` compares citation files, package manifests and dataset metadata with a source file (CITATION.cff by default). If the source lacks a value, the other files that hold it must agree. See the [rules](rules.md) for what each check compares.
 
 Use [`citesync lint`](#lint-many-files) to check metadata files without comparing them, or the [release metadata guide](release-metadata.md) to check a built wheel and source distribution.
@@ -87,7 +90,7 @@ An [unreadable file](rules.md#unreadable) does not stop the batch. Parser errors
 
 Lint uses the [same exit codes](#findings-and-exit-codes) and [report formats](output.md) as check, plus [JSON Lines](output.md#json-lines) for large batches. JSON and JSON Lines keep warnings even with `-q`. A run that cannot finish, for example because its `--files-from` list cannot be read, exits 3. In JSON Lines mode, that error goes to stderr as text.
 
-Run `just bench-lint` to time a 10,000-file CodeMeta corpus and a single file against the [performance budget](decisions/0008-lint-codemeta-offline.md).
+The [v0.10.0 checkout](https://github.com/simonvanlierde/citesync/tree/v0.10.0) contains the Python benchmark for the [original performance budget](decisions/0008-lint-codemeta-offline.md).
 
 ### Lint over HTTP
 

@@ -91,7 +91,7 @@ and [GitHub Actions](../docs/getting-started.md#run-in-github-actions) setup.
 
 ## Use the HTTP API
 
-To check metadata or generate citations from a script, use the HTTP API. The [API guide](../api/README.md) has curl examples and limits. The [OpenAPI description](https://simonvanlierde.com/citesync/api/v1/openapi.json) defines the requests and responses.
+To lint metadata or look up a public citation from a script, use the HTTP API. The [API guide](../api/README.md) has curl examples and limits. The [OpenAPI description](https://simonvanlierde.com/citesync/api/v1/openapi.json) defines the requests and responses.
 
 ## Run locally
 

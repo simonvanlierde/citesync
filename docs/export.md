@@ -1,5 +1,8 @@
 # Citation exports
 
+This page describes the v0.10.0 Python CLI. For the Rust CLI, see
+[Getting started](getting-started.md) and [what runs where](parity.md).
+
 `citesync export` prints a citation from local metadata. Use
 [`citesync cite`](cite.md) for a DOI, arXiv ID or public GitHub repository.
 

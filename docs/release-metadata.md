@@ -1,5 +1,8 @@
 # Check a Python release against its citations
 
+This page describes the v0.10.0 Python CLI. For the Rust CLI, see
+[Getting started](getting-started.md) and [what runs where](parity.md).
+
 Check the metadata inside a wheel and source distribution before publishing. The built files can disagree with the checkout.
 
 ## Build the artifacts and copy their metadata
