@@ -388,7 +388,7 @@ pub(super) fn jsonld_keyword<'a>(object: &'a Value, key: &str) -> Option<&'a Val
     })
 }
 
-fn orcid(raw: &str) -> Result<String, String> {
+fn orcid(raw: &str) -> Option<String> {
     let raw = raw.to_ascii_lowercase();
     let raw = raw
         .strip_prefix("https://")
@@ -407,9 +407,9 @@ fn orcid(raw: &str) -> Result<String, String> {
             _ => b.is_ascii_digit(),
         })
     {
-        Ok(id)
+        Some(id)
     } else {
-        Err("invalid ORCID".into())
+        None
     }
 }
 
@@ -424,7 +424,7 @@ pub(super) fn provider_orcid(
     Ok(crosswalk::resolve(person, leaf)?
         .into_iter()
         .filter_map(Value::as_str)
-        .filter_map(|raw| orcid(raw.trim()).ok())
+        .filter_map(|raw| orcid(raw.trim()))
         .find(|id| {
             let total = id
                 .bytes()
@@ -466,17 +466,14 @@ fn read_people(doc: &Value, format: &str, role: &str) -> Result<Option<Vec<Perso
             let orcid = if matches!(format, "crossref" | "datacite") {
                 provider_orcid(node, format, role)?
             } else {
-                let raw_id = value("@id")?;
-                // CodeMeta permits person identifiers other than ORCID.
-                if format.starts_with("codemeta")
-                    && raw_id.as_deref().is_some_and(|id| {
-                        id.contains("://") && !id.to_ascii_lowercase().contains("orcid.org/")
+                // A value that is not an ORCID is not read as one, as lint accepts it. CodeMeta
+                // keeps another IRI as the node identifier; a local one (`#marie`, `_:b0`)
+                // names nothing outside its document.
+                value("@id")?.and_then(|id| {
+                    orcid(&id).or_else(|| {
+                        (format.starts_with("codemeta") && id.contains("://")).then_some(id)
                     })
-                {
-                    raw_id
-                } else {
-                    raw_id.as_deref().map(orcid).transpose()?
-                }
+                })
             };
             let single_name = matches!(format, "zenodo" | "npm" | "pep621" | "cargo" | "pkg-info");
             let (given, family, name) = if single_name {
