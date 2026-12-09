@@ -15,7 +15,7 @@ Open an issue before starting a feature or another large change. Send small fixe
 
 ## Set up and check
 
-Follow the [development setup](../README.md#development). Run `just check` for the
+Follow the [development setup](../DEVELOPMENT.md). Run `just check` for the
 local suite, `cargo test --locked --workspace NAME` for focused Rust tests, or
 `just docs-check` for the docs builder and release helper tests.
 See the [Playground guide](../playground/README.md#run-locally) for browser tests

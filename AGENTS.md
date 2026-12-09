@@ -10,12 +10,13 @@ tooling checks that CI runs. `just fmt` fixes what it can first.
 
 ## Test
 
-- Rust: `cargo test --locked --workspace` (part of `just check`).
+- Rust: `cargo test --locked --workspace NAME` (part of `just check`).
+- Docs builder and release helpers: `just docs-check`.
 - Browser: `just playground-check`. Extra arguments reach Playwright.
 
 ## Docs
 
-`README.md` covers install, usage and the development setup. Record user-facing changes
-under `[Unreleased]` in `CHANGELOG.md`.
+`README.md` is for users. `DEVELOPMENT.md` has the setup and checks.
+Record user-facing changes under `[Unreleased]` in `CHANGELOG.md`.
 `.github/CONTRIBUTING.md` has the commit and sign-off rules and the
 release steps (`just review-stamp`, then `.github/scripts/tag-release.sh X.Y.Z`).

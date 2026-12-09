@@ -32,6 +32,8 @@ jobs:
   verify-tag:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      notes: ${{ steps.notes.outputs.sha256 }}
     steps:
       # The checks come from the default branch, not from the tagged tree its pusher wrote.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,11 +49,14 @@ jobs:
           bash .github/scripts/verify-tag.sh "$GITHUB_REF_NAME" "origin/$DEFAULT_BRANCH"
           git merge-base --is-ancestor "$GITHUB_SHA" "origin/$DEFAULT_BRANCH"
       # Validate and save the notes before PyPI publishes anything.
+      # The release job checks the notes against this hash.
       - name: Extract the release notes from the tagged changelog
+        id: notes
         run: |
           set -euo pipefail
           git show "$GITHUB_SHA:CHANGELOG.md" >"$RUNNER_TEMP/CHANGELOG.md"
           bash .github/scripts/release-notes.sh "$GITHUB_REF_NAME" "$RUNNER_TEMP/CHANGELOG.md" >"$RUNNER_TEMP/notes.md"
+          echo "sha256=$(sha256sum <"$RUNNER_TEMP/notes.md" | cut -d' ' -f1)" >>"$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes
@@ -106,7 +111,8 @@ jobs:
           mkdir dist
           cp native/*.whl dist/
           for asset in native/*; do
-            gh attestation verify "$asset" --repo "$REPO" --bundle "$BUNDLE" --source-digest "$GITHUB_SHA"
+            gh attestation verify "$asset" --repo "$REPO" --bundle "$BUNDLE" --source-digest "$GITHUB_SHA" \
+              --signer-workflow "$REPO/.github/workflows/python-release.yml" --source-ref "$GITHUB_REF"
             cp "$BUNDLE" "$asset.intoto.jsonl"
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -146,7 +152,7 @@ jobs:
   # PyPI already has this version if this job fails: re-run only this job. It deletes a
   # draft left by an earlier attempt; a published immutable release needs a new version.
   release:
-    needs: publish
+    needs: [verify-tag, publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -167,9 +173,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          NOTES_SHA256: ${{ needs.verify-tag.outputs.notes }}
         run: |-
           set -euo pipefail
           cd assets
+          # The build job runs project code and holds the run's artifact token, so it could swap the notes.
+          test "$(sha256sum <../notes/notes.md | cut -d' ' -f1)" = "$NOTES_SHA256" || { echo "::error::release notes changed after verify-tag"; exit 1; }
           # The release and the Zenodo archive take the tag's tree: it must still be the commit PyPI got.
           test "$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)" = "$GITHUB_SHA"
           # gh finds a draft by tag, so a second draft for this tag could publish the partial one.
