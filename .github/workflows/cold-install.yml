@@ -42,8 +42,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          # Only main saves the cache. Other refs can restore it.
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
+          enable-cache: false
           version: "0.13.9"
 
       - name: Run the README's usage blocks

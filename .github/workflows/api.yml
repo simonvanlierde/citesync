@@ -41,10 +41,12 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          enable-cache: false
           version: "0.13.9"
           python-version: "3.14"
       - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
+          working-directory: api
           runtime: node@26
           install: false
       # The whole suite, as python.yml runs it, since the Worker ships this commit's citesync.
