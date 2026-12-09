@@ -288,3 +288,58 @@ fn unreleased_manifests_are_compared_only_as_an_explicit_source() -> Result<(), 
     assert_eq!(explicit.authored[0].term.as_deref(), Some("version"));
     Ok(())
 }
+
+#[test]
+fn toml_errors_are_one_line() {
+    let cff = ("CITATION.cff".into(), Input::Present(CFF.to_vec()));
+    let mut messages = Vec::new();
+    for config in [&b"source = \n"[..], b"source = 3\n", b"ignore = []\n"] {
+        let snapshot = Snapshot::from([
+            cff.clone(),
+            ("citesync.toml".into(), Input::Present(config.to_vec())),
+        ]);
+        messages.push(
+            plan(&snapshot, Options::default())
+                .err()
+                .unwrap_or_default(),
+        );
+    }
+    let broken = b"[project\n[build-system]\n";
+    let snapshot = Snapshot::from([
+        cff,
+        ("pyproject.toml".into(), Input::Present(broken.to_vec())),
+    ]);
+    match plan(
+        &snapshot,
+        Options {
+            source: Some("CITATION.cff"),
+            ..Options::default()
+        },
+    ) {
+        Ok(result) => messages.extend(result.authored.into_iter().map(|finding| finding.message)),
+        Err(error) => messages.push(error),
+    }
+    let lint = citesync_core::hosted_lint_report(
+        "pyproject.toml",
+        Some("pyproject.toml"),
+        broken,
+        "0.11.0-alpha.1",
+    );
+    messages.push(
+        lint["findings"][0]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .into(),
+    );
+    assert_eq!(messages.len(), 5, "{messages:?}");
+    for message in messages {
+        assert!(
+            message.contains("citesync.toml: ") || message.starts_with("line 1, column"),
+            "{message:?}"
+        );
+        assert!(
+            !message.is_empty() && !message.contains('\n'),
+            "{message:?}"
+        );
+    }
+}

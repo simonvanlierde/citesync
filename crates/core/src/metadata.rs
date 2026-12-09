@@ -220,7 +220,7 @@ pub(super) fn is_unreleased_manifest(path: &str, bytes: &[u8]) -> bool {
 }
 
 fn toml_doc(raw: &str) -> Result<Value, String> {
-    let doc: toml::Table = toml::from_str(raw).map_err(|e| e.to_string())?;
+    let doc: toml::Table = toml::from_str(raw).map_err(|e| crate::project::toml_error(&e))?;
     serde_json::to_value(doc).map_err(|e| e.to_string())
 }
 
