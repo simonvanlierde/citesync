@@ -416,6 +416,8 @@ fn zenodo_contributors_carry_the_type_zenodo_requires() -> Result<(), String> {
         for contributor in contributors {
             assert_eq!(contributor["type"], "Other", "{place}: {text}");
         }
+        // A creator has no type in Zenodo's schema.
+        assert_eq!(data["creators"][0].get("type"), None, "{place}: {text}");
     }
     Ok(())
 }

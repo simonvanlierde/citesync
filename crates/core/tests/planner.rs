@@ -273,7 +273,30 @@ fn unreleased_manifests_are_compared_only_as_an_explicit_source() -> Result<(), 
         assert_eq!(result.source, "CITATION.cff", "{path}");
         assert!(result.authored.is_empty(), "{path}: {:?}", result.authored);
     }
+    for (path, manifest) in [
+        ("package.json", &br#"{"name": "ripple-counter", "version": "9.0.0", "private": false}"#[..]),
+        (
+            "pyproject.toml",
+            b"[project]\nname = 'ripple-counter'\nversion = '9.0.0'\n[build-system]\nrequires = []\n",
+        ),
+        ("Cargo.toml", b"[package]\nname = 'ripple-counter'\nversion = '9.0.0'\n[workspace]\n"),
+    ] {
+        let snapshot = Snapshot::from([
+            ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+            (path.into(), Input::Present(manifest.to_vec())),
+        ]);
+        let options = Options {
+            source: Some("CITATION.cff"),
+            ..Options::default()
+        };
+        let released = plan(&snapshot, options)?;
+        assert_eq!(released.authored.len(), 1, "{path}: {:?}", released.authored);
+    }
     let private = br#"{"name": "ripple-counter", "version": "9.0.0", "private": true}"#;
+    let alone = Snapshot::from([("package.json".into(), Input::Present(private.to_vec()))]);
+    assert!(
+        matches!(plan(&alone, Options::default()), Err(reason) if reason.starts_with("no eligible authority")),
+    );
     let snapshot = Snapshot::from([
         ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
         ("package.json".into(), Input::Present(private.to_vec())),
