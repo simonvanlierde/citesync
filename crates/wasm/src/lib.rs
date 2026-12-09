@@ -66,14 +66,32 @@ pub fn lint_report(
     ))
 }
 
-#[wasm_bindgen]
-pub fn generate(path: &str, bytes: &[u8], archive: bool) -> Result<String, JsError> {
-    json(&citesync_core::generate(path, bytes, archive).map_err(|error| JsError::new(&error))?)
+fn name_corrections(names: Option<String>) -> Result<Vec<citesync_core::NameCorrection>, JsError> {
+    names.map_or_else(
+        || Ok(Vec::new()),
+        |names| serde_json::from_str(&names).map_err(|error| JsError::new(&error.to_string())),
+    )
 }
 
 #[wasm_bindgen]
-pub fn details(path: &str, bytes: &[u8]) -> Result<String, JsError> {
-    json(&citesync_core::details(path, bytes).map_err(|error| JsError::new(&error))?)
+pub fn generate(
+    path: &str,
+    bytes: &[u8],
+    archive: bool,
+    names: Option<String>,
+) -> Result<String, JsError> {
+    json(
+        &citesync_core::generate_with_names(path, bytes, archive, &name_corrections(names)?)
+            .map_err(|error| JsError::new(&error))?,
+    )
+}
+
+#[wasm_bindgen]
+pub fn details(path: &str, bytes: &[u8], names: Option<String>) -> Result<String, JsError> {
+    json(
+        &citesync_core::details_with_names(path, bytes, &name_corrections(names)?)
+            .map_err(|error| JsError::new(&error))?,
+    )
 }
 
 #[wasm_bindgen]

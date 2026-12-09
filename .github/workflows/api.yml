@@ -6,12 +6,15 @@ on:
     branches: [main]
     paths:
       - "api/**"
+      - "shared/sarif.mjs"
       - "crates/**"
       - "Cargo.lock"
       - "Cargo.toml"
       - "rust-toolchain.toml"
       - "src/citesync/MAPPING_SOURCE"
       - "src/citesync/mapping-*.json"
+      - "src/citesync/*-write-*.json"
+      - "docs/rules.md"
       - ".github/workflows/api.yml"
   workflow_dispatch:
 
@@ -49,9 +52,78 @@ jobs:
           cargo install wasm-bindgen-cli --version "=$version" --locked
       - run: node api/rust/build.mjs
       - run: node --test api/rust/wire.test.mjs
-      - run: pnpm exec wrangler deploy -c rust/wrangler.jsonc
+      - name: Deploy the candidate to a Worker with no zone routes
+        id: preflight
         working-directory: api
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      - run: node --test api/public-wire.test.mjs
+        run: |
+          set -euo pipefail
+          export WRANGLER_OUTPUT_FILE_PATH="$RUNNER_TEMP/workers-preflight.ndjson"
+          pnpm exec wrangler deploy -c rust/wrangler.jsonc --env preflight
+          # A version URL cannot accidentally exercise the previous preflight deployment.
+          candidate=$(jq -ers '
+            map(select(.type == "deploy" and .worker_name == "preflight-citesync-api" and .wrangler_environment == "preflight"))
+            | last
+            | select(.version_id | test("^[a-f0-9]{8}-"))
+            | .version_id[0:8] as $version
+            | .targets[]
+            | select(test("^https://preflight-citesync-api[.][a-z0-9-]+[.]workers[.]dev$"))
+            | sub("^https://"; "https://" + $version + "-") + "/citesync/api/v1"
+          ' "$WRANGLER_OUTPUT_FILE_PATH")
+          printf 'url=%s\n' "$candidate" >> "$GITHUB_OUTPUT"
+      - name: Verify the exact candidate before switching traffic
+        run: node --test api/public-wire.test.mjs
+        env:
+          CITESYNC_WIRE_API: ${{ steps.preflight.outputs.url }}
+          CITESYNC_WIRE_RELEASE: "1"
+      - name: Record the current production version and restore command
+        id: baseline
+        working-directory: api
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          current=$(pnpm exec wrangler deployments status -c rust/wrangler.jsonc --name citesync-api --json |
+            jq -er '
+              .versions | select(length == 1 and .[0].percentage == 100)
+              | .[0].version_id | select(test("^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"))
+            ')
+          printf 'version=%s\n' "$current" >> "$GITHUB_OUTPUT"
+          printf 'Restore from api/:\n\n    pnpm exec wrangler rollback %s --name citesync-api\n' "$current" >> "$GITHUB_STEP_SUMMARY"
+      - name: Switch production traffic and verify the active version
+        id: production
+        working-directory: api
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          export WRANGLER_OUTPUT_FILE_PATH="$RUNNER_TEMP/workers-production.ndjson"
+          pnpm exec wrangler deploy -c rust/wrangler.jsonc --env ""
+          version=$(jq -ers '
+            map(select(.type == "deploy" and .worker_name == "citesync-api"))
+            | last | .version_id | strings
+            | select(test("^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"))
+          ' "$WRANGLER_OUTPUT_FILE_PATH")
+          if ! pnpm exec wrangler deployments status -c rust/wrangler.jsonc --name citesync-api --json |
+            jq -e --arg version "$version" '
+              .versions | length == 1 and .[0].version_id == $version and .[0].percentage == 100
+            ' >/dev/null; then
+            printf '::error::Production did not confirm 100%% of traffic on the new version %s.\n' "$version"
+            exit 1
+          fi
+          printf 'Active production version: %s (100%% of traffic)\n' "$version" >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify the production route
+        id: smoke
+        run: node --test api/public-wire.test.mjs
+        env:
+          CITESYNC_WIRE_RELEASE: "1"
+      - name: Report failure after a production deploy attempt
+        if: always() && (steps.production.outcome == 'failure' || steps.smoke.outcome == 'failure')
+        env:
+          PREVIOUS_VERSION: ${{ steps.baseline.outputs.version }}
+        run: |-
+          echo "::error::Check the production deployment before rerunning. The cutover owner can restore with pnpm exec wrangler rollback $PREVIOUS_VERSION --name citesync-api from api/."

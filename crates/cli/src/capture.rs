@@ -284,21 +284,19 @@ impl Capture {
 
     pub(super) fn save_bundle(bundle: serde_json::Value, destination: &Path) -> Result<(), String> {
         let verified = Self::from_value(bundle)?;
-        let parent = destination
-            .parent()
-            .filter(|path| !path.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        let stage = tempfile::tempdir_in(parent).map_err(|error| error.to_string())?;
-        for ResponseObject(row) in &verified.manifest.responses {
-            let bytes = verified.bodies.get(&row.url).ok_or(INVALID)?;
-            fs::write(stage.path().join(&row.file), bytes).map_err(|error| error.to_string())?;
-        }
+        let mut files = verified
+            .manifest
+            .responses
+            .iter()
+            .map(|ResponseObject(row)| {
+                let bytes = verified.bodies.get(&row.url).ok_or(INVALID)?;
+                Ok((row.file.as_str(), bytes.as_slice()))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
         let manifest =
             serde_json::to_vec_pretty(&verified.manifest).map_err(|error| error.to_string())?;
-        fs::write(stage.path().join("responses.json"), manifest)
-            .map_err(|error| error.to_string())?;
-        new_directory(destination)?;
-        fs::rename(stage.path(), destination).map_err(|error| error.to_string())
+        files.push(("responses.json", &manifest));
+        install_capture(destination, &files)
     }
 }
 
@@ -307,5 +305,49 @@ pub(super) fn new_directory(path: &Path) -> Result<(), String> {
         Ok(_) => Err("--save-responses requires a new directory".into()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.to_string()),
+    }
+}
+
+fn install_capture(destination: &Path, files: &[(&str, &[u8])]) -> Result<(), String> {
+    crate::fs::publish_capture(destination, files).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            "--save-responses requires a new directory".into()
+        } else {
+            format!(
+                "cannot finish capture at {}: {error}",
+                destination.display()
+            )
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn install_does_not_replace_a_competing_empty_capture_directory() -> io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let target = root.path().join("target");
+        let files = [
+            ("response-1.bin", &b"provider body"[..]),
+            ("responses.json", &b"new manifest"[..]),
+        ];
+        fs::create_dir(&target)?;
+
+        let before = same_file::Handle::from_path(&target)?;
+        assert_eq!(
+            install_capture(&target, &files),
+            Err("--save-responses requires a new directory".into())
+        );
+        assert_eq!(before, same_file::Handle::from_path(&target)?);
+        assert!(fs::read_dir(&target)?.next().is_none());
+
+        let fresh = root.path().join("fresh");
+        assert_eq!(install_capture(&fresh, &files), Ok(()));
+        assert_eq!(fs::read(fresh.join("responses.json"))?, b"new manifest");
+        assert_eq!(fs::read(fresh.join("response-1.bin"))?, b"provider body");
+        assert_eq!(fs::read_dir(root.path())?.count(), 2);
+        Ok(())
     }
 }

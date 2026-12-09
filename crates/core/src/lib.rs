@@ -13,7 +13,10 @@ mod render;
 mod syntax;
 mod versions;
 
-pub use generation::{details, draft, export, export_with_workspace, generate};
+pub use generation::{
+    NameCorrection, details, details_with_names, draft, export, export_with_workspace, generate,
+    generate_with_names,
+};
 
 pub use citation_export::{arxiv_id, arxiv_parts, doi};
 pub use hosted_cite::{

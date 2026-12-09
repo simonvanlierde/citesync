@@ -44,7 +44,8 @@ Pin that version in the step that installs the executable, and check
 `citesync --version` there. A pin on the hook repository selects its manifest,
 not the executable on PATH. Both hooks pass no filenames. The default hook
 checks the project without editing it. The manual hook regenerates only
-outputs named in `[managed]`.
+outputs named in `[managed]`. If an older Python executable is on PATH,
+the manual hook fails without writing.
 
 ```sh
 prek run citesync --all-files
@@ -65,5 +66,8 @@ directory until the cutover is approved. It verifies the tag against the default
 The publishing job must run as a top-level job with the protected release
 environment and trusted publishing. It consumes only artifacts checked
 by the distribution matrix and does not check out the repository.
+The publishing job saves the verified release files before uploading wheels
+to PyPI. If an upload stops partway through, rerun only the failed publish job.
+It skips wheels PyPI already has only if their SHA-256 hashes match.
 Attach the verified archives, checksums, dependency inventories and
 provenance bundles to a GitHub draft release before publishing the draft.

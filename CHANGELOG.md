@@ -11,13 +11,19 @@ changes. Install the pinned Rust executable on PATH before using the hooks.
 
 ### Changed
 
+- **Breaking:** The [hosted API](api/README.md) no longer serves the Python-only endpoints. Generate and export citation files locally in the [CLI or Playground](docs/parity.md).
 - The CLI, Wasm Playground and HTTP Worker use the Rust metadata engine. Native archives and wheels contain the same executable.
-- The CLI replays saved [citation captures](docs/cite.md#replay-a-citation-offline) without a connection. Online citation and URL lint use the hosted API.
+- The Rust Playground still downloads citation captures. The CLI replays saved [citation captures](docs/cite.md#replay-a-citation-offline) without a connection. Online citation and URL lint use the hosted API.
+- Pages rollback accepts artifacts from successful main deployments and the pinned backup from before the Rust switch. An open tab may need a reload when a deployment replaces its old hashed assets.
 
 ### Removed
 
 - Removed the Python CLI, Python Worker and Pyodide Playground from the development branch. The Python release remains rebuildable from `v0.10.0`.
-- Removed the old repository and generation endpoints from the hosted API. Use the [CLI or Playground](docs/parity.md) for local generation, exports and repository checks.
+
+### Fixed
+
+- In the Rust Playground, correcting an author name leaves the other source metadata alone.
+- The Playground encodes reserved characters in filenames in downloaded SARIF reports.
 
 ## [0.10.0] - 2026-12-03
 

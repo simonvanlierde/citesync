@@ -31,6 +31,13 @@ const capture = {
   files: { "response-1.bin": response.toString("base64") },
 };
 
+async function openDisclosure(section) {
+  const summary = section.locator(":scope > summary");
+  await expect(summary).toBeVisible();
+  await summary.press("Enter");
+  await expect(section).toHaveJSProperty("open", true);
+}
+
 function workflow(page, name) {
   const section = page.locator(`#${name}-workflow`);
   return {
@@ -47,9 +54,9 @@ test("local batch validation, repository previews, and rules do not call the API
     if (request.url().includes("/api/v1/")) calls.push(request.url());
   });
   await page.goto("/");
-  await page.locator("#additional-workflows > summary").click();
+  await openDisclosure(page.locator("#additional-workflows"));
   const validate = workflow(page, "validate");
-  await validate.section.locator("summary").first().click();
+  await openDisclosure(validate.section);
   await validate.section
     .getByLabel("Metadata files")
     .setInputFiles([file("CITATION.cff", cff), file("codemeta.json", codemeta)]);
@@ -59,7 +66,7 @@ test("local batch validation, repository previews, and rules do not call the API
   await expect(validate.preview).toContainText('"file":"codemeta.json"');
 
   const repository = workflow(page, "repository");
-  await repository.section.locator("summary").first().click();
+  await openDisclosure(repository.section);
   await repository.section
     .getByLabel("Add repository files")
     .setInputFiles([
@@ -106,7 +113,7 @@ test("local batch validation, repository previews, and rules do not call the API
   expect((await download).suggestedFilename()).toBe("codemeta.json");
 
   const rules = workflow(page, "rules");
-  await rules.section.locator("summary").first().click();
+  await openDisclosure(rules.section);
   await rules.section.getByRole("button", { name: "List rules" }).click();
   await expect(rules.preview).toContainText('"rules": [');
   await rules.section.getByLabel("Rule ID").fill("name-mismatch");
@@ -121,6 +128,19 @@ test("local batch validation, repository previews, and rules do not call the API
   await page.setViewportSize({ width: 320, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
+});
+
+test("SARIF encodes pasted paths as file locations", async ({ page }) => {
+  await page.goto("/");
+  await openDisclosure(page.locator("#additional-workflows"));
+  const validate = workflow(page, "validate");
+  await openDisclosure(validate.section);
+  await openDisclosure(validate.section.locator(".field-help"));
+  await validate.section.getByLabel("Filename").fill("draft#2/codemeta.json");
+  await validate.section.getByLabel("Metadata text").fill('{"unknownField":"example"}');
+  await validate.section.getByLabel("Report format").selectOption("sarif");
+  await validate.section.getByRole("button", { name: "Validate local files" }).click();
+  await expect(validate.preview).toContainText('"uri": "draft%232/codemeta.json"');
 });
 
 test("only explicit public inputs go to the corresponding API endpoints", async ({ page }) => {
@@ -154,9 +174,9 @@ test("only explicit public inputs go to the corresponding API endpoints", async 
   await page.locator("#address").fill("https://example.org/citation");
   await page.getByRole("button", { name: "Fetch", exact: true }).click();
   await expect(page.locator("#input")).toHaveValue(cff);
-  await page.locator("#additional-workflows > summary").click();
+  await openDisclosure(page.locator("#additional-workflows"));
   const cite = workflow(page, "cite");
-  await cite.section.locator("summary").first().click();
+  await openDisclosure(cite.section);
   await cite.section.getByLabel("Public identifier").fill(identifier);
   await cite.section.getByLabel("Include source responses").check();
   await cite.section.getByRole("button", { name: "Get citation" }).click();
@@ -169,9 +189,9 @@ test("only explicit public inputs go to the corresponding API endpoints", async 
 
 test("batch alerts repeat and keep the previous report on invalid input", async ({ page }) => {
   await page.goto("/");
-  await page.locator("#additional-workflows > summary").click();
+  await openDisclosure(page.locator("#additional-workflows"));
   const validate = workflow(page, "validate");
-  await validate.section.locator("summary").first().click();
+  await openDisclosure(validate.section);
   const files = validate.section.getByLabel("Metadata files");
   const run = validate.section.getByRole("button", { name: "Validate local files" });
   await files.setInputFiles(file("CITATION.cff", cff));
@@ -209,9 +229,9 @@ test("local workflows check file sizes before reading and report citation networ
     };
   });
   await page.goto("/");
-  await page.locator("#additional-workflows > summary").click();
+  await openDisclosure(page.locator("#additional-workflows"));
   const validate = workflow(page, "validate");
-  await validate.section.locator("summary").first().click();
+  await openDisclosure(validate.section);
   const files = validate.section.getByLabel("Metadata files");
   const run = validate.section.getByRole("button", { name: "Validate local files" });
   await files.setInputFiles(file("big-file.cff", ""));
@@ -221,7 +241,7 @@ test("local workflows check file sizes before reading and report citation networ
   await run.click();
   await expect(validate.alert).toContainText("no more than 16 MB");
   const cite = workflow(page, "cite");
-  await cite.section.locator("summary").first().click();
+  await openDisclosure(cite.section);
   await cite.section.getByLabel("Public identifier").fill(identifier);
   await cite.section.getByRole("button", { name: "Get citation" }).click();
   await expect(cite.alert).toHaveText(/CiteSync API.*try again/);
@@ -251,9 +271,9 @@ test("a timed-out transfer replaces its worker and the next request can finish",
     };
   });
   await page.goto("/");
-  await page.locator("#additional-workflows > summary").click();
+  await openDisclosure(page.locator("#additional-workflows"));
   const rules = workflow(page, "rules");
-  await rules.section.locator("summary").first().click();
+  await openDisclosure(rules.section);
   const run = rules.section.getByRole("button", { name: "List rules" });
   await run.click();
   await expect(rules.section.getByRole("status")).toHaveText("Working…");
@@ -268,9 +288,9 @@ test("a timed-out transfer replaces its worker and the next request can finish",
 
 test("citation checkboxes and long repository paths fit on mobile", async ({ page }) => {
   await page.goto("/");
-  await page.locator("#additional-workflows > summary").click();
+  await openDisclosure(page.locator("#additional-workflows"));
   const cite = workflow(page, "cite");
-  await cite.section.locator("summary").first().click();
+  await openDisclosure(cite.section);
   for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: 900 });
     for (const checkbox of await cite.section.getByRole("checkbox").all()) {
@@ -279,7 +299,7 @@ test("citation checkboxes and long repository paths fit on mobile", async ({ pag
     }
   }
   const repository = workflow(page, "repository");
-  await repository.section.locator("summary").first().click();
+  await openDisclosure(repository.section);
   const long = `${"long-folder/".repeat(10)}codemeta.json`;
   await repository.section
     .getByLabel("Add repository files")
