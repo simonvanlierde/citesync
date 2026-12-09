@@ -350,4 +350,24 @@ mod tests {
         assert_eq!(fs::read_dir(root.path())?.count(), 2);
         Ok(())
     }
+
+    #[test]
+    fn saved_responses_replay_and_never_reuse_a_path() -> Result<(), String> {
+        let bundle: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/citation-capture.json"))
+                .map_err(|error| error.to_string())?;
+        let dir = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let destination = dir.path().join("responses");
+        Capture::save_bundle(bundle.clone(), &destination)?;
+        let saved = Capture::load(&destination)?;
+        let url = "https://api.crossref.org/works/10.12345%2FExample";
+        assert!(saved.get(url)?.is_some_and(|body| !body.is_empty()));
+        assert_eq!(
+            Capture::save_bundle(bundle, &destination).err().as_deref(),
+            Some("--save-responses requires a new directory")
+        );
+        fs::write(dir.path().join("plain"), b"file").map_err(|error| error.to_string())?;
+        assert!(new_directory(&dir.path().join("plain/child")).is_err());
+        Ok(())
+    }
 }

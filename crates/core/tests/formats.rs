@@ -444,3 +444,116 @@ fn zenodo_contributors_carry_the_type_zenodo_requires() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn name_only_people_keep_their_order_when_rendered_to_cff() -> Result<(), String> {
+    let source = br#"{"@context":"https://w3id.org/codemeta/3.0","name":"T","author":[
+        {"@type":"Person","name":"Plato"},
+        {"@type":"Person","name":"Robin Sample"},
+        {"@type":"Person","givenName":"Ada","familyName":"Example","name":"A. Example"}]}"#;
+    let cff = export("codemeta.json", source, "cff")?;
+    let authors = cff.split_once("authors:\n").map(|(_, rest)| rest);
+    assert_eq!(
+        authors,
+        Some(
+            "  -\n    family-names: \"Plato\"\n  -\n    given-names: \"Robin\"\n    family-names: \"Sample\"\n  -\n    given-names: \"Ada\"\n    family-names: \"Example\"\n"
+        ),
+        "{cff}"
+    );
+    let organization = br#"{"@context":"https://w3id.org/codemeta/3.0","name":"T","author":[{"@type":"Organization","name":"Lens Lab"}]}"#;
+    assert_eq!(
+        export("codemeta.json", organization, "cff")
+            .err()
+            .as_deref(),
+        Some("the pinned CFF mapping has no slot for an organization author")
+    );
+    Ok(())
+}
+
+#[test]
+fn zenodo_creators_keep_order_partial_names_and_bare_orcids() -> Result<(), String> {
+    let source = b"cff-version: 1.2.0\nmessage: m\ntitle: T\nauthors:\n  - given-names: Ada\n    orcid: https://orcid.org/0000-0002-1694-233X\n  - given-names: Robin\n    family-names: Sample\n";
+    let zenodo: serde_json::Value =
+        serde_json::from_str(&export("CITATION.cff", source, "zenodo")?)
+            .map_err(|e| e.to_string())?;
+    assert_eq!(
+        zenodo["creators"],
+        serde_json::json!([
+            {"name": "Ada", "orcid": "0000-0002-1694-233X"},
+            {"name": "Sample, Robin"},
+        ])
+    );
+    for orcid in [
+        "0000-0002-1825-009A",
+        "0000-0002-1825-00977",
+        "0000-0002-1825",
+    ] {
+        // An ORCID with a bad check digit or length is dropped on read, not exported.
+        let invalid = format!(
+            "cff-version: 1.2.0\nmessage: m\ntitle: T\nauthors:\n  - given-names: Ada\n    orcid: {orcid}\n"
+        );
+        let zenodo: serde_json::Value =
+            serde_json::from_str(&export("CITATION.cff", invalid.as_bytes(), "zenodo")?)
+                .map_err(|e| e.to_string())?;
+        assert_eq!(
+            zenodo["creators"],
+            serde_json::json!([{"name": "Ada"}]),
+            "{orcid}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn only_zenodo_reads_a_comma_as_family_then_given() -> Result<(), String> {
+    for (path, bytes, expected) in [
+        (
+            ".zenodo.json",
+            &br#"{"title":"T","creators":[{"name":"Example, Ada"}]}"#[..],
+            serde_json::json!({"@type": "Person", "givenName": "Ada", "familyName": "Example"}),
+        ),
+        (
+            "Cargo.toml",
+            b"[package]\nname = 'x'\nauthors = ['Sample, Robin']\n",
+            serde_json::json!({"@type": "Person", "name": "Sample, Robin"}),
+        ),
+    ] {
+        let codemeta: serde_json::Value =
+            serde_json::from_str(&export(path, bytes, "codemeta")?).map_err(|e| e.to_string())?;
+        assert_eq!(codemeta["author"], serde_json::json!([expected]), "{path}");
+    }
+    Ok(())
+}
+
+#[test]
+fn only_codemeta_accepts_a_single_person_object() -> Result<(), String> {
+    let codemeta = br#"{"@context":"https://w3id.org/codemeta/3.0","name":"T","author":{"@type":"Person","name":"Ada Example"}}"#;
+    assert!(export("codemeta.json", codemeta, "cff")?.contains("family-names: \"Example\""));
+    let cff = b"cff-version: 1.2.0\nmessage: m\ntitle: T\nauthors:\n  given-names: Ada\n  family-names: Example\n";
+    assert_eq!(
+        export("CITATION.cff", cff, "codemeta").err().as_deref(),
+        Some("author: expected a list of people")
+    );
+    Ok(())
+}
+
+#[test]
+fn provider_orcids_need_a_valid_check_digit() -> Result<(), String> {
+    let crossref =
+        br#"{"message":{"DOI":"10.12345/Example","title":["T"],"type":"journal-article","author":[
+        {"given":"Ada","family":"Example","ORCID":"http://orcid.org/0000-0002-1825-0097"},
+        {"given":"Robin","family":"Sample","ORCID":"http://orcid.org/0000-0002-1825-0096"},
+        {"given":"Lee","family":"Example","ORCID":"https://orcid.org/0000-0002-1694-233X"}]}}"#;
+    let report = citesync_core::hosted_cite(
+        "crossref",
+        "10.12345/Example",
+        "https://api.crossref.org/works/10.12345%2FExample",
+        crossref,
+        "csl-json",
+    )?;
+    let authors = &report["work"]["record"]["author"];
+    assert_eq!(authors[0]["orcid"], "0000-0002-1825-0097");
+    assert!(authors[1]["orcid"].is_null());
+    assert_eq!(authors[2]["orcid"], "0000-0002-1694-233X");
+    Ok(())
+}
