@@ -226,7 +226,7 @@ fn evaluate(
             metadata::Renderer::parse(renderer)?;
         }
     }
-    let workspace_manifest = |path: &str, entry: &Input| matches!(entry, Input::Present(bytes) if metadata::is_virtual_cargo(path, bytes));
+    let unreleased = |path: &str, entry: &Input| matches!(entry, Input::Present(bytes) if metadata::is_unreleased_manifest(path, bytes));
     let source = if let Some(source) = options.source.or(cfg.source.as_deref()) {
         project_path(source)?;
         source
@@ -237,17 +237,17 @@ fn evaluate(
                 metadata::is_supported(path)
                     && !managed.is_some_and(|m| m.contains_key(*path))
                     && options.cargo_workspace != Some(path.as_str())
-                    && !workspace_manifest(path, value)
+                    && !unreleased(path, value)
                     && !matches!(value, Input::Missing)
             })
             .map(|(path, _)| path.as_str())
             .collect();
         match candidates.as_slice() {
             [source] => *source,
-            [] => return Err("no eligible authority found, select one with --source".into()),
+            [] => return Err("no eligible authority found, select one with --source or `source` in citesync.toml".into()),
             _ => {
                 return Err(format!(
-                    "multiple eligible authorities ({}), select one with --source",
+                    "multiple eligible authorities ({}), select one with --source or `source` in citesync.toml",
                     candidates.join(", ")
                 ));
             }
@@ -293,7 +293,7 @@ fn evaluate(
     for (path, entry) in snapshot {
         if path == source
             || options.cargo_workspace == Some(path.as_str())
-            || workspace_manifest(path, entry)
+            || unreleased(path, entry)
             || !metadata::is_supported(path)
             || managed.is_some_and(|m| m.contains_key(path))
         {

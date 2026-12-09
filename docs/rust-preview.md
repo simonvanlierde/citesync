@@ -54,6 +54,11 @@ one explicitly. The native CLI checks conventional metadata paths at the
 project root. For a nested authority, name its project-relative path in
 `citesync.toml` or with `--source`.
 
+Check skips manifests of packages nobody installs: a private package.json,
+a pyproject.toml without `[build-system]` or `[project]`, and a virtual
+Cargo workspace. It neither compares them nor picks one as the authority,
+unless you name it as the source.
+
 Cargo inheritance reads workspace metadata without making the workspace
 manifest a target. A dynamic PEP 621 field stays absent. A CodeMeta 4.0
 output needs the `codemeta-4.0` renderer or an explicit `--migrate-codemeta`

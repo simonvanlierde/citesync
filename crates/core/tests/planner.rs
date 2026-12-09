@@ -246,3 +246,45 @@ fn a_peer_without_people_does_not_mismatch_them() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn unreleased_manifests_are_compared_only_as_an_explicit_source() -> Result<(), String> {
+    // Each differs from CITATION.cff in its version, so a comparison would report it.
+    for (path, manifest) in [
+        (
+            "package.json",
+            &br#"{"name": "ripple-counter", "version": "9.0.0", "private": true}"#[..],
+        ),
+        (
+            "pyproject.toml",
+            b"[project]\nname = 'ripple-counter'\nversion = '9.0.0'\n",
+        ),
+        ("pyproject.toml", b"[tool.ruff]\nline-length = 100\n"),
+        (
+            "Cargo.toml",
+            b"[workspace]\nmembers = []\n[workspace.package]\nversion = '9.0.0'\n",
+        ),
+    ] {
+        let snapshot = Snapshot::from([
+            ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+            (path.into(), Input::Present(manifest.to_vec())),
+        ]);
+        let result = plan(&snapshot, Options::default())?;
+        assert_eq!(result.source, "CITATION.cff", "{path}");
+        assert!(result.authored.is_empty(), "{path}: {:?}", result.authored);
+    }
+    let private = br#"{"name": "ripple-counter", "version": "9.0.0", "private": true}"#;
+    let snapshot = Snapshot::from([
+        ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+        ("package.json".into(), Input::Present(private.to_vec())),
+    ]);
+    let explicit = plan(
+        &snapshot,
+        Options {
+            source: Some("package.json"),
+            ..Options::default()
+        },
+    )?;
+    assert_eq!(explicit.authored[0].term.as_deref(), Some("version"));
+    Ok(())
+}

@@ -201,11 +201,22 @@ pub(super) fn has_codemeta4(doc: &Value) -> bool {
     })
 }
 
-pub(super) fn is_virtual_cargo(path: &str, bytes: &[u8]) -> bool {
-    format(path) == Some("cargo")
-        && text(bytes).and_then(toml_doc).is_ok_and(|value| {
+/// A manifest of no released package: a virtual Cargo workspace, a pyproject.toml without
+/// `[build-system]` or `[project]`, or a private package.json. Only an explicit source reads one.
+pub(super) fn is_unreleased_manifest(path: &str, bytes: &[u8]) -> bool {
+    let toml = || text(bytes).and_then(toml_doc);
+    match format(path) {
+        Some("cargo") => toml().is_ok_and(|value| {
             value.get("workspace").is_some_and(Value::is_object) && value.get("package").is_none()
-        })
+        }),
+        Some("pep621") => toml().is_ok_and(|value| {
+            value.get("build-system").is_none() || value.get("project").is_none()
+        }),
+        Some("npm") => text(bytes)
+            .and_then(json_doc)
+            .is_ok_and(|value| value.get("private") == Some(&Value::Bool(true))),
+        _ => false,
+    }
 }
 
 fn toml_doc(raw: &str) -> Result<Value, String> {
