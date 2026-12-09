@@ -214,3 +214,35 @@ fn manifest_names_and_singular_author_slots_use_comparable_fields() -> Result<()
     }
     Ok(())
 }
+
+#[test]
+fn a_peer_without_people_does_not_mismatch_them() -> Result<(), String> {
+    for (path, peer) in [
+        (
+            "codemeta.json",
+            &br#"{"@context": "https://w3id.org/codemeta/3.0", "name": "Ripple counter", "version": "1.2.0"}"#[..],
+        ),
+        (".zenodo.json", br#"{"title": "Ripple counter", "version": "1.2.0"}"#),
+        ("package.json", br#"{"name": "ripple-counter", "version": "1.2.0"}"#),
+        (
+            "pyproject.toml",
+            b"[project]\nname = 'ripple-counter'\nversion = '1.2.0'\n[build-system]\nrequires = []\n",
+        ),
+        ("Cargo.toml", b"[package]\nname = 'ripple-counter'\nversion = '1.2.0'\n"),
+        ("PKG-INFO", b"Metadata-Version: 2.4\nName: ripple-counter\nVersion: 1.2.0\n"),
+    ] {
+        let snapshot = Snapshot::from([
+            ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+            (path.into(), Input::Present(peer.to_vec())),
+        ]);
+        let result = plan(
+            &snapshot,
+            Options {
+                source: Some("CITATION.cff"),
+                ..Options::default()
+            },
+        )?;
+        assert!(result.authored.is_empty(), "{path}: {:?}", result.authored);
+    }
+    Ok(())
+}

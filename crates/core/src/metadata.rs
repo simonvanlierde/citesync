@@ -448,7 +448,12 @@ fn read_people(doc: &Value, format: &str, role: &str) -> Result<Option<Vec<Perso
             _ => return Err(format!("{role}: expected a list of people")),
         }
     } else {
-        field(doc, format, role)?
+        let nodes = field(doc, format, role)?;
+        // An absent field holds no people to compare; only an empty list says there are none.
+        if nodes.is_empty() {
+            return Ok(None);
+        }
+        nodes
     };
     if nodes.is_empty() {
         return Ok(Some(Vec::new()));

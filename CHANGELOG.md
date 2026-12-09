@@ -21,6 +21,7 @@ Releases before 1.0 may include breaking changes.
 - The Playground encodes reserved characters in filenames in downloaded SARIF reports.
 - The Rust preview reads a CodeMeta person whose `@id` is a local node identifier, such as `#marie` or `_:b0`, as CRediT Matrix writes it. Check, export and generate no longer fail with `invalid ORCID`. Only an ORCID iD is read as an ORCID; CodeMeta keeps another IRI as the node identifier.
 - The Rust preview gives each .zenodo.json contributor the `type` Zenodo requires, `Other`, as DataCite XML does. Export, generate and managed writes no longer produce contributors Zenodo rejects.
+- In the Rust preview, a package.json or PKG-INFO without an author no longer gives `authored-mismatch` for the authors. A file that does not list people is not compared on them.
 
 ## [0.10.0] - 2026-12-03
 
