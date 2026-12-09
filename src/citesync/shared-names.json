@@ -1,0 +1,568 @@
+{
+  "version": 5,
+  "cases": [
+    {
+      "id": "particle",
+      "display": "Antonie van Leeuwenhoek",
+      "matrix": {
+        "firstName": "Antonie",
+        "middleName": "",
+        "surname": "van Leeuwenhoek",
+        "initials": "AL"
+      },
+      "cff": {
+        "given-names": "Antonie",
+        "name-particle": "van",
+        "family-names": "Leeuwenhoek"
+      },
+      "codemeta": {
+        "givenName": "Antonie",
+        "familyName": "van Leeuwenhoek"
+      },
+      "equivalent_names": ["Antonie van Leeuwenhoek", "van Leeuwenhoek Antonie"],
+      "csl": {
+        "given": "Antonie",
+        "non-dropping-particle": "van",
+        "family": "Leeuwenhoek"
+      }
+    },
+    {
+      "id": "comma",
+      "display": "van Leeuwenhoek, Antonie",
+      "matrix": {
+        "firstName": "Antonie",
+        "middleName": "",
+        "surname": "van Leeuwenhoek",
+        "initials": "AL"
+      },
+      "cff": {
+        "given-names": "Antonie",
+        "name-particle": "van",
+        "family-names": "Leeuwenhoek"
+      },
+      "codemeta": {
+        "givenName": "Antonie",
+        "familyName": "van Leeuwenhoek"
+      },
+      "equivalent_names": ["Antonie van Leeuwenhoek"],
+      "zenodo_name": "van Leeuwenhoek, Antonie",
+      "csl": {
+        "given": "Antonie",
+        "non-dropping-particle": "van",
+        "family": "Leeuwenhoek"
+      }
+    },
+    {
+      "id": "hyphen",
+      "display": "Marie Skłodowska-Curie",
+      "matrix": {
+        "firstName": "Marie",
+        "middleName": "",
+        "surname": "Skłodowska-Curie",
+        "initials": "MS"
+      },
+      "cff": {
+        "given-names": "Marie",
+        "family-names": "Skłodowska-Curie"
+      },
+      "codemeta": {
+        "givenName": "Marie",
+        "familyName": "Skłodowska-Curie"
+      },
+      "equivalent_names": ["Marie Skłodowska-Curie"],
+      "csl": {
+        "given": "Marie",
+        "family": "Skłodowska-Curie"
+      }
+    },
+    {
+      "id": "nfd",
+      "display": "Henri Poincaré",
+      "matrix": {
+        "firstName": "Henri",
+        "middleName": "",
+        "surname": "Poincaré",
+        "initials": "HP"
+      },
+      "cff": {
+        "given-names": "Henri",
+        "family-names": "Poincaré"
+      },
+      "codemeta": {
+        "givenName": "Henri",
+        "familyName": "Poincaré"
+      },
+      "equivalent_names": ["Henri Poincaré"],
+      "csl": {
+        "given": "Henri",
+        "family": "Poincaré"
+      }
+    },
+    {
+      "id": "family-first",
+      "display": "Wu Chien-Shiung",
+      "matrix": {
+        "firstName": "Chien-Shiung",
+        "middleName": "",
+        "surname": "Wu",
+        "initials": "CW"
+      },
+      "cff": {
+        "given-names": "Chien-Shiung",
+        "family-names": "Wu"
+      },
+      "codemeta": {
+        "givenName": "Chien-Shiung",
+        "familyName": "Wu"
+      },
+      "equivalent_names": ["Wu Chien-Shiung", "Chien-Shiung Wu"],
+      "csl": {
+        "given": "Chien-Shiung",
+        "family": "Wu"
+      }
+    },
+    {
+      "id": "cjk",
+      "display": "吳健雄",
+      "matrix": {
+        "firstName": "健雄",
+        "middleName": "",
+        "surname": "吳",
+        "initials": "健吳"
+      },
+      "cff": {
+        "given-names": "健雄",
+        "family-names": "吳"
+      },
+      "codemeta": {
+        "givenName": "健雄",
+        "familyName": "吳"
+      },
+      "equivalent_names": ["吳健雄"],
+      "csl": {
+        "given": "健雄",
+        "family": "吳"
+      }
+    },
+    {
+      "id": "suffix",
+      "display": "Josiah Carberry Jr.",
+      "matrix": {
+        "firstName": "Josiah",
+        "middleName": "",
+        "surname": "Carberry",
+        "initials": "JC"
+      },
+      "cff": {
+        "given-names": "Josiah",
+        "family-names": "Carberry",
+        "name-suffix": "Jr."
+      },
+      "codemeta": {
+        "givenName": "Josiah",
+        "familyName": "Carberry Jr."
+      },
+      "equivalent_names": ["Josiah Carberry Jr."],
+      "orcid": "https://orcid.org/0000-0002-1825-0097",
+      "csl": {
+        "given": "Josiah",
+        "family": "Carberry",
+        "suffix": "Jr."
+      }
+    }
+  ],
+  "orcid_cases": [
+    {
+      "input": "https://orcid.org/0000-0002-1825-0097",
+      "normalized": "0000-0002-1825-0097",
+      "checksum_valid": true
+    },
+    {
+      "input": "0000-0002-1825-0098",
+      "normalized": "0000-0002-1825-0098",
+      "checksum_valid": false
+    },
+    {
+      "input": "http://orcid.org/0000-0002-1825-0097",
+      "normalized": "0000-0002-1825-0097",
+      "checksum_valid": true
+    },
+    {
+      "input": "https://www.orcid.org/0000-0002-1825-0097",
+      "normalized": "0000-0002-1825-0097",
+      "checksum_valid": true
+    },
+    {
+      "input": "https://orcid.org/0000-0002-1825-0097/",
+      "normalized": "0000-0002-1825-0097",
+      "checksum_valid": true
+    },
+    {
+      "input": "orcid.org/0000-0002-1825-0097",
+      "normalized": "0000-0002-1825-0097",
+      "checksum_valid": true
+    },
+    {
+      "input": " 0000-0002-1825-0097 ",
+      "normalized": "0000-0002-1825-0097",
+      "checksum_valid": true
+    },
+    {
+      "input": "0000-0002-1694-233x",
+      "normalized": "0000-0002-1694-233X",
+      "checksum_valid": true
+    }
+  ],
+  "name_parts": {
+    "particles": [
+      "van",
+      "von",
+      "de",
+      "del",
+      "della",
+      "di",
+      "da",
+      "du",
+      "le",
+      "la",
+      "den",
+      "der",
+      "ten",
+      "ter",
+      "dos",
+      "das",
+      "do",
+      "los",
+      "las",
+      "degli",
+      "dei",
+      "dalla",
+      "dal",
+      "zu",
+      "zur",
+      "af",
+      "bin",
+      "ibn",
+      "el",
+      "al",
+      "van't"
+    ],
+    "suffixes": ["jr", "sr", "ii", "iii", "iv", "junior"],
+    "given_name_ends": [
+      "angeles",
+      "belen",
+      "carmen",
+      "carmo",
+      "cassia",
+      "concepcion",
+      "conceicao",
+      "deus",
+      "dios",
+      "dolores",
+      "dores",
+      "fatima",
+      "graca",
+      "gracas",
+      "guadalupe",
+      "lourdes",
+      "lurdes",
+      "luz",
+      "mar",
+      "mercedes",
+      "montserrat",
+      "nazare",
+      "penha",
+      "pilar",
+      "rocio",
+      "rosario",
+      "socorro"
+    ]
+  },
+  "display_splits": [
+    {
+      "display": "Henri Poincaré",
+      "csl": {
+        "given": "Henri",
+        "family": "Poincaré"
+      }
+    },
+    {
+      "display": "Marie Skłodowska-Curie",
+      "csl": {
+        "given": "Marie",
+        "family": "Skłodowska-Curie"
+      }
+    },
+    {
+      "display": "Marie Skłodowska‐Curie",
+      "csl": {
+        "given": "Marie",
+        "family": "Skłodowska‐Curie"
+      }
+    },
+    {
+      "display": "Antonie van Leeuwenhoek",
+      "csl": {
+        "given": "Antonie",
+        "non-dropping-particle": "van",
+        "family": "Leeuwenhoek"
+      }
+    },
+    {
+      "display": "Johannes Diderik van der Waals",
+      "csl": {
+        "given": "Johannes Diderik",
+        "non-dropping-particle": "van der",
+        "family": "Waals"
+      }
+    },
+    {
+      "display": "Josiah Carberry Jr.",
+      "csl": {
+        "given": "Josiah",
+        "family": "Carberry",
+        "suffix": "Jr."
+      }
+    },
+    {
+      "display": "Lise Meitner",
+      "csl": {
+        "given": "Lise",
+        "family": "Meitner"
+      }
+    },
+    {
+      "display": "Alexander von Humboldt",
+      "csl": {
+        "given": "Alexander",
+        "dropping-particle": "von",
+        "family": "Humboldt"
+      }
+    },
+    {
+      "display": "Fernando de Castro Rodríguez",
+      "csl": {
+        "given": "Fernando",
+        "non-dropping-particle": "de",
+        "family": "Castro Rodríguez"
+      }
+    },
+    {
+      "display": "Li Da Wei Zhang",
+      "csl": {
+        "given": "Li Da Wei",
+        "family": "Zhang"
+      }
+    },
+    {
+      "display": "Hyun Do Young Kim",
+      "csl": {
+        "given": "Hyun Do Young",
+        "family": "Kim"
+      }
+    },
+    {
+      "display": "ANA DE SOUSA SANTOS",
+      "csl": {
+        "given": "ANA",
+        "non-dropping-particle": "DE",
+        "family": "SOUSA SANTOS"
+      }
+    },
+    {
+      "display": "Maria de Fátima Silva",
+      "csl": {
+        "given": "Maria de Fátima",
+        "family": "Silva"
+      }
+    },
+    {
+      "display": "José da Silva Júnior",
+      "csl": {
+        "given": "José",
+        "non-dropping-particle": "da",
+        "family": "Silva",
+        "suffix": "Júnior"
+      }
+    },
+    {
+      "display": "van Leeuwenhoek, Antonie",
+      "csl": {
+        "given": "Antonie",
+        "non-dropping-particle": "van",
+        "family": "Leeuwenhoek"
+      }
+    },
+    {
+      "display": "Lovelace, Ada",
+      "csl": {
+        "given": "Ada",
+        "family": "Lovelace"
+      }
+    },
+    {
+      "display": "Carberry, Josiah, Jr.",
+      "csl": {
+        "given": "Josiah",
+        "family": "Carberry",
+        "suffix": "Jr."
+      }
+    },
+    {
+      "display": "Carberry, Josiah, IV",
+      "csl": {
+        "given": "Josiah",
+        "family": "Carberry",
+        "suffix": "IV"
+      }
+    },
+    {
+      "display": "Josiah Carberry IV",
+      "csl": {
+        "given": "Josiah",
+        "family": "Carberry",
+        "suffix": "IV"
+      }
+    },
+    {
+      "display": "Santiago Ramón y Cajal",
+      "csl": {
+        "given": "Santiago",
+        "family": "Ramón y Cajal"
+      },
+      "ambiguous": true
+    }
+  ],
+  "codemeta_partial": [
+    {
+      "id": "given-prefix",
+      "input": {
+        "type": "Person",
+        "name": "Ada Lovelace",
+        "givenName": "Ada"
+      },
+      "expected": {
+        "name": "Ada Lovelace",
+        "givenName": "Ada",
+        "familyName": "Lovelace"
+      }
+    },
+    {
+      "id": "family-suffix",
+      "input": {
+        "type": "Person",
+        "name": "Ada Lovelace",
+        "familyName": "Lovelace"
+      },
+      "expected": {
+        "name": "Ada Lovelace",
+        "givenName": "Ada",
+        "familyName": "Lovelace"
+      }
+    },
+    {
+      "id": "given-prefix-particle",
+      "input": {
+        "type": "Person",
+        "name": "Antonie van Leeuwenhoek",
+        "givenName": "Antonie"
+      },
+      "expected": {
+        "name": "Antonie van Leeuwenhoek",
+        "givenName": "Antonie",
+        "familyName": "van Leeuwenhoek"
+      }
+    },
+    {
+      "id": "given-prefix-two-words",
+      "input": {
+        "type": "Person",
+        "name": "Josiah Stinkney Carberry",
+        "givenName": "Josiah Stinkney"
+      },
+      "expected": {
+        "name": "Josiah Stinkney Carberry",
+        "givenName": "Josiah Stinkney",
+        "familyName": "Carberry"
+      }
+    },
+    {
+      "id": "family-prefix",
+      "input": {
+        "type": "Person",
+        "name": "Hua Luogeng",
+        "familyName": "Hua"
+      },
+      "expected": {
+        "name": "Hua Luogeng",
+        "givenName": "Luogeng",
+        "familyName": "Hua"
+      }
+    },
+    {
+      "id": "given-suffix-kept-whole",
+      "input": {
+        "type": "Person",
+        "name": "Hua Luogeng",
+        "givenName": "Luogeng"
+      },
+      "expected": {
+        "name": "Hua Luogeng",
+        "givenName": "Luogeng",
+        "familyName": null
+      }
+    },
+    {
+      "id": "given-no-match",
+      "input": {
+        "type": "Person",
+        "name": "A. Lovelace",
+        "givenName": "Ada"
+      },
+      "expected": {
+        "name": "A. Lovelace",
+        "givenName": "Ada",
+        "familyName": null
+      }
+    },
+    {
+      "id": "given-case-differs",
+      "input": {
+        "type": "Person",
+        "name": "Ada Lovelace",
+        "givenName": "ada"
+      },
+      "expected": {
+        "name": "Ada Lovelace",
+        "givenName": "ada",
+        "familyName": null
+      }
+    },
+    {
+      "id": "given-nfd",
+      "input": {
+        "type": "Person",
+        "name": "Émilie du Châtelet",
+        "givenName": "Émilie"
+      },
+      "expected": {
+        "name": "Émilie du Châtelet",
+        "givenName": "Émilie",
+        "familyName": "du Châtelet"
+      }
+    },
+    {
+      "id": "cjk-substring",
+      "input": {
+        "type": "Person",
+        "name": "吳健雄",
+        "familyName": "吳"
+      },
+      "expected": {
+        "name": "吳健雄",
+        "givenName": null,
+        "familyName": "吳"
+      }
+    }
+  ]
+}

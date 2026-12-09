@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { openDisclosure } from "./disclosure-test.mjs";
 
 const pinned = JSON.parse(fs.readFileSync(new URL("../src/citesync/mapping-local.json", import.meta.url)));
 const source = fs.readFileSync(new URL("../src/citesync/MAPPING_SOURCE", import.meta.url), "utf8");
@@ -104,7 +105,7 @@ test("lookup expands beside repository setup on desktop and stacks above it on p
   const resultTitle = page.locator("#result-title");
   const before = await heading.boundingBox();
   expect(before.x).toBeCloseTo((await resultTitle.boundingBox()).x, 0);
-  await lookup.locator("summary").click();
+  await openDisclosure(lookup);
   await page.getByRole("searchbox", { name: "Find a field" }).fill("author");
   await expect(lookup.getByRole("table")).toHaveCount(1);
   const position = await heading.evaluate((node) => node.getBoundingClientRect().top + window.scrollY);
@@ -126,7 +127,7 @@ test("field lookup retains a typed search when loading fails and retries", async
     return attempts === 1 ? route.fulfill({ status: 503, body: "unavailable" }) : route.continue();
   });
   await page.goto("/");
-  await page.locator("#field-lookup > summary").click();
+  await openDisclosure(page.locator("#field-lookup"));
   await page.getByRole("searchbox", { name: "Find a field" }).fill("license");
   await expect(page.locator("#lookup-status")).toContainText("could not load");
   await page.getByRole("button", { name: "Retry field lookup" }).click();

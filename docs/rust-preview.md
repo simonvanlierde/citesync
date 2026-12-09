@@ -18,6 +18,10 @@ ownership. Replace them with explicit paths, then run `write --dry-run` before
 applying your first write. Create the parent directories for managed files
 before previewing or applying a write.
 
+A .zenodo.json from export, generate or a managed write gives each
+contributor the type `Other`, which Zenodo requires, as DataCite XML does.
+citesync does not derive a Zenodo type from contribution roles.
+
 ```sh
 cargo build --locked --bin citesync
 target/debug/citesync write --root path/to/project --dry-run
@@ -49,6 +53,11 @@ supplied files contain a single eligible candidate. Use `--source` to select
 one explicitly. The native CLI checks conventional metadata paths at the
 project root. For a nested authority, name its project-relative path in
 `citesync.toml` or with `--source`.
+
+Check skips manifests of packages nobody installs: a private package.json,
+a pyproject.toml without `[build-system]` or `[project]`, and a virtual
+Cargo workspace. It neither compares them nor picks one as the authority,
+unless you name it as the source.
 
 Cargo inheritance reads workspace metadata without making the workspace
 manifest a target. A dynamic PEP 621 field stays absent. A CodeMeta 4.0

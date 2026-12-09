@@ -202,15 +202,26 @@ pub(super) fn has_codemeta4(doc: &Value) -> bool {
     })
 }
 
-pub(super) fn is_virtual_cargo(path: &str, bytes: &[u8]) -> bool {
-    format(path) == Some("cargo")
-        && text(bytes).and_then(toml_doc).is_ok_and(|value| {
+/// A manifest of no released package: a virtual Cargo workspace, a pyproject.toml without
+/// `[build-system]` or `[project]`, or a private package.json. Only an explicit source reads one.
+pub(super) fn is_unreleased_manifest(path: &str, bytes: &[u8]) -> bool {
+    let toml = || text(bytes).and_then(toml_doc);
+    match format(path) {
+        Some("cargo") => toml().is_ok_and(|value| {
             value.get("workspace").is_some_and(Value::is_object) && value.get("package").is_none()
-        })
+        }),
+        Some("pep621") => toml().is_ok_and(|value| {
+            value.get("build-system").is_none() || value.get("project").is_none()
+        }),
+        Some("npm") => text(bytes)
+            .and_then(json_doc)
+            .is_ok_and(|value| value.get("private") == Some(&Value::Bool(true))),
+        _ => false,
+    }
 }
 
 fn toml_doc(raw: &str) -> Result<Value, String> {
-    let doc: toml::Table = toml::from_str(raw).map_err(|e| e.to_string())?;
+    let doc: toml::Table = toml::from_str(raw).map_err(|e| crate::project::toml_error(&e))?;
     serde_json::to_value(doc).map_err(|e| e.to_string())
 }
 
@@ -389,7 +400,7 @@ pub(super) fn jsonld_keyword<'a>(object: &'a Value, key: &str) -> Option<&'a Val
     })
 }
 
-fn orcid(raw: &str) -> Result<String, String> {
+fn orcid(raw: &str) -> Option<String> {
     let raw = raw.to_ascii_lowercase();
     let raw = raw
         .strip_prefix("https://")
@@ -408,9 +419,9 @@ fn orcid(raw: &str) -> Result<String, String> {
             _ => b.is_ascii_digit(),
         })
     {
-        Ok(id)
+        Some(id)
     } else {
-        Err("invalid ORCID".into())
+        None
     }
 }
 
@@ -425,7 +436,7 @@ pub(super) fn provider_orcid(
     Ok(crosswalk::resolve(person, leaf)?
         .into_iter()
         .filter_map(Value::as_str)
-        .filter_map(|raw| orcid(raw.trim()).ok())
+        .filter_map(|raw| orcid(raw.trim()))
         .find(|id| {
             let total = id
                 .bytes()
@@ -449,7 +460,12 @@ fn read_people(doc: &Value, format: &str, role: &str) -> Result<Option<Vec<Perso
             _ => return Err(format!("{role}: expected a list of people")),
         }
     } else {
-        field(doc, format, role)?
+        let nodes = field(doc, format, role)?;
+        // An absent field holds no people to compare; only an empty list says there are none.
+        if nodes.is_empty() {
+            return Ok(None);
+        }
+        nodes
     };
     if nodes.is_empty() {
         return Ok(Some(Vec::new()));
@@ -467,17 +483,14 @@ fn read_people(doc: &Value, format: &str, role: &str) -> Result<Option<Vec<Perso
             let orcid = if matches!(format, "crossref" | "datacite") {
                 provider_orcid(node, format, role)?
             } else {
-                let raw_id = value("@id")?;
-                // CodeMeta permits person identifiers other than ORCID.
-                if format.starts_with("codemeta")
-                    && raw_id.as_deref().is_some_and(|id| {
-                        id.contains("://") && !id.to_ascii_lowercase().contains("orcid.org/")
+                // A value that is not an ORCID is not read as one, as lint accepts it. CodeMeta
+                // keeps another IRI as the node identifier; a local one (`#marie`, `_:b0`)
+                // names nothing outside its document.
+                value("@id")?.and_then(|id| {
+                    orcid(&id).or_else(|| {
+                        (format.starts_with("codemeta") && id.contains("://")).then_some(id)
                     })
-                {
-                    raw_id
-                } else {
-                    raw_id.as_deref().map(orcid).transpose()?
-                }
+                })
             };
             let single_name = matches!(format, "zenodo" | "npm" | "pep621" | "cargo" | "pkg-info");
             let (given, family, name) = if single_name {
@@ -492,19 +505,36 @@ fn read_people(doc: &Value, format: &str, role: &str) -> Result<Option<Vec<Perso
                     return Ok(None);
                 }
                 if format == "zenodo"
-                    && let Some((family, given)) =
-                        name.as_deref().and_then(|name| name.split_once(','))
+                    && let Some((given, family)) =
+                        name.as_deref().and_then(crate::normalization::zenodo_name)
                 {
                     (
-                        Some(given.trim().to_owned()),
-                        Some(family.trim().to_owned()),
+                        Some(given).filter(|given| !given.is_empty()),
+                        Some(family),
                         None,
                     )
                 } else {
                     (None, None, name)
                 }
-            } else {
+            } else if format.starts_with("cff") {
+                // CFF keeps a particle and a suffix apart; other formats hold them in the family name.
+                let part = |key| node.get(key).and_then(Value::as_str).map(normalized);
+                let parts: Vec<_> = [part("name-particle"), family, part("name-suffix")]
+                    .into_iter()
+                    .flatten()
+                    .filter(|part| !part.is_empty())
+                    .collect();
+                let family = (!parts.is_empty()).then(|| parts.join(" "));
                 (given, family, value("name")?)
+            } else {
+                let name = value("name")?;
+                let (given, family) = match &name {
+                    Some(name) if format.starts_with("codemeta") => {
+                        crate::normalization::complete_name_parts(name, given, family)
+                    }
+                    _ => (given, family),
+                };
+                (given, family, name)
             };
             if given.is_none() && family.is_none() && name.as_deref().is_none_or(str::is_empty) {
                 return Err(format!("{role}: expected a name"));

@@ -23,7 +23,14 @@ changes. Install the pinned Rust executable on PATH before using the hooks.
 ### Fixed
 
 - In the Rust Playground, correcting an author name leaves the other source metadata alone.
+- The Rust preview splits one-string author names with the 0.10.0 rules again: "Simon van Lierde" gives the family name "van Lierde", a suffix such as "Jr." stays with the family name, and "Family, Given, Jr." reads as one person. BibTeX, RIS, CSL JSON and APA exports split such names again, except group names such as "Example Lab".
+- The Rust preview keeps a CFF `name-particle` and `name-suffix` in the family name, and completes a CodeMeta person who has a `name` and only one of `givenName` and `familyName`. A family-first name with only a given name ("Hua Luogeng", given name "Luogeng") gets the family name "Hua" in citations, CFF and Zenodo, as in 0.10.0. CFF and Zenodo outputs write the whole name as the family name when a CodeMeta part does not match it, instead of failing with "rendered output does not agree with the authority", and Zenodo splits one-string names again ("van Lierde, Simon").
 - The Playground encodes reserved characters in filenames in downloaded SARIF reports.
+- The Rust preview reads a CodeMeta person whose `@id` is a local node identifier, such as `#marie` or `_:b0`, as CRediT Matrix writes it. Check, export and generate no longer fail with `invalid ORCID`. Only an ORCID iD is read as an ORCID; CodeMeta keeps another IRI as the node identifier.
+- The Rust preview gives each .zenodo.json contributor the `type` Zenodo requires, `Other`, as DataCite XML does. Export, generate and managed writes no longer produce contributors Zenodo rejects.
+- In the Rust preview, a package.json or PKG-INFO without an author no longer gives `authored-mismatch` for the authors. A file that does not list people is not compared on them.
+- The Rust preview again skips a private package.json and a pyproject.toml without `[build-system]` or `[project]`, as 0.10.0 did. They are neither compared nor picked as the authority unless named as the source. The ambiguous-authority error also names the `source` config key.
+- Rust preview TOML errors in citesync.toml, pyproject.toml and Cargo.toml fit on one line, such as `citesync.toml: line 1, column 10: string values must be quoted`, instead of ending in a literal `\n`.
 
 ## [0.10.0] - 2026-12-03
 
