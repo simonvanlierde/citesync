@@ -33,7 +33,7 @@ citesync cite 10.7717/peerj.4375 --json --openalex W2741809807
 ```
 
 `--json` includes the normalized work, citation, notes and provenance in the
-[JSON report](output.md#json). Provenance records the mapping and each provider
+[JSON report](output.md#other-commands). Provenance records the mapping and each provider
 URL, retrieval time and response hash. Crossref's deposited CRediT roles
 describe that work. Crossref licence entries stay in the captured response
 rather than becoming one licence for the work.
@@ -59,9 +59,9 @@ citesync cite 10.7717/peerj.4375 --replay citation-capture
 ```
 
 To replay a capture downloaded from the Playground or returned by the API,
-pass the capture JSON file to `--replay`. To save a CLI capture, keep the
-`capture` object from the JSON report. The Playground can download captures
-but not replay them. Use the CLI to replay them offline.
+pass the capture JSON file to `--replay`. The Playground can download captures
+but not replay them. To save a CLI capture as a file, take the `capture` object
+from the JSON report:
 
 ```sh
 citesync cite 10.7717/peerj.4375 --json --capture | jq .capture > citation-capture.json
@@ -85,6 +85,3 @@ without making a network request. To archive a response with Sourceledger,
 - `3` means lookup or rendering failed. This includes a missing record,
   unavailable provider, unsupported combination of work and output format,
   or invalid capture.
-
-See [exit codes](check.md#findings-and-exit-codes) for interruption and closed
-output streams.

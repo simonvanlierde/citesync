@@ -5,11 +5,9 @@ nav:
       - getting-started.md
       - Browser playground: playground.md
   - Use citesync:
-      - Create a CITATION.cff: init.md
       - Check metadata: check.md
-      - Preview and apply edits: write.md
+      - Regenerate managed files: write.md
       - release-metadata.md
-      - datasets.md
       - export.md
       - cite.md
       - pandoc.md
@@ -25,7 +23,6 @@ nav:
       - Security and download verification: assurance.md
       - architecture.md
       - Design decisions: decisions
-      - tested-repositories.md
       - changelog.md
       - roadmap.md
       - accessibility.md

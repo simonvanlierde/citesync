@@ -16,15 +16,14 @@ Playground for local previews and validation, or the HTTP API for integrations.
 - [Check for differences and preview edits before applying them](getting-started.md#review-and-fix-differences).
 - [Check a Python release](release-metadata.md) against both the wheel and source distribution.
 - [Export a citation](export.md) or [cite software by DOI, arXiv ID or GitHub URL](cite.md).
-- [Keep software and dataset metadata separate](datasets.md).
 
 ## Reference
 
 - [HTTP API guide](../api/README.md) for integrations and the [OpenAPI description](https://simonvanlierde.com/citesync/api/v1/openapi.json) for request and response schemas.
 - [What runs where](parity.md) across the CLI, Playground and HTTP API.
-- [Rust CLI configuration and supported outputs](rust-preview.md).
+- [Configuration](config.md), [supported files](formats.md) and [JSON output](output.md).
 - [Rule IDs and fixes](rules.md).
-- [How people and roles carry over](contributions.md).
+- [How people carry over](contributions.md).
 
 ## About the project
 

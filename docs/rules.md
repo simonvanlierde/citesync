@@ -1,8 +1,12 @@
 # Rules
 
-`citesync rules` lists these rules, and `citesync explain <id>` prints one section.
+`citesync rules` lists these rules. `citesync lint`, `lint-url` and the HTTP API
+report them, and each finding links to its section here. `citesync check` and
+`write` use four rules of their own, listed under
+[findings and exit codes](check.md#findings-and-exit-codes).
 
-The eleven rules from `name-mismatch` to `date-mismatch` compare a field with the source. When the source doesn't hold the field (pyproject.toml has no DOI), the other files that hold it must agree with each other.
+The v1 API keeps every published entry, so some sections still describe
+0.10.0 project settings such as `files`, `exports` and `required-fields`.
 
 ## metadata-omitted
 

@@ -54,6 +54,32 @@ prek run citesync --all-files
 prek run citesync-write --hook-stage manual --all-files
 ```
 
+## Verify a download
+
+Each release has a `SHA256SUMS-<target>` file for the wheel, archive and
+dependency inventory of each target. Every file has a signed provenance
+bundle (`.intoto.jsonl`) beside it. These commands check the Linux x86-64
+archive of 0.11.0. Change the version and target together for another
+download, and use the matching `.whl` name to check a wheel.
+
+```sh
+target=x86_64-unknown-linux-gnu
+gh release download v0.11.0 --repo simonvanlierde/citesync \
+  --pattern "citesync-0.11.0-$target.tar.gz" --pattern "SHA256SUMS-$target"
+sha256sum --ignore-missing --check "SHA256SUMS-$target"
+gh attestation verify "citesync-0.11.0-$target.tar.gz" \
+  --repo simonvanlierde/citesync \
+  --signer-workflow simonvanlierde/citesync/.github/workflows/python-release.yml \
+  --source-ref refs/tags/v0.11.0
+```
+
+On macOS, use `shasum -a 256 --ignore-missing --check` instead of `sha256sum`.
+[GitHub CLI](https://cli.github.com/) checks the signature against the
+[Sigstore trust roots](https://docs.sigstore.dev/cosign/signing/overview/) and
+shows the repository, release workflow and tag. Don't install a file that
+fails either check. To verify offline, pass the downloaded
+`<file>.intoto.jsonl` with `--bundle`.
+
 ## Release handoff
 
 A signed `vX.Y.Z` tag on the default branch starts the

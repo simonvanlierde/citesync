@@ -1,22 +1,22 @@
 # Getting started
 
-Install the native executable on your PATH. For this checkout, build it with
-the [pinned Rust toolchain](../README.md#development). The executable is
-`target/release/citesync` (`citesync.exe` on Windows).
+Install citesync 0.11.0 as the [README](../README.md#usage) shows, then check
+that it runs:
 
 ```sh
-cargo build --locked --release --bin citesync
+citesync --version
 ```
 
-See the [native packages guide](../packaging/native/README.md) for other ways to
-install it. To use the last Python release, follow the
-[v0.10.0 guide](https://github.com/simonvanlierde/citesync/blob/v0.10.0/docs/getting-started.md).
+The [native packages guide](../packaging/native/README.md) lists the supported
+platforms. Elsewhere, build it from a checkout with
+`cargo build --locked --release --bin citesync` and put `target/release/citesync`
+on your PATH.
 
 ## Create your citation file
 
-Generate a citation from an existing metadata file. Review it before using it
-as your source. The [playground](../playground/README.md) can generate the same
-file in the browser.
+Make a CITATION.cff from your package manifest. Review the title and author names
+before you use it as your source. The [playground](../playground/README.md) can
+make the same file in the browser.
 
 ```sh
 citesync export pyproject.toml --format cff > CITATION.cff
@@ -24,8 +24,9 @@ citesync export pyproject.toml --format cff > CITATION.cff
 
 ## Review and fix differences
 
-In your repository, set the source and name each file CiteSync may replace in
-`citesync.toml`. Other files can be compared but are not written.
+In your repository, create `citesync.toml`. Set the source, and list each file
+citesync may replace under `[managed]`. citesync compares the other files but never
+writes them.
 
 ```toml
 source = "CITATION.cff"
@@ -43,8 +44,10 @@ citesync write --dry-run
 citesync write
 ```
 
-The [Rust CLI guide](rust-preview.md#authority-and-exit-status) explains how the
-source is selected and what exit codes mean.
+`check` exits 1 when a file disagrees with the source. See
+[how check works](check.md) for the findings and exit codes,
+[configuration](config.md) for the settings, and [write](write.md) for what a write
+replaces.
 
 ## Add checks to your workflow
 

@@ -19,24 +19,13 @@ The project audits docs tooling dependencies and checks pull requests for new de
 
 ## Verify a release download
 
-For native packages, see the [distribution guide](../packaging/native/README.md).
-To verify an older Python wheel, use [GitHub CLI](https://cli.github.com/) to download a wheel and its provenance bundle from the same release. These commands check version 0.9.0. Change the tag and filenames together for another release.
-
-```sh
-gh release download v0.9.0 --repo simonvanlierde/citesync \
-  --pattern 'citesync-0.9.0-py3-none-any.whl*' &&
-gh attestation verify citesync-0.9.0-py3-none-any.whl \
-  --bundle citesync-0.9.0-py3-none-any.whl.intoto.jsonl \
-  --repo simonvanlierde/citesync \
-  --signer-workflow simonvanlierde/citesync/.github/workflows/python-release.yml \
-  --source-ref refs/tags/v0.9.0
-```
-
-GitHub CLI checks the artifact digest and signature using the [Sigstore trust roots](https://docs.sigstore.dev/cosign/signing/overview/). A successful check shows the repository, the release workflow and the tag. If verification fails, do not install the download. The source archive and the software bill of materials have their own `.intoto.jsonl` bundles on the [release page](https://github.com/simonvanlierde/citesync/releases).
+Check a downloaded wheel or archive against its checksum and signed provenance
+before you install it. The [native packages guide](../packaging/native/README.md#verify-a-download)
+shows the commands.
 
 From a clean clone on `main`, you can also check the signed Git tag against the repository's [authorized signing keys](../.github/allowed_signers).
 
 ```sh
-git fetch origin tag v0.9.0 &&
-  git -c gpg.ssh.allowedSignersFile=.github/allowed_signers verify-tag v0.9.0
+git fetch origin tag v0.11.0 &&
+  git -c gpg.ssh.allowedSignersFile=.github/allowed_signers verify-tag v0.11.0
 ```
