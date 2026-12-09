@@ -182,7 +182,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  miniflare@5.20261117.0-beta>ws: 8.23.1
+  miniflare>ws: ^8.23.1
 
 importers:
 
