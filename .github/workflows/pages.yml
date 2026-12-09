@@ -20,6 +20,8 @@ on:
       - "src/citesync/mapping*"
       - "src/citesync/*-write-*.json"
       - "src/citesync/MAPPING_SOURCE"
+      - "src/citesync/NAMES_SOURCE"
+      - "src/citesync/shared-names.json"
       - "package.json"
       - "pnpm-lock.yaml"
       - "biome.json"

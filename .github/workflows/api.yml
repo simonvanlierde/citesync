@@ -24,6 +24,8 @@ on:
       - "src/citesync/MAPPING_SOURCE"
       - "src/citesync/mapping-*.json"
       - "src/citesync/*-write-*.json"
+      - "src/citesync/NAMES_SOURCE"
+      - "src/citesync/shared-names.json"
       - "docs/rules.md"
       - ".github/workflows/api.yml"
   workflow_dispatch:
