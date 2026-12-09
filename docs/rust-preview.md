@@ -18,6 +18,10 @@ ownership. Replace them with explicit paths, then run `write --dry-run` before
 applying your first write. Create the parent directories for managed files
 before previewing or applying a write.
 
+A .zenodo.json from export, generate or a managed write gives each
+contributor the type `Other`, which Zenodo requires, as DataCite XML does.
+citesync does not derive a Zenodo type from contribution roles.
+
 ```sh
 cargo build --locked --bin citesync
 target/debug/citesync write --root path/to/project --dry-run

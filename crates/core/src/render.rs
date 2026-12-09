@@ -292,6 +292,10 @@ fn render_person(
     if !incomplete && value.is_empty() {
         return Err("no mapped names to render".into());
     }
+    if format == "zenodo" && role == "contributor" {
+        // Zenodo requires a type for each contributor. `Other` claims no role, like DataCite's contributorType.
+        value.insert("type".into(), "Other".into());
+    }
     Ok(value.into())
 }
 
