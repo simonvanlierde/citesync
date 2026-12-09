@@ -18,8 +18,13 @@ To upgrade from 0.10.0:
 
 - **Breaking:** The [hosted API](api/README.md) no longer serves the Python-only endpoints. Generate and export citation files locally in the [CLI or Playground](docs/parity.md).
 - The CLI, Wasm Playground and HTTP Worker use the Rust metadata engine. Native archives and wheels contain the same executable.
-- The Rust Playground still downloads citation captures. The CLI replays saved [citation captures](docs/cite.md#replay-a-citation-offline) without a connection. Online citation and URL lint use the hosted API.
+- The Playground still downloads citation captures. The CLI replays saved [citation captures](docs/cite.md#replay-a-citation-offline) without a connection. Online citation and URL lint use the hosted API.
 - Pages rollback accepts artifacts from successful main deployments and the pinned backup from before the Rust switch. An open tab may need a reload when a deployment replaces its old hashed assets.
+- **Breaking:** A `.zenodo.json` from `export`, `generate` or a managed write gives every contributor the type `Other`, which Zenodo requires. The `zenodo-contributor-type` setting is gone.
+- `citesync lint` warns with [`metadata-omitted`](docs/rules.md#metadata-omitted) about a CFF or Zenodo `orcid`, or an orcid.org CodeMeta `@id`, that is not an ORCID iD. `check` reads the person without it. A CodeMeta `@id` that is a local node identifier, such as `#marie` or `_:b0` as CRediT Matrix writes it, is read as a node identifier, not an ORCID.
+- `check` reports a missing or out-of-date `[managed]` file as [`export-stale`](docs/rules.md#export-stale). A file that lists no people, such as a package.json without an author, is not compared on authors. TOML errors fit on one line, such as `citesync.toml: line 1, column 10: string values must be quoted`.
+- Names split as in 0.10.0: "Simon van Lierde" gives the family name "van Lierde", a suffix such as "Jr." stays with the family name, "Family, Given, Jr." reads as one person, and a CFF `name-particle` or `name-suffix` stays in the family name. A family-first name with only a given name ("Hua Luogeng", given name "Luogeng") gets the family name "Hua". Citations keep group names such as "Example Lab" whole. A CodeMeta person with a `name` and only one of `givenName` and `familyName` gets the other part from the name. Where the parts don't match the name, CFF and Zenodo outputs write the whole name as the family name.
+- As in 0.10.0, `check` skips a private package.json and a pyproject.toml without `[build-system]` or `[project]` unless you name it as the source. The error for more than one possible source names the `source` config key. In the Playground, correcting an author name leaves the other source metadata alone.
 
 ### Removed
 
@@ -27,17 +32,7 @@ To upgrade from 0.10.0:
 
 ### Fixed
 
-- In the Rust Playground, correcting an author name leaves the other source metadata alone.
-- The Rust preview splits one-string author names with the 0.10.0 rules again: "Simon van Lierde" gives the family name "van Lierde", a suffix such as "Jr." stays with the family name, and "Family, Given, Jr." reads as one person. BibTeX, RIS, CSL JSON and APA exports split such names again, except group names such as "Example Lab".
-- The Rust preview keeps a CFF `name-particle` and `name-suffix` in the family name, and completes a CodeMeta person who has a `name` and only one of `givenName` and `familyName`. A family-first name with only a given name ("Hua Luogeng", given name "Luogeng") gets the family name "Hua" in citations, CFF and Zenodo, as in 0.10.0. CFF and Zenodo outputs write the whole name as the family name when a CodeMeta part does not match it, instead of failing with "rendered output does not agree with the authority", and Zenodo splits one-string names again ("van Lierde, Simon").
 - The Playground encodes reserved characters in filenames in downloaded SARIF reports.
-- The Rust preview reads a CodeMeta person whose `@id` is a local node identifier, such as `#marie` or `_:b0`, as CRediT Matrix writes it. Check, export and generate no longer fail with `invalid ORCID`. Only an ORCID iD is read as an ORCID; CodeMeta keeps another IRI as the node identifier.
-- The Rust preview gives each .zenodo.json contributor the `type` Zenodo requires, `Other`, as DataCite XML does. Export, generate and managed writes no longer produce contributors Zenodo rejects.
-- In the Rust preview, a package.json or PKG-INFO without an author no longer gives `author-mismatch` for the authors. A file that does not list people is not compared on them.
-- Rust preview `check` and `write` report the rule ids `citesync rules` lists: `name-mismatch`, `author-mismatch` and the other field rules instead of `authored-mismatch`, and [`export-stale`](docs/rules.md#export-stale) for a `[managed]` file instead of `managed-drift` and `managed-missing`.
-- Rust preview `lint` warns with [`metadata-omitted`](docs/rules.md#metadata-omitted) about a CFF or Zenodo `orcid`, or an orcid.org CodeMeta `@id`, that is not an ORCID iD. Check reads the person without it.
-- The Rust preview again skips a private package.json and a pyproject.toml without `[build-system]` or `[project]`, as 0.10.0 did. They are neither compared nor picked as the authority unless named as the source. The ambiguous-authority error also names the `source` config key.
-- Rust preview TOML errors in citesync.toml, pyproject.toml and Cargo.toml fit on one line, such as `citesync.toml: line 1, column 10: string values must be quoted`, instead of ending in a literal `\n`.
 - `citesync generate` makes the other files when Zenodo can't take the licence, such as a Cargo crate's `MIT OR Apache-2.0`. It notes that `.zenodo.json` was not generated instead of failing ([export](docs/export.md)).
 - DataCite XML leaves out control characters, which made the XML invalid when one was in a keyword, name or licence. Keywords that are blank or repeat an earlier keyword once cleaned are left out.
 - `citesync generate` leaves the version out of the DESCRIPTION template, with a note, when a component is too large for R, such as `1.99999999999999999999999.0`. R read it as `NA.0`.
