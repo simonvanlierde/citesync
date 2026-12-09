@@ -72,7 +72,7 @@ With pre-commit, replace `prek` with `pre-commit`. The hook installs the citesyn
 for its `rev` from PyPI into its own environment, so you need no citesync on PATH.
 The first run downloads it once. On a platform without a wheel, such as musl Linux,
 build citesync from source and run it from a `repo: local` hook with `language: system`.
-If a configured dataset or export uses a name the hook's filter does not recognise,
+If a `[managed]` output uses a name the hook's filter does not recognise,
 set `always_run: true` on that hook.
 
 ## Roll back to 0.10.0
