@@ -119,12 +119,12 @@ test("documentation search stays local and opens the matching section", async ({
   await page.goto("docs/");
   await page.getByRole("button", { name: /^Search(?: Ctrl|$)/ }).click();
   const search = page.getByRole("combobox", { name: "Search" });
-  await search.fill("required-field-missing");
-  const result = page.locator('dialog a[href*="#required-field-missing"]').first();
+  await search.fill("context-prefix-mismatch");
+  const result = page.locator('dialog a[href*="#context-prefix-mismatch"]').first();
   await expect(result).toBeVisible();
   await result.click();
-  await expect(page).toHaveURL(/\/docs\/rules\/#required-field-missing$/);
-  await expect(page.locator("#required-field-missing")).toBeInViewport();
+  await expect(page).toHaveURL(/\/docs\/rules\/#context-prefix-mismatch$/);
+  await expect(page.locator("#context-prefix-mismatch")).toBeInViewport();
   await page.getByRole("button", { name: /^Search(?: Ctrl|$)/ }).click();
   await search.fill("cargo build --locked");
   await expect(page.locator('dialog a[href*="getting-started"]').first()).toBeVisible();
