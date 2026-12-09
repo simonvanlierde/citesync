@@ -5,6 +5,11 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- `citesync generate` makes the other files when Zenodo can't take the licence, such as a Cargo crate's `MIT OR Apache-2.0`. It notes that `.zenodo.json` was not generated instead of failing ([export](docs/export.md)).
+- DataCite XML leaves out control characters, which made the XML invalid when one was in a keyword, name or licence. Keywords that are blank or repeat an earlier keyword once cleaned are left out.
+
 ## [0.11.0] - 2026-12-09
 
 To upgrade from 0.10.0:
