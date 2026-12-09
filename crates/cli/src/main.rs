@@ -253,9 +253,13 @@ fn run_lint(out: &mut impl Write, paths: Vec<PathBuf>, json: bool) -> Result<u8,
         emit(out, &report)?;
     } else {
         for found in findings {
+            let term = match &found["term"] {
+                serde_json::Value::Null => String::new(),
+                term => format!("{term}: "),
+            };
             writeln!(
                 out,
-                "{}: {}: {}",
+                "{}: {}: {term}{}",
                 found["file"],
                 found["rule"].as_str().unwrap_or_default(),
                 found["message"]

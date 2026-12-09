@@ -88,6 +88,12 @@ citesync lint CITATION.cff codemeta.json pyproject.toml
 | .zenodo.json, package.json | That citesync can read the metadata. |
 | PKG-INFO, METADATA | That citesync can read the metadata, and whether it leaves out the licence. |
 
+A text finding names the file, the rule, the key when there is one, and the problem:
+
+```text
+"codemeta.json": unknown-term: "author.nick": "not a CodeMeta 3.0 term"
+```
+
 Name each file: lint doesn't search directories. It exits 1 if any file has a
 finding, including a warning, and 3 if a file can't be opened. See the
 [rules](rules.md) for each finding and [lint output](output.md#lint) for the JSON
