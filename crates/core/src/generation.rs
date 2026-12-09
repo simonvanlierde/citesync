@@ -159,8 +159,8 @@ fn reviewed_document(
             Some(ReviewName {
                 index,
                 original: original.into(),
-                given: given.into(),
-                family: family.into(),
+                given,
+                family,
             })
         })
         .collect();
@@ -230,30 +230,31 @@ fn package_templates(source: &Metadata) -> (Map<String, Value>, Vec<String>) {
         .iter()
         .map(String::as_str)
         .collect();
-    let authors: Vec<_> = source
-        .people
-        .get("author")
-        .into_iter()
-        .flatten()
+    let people = source.people.get("author").into_iter().flatten();
+    let parts: Vec<_> = people
+        .clone()
         .map(|author| {
-            let (given, family) = author
+            author
                 .name
                 .as_deref()
                 .filter(|_| author.given.is_none() && author.family.is_none())
                 .map_or_else(
                     || {
                         (
-                            author.given.as_deref().unwrap_or_default(),
-                            author.family.as_deref().unwrap_or_default(),
+                            author.given.clone().unwrap_or_default(),
+                            author.family.clone().unwrap_or_default(),
                         )
                     },
                     crate::normalization::split_name,
-                );
-            TemplatePerson {
-                given,
-                family,
-                orcid: author.orcid.as_deref().filter(|id| !id.contains("://")),
-            }
+                )
+        })
+        .collect();
+    let authors: Vec<_> = people
+        .zip(&parts)
+        .map(|(author, (given, family))| TemplatePerson {
+            given,
+            family,
+            orcid: author.orcid.as_deref().filter(|id| !id.contains("://")),
         })
         .collect();
     templates(&TemplateRecord {

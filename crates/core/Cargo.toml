@@ -19,5 +19,8 @@ toml = "1.1"
 unicode-normalization = "0.1.25"
 yaml-edit = "=0.3.6"
 
+[dev-dependencies]
+sha2 = "0.10.9"
+
 [lints]
 workspace = true

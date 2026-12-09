@@ -103,15 +103,15 @@ fn datacite_people(people: &mut BTreeMap<&str, Vec<Person>>) {
             person.kind = Some("Organization".into());
         } else if person.given.is_none()
             && person.family.is_none()
-            && let Some((family, given)) = person
+            && let Some((given, family)) = person
                 .name
                 .as_deref()
-                .and_then(|value| value.split_once(','))
-            && !given.trim().is_empty()
-            && !family.trim().is_empty()
+                .and_then(crate::normalization::zenodo_name)
+            && !given.is_empty()
+            && !family.is_empty()
         {
-            person.given = Some(given.trim().to_owned());
-            person.family = Some(family.trim().to_owned());
+            person.given = Some(given);
+            person.family = Some(family);
         }
     }
 }
@@ -377,46 +377,6 @@ fn atom_object(entry: roxmltree::Node<'_, '_>, authors: bool) -> Value {
     Value::Object(object)
 }
 
-fn group_word(word: &str) -> bool {
-    word == "AI"
-        || matches!(
-            word.to_ascii_lowercase().as_str(),
-            "alliance"
-                | "association"
-                | "brain"
-                | "center"
-                | "centre"
-                | "collaboration"
-                | "committee"
-                | "community"
-                | "consortium"
-                | "contributors"
-                | "council"
-                | "developers"
-                | "experiment"
-                | "foundation"
-                | "group"
-                | "inc"
-                | "inc."
-                | "initiative"
-                | "institute"
-                | "lab"
-                | "laboratory"
-                | "labs"
-                | "llc"
-                | "ltd"
-                | "ltd."
-                | "network"
-                | "observatory"
-                | "project"
-                | "research"
-                | "society"
-                | "survey"
-                | "team"
-                | "university"
-        )
-}
-
 fn name_key(name: &str) -> String {
     clean(name).nfc().flat_map(char::to_lowercase).collect()
 }
@@ -537,8 +497,7 @@ pub fn hosted_cite_arxiv<'a>(
                 continue;
             }
             let words = name.split_whitespace().collect::<Vec<_>>();
-            let Some(last) = words.last() else { continue };
-            if group_word(last) {
+            if words.is_empty() || crate::normalization::is_group_name(name) {
                 continue;
             }
             let key = name_key(name);
