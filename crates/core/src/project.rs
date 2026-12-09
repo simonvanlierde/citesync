@@ -88,14 +88,15 @@ fn config(input: &Input) -> Result<Config, String> {
         Input::Present(bytes) => {
             let text = text(bytes)?;
             let raw: toml::Table =
-                toml::from_str(text).map_err(|e| format!("{CONFIG_PATH}: {e}"))?;
+                toml::from_str(text).map_err(|e| format!("{CONFIG_PATH}: {}", toml_error(&e)))?;
             if ["files", "exports", "write-manifests", "write_manifests"]
                 .iter()
                 .any(|key| raw.contains_key(*key))
             {
                 return Err("legacy config does not grant ownership. Replace it with source and an explicit [managed] table, then run write --dry-run".into());
             }
-            raw.try_into().map_err(|e| format!("{CONFIG_PATH}: {e}"))
+            raw.try_into()
+                .map_err(|e| format!("{CONFIG_PATH}: {}", toml_error(&e)))
         }
     }
 }
@@ -139,6 +140,20 @@ pub fn discover_paths(
         project_path(path)?;
     }
     Ok(paths)
+}
+
+/// A TOML error on one line, as `line 1, column 10: <message>` or `<message> in `key``. The
+/// crate's own Display spans several lines, which a single-line error report escapes.
+pub fn toml_error(error: &toml::de::Error) -> String {
+    let shown = error.to_string();
+    match shown
+        .lines()
+        .next()
+        .and_then(|line| line.strip_prefix("TOML parse error at "))
+    {
+        Some(position) => format!("{position}: {}", error.message().trim_end()),
+        None => shown.lines().collect::<Vec<_>>().join(" "),
+    }
 }
 
 pub(crate) fn text(bytes: &[u8]) -> Result<&str, String> {
@@ -226,7 +241,7 @@ fn evaluate(
             metadata::Renderer::parse(renderer)?;
         }
     }
-    let workspace_manifest = |path: &str, entry: &Input| matches!(entry, Input::Present(bytes) if metadata::is_virtual_cargo(path, bytes));
+    let unreleased = |path: &str, entry: &Input| matches!(entry, Input::Present(bytes) if metadata::is_unreleased_manifest(path, bytes));
     let source = if let Some(source) = options.source.or(cfg.source.as_deref()) {
         project_path(source)?;
         source
@@ -237,17 +252,17 @@ fn evaluate(
                 metadata::is_supported(path)
                     && !managed.is_some_and(|m| m.contains_key(*path))
                     && options.cargo_workspace != Some(path.as_str())
-                    && !workspace_manifest(path, value)
+                    && !unreleased(path, value)
                     && !matches!(value, Input::Missing)
             })
             .map(|(path, _)| path.as_str())
             .collect();
         match candidates.as_slice() {
             [source] => *source,
-            [] => return Err("no eligible authority found, select one with --source".into()),
+            [] => return Err("no eligible authority found, select one with --source or `source` in citesync.toml".into()),
             _ => {
                 return Err(format!(
-                    "multiple eligible authorities ({}), select one with --source",
+                    "multiple eligible authorities ({}), select one with --source or `source` in citesync.toml",
                     candidates.join(", ")
                 ));
             }
@@ -293,7 +308,7 @@ fn evaluate(
     for (path, entry) in snapshot {
         if path == source
             || options.cargo_workspace == Some(path.as_str())
-            || workspace_manifest(path, entry)
+            || unreleased(path, entry)
             || !metadata::is_supported(path)
             || managed.is_some_and(|m| m.contains_key(path))
         {

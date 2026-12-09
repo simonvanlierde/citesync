@@ -214,3 +214,155 @@ fn manifest_names_and_singular_author_slots_use_comparable_fields() -> Result<()
     }
     Ok(())
 }
+
+#[test]
+fn a_peer_without_people_does_not_mismatch_them() -> Result<(), String> {
+    for (path, peer) in [
+        (
+            "codemeta.json",
+            &br#"{"@context": "https://w3id.org/codemeta/3.0", "name": "Ripple counter", "version": "1.2.0"}"#[..],
+        ),
+        (".zenodo.json", br#"{"title": "Ripple counter", "version": "1.2.0"}"#),
+        ("package.json", br#"{"name": "ripple-counter", "version": "1.2.0"}"#),
+        (
+            "pyproject.toml",
+            b"[project]\nname = 'ripple-counter'\nversion = '1.2.0'\n[build-system]\nrequires = []\n",
+        ),
+        ("Cargo.toml", b"[package]\nname = 'ripple-counter'\nversion = '1.2.0'\n"),
+        ("PKG-INFO", b"Metadata-Version: 2.4\nName: ripple-counter\nVersion: 1.2.0\n"),
+    ] {
+        let snapshot = Snapshot::from([
+            ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+            (path.into(), Input::Present(peer.to_vec())),
+        ]);
+        let result = plan(
+            &snapshot,
+            Options {
+                source: Some("CITATION.cff"),
+                ..Options::default()
+            },
+        )?;
+        assert!(result.authored.is_empty(), "{path}: {:?}", result.authored);
+    }
+    Ok(())
+}
+
+#[test]
+fn unreleased_manifests_are_compared_only_as_an_explicit_source() -> Result<(), String> {
+    // Each differs from CITATION.cff in its version, so a comparison would report it.
+    for (path, manifest) in [
+        (
+            "package.json",
+            &br#"{"name": "ripple-counter", "version": "9.0.0", "private": true}"#[..],
+        ),
+        (
+            "pyproject.toml",
+            b"[project]\nname = 'ripple-counter'\nversion = '9.0.0'\n",
+        ),
+        ("pyproject.toml", b"[tool.ruff]\nline-length = 100\n"),
+        (
+            "Cargo.toml",
+            b"[workspace]\nmembers = []\n[workspace.package]\nversion = '9.0.0'\n",
+        ),
+    ] {
+        let snapshot = Snapshot::from([
+            ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+            (path.into(), Input::Present(manifest.to_vec())),
+        ]);
+        let result = plan(&snapshot, Options::default())?;
+        assert_eq!(result.source, "CITATION.cff", "{path}");
+        assert!(result.authored.is_empty(), "{path}: {:?}", result.authored);
+    }
+    for (path, manifest) in [
+        ("package.json", &br#"{"name": "ripple-counter", "version": "9.0.0", "private": false}"#[..]),
+        (
+            "pyproject.toml",
+            b"[project]\nname = 'ripple-counter'\nversion = '9.0.0'\n[build-system]\nrequires = []\n",
+        ),
+        ("Cargo.toml", b"[package]\nname = 'ripple-counter'\nversion = '9.0.0'\n[workspace]\n"),
+    ] {
+        let snapshot = Snapshot::from([
+            ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+            (path.into(), Input::Present(manifest.to_vec())),
+        ]);
+        let options = Options {
+            source: Some("CITATION.cff"),
+            ..Options::default()
+        };
+        let released = plan(&snapshot, options)?;
+        assert_eq!(released.authored.len(), 1, "{path}: {:?}", released.authored);
+    }
+    let private = br#"{"name": "ripple-counter", "version": "9.0.0", "private": true}"#;
+    let alone = Snapshot::from([("package.json".into(), Input::Present(private.to_vec()))]);
+    assert!(
+        matches!(plan(&alone, Options::default()), Err(reason) if reason.starts_with("no eligible authority")),
+    );
+    let snapshot = Snapshot::from([
+        ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+        ("package.json".into(), Input::Present(private.to_vec())),
+    ]);
+    let explicit = plan(
+        &snapshot,
+        Options {
+            source: Some("package.json"),
+            ..Options::default()
+        },
+    )?;
+    assert_eq!(explicit.authored[0].term.as_deref(), Some("version"));
+    Ok(())
+}
+
+#[test]
+fn toml_errors_are_one_line() {
+    let cff = ("CITATION.cff".into(), Input::Present(CFF.to_vec()));
+    let mut messages = Vec::new();
+    for config in [&b"source = \n"[..], b"source = 3\n", b"ignore = []\n"] {
+        let snapshot = Snapshot::from([
+            cff.clone(),
+            ("citesync.toml".into(), Input::Present(config.to_vec())),
+        ]);
+        messages.push(
+            plan(&snapshot, Options::default())
+                .err()
+                .unwrap_or_default(),
+        );
+    }
+    let broken = b"[project\n[build-system]\n";
+    let snapshot = Snapshot::from([
+        cff,
+        ("pyproject.toml".into(), Input::Present(broken.to_vec())),
+    ]);
+    match plan(
+        &snapshot,
+        Options {
+            source: Some("CITATION.cff"),
+            ..Options::default()
+        },
+    ) {
+        Ok(result) => messages.extend(result.authored.into_iter().map(|finding| finding.message)),
+        Err(error) => messages.push(error),
+    }
+    let lint = citesync_core::hosted_lint_report(
+        "pyproject.toml",
+        Some("pyproject.toml"),
+        broken,
+        "0.11.0-alpha.1",
+    );
+    messages.push(
+        lint["findings"][0]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .into(),
+    );
+    assert_eq!(messages.len(), 5, "{messages:?}");
+    for message in messages {
+        assert!(
+            message.contains("citesync.toml: ") || message.starts_with("line 1, column"),
+            "{message:?}"
+        );
+        assert!(
+            !message.is_empty() && !message.contains('\n'),
+            "{message:?}"
+        );
+    }
+}

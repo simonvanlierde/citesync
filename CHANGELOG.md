@@ -20,6 +20,11 @@ Releases before 1.0 may include breaking changes.
 
 - In the Rust Playground, correcting an author name leaves the other source metadata alone.
 - The Playground encodes reserved characters in filenames in downloaded SARIF reports.
+- The Rust preview reads a CodeMeta person whose `@id` is a local node identifier, such as `#marie` or `_:b0`, as CRediT Matrix writes it. Check, export and generate no longer fail with `invalid ORCID`. Only an ORCID iD is read as an ORCID; CodeMeta keeps another IRI as the node identifier.
+- The Rust preview gives each .zenodo.json contributor the `type` Zenodo requires, `Other`, as DataCite XML does. Export, generate and managed writes no longer produce contributors Zenodo rejects.
+- In the Rust preview, a package.json or PKG-INFO without an author no longer gives `authored-mismatch` for the authors. A file that does not list people is not compared on them.
+- The Rust preview again skips a private package.json and a pyproject.toml without `[build-system]` or `[project]`, as 0.10.0 did. They are neither compared nor picked as the authority unless named as the source. The ambiguous-authority error also names the `source` config key.
+- Rust preview TOML errors in citesync.toml, pyproject.toml and Cargo.toml fit on one line, such as `citesync.toml: line 1, column 10: string values must be quoted`, instead of ending in a literal `\n`.
 
 ## [0.10.0] - 2026-12-03
 

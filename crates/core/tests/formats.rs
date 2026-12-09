@@ -324,3 +324,100 @@ fn cff_license_encodes_only_representable_choices() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn person_ids_other_than_orcids_do_not_make_a_file_unreadable() -> Result<(), String> {
+    let codemeta = |id: &str| {
+        format!(
+            r#"{{"@context": "https://w3id.org/codemeta/3.0", "@type": "SoftwareSourceCode",
+            "name": "Ripple", "version": "1.2.0",
+            "author": [{{"@type": "Person", "@id": "{id}", "givenName": "Marie", "familyName": "Skłodowska-Curie"}}],
+            "contributor": [{{"@type": "Person", "@id": "{id}", "givenName": "Antonie", "familyName": "van Leeuwenhoek"}}]}}"#
+        )
+    };
+    let mut cases: Vec<(&str, &str, String)> =
+        ["#marie", "_:b0", "person-1", "https://orcid.org/person-1"]
+            .into_iter()
+            .map(|id| ("codemeta.json", id, codemeta(id)))
+            .collect();
+    cases.push((
+        "CITATION.cff",
+        "#marie",
+        "cff-version: 1.2.0\nmessage: Cite it.\ntitle: Ripple\nversion: 1.2.0\nauthors:\n  - given-names: Marie\n    family-names: Skłodowska-Curie\n    orcid: \"#marie\"\n".into(),
+    ));
+    cases.push((
+        ".zenodo.json",
+        "_:b0",
+        r#"{"title": "Ripple", "version": "1.2.0", "creators": [{"name": "Skłodowska-Curie, Marie", "orcid": "_:b0"}], "contributors": [{"name": "van Leeuwenhoek, Antonie", "orcid": "_:b0", "type": "Other"}]}"#.into(),
+    ));
+    for (path, id, text) in cases {
+        let bytes = text.as_bytes();
+        for format in ["codemeta", "zenodo", "cff", "bibtex", "csl-json"] {
+            let out =
+                export(path, bytes, format).map_err(|e| format!("{path} {id} {format}: {e}"))?;
+            // Only CodeMeta keeps an IRI that is not an ORCID, as the node identifier.
+            let kept = format == "codemeta" && id.contains("://");
+            assert_eq!(out.contains(id), kept, "{path} {id} {format}: {out}");
+        }
+        generate(path, bytes, false).map_err(|e| format!("{path} {id} generate: {e}"))?;
+        let checked = plan(
+            &Snapshot::from([(path.into(), Input::Present(bytes.to_vec()))]),
+            Options::default(),
+        )
+        .map_err(|e| format!("{path} {id} check: {e}"))?;
+        assert!(
+            checked.authored.is_empty(),
+            "{path} {id}: {:?}",
+            checked.authored
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn zenodo_contributors_carry_the_type_zenodo_requires() -> Result<(), String> {
+    let source = br#"{"@context": "https://w3id.org/codemeta/3.0", "@type": "SoftwareSourceCode",
+        "name": "Ripple", "version": "1.2.0",
+        "author": [{"@type": "Person", "givenName": "Hua", "familyName": "Luogeng"}],
+        "contributor": [{"@type": "Person", "givenName": "Antonie", "familyName": "van Leeuwenhoek"}]}"#;
+    let managed = plan(
+        &Snapshot::from([
+            ("codemeta.json".into(), Input::Present(source.to_vec())),
+            (
+                "citesync.toml".into(),
+                Input::Present(
+                    b"source = 'codemeta.json'\n[managed]\n'.zenodo.json' = 'zenodo'\n".to_vec(),
+                ),
+            ),
+        ]),
+        Options {
+            write: true,
+            ..Default::default()
+        },
+    )?;
+    let generated = generate("codemeta.json", source, false)?;
+    for (place, text) in [
+        ("export", export("codemeta.json", source, "zenodo")?),
+        (
+            "generate",
+            generated["files"][".zenodo.json"]
+                .as_str()
+                .ok_or("generate made no .zenodo.json")?
+                .to_owned(),
+        ),
+        (
+            "write",
+            String::from_utf8(managed.edits[0].bytes.clone()).map_err(|e| e.to_string())?,
+        ),
+    ] {
+        let data: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let contributors = data["contributors"].as_array().ok_or(place)?;
+        assert!(!contributors.is_empty(), "{place}: {text}");
+        for contributor in contributors {
+            assert_eq!(contributor["type"], "Other", "{place}: {text}");
+        }
+        // A creator has no type in Zenodo's schema.
+        assert_eq!(data["creators"][0].get("type"), None, "{place}: {text}");
+    }
+    Ok(())
+}
