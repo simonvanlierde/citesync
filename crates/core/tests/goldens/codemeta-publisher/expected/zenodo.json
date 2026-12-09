@@ -1,0 +1,33 @@
+{
+  "upload_type": "software",
+  "related_identifiers": [
+    {
+      "relation": "isSupplementTo",
+      "identifier": "https://example.org/microscopy-tools"
+    }
+  ],
+  "publication_date": "2026-03-01",
+  "description": "Counts cells under the microscope.",
+  "doi": "10.5555/microscopy-tools",
+  "license": "mit",
+  "title": "Example microscopy tools",
+  "version": "1.0.0",
+  "keywords": [
+    "microscopy",
+    "cell counting"
+  ],
+  "creators": [
+    {
+      "name": "Skłodowska-Curie, Marie",
+      "orcid": "0000-0002-1825-0097"
+    },
+    {
+      "name": "van Leeuwenhoek, Antonie"
+    }
+  ],
+  "contributors": [
+    {
+      "name": "Hua, Luogeng"
+    }
+  ]
+}

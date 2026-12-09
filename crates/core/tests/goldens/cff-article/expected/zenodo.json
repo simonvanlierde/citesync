@@ -1,0 +1,17 @@
+{
+  "upload_type": "software",
+  "related_identifiers": [
+    {
+      "relation": "isSupplementTo",
+      "identifier": "https://example.org/ripple"
+    }
+  ],
+  "title": "Ripple counter",
+  "version": "1.2.0",
+  "creators": [
+    {
+      "name": "Skłodowska-Curie, Marie",
+      "orcid": "0000-0002-1825-0097"
+    }
+  ]
+}

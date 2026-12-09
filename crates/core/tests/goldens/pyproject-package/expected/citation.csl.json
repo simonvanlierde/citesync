@@ -1,0 +1,17 @@
+[
+  {
+    "id": "cellcount",
+    "type": "software",
+    "title": "cellcount",
+    "author": [
+      {
+        "literal": "Hua Luogeng"
+      },
+      {
+        "literal": "Marie Skłodowska-Curie"
+      }
+    ],
+    "URL": "https://example.org/cellcount",
+    "version": "2.0.0"
+  }
+]

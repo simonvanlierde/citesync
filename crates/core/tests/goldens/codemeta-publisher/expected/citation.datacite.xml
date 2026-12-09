@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resource xmlns="http://datacite.org/schema/kernel-4" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://datacite.org/schema/kernel-4 https://schema.datacite.org/meta/kernel-4.7/metadata.xsd">
+  <identifier identifierType="DOI">10.5555/microscopy-tools</identifier>
+  <creators>
+    <creator>
+      <creatorName nameType="Personal">Skłodowska-Curie, Marie</creatorName>
+      <givenName>Marie</givenName>
+      <familyName>Skłodowska-Curie</familyName>
+      <nameIdentifier nameIdentifierScheme="ORCID">https://orcid.org/0000-0002-1825-0097</nameIdentifier>
+    </creator>
+    <creator>
+      <creatorName nameType="Personal">van Leeuwenhoek, Antonie</creatorName>
+      <givenName>Antonie</givenName>
+      <familyName>van Leeuwenhoek</familyName>
+    </creator>
+  </creators>
+  <titles>
+    <title>Example microscopy tools</title>
+  </titles>
+  <publisher>Example Lab</publisher>
+  <publicationYear>2026</publicationYear>
+  <resourceType resourceTypeGeneral="Software">Software</resourceType>
+  <subjects>
+    <subject>microscopy</subject>
+    <subject>cell counting</subject>
+  </subjects>
+  <contributors>
+    <contributor contributorType="Other">
+      <contributorName nameType="Personal">Hua, Luogeng</contributorName>
+      <givenName>Luogeng</givenName>
+      <familyName>Hua</familyName>
+    </contributor>
+  </contributors>
+  <dates>
+    <date dateType="Issued">2026-03-01</date>
+  </dates>
+  <relatedIdentifiers>
+    <relatedIdentifier relationType="IsSupplementTo" relatedIdentifierType="URL">https://example.org/microscopy-tools</relatedIdentifier>
+  </relatedIdentifiers>
+  <version>1.0.0</version>
+  <rightsList>
+    <rights rightsIdentifier="MIT" rightsIdentifierScheme="SPDX" schemeURI="https://spdx.org/licenses/" rightsURI="https://spdx.org/licenses/MIT.html" />
+  </rightsList>
+  <descriptions>
+    <description descriptionType="Abstract">Counts cells under the microscope.</description>
+  </descriptions>
+</resource>

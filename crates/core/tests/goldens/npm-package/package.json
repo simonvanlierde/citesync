@@ -1,0 +1,10 @@
+{
+  "name": "lens-viewer",
+  "version": "0.9.0",
+  "description": "Shows lens profiles in the browser.",
+  "author": "Antonie van Leeuwenhoek <antonie@example.org> (https://example.org/antonie)",
+  "contributors": [{ "name": "Marie Skłodowska-Curie" }],
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://example.org/lens-viewer.git" },
+  "keywords": ["optics", "viewer"]
+}

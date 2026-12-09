@@ -1,0 +1,14 @@
+[
+  {
+    "id": "lens-viewer",
+    "type": "software",
+    "title": "lens-viewer",
+    "author": [
+      {
+        "literal": "Antonie van Leeuwenhoek"
+      }
+    ],
+    "URL": "https://example.org/lens-viewer",
+    "version": "0.9.0"
+  }
+]

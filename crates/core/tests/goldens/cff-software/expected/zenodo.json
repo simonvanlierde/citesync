@@ -1,0 +1,35 @@
+{
+  "upload_type": "software",
+  "related_identifiers": [
+    {
+      "relation": "isSupplementTo",
+      "identifier": "https://example.org/lensgrind"
+    },
+    {
+      "scheme": "swh",
+      "identifier": "swh:1:dir:d198bc9d7a6bcf6db04f476d29314f157507d505"
+    }
+  ],
+  "publication_date": "2026-10-31",
+  "description": "Grinds <lenses> & polishes them by hand.",
+  "doi": "10.5555/lensgrind",
+  "license": "apache-2.0",
+  "title": "lensgrind: optics for hand-ground lenses",
+  "version": "1.4.0",
+  "keywords": [
+    "optics",
+    "microscopy"
+  ],
+  "creators": [
+    {
+      "name": "Skłodowska-Curie, Marie",
+      "orcid": "0000-0002-1825-0097"
+    },
+    {
+      "name": "Leeuwenhoek, Antonie"
+    },
+    {
+      "name": "Hua, Luogeng"
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+[
+  {
+    "id": "lensgrind",
+    "type": "software",
+    "title": "lensgrind: optics for hand-ground lenses",
+    "author": [
+      {
+        "family": "Skłodowska-Curie",
+        "given": "Marie"
+      },
+      {
+        "family": "Leeuwenhoek",
+        "given": "Antonie"
+      },
+      {
+        "family": "Hua",
+        "given": "Luogeng"
+      }
+    ],
+    "DOI": "10.5555/lensgrind",
+    "URL": "https://example.org/lensgrind",
+    "version": "1.4.0",
+    "issued": {
+      "date-parts": [
+        [
+          2026,
+          10,
+          31
+        ]
+      ]
+    }
+  }
+]

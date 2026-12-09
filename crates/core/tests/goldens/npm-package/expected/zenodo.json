@@ -1,0 +1,27 @@
+{
+  "upload_type": "software",
+  "related_identifiers": [
+    {
+      "relation": "isSupplementTo",
+      "identifier": "https://example.org/lens-viewer"
+    }
+  ],
+  "description": "Shows lens profiles in the browser.",
+  "license": "mit",
+  "title": "lens-viewer",
+  "version": "0.9.0",
+  "keywords": [
+    "optics",
+    "viewer"
+  ],
+  "creators": [
+    {
+      "name": "Antonie van Leeuwenhoek"
+    }
+  ],
+  "contributors": [
+    {
+      "name": "Marie Skłodowska-Curie"
+    }
+  ]
+}

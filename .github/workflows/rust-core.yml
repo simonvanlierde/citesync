@@ -33,9 +33,14 @@ jobs:
         run: |
           cargo fmt --all --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Install xmllint for the DataCite schema test
+        run: command -v xmllint || { sudo apt-get update && sudo apt-get install -y --no-install-recommends libxml2-utils; }
       - name: Build native and Wasm without Python on PATH
         run: |-
           set -euo pipefail
+          # The DataCite schema test fails here, rather than skipping, without xmllint.
+          XMLLINT="$(command -v xmllint)"
+          export XMLLINT CITESYNC_REQUIRE_XMLLINT=1
           proof="$RUNNER_TEMP/rust-no-python"
           mkdir -p "$proof/bin"
           for name in cc as ld ar; do

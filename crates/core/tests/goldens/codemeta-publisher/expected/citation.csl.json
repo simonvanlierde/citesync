@@ -1,0 +1,29 @@
+[
+  {
+    "id": "example-microscopy-tools",
+    "type": "software",
+    "title": "Example microscopy tools",
+    "author": [
+      {
+        "family": "Skłodowska-Curie",
+        "given": "Marie"
+      },
+      {
+        "family": "van Leeuwenhoek",
+        "given": "Antonie"
+      }
+    ],
+    "DOI": "10.5555/microscopy-tools",
+    "URL": "https://example.org/microscopy-tools",
+    "version": "1.0.0",
+    "issued": {
+      "date-parts": [
+        [
+          2026,
+          3,
+          1
+        ]
+      ]
+    }
+  }
+]

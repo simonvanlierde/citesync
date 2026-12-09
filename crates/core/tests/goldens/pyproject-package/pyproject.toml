@@ -1,0 +1,14 @@
+[build-system]
+requires = ["uv_build>=0.8,<0.9"]
+build-backend = "uv_build"
+
+[project]
+name = "cellcount"
+version = "2.0.0"
+description = "Counts cells in microscope images."
+authors = [{ name = "Hua Luogeng", email = "hua@example.org" }, { name = "Marie Skłodowska-Curie" }]
+license = "BSD-3-Clause"
+keywords = ["microscopy", "images"]
+
+[project.urls]
+Source = "https://example.org/cellcount"

@@ -1,0 +1,12 @@
+%0 Computer Program
+%T lensgrind: optics for hand-ground lenses
+%7 1.4.0
+%A Skłodowska-Curie, Marie
+%A Leeuwenhoek, Antonie
+%A Hua, Luogeng
+%R 10.5555/lensgrind
+%U https://example.org/lensgrind
+%X Grinds <lenses> & polishes them by hand.
+%K optics
+%K microscopy
+%D 2026

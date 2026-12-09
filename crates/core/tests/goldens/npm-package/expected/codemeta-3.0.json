@@ -1,0 +1,25 @@
+{
+  "@context": "https://w3id.org/codemeta/3.0",
+  "@type": "SoftwareSourceCode",
+  "codeRepository": "https://example.org/lens-viewer",
+  "description": "Shows lens profiles in the browser.",
+  "license": "MIT",
+  "name": "lens-viewer",
+  "version": "0.9.0",
+  "keywords": [
+    "optics",
+    "viewer"
+  ],
+  "author": [
+    {
+      "@type": "Person",
+      "name": "Antonie van Leeuwenhoek"
+    }
+  ],
+  "contributor": [
+    {
+      "@type": "Person",
+      "name": "Marie Skłodowska-Curie"
+    }
+  ]
+}

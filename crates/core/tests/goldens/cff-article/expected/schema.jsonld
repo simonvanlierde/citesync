@@ -1,0 +1,16 @@
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "Ripple counter",
+  "version": "1.2.0",
+  "codeRepository": "https://example.org/ripple",
+  "author": [
+    {
+      "@type": "Person",
+      "@id": "https://orcid.org/0000-0002-1825-0097",
+      "givenName": "Marie",
+      "familyName": "Skłodowska-Curie",
+      "name": "Marie Skłodowska-Curie"
+    }
+  ]
+}

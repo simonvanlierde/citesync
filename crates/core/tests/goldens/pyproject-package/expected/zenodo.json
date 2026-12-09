@@ -1,0 +1,25 @@
+{
+  "upload_type": "software",
+  "related_identifiers": [
+    {
+      "relation": "isSupplementTo",
+      "identifier": "https://example.org/cellcount"
+    }
+  ],
+  "description": "Counts cells in microscope images.",
+  "license": "bsd-3-clause",
+  "title": "cellcount",
+  "version": "2.0.0",
+  "keywords": [
+    "microscopy",
+    "images"
+  ],
+  "creators": [
+    {
+      "name": "Hua Luogeng"
+    },
+    {
+      "name": "Marie Skłodowska-Curie"
+    }
+  ]
+}
