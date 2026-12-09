@@ -198,7 +198,7 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
                 file,
                 findings: Vec::new(),
             },
-            Err(error) => unreadable(file, error.to_string()),
+            Err(error) => unreadable(file, crate::project::toml_error(&error)),
         };
     }
     if crate::metadata::is_supported(name) && name != "codemeta.json" {

@@ -30,7 +30,7 @@ Without a source, citesync uses the only supported file it finds. If it finds mo
 than one, it stops with exit 3 and names them:
 
 ```text
-error: multiple eligible authorities (CITATION.cff, pyproject.toml), select one with --source
+error: multiple eligible authorities (CITATION.cff, pyproject.toml), select one with --source or `source` in citesync.toml
 ```
 
 ## Which files it reads
@@ -38,7 +38,12 @@ error: multiple eligible authorities (CITATION.cff, pyproject.toml), select one 
 At the root, citesync reads `CITATION.cff`, `codemeta.json`, `.zenodo.json`,
 `Cargo.toml`, `pyproject.toml`, `package.json`, `PKG-INFO` and `METADATA`. It also
 reads the source and each path under `[managed]`. A file in a subdirectory is read
-only when you name it as the source or a managed output. See
+only when you name it as the source or a managed output.
+
+citesync skips manifests of packages nobody installs: a private package.json, a
+pyproject.toml without `[build-system]` or `[project]`, and a virtual Cargo
+workspace. It neither compares them nor picks one as the source, unless you name
+it as the source. See
 [supported files](formats.md) for what each reader takes from a file.
 
 citesync refuses symlinks. Name the real file instead.

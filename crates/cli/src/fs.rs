@@ -216,7 +216,13 @@ impl ReadSet {
                         .map_err(|error| invalid(format!("{}: {error}", path.display())))?
                         .trim_start_matches('\u{feff}'),
                 )
-                .map_err(|error| invalid(format!("{}: {error}", path.display())))?;
+                .map_err(|error| {
+                    invalid(format!(
+                        "{}: {}",
+                        path.display(),
+                        citesync_core::toml_error(&error)
+                    ))
+                })?;
                 Ok(doc.contains_key("workspace").then(|| bytes.clone()))
             }
             Input::Unreadable(reason) => Err(invalid(format!("{}: {reason}", path.display()))),
