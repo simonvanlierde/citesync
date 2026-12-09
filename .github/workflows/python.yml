@@ -58,7 +58,7 @@ jobs:
       - if: matrix.python == '3.14'
         run: uv audit --locked --preview-features audit-command
       # Lists the license of each locked package that ships (every extra and workspace
-      # member, no dependency groups), read from the metadata installed in a throwaway environment, and fails on
+      # member, no dependency groups) on Linux, macOS and Windows, and fails on
       # one Apache-2.0 cannot take. The allow-list is in scripts/check_licenses.py.
       - if: matrix.python == '3.14'
         run: uv run --locked --isolated --no-default-groups --all-extras --all-packages python scripts/check_licenses.py

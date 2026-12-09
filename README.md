@@ -24,6 +24,7 @@ Install with [uv](https://docs.astral.sh/uv/). citesync needs Python 3.13 or new
 
 ```sh
 uv tool install citesync
+citesync --version
 ```
 
 From your repository, run `citesync check`. If you don't have a `CITATION.cff` yet,
@@ -70,24 +71,7 @@ set `always_run: true` on that hook.
 
 ## Development
 
-You need [uv](https://docs.astral.sh/uv/), [just](https://just.systems), Node.js 26 and [pnpm](https://pnpm.io/).
-
-```sh
-uv sync
-pnpm install --frozen-lockfile
-uv tool install prek   # once per machine
-prek install           # git hooks
-```
-
-Run the checks before submitting a change.
-
-```sh
-just check
-```
-
-`just ci` adds the real-name test, the coverage gate and the browser tests that CI runs.
-`just` lists the other tasks.
-See [Contributing](.github/CONTRIBUTING.md) and [release verification](https://simonvanlierde.com/citesync/docs/getting-started/#verify-a-release-download).
+See [DEVELOPMENT.md](DEVELOPMENT.md) for setup and checks.
 
 ## Licence
 

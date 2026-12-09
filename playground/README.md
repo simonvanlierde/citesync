@@ -104,7 +104,7 @@ To build only the documentation, run `just docs`. Edit the original Markdown, no
 ## Check
 
 `just playground-check` builds the site, then runs the browser tests. In a checkout with the
-[development dependencies](../README.md#development) and Playwright's browsers installed, run:
+[development dependencies](../DEVELOPMENT.md) and Playwright's browsers installed, run:
 
 ```sh
 just playground-check
