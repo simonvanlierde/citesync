@@ -192,6 +192,17 @@ pub(super) fn complete_name_parts(
     }
 }
 
+/// The words of `name` before `given` when `name` ends with it, compared in NFC: a family-first name.
+pub(super) fn family_before(name: &str, given: &str) -> Option<String> {
+    let (name, given): (String, String) = (name.nfc().collect(), given.nfc().collect());
+    let words: Vec<_> = name.split_whitespace().collect();
+    let part: Vec<_> = given.split_whitespace().collect();
+    words
+        .strip_suffix(part.as_slice())
+        .filter(|family| !family.is_empty())
+        .map(|family| family.join(" "))
+}
+
 /// Whether a one-string name reads as a group ("The Rust Project Developers"), which is never split.
 ///
 /// "AI" matches only in capitals, so the family name Ai still splits. A group without one of these
@@ -361,6 +372,11 @@ mod tests {
             ("Carberry,", "", "Carberry"),
             ("Simon van Lierde", "Simon", "van Lierde"),
             ("Vincent van  Gogh", "Vincent", "van Gogh"),
+            ("van Gogh", "van", "Gogh"),
+            ("J. de Sousa Carberry", "J.", "de Sousa Carberry"),
+            ("Carberry, Josiah, Quincy", "Carberry Josiah", "Quincy"),
+            (", Josiah, Jr.", "Josiah", "Jr."),
+            ("Carberry, , Jr.", "Carberry", "Jr."),
         ] {
             cases.push((name.into(), (given.into(), family.into())));
         }

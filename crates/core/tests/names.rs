@@ -83,28 +83,55 @@ fn codemeta_name_completes_its_one_part() -> Result<(), Box<dyn std::error::Erro
             "name": "Example Lab",
             "author": [case["input"]],
         });
-        let csl: Value = serde_json::from_str(&export(
+        let written: Value = serde_json::from_str(&export(
             "codemeta.json",
             codemeta.to_string().as_bytes(),
-            "csl-json",
+            "codemeta",
         )?)?;
-        let author = &csl[0]["author"][0];
-        let found: Vec<_> = ["given", "family", "literal"]
-            .iter()
-            .map(|key| nfc(&author[*key]))
-            .collect();
-        let expected = &case["expected"];
-        let [name, given, family] =
-            ["name", "givenName", "familyName"].map(|key| nfc(&expected[key]));
-        // A citation prints a person without a family name whole, as `literal`.
-        let expected = match family {
-            Some(_) => vec![given, family, None],
-            None => vec![None, None, name],
-        };
+        let keys = ["name", "givenName", "familyName"];
+        let found = keys.map(|key| nfc(&written["author"][0][key]));
+        let expected = keys.map(|key| nfc(&case["expected"][key]));
         if found != expected {
             wrong.push(format!("{}: {found:?}, expected {expected:?}", case["id"]));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+/// A citation needs a family name: a family-first CodeMeta name with only `givenName` gives it.
+#[test]
+fn citations_read_a_family_first_name_around_its_given_name() -> Result<(), String> {
+    let codemeta = r#"{"@context": "https://w3id.org/codemeta/3.0", "name": "Example Lab",
+        "author": [{"@type": "Person", "name": "Hua Luogeng", "givenName": "Luogeng"},
+                   {"@type": "Person", "name": "A. Lovelace", "givenName": "Ada"}]}"#
+        .as_bytes();
+    for (format, expected) in [
+        ("apa", "Hua, L., & A. Lovelace."),
+        ("bibtex", "author = {{Hua}, {Luogeng} and {A. Lovelace}}"),
+        ("ris", "AU  - Hua, Luogeng\nAU  - A. Lovelace\n"),
+        ("endnote", "%A Hua, Luogeng\n%A A. Lovelace\n"),
+        (
+            "csl-json",
+            r#""family": "Hua",
+        "given": "Luogeng""#,
+        ),
+    ] {
+        let text = export("codemeta.json", codemeta, format)?;
+        assert!(text.contains(expected), "{format}: {text}");
+    }
+    let codemeta = r#"{"@context": "https://w3id.org/codemeta/3.0", "name": "Example Lab",
+        "author": [{"@type": "Person", "name": "Hua Luogeng", "givenName": "Luogeng"}]}"#
+        .as_bytes();
+    for (format, expected) in [
+        (
+            "cff",
+            "given-names: \"Luogeng\"\n    family-names: \"Hua\"\n",
+        ),
+        ("zenodo", r#""name": "Hua, Luogeng""#),
+    ] {
+        let text = export("codemeta.json", codemeta, format)?;
+        assert!(text.contains(expected), "{format}: {text}");
+    }
     Ok(())
 }

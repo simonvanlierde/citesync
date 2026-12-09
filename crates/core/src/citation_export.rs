@@ -3,7 +3,7 @@
 use crate::{
     crosswalk::path,
     metadata::Metadata,
-    normalization::{is_group_name, split_name},
+    normalization::{family_before, is_group_name, split_name},
 };
 use indexmap::{IndexMap, IndexSet};
 use serde::Serialize;
@@ -63,6 +63,16 @@ impl Record {
                             if split && !organization && !is_group_name(name) =>
                         {
                             split_name(name)
+                        }
+                        // Family first ("Hua Luogeng" with given name "Luogeng"): the record keeps
+                        // no family name, but a citation needs one, as `init` guesses for CFF.
+                        (Some(given), None, Some(name))
+                            if split && !organization && !is_group_name(name) =>
+                        {
+                            (
+                                given.clone(),
+                                family_before(name, given).unwrap_or_default(),
+                            )
                         }
                         (given, family, _) => (
                             given.clone().unwrap_or_default(),

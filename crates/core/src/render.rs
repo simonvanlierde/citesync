@@ -4,6 +4,7 @@ use crate::{
     citation_export,
     crosswalk::{path, slot},
     metadata::{self, CFF, CM3, CM4, Metadata, Person},
+    normalization::family_before,
 };
 use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
@@ -241,7 +242,12 @@ fn render_person(
         let name = match (&person.family, &person.given) {
             (Some(family), Some(given)) => format!("{family}, {given}"),
             (Some(family), None) => family.clone(),
-            (None, Some(given)) => given.clone(),
+            // Family first ("Hua Luogeng" with given name "Luogeng"), else the whole name.
+            (None, Some(given)) => match person.name.as_deref() {
+                Some(name) => family_before(name, given)
+                    .map_or_else(|| name.to_owned(), |family| format!("{family}, {given}")),
+                None => given.clone(),
+            },
             _ => person.name.clone().unwrap_or_default(),
         };
         put("familyName", &name)?;
@@ -255,6 +261,14 @@ fn render_person(
             if let Some(text) = text {
                 put(suffix, text)?;
             }
+        }
+        if matches!(format, CFF | "cff-preferred")
+            && person.family.is_none()
+            && let (Some(given), Some(name)) = (&person.given, &person.name)
+            && let Some(family) = family_before(name, given)
+            && person_path(format, role, "name")?.is_none()
+        {
+            put("familyName", &family)?;
         }
         if matches!(format, CFF | "cff-preferred")
             && person.name.is_some()
