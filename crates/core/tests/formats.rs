@@ -182,6 +182,29 @@ fn generation_archive_contains_exact_rendered_files() -> Result<(), Box<dyn std:
 }
 
 #[test]
+fn generation_and_export_detect_the_format_after_either_separator() -> Result<(), String> {
+    for path in [
+        "CITATION.cff",
+        "docs/CITATION.cff",
+        r"docs\CITATION.cff",
+        r"C:\project\CITATION.cff",
+    ] {
+        let generated = generate(path, CFF, false)?;
+        assert_eq!(
+            generated["files"]["CITATION.cff"],
+            String::from_utf8_lossy(CFF).as_ref(),
+            "{path}"
+        );
+        assert_eq!(
+            generated["files"]["citation.ris"],
+            export(path, CFF, "ris")?,
+            "{path}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn generation_keeps_authored_cff_bytes_in_the_download() -> Result<(), String> {
     let source = String::from_utf8_lossy(CFF).replace('\n', "\r\n");
     let generated = generate("CITATION.cff", source.as_bytes(), false)?;
