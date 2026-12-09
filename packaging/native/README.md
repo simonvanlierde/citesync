@@ -53,17 +53,21 @@ prek run citesync-write --hook-stage manual --all-files
 
 ## Release handoff
 
-The [distribution workflow](../../.github/workflows/rust-distribution.yml)
-builds and verifies candidates. It does not publish to any registry.
-The version comes from [the CLI crate](../../crates/cli/Cargo.toml). A build
-on a tag rejects a mismatch between the tag and the Cargo version. The
-wheel uses the equivalent Python version, such as `0.11.0a1` for
+A signed `vX.Y.Z` tag on the default branch starts the
+[release workflow](../../.github/workflows/python-release.yml). It checks
+the tag signature with the scripts on the default branch, then runs the
+[distribution workflow](../../.github/workflows/rust-distribution.yml) on
+the tagged commit. The version comes from [the CLI crate](../../crates/cli/Cargo.toml).
+A build on a tag rejects a mismatch between the tag and the Cargo version.
+The wheel uses the equivalent Python version, such as `0.11.0a1` for
 `0.11.0-alpha.1`.
 
-Keep [the publishing template](rust-release.yml) outside the workflows
-directory until the cutover is approved. It verifies the tag against the default branch and the existing allowed keys.
-The publishing job must run as a top-level job with the protected release
-environment and trusted publishing. It consumes only artifacts checked
+The publishing job runs as a top-level job in the protected `pypi`
+environment with trusted publishing. It consumes only artifacts checked
 by the distribution matrix and does not check out the repository.
-Attach the verified archives, checksums, dependency inventories and
-provenance bundles to a GitHub draft release before publishing the draft.
+The publishing job saves the verified release files before uploading wheels
+to PyPI. If an upload stops partway through, rerun only the failed publish job.
+It skips wheels PyPI already has only if their SHA-256 hashes match.
+The release job attaches the verified archives, checksums, dependency
+inventories and provenance bundles to a GitHub draft release, then publishes
+the draft with the notes for that version from the [changelog](../../CHANGELOG.md).
