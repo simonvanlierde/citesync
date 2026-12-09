@@ -1,0 +1,14 @@
+# Mutants that cannot change behaviour. Each line names the reason.
+exclude_re = [
+    # toml_datetime already refuses a day past the end of its month, leap years included.
+    'capture\.rs:17[0-2]:.* in timestamp',
+    # The message is never shown: parse maps every serde error to one fixed message.
+    'replace object::<impl Visitor<.de> for Object<T>>::expecting',
+    # O_NONBLOCK and O_NOFOLLOW share no bits, so ^ gives the same flags as |.
+    'replace \| with \^ in read',
+    # A second evaluation of the same authority renders the same bytes, so the stable-plan check cannot fail.
+    'delete ! in plan_with_workspaces',
+    'replace \|\| with && in plan_with_workspaces',
+    # Every rendered person has a name part, or a CodeMeta @type when incomplete, so it is never empty.
+    'render\.rs:271:8: delete ! in render_person',
+]

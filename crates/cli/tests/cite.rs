@@ -58,6 +58,14 @@ fn replays_api_browser_and_cli_captures() {
         result["provenance"]["mapping_sha256"],
         bundle["manifest"]["mapping_sha256"]
     );
+    let pin = include_str!("../../../src/citesync/MAPPING_SOURCE");
+    for key in ["tag", "commit"] {
+        let value = pin
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{key} ")))
+            .unwrap();
+        assert_eq!(result["provenance"]["mapping"][key], value, "{key}");
+    }
     fs::write(&path, json!({"capture": bundle}).to_string()).unwrap();
     assert_eq!(parse(&run(&path, &args), 0), result);
 
@@ -105,6 +113,21 @@ fn rejects_malformed_captures_without_trying_online() {
         (
             "/manifest/responses/0/url",
             json!("https://example.org/works/10.12345%2FExample"),
+            "invalid response at position 1",
+        ),
+        (
+            "/manifest/responses/0/url",
+            json!("https://api.crossref.org/works/10.12345%2FExample#fragment"),
+            "invalid response at position 1",
+        ),
+        (
+            "/manifest/responses/0/url",
+            json!("https://api.crossref.org/works/10.12345 Example"),
+            "invalid response at position 1",
+        ),
+        (
+            "/manifest/responses/0/retrieved_at",
+            json!("0000-01-02T03:04:05+00:00"),
             "invalid response at position 1",
         ),
         (
@@ -442,4 +465,155 @@ fn rejects_sequence_shaped_objects_and_a_null_capture_wrapper() {
         parse(&run(&path, &["--json"]), 3)["errors"][0]["message"],
         "cannot read citation capture"
     );
+}
+
+fn padded_body(size: usize) -> String {
+    let mut body = BODY.to_owned();
+    body.push_str(&" ".repeat(size - BODY.len()));
+    body
+}
+
+#[test]
+fn responses_are_accepted_up_to_the_limit_and_refused_one_byte_over() {
+    const LIMIT: usize = 4_000_000;
+    for (size, accepted) in [(LIMIT, true), (LIMIT + 1, false)] {
+        let body = padded_body(size);
+        let capture = capture_with(&[("crossref", URL, 200, &body)]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("capture.json");
+        fs::write(&path, capture.to_string()).unwrap();
+        fs::write(
+            dir.path().join("responses.json"),
+            capture["manifest"].to_string(),
+        )
+        .unwrap();
+        fs::write(dir.path().join("response-1.bin"), &body).unwrap();
+        for replay in [path.as_path(), dir.path()] {
+            let output = run(replay, &["--json"]);
+            if accepted {
+                parse(&output, 0);
+            } else {
+                let message = parse(&output, 3)["errors"][0]["message"].clone();
+                assert!(
+                    message
+                        .as_str()
+                        .unwrap()
+                        .ends_with("citation response exceeds 4 MB"),
+                    "{replay:?}: {message}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_capture_holds_at_most_ten_responses() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("capture.json");
+    let urls: Vec<String> = (1..=10)
+        .map(|index| format!("https://api.github.com/repos/example/lens{index}/commits?per_page=1"))
+        .collect();
+    for count in [10, 11] {
+        let mut entries = vec![("crossref", URL, 200, BODY)];
+        entries.extend(
+            urls.iter()
+                .take(count - 1)
+                .map(|url| ("github", url.as_str(), 404, "")),
+        );
+        fs::write(&path, capture_with(&entries).to_string()).unwrap();
+        let output = run(&path, &["--json"]);
+        if count == 10 {
+            parse(&output, 0);
+        } else {
+            assert_eq!(
+                parse(&output, 3)["errors"][0]["message"],
+                "citation capture has an invalid response list"
+            );
+        }
+    }
+}
+
+#[test]
+fn usage_errors_are_reported_before_any_lookup() {
+    let dir = tempfile::tempdir().unwrap();
+    for (args, message) in [
+        (
+            &["cite", DOI, "--capture"][..],
+            "error: --capture requires --json\n",
+        ),
+        (
+            &["cite", DOI, "--replay", "missing.json"],
+            "error: not a capture file or directory: \"missing.json\"\n",
+        ),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_citesync"))
+            .current_dir(dir.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stderr), message);
+    }
+}
+
+#[test]
+fn replays_an_openalex_work_that_resolves_to_arxiv() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("capture.json");
+    let work = r#"{"id":"https://openalex.org/W1234","primary_location":{"landing_page_url":"https://arxiv.org/abs/hep-th/9901001v1"}}"#;
+    let atom = r#"<feed xmlns="http://www.w3.org/2005/Atom">
+      <entry>
+        <id>https://arxiv.org/abs/hep-th/9901001v1</id>
+        <title>Lens Calibration</title>
+        <published>2026-01-02T03:04:05Z</published>
+        <author><name>Robin Sample</name></author>
+      </entry>
+    </feed>"#;
+    let capture = capture_with(&[
+        (
+            "openalex",
+            "https://api.openalex.org/works/W1234",
+            200,
+            work,
+        ),
+        (
+            "arxiv",
+            "https://export.arxiv.org/api/query?id_list=hep-th%2F9901001v1",
+            200,
+            atom,
+        ),
+    ]);
+    fs::write(&path, capture.to_string()).unwrap();
+    let result = parse(&run_for("W1234", &path, &["--json"]), 0);
+    assert_eq!(result["work"]["revision"], "hep-th/9901001v1");
+    assert_eq!(result["work"]["record"]["name"], "Lens Calibration");
+}
+
+#[test]
+fn github_replay_requires_a_full_lowercase_commit_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("capture.json");
+    let commits = "https://api.github.com/repos/example/lens/commits?per_page=1";
+    let cff = "cff-version: 1.2.0\nmessage: Cite this software.\ntitle: Lens toolkit\nauthors:\n  - name: Ada Example\n";
+    for sha in [
+        "deadbeef",
+        "DEADBEEFDEADBEEFDEADBEEFDEADBEEFDEADBEEF",
+        "../../../../other/repository/0123456789",
+    ] {
+        let history = format!(r#"[{{"sha":"{sha}"}}]"#);
+        let source = format!("https://raw.githubusercontent.com/example/lens/{sha}/CITATION.cff");
+        let capture = capture_with(&[
+            ("github", commits, 200, &history),
+            ("github", &source, 200, cff),
+        ]);
+        fs::write(&path, capture.to_string()).unwrap();
+        let failed = parse(
+            &run_for("https://github.com/example/lens", &path, &["--json"]),
+            3,
+        );
+        assert_eq!(
+            failed["errors"][0]["message"], "GitHub did not return a commit for the default branch",
+            "{sha}"
+        );
+    }
 }
