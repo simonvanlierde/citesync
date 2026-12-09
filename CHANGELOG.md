@@ -7,6 +7,7 @@ Releases before 1.0 may include breaking changes.
 
 ### Fixed
 
+- APA citations, and the repository and DOI fields of BibTeX, drop control characters and bidirectional overrides, as the other plain-text formats already did. A metadata file can no longer send terminal escapes through `citesync export --format apa`.
 - `citesync lint` warns with [`metadata-omitted`](docs/rules.md#metadata-omitted) when it leaves a PKG-INFO or METADATA licence out: a legacy `License` that isn't SPDX, or a `LicenseRef-` expression.
 
 ## [0.11.0] - 2026-12-09

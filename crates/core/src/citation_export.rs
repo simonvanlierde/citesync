@@ -331,7 +331,7 @@ pub(super) fn citation_key(title: &str) -> String {
 }
 
 fn brace_safe(value: &str) -> String {
-    value.replace('{', "%7B").replace('}', "%7D")
+    clean(value).replace('{', "%7B").replace('}', "%7D")
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -843,8 +843,8 @@ fn apa(record: &Record, dataset: bool) -> Result<String, String> {
     } else if !record.repo.is_empty() {
         let _ = write!(text, " {}", record.repo);
     }
-    text.push('\n');
-    Ok(text)
+    // One line of plain text: drop controls and bidi overrides as the tagged formats do.
+    Ok(clean(&text) + "\n")
 }
 
 fn before_query(text: &str) -> &str {
