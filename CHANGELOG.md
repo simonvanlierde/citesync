@@ -23,7 +23,7 @@ To upgrade from 0.10.0:
 
 ### Removed
 
-- Removed the Python CLI, Python Worker and Pyodide Playground from the development branch. The Python release remains rebuildable from `v0.10.0`.
+- **Breaking:** The package no longer contains the Python CLI, and the Python Worker and Pyodide Playground are retired. The Python release remains rebuildable from `v0.10.0`.
 
 ### Fixed
 

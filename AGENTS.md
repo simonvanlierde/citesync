@@ -15,6 +15,7 @@ tooling checks that CI runs. `just fmt` fixes what it can first.
 
 ## Docs
 
-`README.md` says how to set up, run and release the project. Record user-facing changes
+`README.md` covers install, usage and the development setup. Record user-facing changes
 under `[Unreleased]` in `CHANGELOG.md`.
-`.github/CONTRIBUTING.md` has the commit and sign-off rules.
+`.github/CONTRIBUTING.md` has the commit and sign-off rules and the
+release steps (`just review-stamp`, then `.github/scripts/tag-release.sh X.Y.Z`).
