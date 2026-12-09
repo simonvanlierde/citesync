@@ -5,7 +5,8 @@
     "title": "lens-viewer",
     "author": [
       {
-        "literal": "Antonie van Leeuwenhoek"
+        "family": "van Leeuwenhoek",
+        "given": "Antonie"
       }
     ],
     "URL": "https://example.org/lens-viewer",

@@ -16,12 +16,13 @@
   ],
   "creators": [
     {
-      "name": "Antonie van Leeuwenhoek"
+      "name": "van Leeuwenhoek, Antonie"
     }
   ],
   "contributors": [
     {
-      "name": "Marie Skłodowska-Curie"
+      "name": "Skłodowska-Curie, Marie",
+      "type": "Other"
     }
   ]
 }

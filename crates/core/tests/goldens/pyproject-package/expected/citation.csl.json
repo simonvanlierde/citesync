@@ -5,10 +5,12 @@
     "title": "cellcount",
     "author": [
       {
-        "literal": "Hua Luogeng"
+        "family": "Luogeng",
+        "given": "Hua"
       },
       {
-        "literal": "Marie Skłodowska-Curie"
+        "family": "Skłodowska-Curie",
+        "given": "Marie"
       }
     ],
     "URL": "https://example.org/cellcount",

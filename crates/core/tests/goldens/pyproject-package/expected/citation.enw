@@ -1,8 +1,8 @@
 %0 Computer Program
 %T cellcount
 %7 2.0.0
-%A Hua Luogeng
-%A Marie Skłodowska-Curie
+%A Luogeng, Hua
+%A Skłodowska-Curie, Marie
 %U https://example.org/cellcount
 %X Counts cells in microscope images.
 %K microscopy

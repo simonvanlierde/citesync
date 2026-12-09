@@ -5,7 +5,8 @@
     "title": "lensgrind",
     "author": [
       {
-        "literal": "Marie Skłodowska-Curie"
+        "family": "Skłodowska-Curie",
+        "given": "Marie"
       },
       {
         "literal": "Example Lab"

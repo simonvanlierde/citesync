@@ -31,35 +31,7 @@ const FORMATS: &[(&str, &str)] = &[
 /// Goldens that record a known bug another branch is fixing. A mismatch here is
 /// expected once that fix lands: re-bless and review the diff.
 /// `*` covers every file of the case.
-const EXPECTED_TO_CHANGE: &[(&str, &str, &str)] = &[
-    // CodeMeta local @id treated as ORCID: CRediT Matrix's `#credit-matrix-person-2`
-    // fails every format with "invalid ORCID".
-    (
-        "codemeta-credit-matrix",
-        "*",
-        "CodeMeta local @id treated as ORCID",
-    ),
-    // Zenodo contributor missing `type`: Zenodo refuses a contributor without one.
-    (
-        "codemeta-publisher",
-        "zenodo.json",
-        "Zenodo contributor missing type",
-    ),
-    (
-        "npm-package",
-        "zenodo.json",
-        "Zenodo contributor missing type",
-    ),
-    // Name splitting with particles: CFF `name-particle: van` is dropped, so the family
-    // name reads "Leeuwenhoek" in every format.
-    ("cff-software", "*", "name splitting with particles"),
-    // Name splitting with particles: one-string names split at the last space
-    // ("Antonie van" / "Leeuwenhoek", "Hua" / "Luogeng"), and citation exports keep
-    // them whole ("Marie Skłodowska-Curie, & Example Lab.") where 0.10.0 split them.
-    ("npm-package", "*", "name splitting with particles"),
-    ("cargo-crate", "*", "name splitting with particles"),
-    ("pyproject-package", "*", "name splitting with particles"),
-];
+const EXPECTED_TO_CHANGE: &[(&str, &str, &str)] = &[];
 
 fn cases() -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens");

@@ -13,12 +13,16 @@
   "author": [
     {
       "@type": "Person",
+      "givenName": "Antonie",
+      "familyName": "van Leeuwenhoek",
       "name": "Antonie van Leeuwenhoek"
     }
   ],
   "contributor": [
     {
       "@type": "Person",
+      "givenName": "Marie",
+      "familyName": "Skłodowska-Curie",
       "name": "Marie Skłodowska-Curie"
     }
   ]

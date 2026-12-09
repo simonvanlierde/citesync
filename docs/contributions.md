@@ -26,7 +26,8 @@ more specific type, edit .zenodo.json yourself and don't list that file under
 ## Person identifiers
 
 citesync reads a CodeMeta person's `@id` as an ORCID only when it is an ORCID iD.
-A local identifier such as `#marie` or `_:b0`, as CRediT Matrix writes it, or
-another IRI stays the person's node identifier in CodeMeta.
+It reads a file whose people use a local identifier such as `#marie` or `_:b0`, as
+CRediT Matrix writes it, and leaves that identifier out of the outputs it makes.
+A CodeMeta output keeps another IRI as the person's `@id`.
 
 [How values compare](check.md#how-values-compare) explains when two people match.

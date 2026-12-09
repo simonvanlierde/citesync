@@ -13,10 +13,14 @@
   "author": [
     {
       "@type": "Person",
+      "givenName": "Hua",
+      "familyName": "Luogeng",
       "name": "Hua Luogeng"
     },
     {
       "@type": "Person",
+      "givenName": "Marie",
+      "familyName": "Skłodowska-Curie",
       "name": "Marie Skłodowska-Curie"
     }
   ]
