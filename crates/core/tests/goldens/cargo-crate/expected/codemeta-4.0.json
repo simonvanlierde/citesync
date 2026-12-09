@@ -1,0 +1,23 @@
+{
+  "@context": "https://w3id.org/codemeta/4.0",
+  "@type": "SoftwareSourceCode",
+  "codeRepository": "https://example.org/lensgrind",
+  "description": "Grinds lenses from the command line.",
+  "license": "MIT OR Apache-2.0",
+  "name": "lensgrind",
+  "version": "0.3.1",
+  "keywords": [
+    "optics",
+    "cli"
+  ],
+  "author": [
+    {
+      "@type": "Person",
+      "name": "Marie Skłodowska-Curie"
+    },
+    {
+      "@type": "Person",
+      "name": "Example Lab"
+    }
+  ]
+}

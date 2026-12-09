@@ -1,0 +1,54 @@
+{
+  "@context": "https://w3id.org/codemeta/3.0",
+  "type": "SoftwareSourceCode",
+  "name": "Example microscopy tools",
+  "description": "Counts cells under the microscope.",
+  "version": "1.0.0",
+  "datePublished": "2026-03-01",
+  "identifier": "https://doi.org/10.5555/microscopy-tools",
+  "codeRepository": "https://example.org/microscopy-tools",
+  "license": "https://spdx.org/licenses/MIT",
+  "keywords": ["microscopy", "cell counting"],
+  "publisher": {"type": "Organization", "name": "Example Lab"},
+  "author": [
+    {
+      "type": "Person",
+      "id": "https://orcid.org/0000-0002-1825-0097",
+      "name": "Marie Skłodowska-Curie",
+      "givenName": "Marie",
+      "familyName": "Skłodowska-Curie"
+    },
+    {
+      "type": "Role",
+      "schema:author": "https://orcid.org/0000-0002-1825-0097",
+      "roleName": "https://credit.niso.org/contributor-roles/software/"
+    },
+    {
+      "type": "Person",
+      "id": "#credit-matrix-person-2",
+      "name": "Antonie van Leeuwenhoek",
+      "givenName": "Antonie",
+      "familyName": "van Leeuwenhoek"
+    },
+    {
+      "type": "Role",
+      "schema:author": "#credit-matrix-person-2",
+      "roleName": "https://credit.niso.org/contributor-roles/investigation/"
+    }
+  ],
+  "contributor": [
+    {
+      "type": "Person",
+      "id": "#credit-matrix-person-3",
+      "name": "Hua Luogeng",
+      "givenName": "Luogeng",
+      "familyName": "Hua",
+      "affiliation": {"type": "Organization", "name": "Example Lab"}
+    },
+    {
+      "type": "Role",
+      "schema:author": "#credit-matrix-person-3",
+      "roleName": "https://credit.niso.org/contributor-roles/data-curation/"
+    }
+  ]
+}

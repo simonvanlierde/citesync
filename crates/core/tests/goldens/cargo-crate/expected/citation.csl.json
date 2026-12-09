@@ -1,0 +1,17 @@
+[
+  {
+    "id": "lensgrind",
+    "type": "software",
+    "title": "lensgrind",
+    "author": [
+      {
+        "literal": "Marie Skłodowska-Curie"
+      },
+      {
+        "literal": "Example Lab"
+      }
+    ],
+    "URL": "https://example.org/lensgrind",
+    "version": "0.3.1"
+  }
+]

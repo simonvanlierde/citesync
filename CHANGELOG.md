@@ -36,6 +36,8 @@ To upgrade from 0.10.0:
 - In the Rust preview, a package.json or PKG-INFO without an author no longer gives `authored-mismatch` for the authors. A file that does not list people is not compared on them.
 - The Rust preview again skips a private package.json and a pyproject.toml without `[build-system]` or `[project]`, as 0.10.0 did. They are neither compared nor picked as the authority unless named as the source. The ambiguous-authority error also names the `source` config key.
 - Rust preview TOML errors in citesync.toml, pyproject.toml and Cargo.toml fit on one line, such as `citesync.toml: line 1, column 10: string values must be quoted`, instead of ending in a literal `\n`.
+- `citesync generate` makes the other files when Zenodo can't take the licence, such as a Cargo crate's `MIT OR Apache-2.0`. It notes that `.zenodo.json` was not generated instead of failing ([export](docs/export.md)).
+- DataCite XML leaves out control characters, which made the XML invalid when one was in a keyword, name or licence. Keywords that are blank or repeat an earlier keyword once cleaned are left out.
 
 ## [0.10.0] - 2026-12-03
 

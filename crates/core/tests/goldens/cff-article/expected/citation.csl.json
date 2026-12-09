@@ -1,0 +1,25 @@
+[
+  {
+    "id": "the-ripple-counter",
+    "type": "article-journal",
+    "title": "The ripple counter",
+    "author": [
+      {
+        "family": "Skłodowska-Curie",
+        "given": "Marie"
+      }
+    ],
+    "DOI": "10.5555/ripple-article",
+    "container-title": "Ripple Studies",
+    "volume": "9",
+    "issue": "2",
+    "page": "S12–S19",
+    "issued": {
+      "date-parts": [
+        [
+          2026
+        ]
+      ]
+    }
+  }
+]

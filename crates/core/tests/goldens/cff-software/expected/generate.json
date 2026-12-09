@@ -1,0 +1,22 @@
+{
+  "files": [
+    "CITATION.cff",
+    "codemeta.json",
+    ".zenodo.json",
+    "citation.bib",
+    "citation.csl.json",
+    "citation.apa.txt",
+    "schema.jsonld",
+    "citation.ris",
+    "citation.enw"
+  ],
+  "review": [],
+  "notes": [
+    "citation.datacite.xml not generated: no file gives a publisher: set `publisher` in codemeta.json, which DataCite requires"
+  ],
+  "findings": [],
+  "templates": {},
+  "template_notes": [
+    "Package templates need a short title and structured names, licence, version and keywords."
+  ]
+}

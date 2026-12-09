@@ -190,10 +190,15 @@ impl<'a> Element<'a> {
     }
 }
 
+/// XML 1.0 forbids these characters even when escaped.
+fn xml_forbidden(ch: char) -> bool {
+    matches!(ch, '\u{0}'..='\u{8}' | '\u{b}' | '\u{c}' | '\u{e}'..='\u{1f}' | '\u{fffe}' | '\u{ffff}')
+}
+
 pub(super) fn xml_text(value: &str) -> String {
     value
         .chars()
-        .filter(|ch| !matches!(ch, '\u{0}'..='\u{8}' | '\u{b}' | '\u{c}' | '\u{e}'..='\u{1f}' | '\u{fffe}' | '\u{ffff}'))
+        .filter(|ch| !xml_forbidden(*ch))
         .collect::<String>()
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -201,7 +206,7 @@ pub(super) fn xml_text(value: &str) -> String {
 }
 
 fn escape(out: &mut String, value: &str, attribute: bool) {
-    for ch in value.chars() {
+    for ch in value.chars().filter(|ch| !xml_forbidden(*ch)) {
         match ch {
             '&' => out.push_str("&amp;"),
             '<' => out.push_str("&lt;"),
@@ -285,9 +290,9 @@ pub(super) fn render(record: &Record, dataset: bool) -> Result<String, String> {
         node.text = "Software".into();
     }
     let mut seen = HashSet::new();
-    for keyword in &record.keywords {
-        if seen.insert(keyword) {
-            profile.put(&mut root, "keywords", keyword)?;
+    for keyword in record.keywords.iter().map(|keyword| xml_text(keyword)) {
+        if !keyword.is_empty() && seen.insert(keyword.clone()) {
+            profile.put(&mut root, "keywords", &keyword)?;
         }
     }
     if !record.license.is_empty() {

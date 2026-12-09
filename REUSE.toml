@@ -27,3 +27,18 @@ path = "playground/fonts/newsreader-*.woff2"
 precedence = "override"
 SPDX-FileCopyrightText = "2020 The Newsreader Project Authors"
 SPDX-License-Identifier = "OFL-1.1"
+
+# DataCite Metadata Schema 4.7, from https://schema.datacite.org/meta/kernel-4.7/.
+# DataCite publishes the schema documentation (doi:10.14454/qdd3-ps68) under CC BY 4.0.
+[[annotations]]
+path = "crates/core/tests/datacite-4.7/**"
+precedence = "override"
+SPDX-FileCopyrightText = "DataCite Metadata Working Group"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+# The W3C schema for the xml: namespace, imported by the DataCite schema.
+[[annotations]]
+path = "crates/core/tests/datacite-4.7/include/xml.xsd"
+precedence = "override"
+SPDX-FileCopyrightText = "World Wide Web Consortium"
+SPDX-License-Identifier = "W3C-20150513"

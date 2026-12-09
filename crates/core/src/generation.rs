@@ -77,7 +77,16 @@ pub fn generate_with_names(
             };
             files.insert(name.into(), text);
         } else {
-            files.insert(name.into(), string(renderer.render(&source)?)?);
+            match renderer.render(&source) {
+                Ok(rendered) => {
+                    files.insert(name.into(), string(rendered)?);
+                }
+                // Zenodo takes one licence ID, so a dual-licensed crate would otherwise get no bundle.
+                Err(error) if name == ".zenodo.json" => {
+                    notes.push(format!("{name} not generated: {error}"));
+                }
+                Err(error) => return Err(error),
+            }
         }
     }
     for (format, filename) in [

@@ -1,0 +1,10 @@
+TY  - COMP
+TI  - cellcount
+ET  - 2.0.0
+AU  - Hua Luogeng
+AU  - Marie Skłodowska-Curie
+UR  - https://example.org/cellcount
+AB  - Counts cells in microscope images.
+KW  - microscopy
+KW  - images
+ER  -
