@@ -80,11 +80,11 @@ test("local batch validation, repository previews, and rules do not call the API
   const run = repository.section.getByRole("button", { name: "Run repository operation" });
   await repository.section.getByLabel("Operation").selectOption("check");
   await run.click();
-  await expect(repository.preview).toContainText('"rule": "authored-mismatch"');
+  await expect(repository.preview).toContainText('"rule": "name-mismatch"');
   await repository.section.getByLabel("Operation").selectOption("init");
   await run.click();
   await expect(repository.alert).toContainText("CITATION.cff already exists");
-  await expect(repository.preview).toContainText('"rule": "authored-mismatch"');
+  await expect(repository.preview).toContainText('"rule": "name-mismatch"');
   await repository.section.getByLabel("Operation").selectOption("export");
   await repository.section.getByLabel("Export format").selectOption("ris");
   await run.click();

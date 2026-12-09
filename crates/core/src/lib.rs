@@ -10,6 +10,7 @@ mod metadata;
 mod normalization;
 mod project;
 mod render;
+mod rule;
 mod syntax;
 mod versions;
 
@@ -28,5 +29,7 @@ pub use project::{
     CONFIG_PATH, Edit, EditKind, Finding, Input, Options, Plan, Snapshot, discover_paths,
     managed_paths, plan, plan_with_workspaces, project_path, toml_error,
 };
+
+pub use rule::Rule;
 
 pub const MAX_BYTES: usize = 1_000_000;

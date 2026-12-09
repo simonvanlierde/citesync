@@ -269,7 +269,7 @@ def smoke_hooks(binary: Path, sandbox: Path, env: dict[str, str]) -> None:
     authority = consumer / "CITATION.cff"
     original_output, original_authority = output.read_bytes(), authority.read_bytes()
     check = call([prek, "run", "--all-files", "--color", "never"], cwd=consumer, env=env, code=1)
-    need("managed-drift" in check, "default stage did not run the native check")
+    need("export-stale" in check, "default stage did not run the native check")
     need(output.read_bytes() == original_output, "default stage changed managed metadata")
     write = [prek, "run", "citesync-write", "--hook-stage", "manual", "--all-files", "--color", "never"]
     config = consumer / "citesync.toml"
