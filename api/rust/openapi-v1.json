@@ -1209,11 +1209,11 @@
               },
               "file": {
                 "type": ["string", "null"],
-                "description": "Relative to the repo root (for lint, as given on the command line); null for a not-checked field no file holds."
+                "description": "Relative to the repo root (for lint, as given on the command line)."
               },
               "term": {
                 "type": ["string", "null"],
-                "description": "A CodeMeta term, or the JSON-LD keyword @context or @type; the file's own key path for unknown-term and foreign-term; null for unreadable, file-missing, manifest-skipped and export-stale."
+                "description": "A CodeMeta term, or the JSON-LD keyword @context or @type; the file's own key path for unknown-term and foreign-term; null for unreadable and export-stale."
               },
               "message": {
                 "type": "string"

@@ -29,6 +29,7 @@ To upgrade from 0.10.0:
 ### Removed
 
 - **Breaking:** The package no longer contains the Python CLI, and the Python Worker and Pyodide Playground are retired. The Python release remains rebuildable from `v0.10.0`.
+- **Breaking:** citesync no longer reports ten 0.10.0 rules, such as `required-field-missing`, `keywords-not-subset` and `not-checked`. `citesync rules` and the API's `/rules` leave them out. Links to them from older reports land on [retired rules](docs/rules.md#retired-rules), which says what replaced each one.
 
 ### Fixed
 

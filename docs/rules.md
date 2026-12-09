@@ -172,3 +172,52 @@ citesync could not read the file. Severity: error.
 The file could not be parsed, is not UTF-8, or has a shape its format doesn't allow, or a format version citesync doesn't read: CFF other than 1.2.0, or a codemeta.json whose `@context` is not CodeMeta. The finding gives the parser's message, with a line and column when the parser reports them. The other files are still checked against the source. `citesync lint` also gives it for a file in a format it doesn't support.
 
 To fix: Fix the file so its parser accepts it.
+
+## Retired rules
+
+citesync 0.11.0 no longer reports these 0.10.0 rules. They stay here so that links from
+older reports still land. The
+[0.10.0 rules page](https://github.com/simonvanlierde/citesync/blob/v0.10.0/docs/rules.md)
+describes each one as it was.
+
+### keywords-not-subset
+
+Replaced by [`keywords-mismatch`](#keywords-mismatch), which now compares manifests too.
+
+### dataset-type-mismatch
+
+Removed with the dataset checks.
+
+### context-mismatch
+
+Removed with the `codemeta-version` setting. [`context-not-codemeta`](#context-not-codemeta)
+still flags a `@context` that names no CodeMeta version.
+
+### version-behind-tag
+
+Removed. citesync no longer reads git tags.
+
+### zenodo-license-list
+
+Removed with the Zenodo import checks.
+
+### zenodo-drops-field
+
+Removed with the Zenodo import checks.
+
+### file-missing
+
+Replaced by [`export-stale`](#export-stale) for a missing `[managed]` output.
+
+### required-field-missing
+
+Removed with the `required-fields` setting.
+
+### manifest-skipped
+
+Removed. `check` still skips unreleased manifests, without a finding. See
+[which files it reads](config.md#which-files-it-reads).
+
+### not-checked
+
+Removed. A field that no file holds is not reported.

@@ -209,3 +209,40 @@ fn lint_warns_about_an_orcid_that_check_does_not_read() {
         assert_eq!(report["errors"], serde_json::json!([]), "{file} {text}");
     }
 }
+
+#[test]
+fn retired_rules_keep_an_anchor_but_are_not_listed() {
+    let docs = include_str!("../../../docs/rules.md");
+    let (_, retired) = docs.split_once("\n## Retired rules\n").unwrap();
+    let listed = hosted_rules("");
+    for id in [
+        "keywords-not-subset",
+        "dataset-type-mismatch",
+        "context-mismatch",
+        "version-behind-tag",
+        "zenodo-license-list",
+        "zenodo-drops-field",
+        "file-missing",
+        "required-field-missing",
+        "manifest-skipped",
+        "not-checked",
+    ] {
+        assert!(
+            retired.contains(&format!("\n### {id}\n")),
+            "{id} has no anchor"
+        );
+        assert!(hosted_explain(id).is_none(), "{id} is listed");
+        assert!(
+            !listed["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|rule| rule["rule"] == id),
+            "{id} is listed"
+        );
+    }
+    assert_eq!(
+        listed["rules"].as_array().unwrap().len(),
+        citesync_core::Rule::ALL.len()
+    );
+}

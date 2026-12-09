@@ -50,8 +50,12 @@ struct RuleDoc {
 
 static RULES: LazyLock<IndexMap<&'static str, RuleDoc>> = LazyLock::new(|| {
     // The v1 registry preserves the published descriptions. Project diagnostics are separate.
-    include_str!("../../../docs/rules.md")
-        .split("\n## ")
+    // Sections under "Retired rules" only keep old report links working.
+    let docs = include_str!("../../../docs/rules.md");
+    let live = docs
+        .split_once("\n## Retired rules\n")
+        .map_or(docs, |(live, _)| live);
+    live.split("\n## ")
         .skip(1)
         .filter_map(|section| {
             let (rule, rest) = section.split_once("\n\n")?;
