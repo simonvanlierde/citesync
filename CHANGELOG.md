@@ -5,9 +5,14 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
-To upgrade from 0.10.0, use the [Rust CLI](docs/rust-preview.md) and list
-writable outputs in `[managed]`. Run `citesync write --dry-run` before applying
-changes. Install the pinned Rust executable on PATH before using the hooks.
+## [0.11.0] - 2026-12-09
+
+To upgrade from 0.10.0:
+
+- **Breaking:** citesync is now one native executable. `uv tool install citesync` and `pip install citesync` install it from a wheel for Linux (glibc 2.28 or newer), macOS 11 or newer and Windows, on x86-64 and ARM64. Elsewhere, an unpinned install resolves 0.10.0: pin `citesync==0.11.0` or build from source ([native packages](packaging/native/README.md)).
+- **Breaking:** The hooks no longer install citesync. Install the same version on PATH before running prek or pre-commit, then set the hook `rev` to `v0.11.0` ([pre-commit hook](README.md#pre-commit-hook)).
+- **Breaking:** citesync reads its settings only from `citesync.toml`. Move them from `.citesync.toml` or `[tool.citesync]` in `pyproject.toml`. `citesync write` changes only the files listed in its `[managed]` table. The `files`, `exports` and `write-manifests` settings no longer grant ownership. List the outputs, then run `citesync write --dry-run` before the first write ([Rust CLI](docs/rust-preview.md)).
+- **Breaking:** The `init`, `config`, `explain` and `lookup` commands, dataset checks, and the SARIF and JSON Lines report formats are not in this release. Use `--json` for machine-readable reports. Keep 0.10.0 where you need them ([rollback](README.md#roll-back-to-0100)).
 
 ### Changed
 
@@ -361,7 +366,8 @@ To upgrade from 0.1.0:
 - `citesync write`: rewrites the citation files that disagree with the source, and the manifest fields listed in `write-manifests`, keeping comments, key order, formatting and CRLF line ends, and writing through symlinks. Fields a file leaves out stay out. A value a file can't hold without losing something is left for you, with the reason: a compound licence in .zenodo.json, an `AND` licence in CITATION.cff or codemeta.json, a version semver can't spell in Cargo.toml or package.json, a version that isn't PEP 440 in pyproject.toml, or a renamed author whose old entry holds an email or affiliation. It reports the findings left as `check` does, each saying what to do, and never writes an ignored finding or an unreadable file. Exit 0 when the files agree afterwards, 1 when an error finding remains, 2 when it couldn't run and wrote nothing.
 - `citesync write --diff` prints the edits write would make as a unified diff and writes nothing. Exit 0 when there is nothing to change, 1 when there is or when a file can't be read (listed on stderr), as `ruff format --diff` does.
 
-[Unreleased]: https://github.com/simonvanlierde/citesync/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/simonvanlierde/citesync/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/simonvanlierde/citesync/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/simonvanlierde/citesync/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/simonvanlierde/citesync/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/simonvanlierde/citesync/compare/v0.7.0...v0.8.0

@@ -2,10 +2,10 @@
   "@context": "https://w3id.org/codemeta/3.0",
   "@type": "SoftwareSourceCode",
   "name": "citesync",
-  "version": "0.10.0",
-  "datePublished": "2026-12-03",
+  "version": "0.11.0",
+  "datePublished": "2026-12-09",
   "url": "https://simonvanlierde.com/citesync/",
-  "description": "citesync generates and checks citation metadata across CITATION.cff, CodeMeta, Zenodo and package files. Run the command line or pre-commit hook to keep repository metadata in sync, or lint individual files without a source or configuration. Use the browser playground or HTTP API to check metadata, preview repository changes and export citations. citesync can look up citations from a DOI, arXiv ID, GitHub repository or OpenAlex work, and checks dataset metadata separately from software metadata.",
+  "description": "citesync generates and checks citation metadata across CITATION.cff, CodeMeta, Zenodo and package files. Run the command line or pre-commit hook to keep repository metadata in sync, or lint individual files without a source or configuration. Use the browser playground or HTTP API to check metadata, preview repository changes and export citations. citesync can look up citations from a DOI, arXiv ID, GitHub repository or OpenAlex work.",
   "author": [
     {
       "@type": "Person",
@@ -18,7 +18,7 @@
   "codeRepository": "https://github.com/simonvanlierde/citesync",
   "issueTracker": "https://github.com/simonvanlierde/citesync/issues",
   "license": "https://spdx.org/licenses/Apache-2.0",
-  "programmingLanguage": ["Python", "JavaScript"],
+  "programmingLanguage": ["Rust", "TypeScript"],
   "identifier": "https://doi.org/10.5281/zenodo.23779706",
-  "keywords": ["citation", "CITATION.cff", "codemeta", "zenodo", "software-metadata", "pre-commit", "python"]
+  "keywords": ["citation", "CITATION.cff", "codemeta", "zenodo", "software-metadata", "pre-commit", "rust"]
 }
