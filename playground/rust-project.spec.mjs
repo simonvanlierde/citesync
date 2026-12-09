@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { openDisclosure } from "./disclosure-test.mjs";
 import { blockUploads } from "./offline-test.mjs";
 
 const fixtures = "crates/core/tests/fixtures";
@@ -28,11 +29,9 @@ for (const existing of [false, true]) {
       await page.goto("/");
       await expect(page.locator("#output")).toContainText("radiumatlas");
       const tools = page.locator("#additional-workflows");
-      await tools.locator(":scope > summary").press("Enter");
+      await openDisclosure(tools);
       const repository = tools.locator("#repository-workflow");
-      const summary = repository.locator(":scope > summary");
-      await expect(summary).toBeVisible();
-      await summary.press("Enter");
+      await openDisclosure(repository);
       await expect(repository.locator("#repository-operation")).toBeVisible();
       await page.locator("#repository-files").setInputFiles(inputs.map((name) => join(dir, name)));
       await page.locator("#repository-operation").selectOption("write");

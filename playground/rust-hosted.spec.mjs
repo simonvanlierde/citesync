@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { openDisclosure } from "./disclosure-test.mjs";
 
 const api = "https://simonvanlierde.com/citesync/api/v1/";
 const source =
@@ -69,9 +70,9 @@ test("the shipped Fetch and Cite forms use the public API", async ({ page, baseU
     await expect(page.locator("#input")).toHaveValue(metadata.text);
     await expect(page.locator("#validate-message")).toContainText("Metadata loaded into the editor.");
 
-    await page.locator("#additional-workflows > summary").click();
+    await openDisclosure(page.locator("#additional-workflows"));
     const cite = page.locator("#cite-workflow");
-    await cite.locator(":scope > summary").click();
+    await openDisclosure(cite);
     await cite.getByLabel("Public identifier").fill(doi);
     const capture = cite.getByLabel("Include source responses");
     await capture.press("Space");
