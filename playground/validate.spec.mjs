@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { openDisclosure } from "./disclosure-test.mjs";
 
 const address = "https://example.org/records/rain-gauge.json";
 const clean = JSON.stringify(
@@ -48,7 +49,7 @@ test("the editable example opens in one workspace, and findings select their sou
   });
   await expect(page.locator("#findings-pane")).not.toHaveAttribute("open", "");
   await expect(page.locator("#findings-lead")).toContainText(/publisher|ex:detectorModel/);
-  await page.locator("#findings-pane > summary").click();
+  await openDisclosure(page.locator("#findings-pane"));
   await expect(page.locator("#findings h3")).toHaveText(["Warnings (2)"]);
   await expect(page.locator("#output")).toContainText("radiumatlas");
   const item = page.locator(".findings li").filter({ hasText: "publisher" });
@@ -276,7 +277,7 @@ test("the findings download agrees with native lint and retains Unicode", async 
   await page.locator("#input").fill(record);
   await expect(page.locator("#findings-summary")).toHaveText("1 warning in codemeta.json.", { timeout: 90000 });
   const download = page.waitForEvent("download");
-  await page.locator("#findings-pane > summary").click();
+  await openDisclosure(page.locator("#findings-pane"));
   await page.getByRole("button", { name: "Download findings (.jsonl)" }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe("citesync-lint.jsonl");

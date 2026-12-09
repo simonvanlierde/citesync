@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { openDisclosure } from "./disclosure-test.mjs";
 
 const file = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
 const cff =
@@ -30,13 +31,6 @@ const capture = {
   },
   files: { "response-1.bin": response.toString("base64") },
 };
-
-async function openDisclosure(section) {
-  const summary = section.locator(":scope > summary");
-  await expect(summary).toBeVisible();
-  await summary.press("Enter");
-  await expect(section).toHaveJSProperty("open", true);
-}
 
 function workflow(page, name) {
   const section = page.locator(`#${name}-workflow`);
