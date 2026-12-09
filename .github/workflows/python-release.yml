@@ -143,8 +143,8 @@ jobs:
         with:
           skip-existing: true
 
-  # PyPI already has this version if this job fails: re-run only this job.
-  # Delete a leftover draft first; a published immutable release needs a new version.
+  # PyPI already has this version if this job fails: re-run only this job. It deletes a
+  # draft left by an earlier attempt; a published immutable release needs a new version.
   release:
     needs: publish
     runs-on: ubuntu-24.04
@@ -170,5 +170,11 @@ jobs:
         run: |-
           set -euo pipefail
           cd assets
+          # The release and the Zenodo archive take the tag's tree: it must still be the commit PyPI got.
+          test "$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          # gh finds a draft by tag, so a second draft for this tag could publish the partial one.
+          while [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; do
+            gh release delete "$TAG" --yes
+          done
           gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file ../notes/notes.md ./*
           gh release edit "$TAG" --draft=false
