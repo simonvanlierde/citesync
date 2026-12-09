@@ -120,18 +120,75 @@ fn citations_read_a_family_first_name_around_its_given_name() -> Result<(), Stri
         let text = export("codemeta.json", codemeta, format)?;
         assert!(text.contains(expected), "{format}: {text}");
     }
-    let codemeta = r#"{"@context": "https://w3id.org/codemeta/3.0", "name": "Example Lab",
-        "author": [{"@type": "Person", "name": "Hua Luogeng", "givenName": "Luogeng"}]}"#
-        .as_bytes();
-    for (format, expected) in [
+    Ok(())
+}
+
+/// CFF and Zenodo have no slot for a whole name: they get parts read from it, or the whole name as the
+/// family name when the stated part does not identify a split. A stated part is never replaced.
+#[test]
+fn files_without_a_name_slot_get_parts_or_the_whole_name() {
+    let mut wrong = Vec::new();
+    for (person, cff, zenodo) in [
         (
-            "cff",
-            "given-names: \"Luogeng\"\n    family-names: \"Hua\"\n",
+            json!({"name": "Simon van Lierde"}),
+            "given-names: \"Simon\"\n    family-names: \"van Lierde\"\n",
+            "van Lierde, Simon",
         ),
-        ("zenodo", r#""name": "Hua, Luogeng""#),
+        (
+            json!({"name": "Cher"}),
+            "-\n    family-names: \"Cher\"\n",
+            "Cher",
+        ),
+        (
+            json!({"name": "Hua Luogeng", "givenName": "Luogeng"}),
+            "given-names: \"Luogeng\"\n    family-names: \"Hua\"\n",
+            "Hua, Luogeng",
+        ),
+        (
+            json!({"name": "R. Sample", "familyName": "Sample"}),
+            "given-names: \"R.\"\n    family-names: \"Sample\"\n",
+            "Sample, R.",
+        ),
+        (
+            json!({"name": "A. Lovelace", "givenName": "Ada"}),
+            "-\n    family-names: \"A. Lovelace\"\n",
+            "A. Lovelace",
+        ),
+        (
+            json!({"name": "Ada Lovelace", "familyName": "Sample"}),
+            "-\n    family-names: \"Ada Lovelace\"\n",
+            "Ada Lovelace",
+        ),
     ] {
-        let text = export("codemeta.json", codemeta, format)?;
-        assert!(text.contains(expected), "{format}: {text}");
+        let mut author = person.clone();
+        author["@type"] = "Person".into();
+        let codemeta = json!({
+            "@context": "https://w3id.org/codemeta/3.0",
+            "name": "Example Lab",
+            "author": [author],
+        })
+        .to_string();
+        let zenodo = format!("\"name\": \"{zenodo}\"");
+        for (format, expected) in [("cff", cff), ("zenodo", zenodo.as_str())] {
+            match export("codemeta.json", codemeta.as_bytes(), format) {
+                Ok(text) if text.contains(expected) => {}
+                found => wrong.push(format!("{person} to {format}: {found:?}")),
+            }
+        }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A preferred citation has a slot for a whole name, so an entity there stays whole.
+#[test]
+fn a_preferred_citation_entity_keeps_its_name() -> Result<(), String> {
+    let cff = "cff-version: 1.2.0\nmessage: Test metadata\ntitle: Example Lab\ntype: software\n\
+        authors:\n  - given-names: Ada\n    family-names: Lovelace\n\
+        preferred-citation:\n  type: article\n  title: Ripple notes\n  authors:\n    - name: Example Optics Lab\n";
+    let text = export("CITATION.cff", cff.as_bytes(), "cff")?;
+    assert!(
+        text.ends_with("  authors:\n    -\n      name: \"Example Optics Lab\"\n"),
+        "{text}"
+    );
     Ok(())
 }

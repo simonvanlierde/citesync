@@ -4,7 +4,7 @@ use crate::{
     citation_export,
     crosswalk::{path, slot},
     metadata::{self, CFF, CM3, CM4, Metadata, Person},
-    normalization::family_before,
+    normalization::writable_name,
 };
 use serde_json::{Map, Value, json};
 use std::fmt::Write as _;
@@ -238,55 +238,45 @@ fn render_person(
             Ok(false)
         }
     };
+    let organization = person.kind.as_deref() == Some("Organization");
+    // A file without a name slot writes the parts 0.10.0's `init` wrote, or the whole name.
+    let writable = || {
+        writable_name(
+            person.given.as_deref(),
+            person.family.as_deref(),
+            person.name.as_deref(),
+        )
+    };
     if format == "zenodo" {
-        let name = match (&person.family, &person.given) {
-            (Some(family), Some(given)) => format!("{family}, {given}"),
-            (Some(family), None) => family.clone(),
-            // Family first ("Hua Luogeng" with given name "Luogeng"), else the whole name.
-            (None, Some(given)) => match person.name.as_deref() {
-                Some(name) => family_before(name, given)
-                    .map_or_else(|| name.to_owned(), |family| format!("{family}, {given}")),
-                None => given.clone(),
-            },
-            _ => person.name.clone().unwrap_or_default(),
+        let name = match (organization, writable()) {
+            (false, (Some(given), Some(family))) => format!("{family}, {given}"),
+            _ => person
+                .name
+                .clone()
+                .or_else(|| person.family.clone())
+                .or_else(|| person.given.clone())
+                .unwrap_or_default(),
         };
         put("familyName", &name)?;
     } else {
         put("resourceType", person.kind.as_deref().unwrap_or("Person"))?;
+        let no_name_slot =
+            matches!(format, CFF | "cff-preferred") && person_path(format, role, "name")?.is_none();
+        let (given, family) = if no_name_slot && !organization {
+            writable()
+        } else {
+            (person.given.clone(), person.family.clone())
+        };
+        if no_name_slot && organization && given.is_none() && family.is_none() {
+            return Err("the pinned CFF mapping has no slot for an organization author".into());
+        }
         for (suffix, text) in [
-            ("givenName", &person.given),
-            ("familyName", &person.family),
+            ("givenName", &given),
+            ("familyName", &family),
             ("name", &person.name),
         ] {
             if let Some(text) = text {
                 put(suffix, text)?;
-            }
-        }
-        if matches!(format, CFF | "cff-preferred")
-            && person.family.is_none()
-            && let (Some(given), Some(name)) = (&person.given, &person.name)
-            && let Some(family) = family_before(name, given)
-            && person_path(format, role, "name")?.is_none()
-        {
-            put("familyName", &family)?;
-        }
-        if matches!(format, CFF | "cff-preferred")
-            && person.name.is_some()
-            && person.family.is_none()
-            && person.given.is_none()
-            && person_path(format, role, "name")?.is_none()
-        {
-            if person.kind.as_deref() == Some("Organization") {
-                return Err("the pinned CFF mapping has no slot for an organization author".into());
-            }
-            if let Some(name) = &person.name {
-                let (given, family) = crate::normalization::split_name(name);
-                if given.is_empty() || family.is_empty() {
-                    put("familyName", name)?;
-                } else {
-                    put("givenName", &given)?;
-                    put("familyName", &family)?;
-                }
             }
         }
     }

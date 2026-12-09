@@ -203,6 +203,41 @@ pub(super) fn family_before(name: &str, given: &str) -> Option<String> {
         .map(|family| family.join(" "))
 }
 
+/// The given and family names a file that keeps them apart writes, as 0.10.0's `init` did.
+///
+/// With neither part, `name` is split. With only a given name, the words of `name` before it are the
+/// family name (family first, "Hua Luogeng"). When the parts do not identify a split of `name`, the
+/// whole name is the family name. A stated part is never replaced by a guess.
+pub(super) fn writable_name(
+    given: Option<&str>,
+    family: Option<&str>,
+    name: Option<&str>,
+) -> (Option<String>, Option<String>) {
+    let owned = |part: Option<&str>| part.map(str::to_owned);
+    let (given, family) = match (given, family, name) {
+        (_, Some(_), _) | (_, None, None) => (owned(given), owned(family)),
+        (Some(given), None, Some(name)) => (owned(Some(given)), family_before(name, given)),
+        (None, None, Some(name)) => {
+            let (given, family) = split_name(name);
+            let part = |text: String| Some(text).filter(|text| !text.is_empty());
+            (part(given), part(family))
+        }
+    };
+    let key = |text: &str| -> String { clean(text).nfc().flat_map(char::to_lowercase).collect() };
+    match name {
+        Some(name)
+            if (given.is_none() || family.is_none())
+                && given
+                    .as_deref()
+                    .or(family.as_deref())
+                    .is_none_or(|part| key(part) != key(name)) =>
+        {
+            (None, Some(name.to_owned()))
+        }
+        _ => (given, family),
+    }
+}
+
 /// Whether a one-string name reads as a group ("The Rust Project Developers"), which is never split.
 ///
 /// "AI" matches only in capitals, so the family name Ai still splits. A group without one of these
