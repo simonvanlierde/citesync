@@ -4,10 +4,20 @@ name: api
 on:
   push:
     branches: [main]
+    # Only what the Rust Worker build or its checks read, so a CLI, Python Worker or docs-only
+    # change does not redeploy production and replace the recorded restore version.
     paths:
-      - "api/**"
+      - "api/rust/**"
+      - "!api/rust/README.md"
+      - "api/package.json"
+      - "api/pnpm-lock.yaml"
+      - "api/pnpm-workspace.yaml"
+      - "api/public-wire.test.mjs"
+      - "api/wire-cases.mjs"
       - "shared/sarif.mjs"
       - "crates/**"
+      - "!crates/cli/**"
+      - "crates/cli/tests/fixtures/citation-capture.json"
       - "Cargo.lock"
       - "Cargo.toml"
       - "rust-toolchain.toml"
@@ -122,7 +132,8 @@ jobs:
         env:
           CITESYNC_WIRE_RELEASE: "1"
       - name: Report failure after a production deploy attempt
-        if: always() && (steps.production.outcome == 'failure' || steps.smoke.outcome == 'failure')
+        # Also after a timeout or cancel, once a restore version exists.
+        if: (failure() || cancelled()) && steps.baseline.outputs.version != ''
         env:
           PREVIOUS_VERSION: ${{ steps.baseline.outputs.version }}
         run: |-
