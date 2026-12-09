@@ -8,7 +8,7 @@ import? 'just/python.just'
 default:
     @just --list
 
-# The stack checks CI runs. `just hooks` runs the git hooks, which CI also runs.
+# Run the Python and playground checks. CI also runs the coverage and browser tests.
 check:
     @just py-check
     @pnpm run check
@@ -183,7 +183,7 @@ fmt:
 # The checks workflow skips the hooks in its SKIP list, which the stack workflows run
 # instead. Here they all run, so this can fail where the checks workflow passes.
 
-# Run every git hook over the whole repo, not just staged files. The fixers rewrite files in place.
+# Run commit-stage hooks over the whole repo. The fixers rewrite files in place.
 hooks:
     prek run -a
 
@@ -215,7 +215,7 @@ release version:
         exit 0
     fi
     if grep "^## \[$version\] - " CHANGELOG.md >/dev/null; then
-        echo "Merge the release commit to main, then run: just release $version"
+        echo "Review the release, run just review-stamp, merge both commits to main, then run: just release $version"
         exit 0
     fi
     prev=$(sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' CHANGELOG.md | head -1)
@@ -232,7 +232,7 @@ release version:
     cp "$tmp" CHANGELOG.md
     git add CHANGELOG.md
     git commit -s -m "chore: release $version" -- CHANGELOG.md
-    echo "Merge this commit to main, then run: just release $version"
+    echo "Review the release, run just review-stamp, merge both commits to main, then run: just release $version"
 
 # Record that the release review covered every file in HEAD. Run it after the last review pass is clean and merge it: the tag step refuses a main that changed since.
 review-stamp:
