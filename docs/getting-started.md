@@ -1,7 +1,7 @@
 # Getting started
 
 Install the native executable on your PATH. For this checkout, build it with
-the [pinned Rust toolchain](../README.md#development). The executable is
+the [pinned Rust toolchain](../DEVELOPMENT.md). The executable is
 `target/release/citesync` (`citesync.exe` on Windows).
 
 ```sh
