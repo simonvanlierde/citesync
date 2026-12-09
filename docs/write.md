@@ -23,7 +23,7 @@ Write prints `wrote "PATH"` for each file it replaced. It takes the same options
 
 ## What it can't fix
 
-Write regenerates managed outputs only. An `authored-mismatch` in a file you
+Write regenerates managed outputs only. A field mismatch in a file you
 maintain by hand stays, and write exits 1 when any finding remains. Fix the value
 in the file that is wrong, then run `citesync check`.
 

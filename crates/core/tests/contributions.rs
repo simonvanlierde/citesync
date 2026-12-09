@@ -71,10 +71,10 @@ fn a_person_matched_by_orcid_is_compared_and_rewritten_from_the_authority() -> R
     assert_eq!(
         (
             findings[0].path.as_str(),
-            findings[0].rule,
+            findings[0].rule.id(),
             findings[0].term.as_deref()
         ),
-        ("CITATION.cff", "authored-mismatch", Some("author"))
+        ("CITATION.cff", "author-mismatch", Some("author"))
     );
 
     let config = "source = 'codemeta.json'\n[managed]\n'CITATION.cff' = 'cff'\n";

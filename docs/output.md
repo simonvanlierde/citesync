@@ -18,7 +18,7 @@ Accept unknown keys and rule IDs: new versions can add them.
   "authored": [
     {
       "path": "pyproject.toml",
-      "rule": "authored-mismatch",
+      "rule": "version-mismatch",
       "term": "version",
       "message": "version differs from CITATION.cff"
     }
@@ -31,7 +31,7 @@ Accept unknown keys and rule IDs: new versions can add them.
 - `source` is the authority citesync used.
 - `authored` holds findings for the files you maintain. `term` is the CodeMeta term
   that differs, or `null`.
-- `managed` holds `managed-missing` and `managed-drift` findings.
+- `managed` holds `export-stale` findings.
 - `edits` lists what `write` would do: `path`, `kind` (`create` or `replace`) and
   `bytes`, the new content as an array of byte values.
 

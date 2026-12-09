@@ -4,6 +4,7 @@ mod cff_lint;
 mod syntax;
 mod terms;
 
+use crate::Rule;
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -38,7 +39,7 @@ fn vocabulary(source: &'static str) -> Vocabulary<'static> {
 }
 
 #[derive(Serialize)]
-struct Rule {
+struct RuleDoc {
     rule: &'static str,
     severity: &'static str,
     summary: &'static str,
@@ -47,7 +48,7 @@ struct Rule {
     url: String,
 }
 
-static RULES: LazyLock<IndexMap<&'static str, Rule>> = LazyLock::new(|| {
+static RULES: LazyLock<IndexMap<&'static str, RuleDoc>> = LazyLock::new(|| {
     // The v1 registry preserves the published descriptions. Project diagnostics are separate.
     include_str!("../../../docs/rules.md")
         .split("\n## ")
@@ -59,7 +60,7 @@ static RULES: LazyLock<IndexMap<&'static str, Rule>> = LazyLock::new(|| {
             let (details, help) = rest.rsplit_once("\n\nTo fix: ")?;
             Some((
                 rule,
-                Rule {
+                RuleDoc {
                     rule,
                     severity,
                     summary,
@@ -81,7 +82,7 @@ struct Report<'a> {
 struct Finding<'a> {
     file: &'a str,
     term: Option<String>,
-    rule: &'static str,
+    rule: Rule,
     message: String,
     severity: &'static str,
     help: &'static str,
@@ -90,13 +91,8 @@ struct Finding<'a> {
     column: Option<usize>,
 }
 
-fn finding<'a>(
-    file: &'a str,
-    term: Option<String>,
-    rule: &'static str,
-    message: String,
-) -> Finding<'a> {
-    let details = RULES.get(rule);
+fn finding<'a>(file: &'a str, term: Option<String>, rule: Rule, message: String) -> Finding<'a> {
+    let details = RULES.get(rule.id());
     Finding {
         file,
         term,
@@ -138,7 +134,7 @@ pub fn hosted_validate<'a>(
         debug_assert_eq!(report.file, label);
         findings.append(&mut report.findings);
     }
-    findings.sort_by(|a, b| (&a.file, a.rule, &a.term).cmp(&(&b.file, b.rule, &b.term)));
+    findings.sort_by(|a, b| (&a.file, a.rule.id(), &a.term).cmp(&(&b.file, b.rule.id(), &b.term)));
     findings.dedup_by(|a, b| (a.file, a.rule, &a.term) == (b.file, b.rule, &b.term));
     let total = |severity| {
         findings
@@ -176,7 +172,7 @@ pub fn hosted_explain(rule: &str) -> Option<Value> {
 fn unreadable(file: &str, message: impl Into<String>) -> Report<'_> {
     Report {
         file,
-        findings: vec![finding(file, None, "unreadable", message.into())],
+        findings: vec![finding(file, None, Rule::Unreadable, message.into())],
     }
 }
 
@@ -190,7 +186,14 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
     };
     let name = filename.rsplit(['/', '\\']).next().unwrap_or(filename);
     if matches!(name, "CITATION.cff" | "citation.cff") {
-        return cff_lint::lint(file, input, &["1.2.0"], true);
+        let mut report = cff_lint::lint(file, input, &["1.2.0"], true);
+        if report.findings.is_empty() {
+            report.findings = omitted_orcids(
+                file,
+                crate::metadata::read(name, input.as_bytes(), None, None),
+            );
+        }
+        return report;
     }
     if matches!(name, "Cargo.toml" | "pyproject.toml") {
         return match toml::from_str::<toml::Table>(input.trim_start_matches('\u{feff}')) {
@@ -203,15 +206,21 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
     }
     if crate::metadata::is_supported(name) && name != "codemeta.json" {
         return match crate::metadata::read(name, input.as_bytes(), None, None) {
-            Ok(_) => Report {
+            Ok(metadata) => Report {
                 file,
                 findings: matches!(name, "PKG-INFO" | "METADATA")
                     .then(|| crate::core_metadata::omitted(input))
                     .flatten()
                     .map(|why| {
-                        finding(file, Some("license".into()), "metadata-omitted", why.into())
+                        finding(
+                            file,
+                            Some("license".into()),
+                            Rule::MetadataOmitted,
+                            why.into(),
+                        )
                     })
                     .into_iter()
+                    .chain(omitted_orcids(file, Ok(metadata)))
                     .collect(),
             },
             Err(message) => unreadable(file, message),
@@ -225,7 +234,7 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
                 ..finding(
                     file,
                     None,
-                    "unreadable",
+                    Rule::Unreadable,
                     "unsupported metadata format".into(),
                 )
             }],
@@ -272,7 +281,7 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
         findings.push(finding(
             file,
             Some("@context".into()),
-            "context-not-codemeta",
+            Rule::ContextNotCodemeta,
             "no CodeMeta context; read as CodeMeta 4.0 because @vocab is schema.org".into(),
         ));
     }
@@ -319,7 +328,7 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
         findings.push(finding(
             file,
             Some("@context".into()),
-            "context-prefix-mismatch",
+            Rule::ContextPrefixMismatch,
             message,
         ));
     }
@@ -339,7 +348,35 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
         ));
     }
     findings.extend(roles(file, data));
+    findings.extend(omitted_orcids(
+        file,
+        crate::metadata::read(name, input.as_bytes(), Some("codemeta"), None),
+    ));
     Report { file, findings }
+}
+
+/// ORCID slot values that check does not read as an ORCID iD, which it skips silently.
+fn omitted_orcids(
+    file: &str,
+    metadata: Result<crate::metadata::Metadata, String>,
+) -> Vec<Finding<'_>> {
+    // A file the reader rejects has its own findings; this adds nothing to them.
+    let Ok(metadata) = metadata else {
+        return Vec::new();
+    };
+    metadata
+        .omitted
+        .into_iter()
+        .map(|(role, values)| {
+            let values: Vec<_> = values.iter().map(|value| format!("{value:?}")).collect();
+            finding(
+                file,
+                Some(role.into()),
+                Rule::MetadataOmitted,
+                format!("not read as an ORCID iD: {}", values.join(", ")),
+            )
+        })
+        .collect()
 }
 
 fn items(value: &Value) -> &[Value] {
@@ -462,7 +499,7 @@ fn roles<'a>(file: &'a str, data: &Map<String, Value>) -> Vec<Finding<'a>> {
                 finding(
                     file,
                     Some(term.into()),
-                    "role-dangling",
+                    Rule::RoleDangling,
                     format!(
                         "a Role points at {}, which no Person in author or contributor has",
                         missing.join(", ")

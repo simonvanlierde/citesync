@@ -76,7 +76,7 @@ Rules for managed paths:
   with `has no parent directory`.
 
 A managed file is not compared as an authored file. `check` reports it as
-`managed-missing` or `managed-drift` when it differs from what the renderer makes.
+`export-stale` when it is missing or differs from what the renderer makes.
 
 ## CodeMeta 4.0
 

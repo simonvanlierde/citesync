@@ -514,7 +514,7 @@ fn an_explicit_workspace_reaches_the_authority_and_a_root_cargo_peer() -> Result
             result
                 .authored
                 .iter()
-                .all(|finding| finding.rule != "unreadable"
+                .all(|finding| finding.rule.id() != "unreadable"
                     && finding.term.as_deref() != Some("version")),
             "{source}: {:?}",
             result.authored
@@ -538,7 +538,7 @@ fn mismatches(files: &[(&str, &[u8])]) -> Result<Vec<String>, String> {
     Ok(result
         .authored
         .into_iter()
-        .map(|finding| finding.term.unwrap_or(finding.rule.into()))
+        .map(|finding| finding.term.unwrap_or(finding.rule.id().into()))
         .collect())
 }
 

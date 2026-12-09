@@ -43,8 +43,8 @@ only after the check passes.
 If CITATION.cff still says 1.1.0, the check exits 1:
 
 ```text
-"METADATA": authored-mismatch: "version differs from CITATION.cff"
-"PKG-INFO": authored-mismatch: "version differs from CITATION.cff"
+"METADATA": version-mismatch: "version differs from CITATION.cff"
+"PKG-INFO": version-mismatch: "version differs from CITATION.cff"
 ```
 
 Correct the file that is wrong. If the build was wrong, build again and copy the

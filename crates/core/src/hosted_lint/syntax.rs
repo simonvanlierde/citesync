@@ -49,7 +49,7 @@ pub(super) fn report<'a>(file: &'a str, text: &str, err: &serde_json::Error) -> 
         "trailing characters" => "Extra data",
         _ => reason,
     };
-    let mut f = finding(file, None, "unreadable", message.into());
+    let mut f = finding(file, None, crate::Rule::Unreadable, message.into());
     f.line = Some(line);
     f.column = Some(column);
     Report {

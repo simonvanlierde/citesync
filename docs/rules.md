@@ -10,9 +10,9 @@ The v1 API keeps every published entry, so some sections still describe
 
 ## metadata-omitted
 
-A value was skipped when reading Python Core Metadata or R DESCRIPTION. Severity: warning.
+A value was skipped when reading a metadata file. Severity: warning.
 
-Python Core Metadata can omit licence text that cannot be converted to an SPDX expression or a licence reference with no public SPDX URL. R DESCRIPTION can omit licence, author, date and repository values that cannot be converted. The source files are not rewritten.
+Python Core Metadata can omit licence text that cannot be converted to an SPDX expression or a licence reference with no public SPDX URL. R DESCRIPTION can omit licence, author, date and repository values that cannot be converted. The source files are not rewritten. In the Rust preview, lint gives it for a CFF or Zenodo `orcid`, or an orcid.org CodeMeta `@id`, that is not an ORCID iD: check reads the person without that ORCID.
 
 To fix: Add an explicit supported value in the source metadata, then generate the citation files again.
 
@@ -228,7 +228,7 @@ To fix: Set the verified value in the selected file, or remove the requirement i
 
 A file listed under `exports` is missing or differs from what the source gives. Severity: error.
 
-Each `exports` entry is a citation made from the source: BibTeX (`.bib`), CSL-JSON (`.csl.json`), APA 7 (`.apa.txt`), schema.org JSON-LD (`.jsonld`), DataCite XML (`.datacite.xml`), RIS (`.ris`) or EndNote (`.enw`). The file must equal what `citesync export` prints for its format, with CRLF line ends read as LF. A term the source doesn't hold comes from the first other file that holds it. `write` rewrites the whole file, so don't edit an export by hand.
+Each `exports` entry is a citation made from the source: BibTeX (`.bib`), CSL-JSON (`.csl.json`), APA 7 (`.apa.txt`), schema.org JSON-LD (`.jsonld`), DataCite XML (`.datacite.xml`), RIS (`.ris`) or EndNote (`.enw`). The file must equal what `citesync export` prints for its format, with CRLF line ends read as LF. A term the source doesn't hold comes from the first other file that holds it. `write` rewrites the whole file, so don't edit an export by hand. In the Rust preview, the rule also covers a file listed under `[managed]`.
 
 To fix: Run `citesync write`; for an export that can't be made, set the missing field in the source. A link or folder at that path, which write won't replace, has to move first.
 

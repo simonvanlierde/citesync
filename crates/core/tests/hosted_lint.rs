@@ -98,3 +98,114 @@ fn distribution_metadata_reports_a_licence_the_import_leaves_out() {
         }
     }
 }
+
+#[test]
+fn every_rule_the_planner_or_lint_emits_is_published() {
+    // Findings carry a `Rule`, so `Rule::ALL` is every id the CLI, Wasm and Worker can emit.
+    let published = hosted_rules("");
+    let published: Vec<_> = published["rules"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|rule| rule["rule"].as_str())
+        .collect();
+    let unpublished: Vec<_> = citesync_core::Rule::ALL
+        .iter()
+        .map(|rule| rule.id())
+        .filter(|id| !published.contains(id))
+        .collect();
+    assert!(
+        unpublished.is_empty(),
+        "not in docs/rules.md: {unpublished:?}"
+    );
+}
+
+#[test]
+fn lint_warns_about_an_orcid_that_check_does_not_read() {
+    let cff = |orcid: &str| {
+        format!(
+            "cff-version: 1.2.0\nmessage: Cite it.\ntitle: Ripple\nauthors:\n  - given-names: Marie\n    family-names: Curie\n    orcid: \"{orcid}\"\n"
+        )
+    };
+    let preferred = |orcid: &str| {
+        format!(
+            "cff-version: 1.2.0\nmessage: Cite it.\ntitle: Ripple\nauthors:\n  - given-names: Pierre\n    family-names: Curie\npreferred-citation:\n  type: article\n  title: Ripple\n  authors:\n    - given-names: Marie\n      family-names: Curie\n      orcid: \"{orcid}\"\n"
+        )
+    };
+    let zenodo = |role: &str, orcid: &str| {
+        format!(
+            r#"{{"title": "Ripple", "{role}": [{{"name": "Curie, Marie", "orcid": "{orcid}", "type": "Other"}}]}}"#
+        )
+    };
+    let codemeta = |role: &str, id: &str| {
+        format!(
+            r#"{{"@context": "https://w3id.org/codemeta/3.0", "name": "Ripple", "{role}": [{{"@type": "Person", "@id": "{id}", "givenName": "Marie", "familyName": "Curie"}}]}}"#
+        )
+    };
+    let valid = "https://orcid.org/0000-0002-1825-0097";
+    // (file, text, the role warned about, or None when the value reads as an ORCID or is no ORCID slot)
+    let cases = [
+        ("CITATION.cff", cff("not-an-orcid"), Some("author")),
+        (
+            "CITATION.cff",
+            cff("https://orcid.org/0000-0002-1825"),
+            Some("author"),
+        ),
+        ("CITATION.cff", preferred("#marie"), Some("author")),
+        ("CITATION.cff", cff(valid), None),
+        (".zenodo.json", zenodo("creators", "_:b0"), Some("author")),
+        (
+            ".zenodo.json",
+            zenodo("contributors", "0000-0002-1825-009"),
+            Some("contributor"),
+        ),
+        (
+            ".zenodo.json",
+            zenodo("creators", "0000-0002-1825-0097"),
+            None,
+        ),
+        (
+            "codemeta.json",
+            codemeta("author", "https://orcid.org/person-1"),
+            Some("author"),
+        ),
+        (
+            "codemeta.json",
+            codemeta("contributor", "http://www.orcid.org/1234"),
+            Some("contributor"),
+        ),
+        ("codemeta.json", codemeta("author", valid), None),
+        // A local node id or another IRI is not meant as an ORCID.
+        ("codemeta.json", codemeta("author", "#marie"), None),
+        ("codemeta.json", codemeta("author", "_:b0"), None),
+        (
+            "codemeta.json",
+            codemeta("author", "https://example.org/people/marie"),
+            None,
+        ),
+    ];
+    for (file, text, role) in cases {
+        let report = hosted_lint_report(file, Some(file), text.as_bytes(), "");
+        let warned: Vec<_> = report["findings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|finding| finding["rule"] == "metadata-omitted")
+            .collect();
+        match role {
+            Some(role) => {
+                assert_eq!(warned.len(), 1, "{file} {text}: {report}");
+                assert_eq!(warned[0]["term"], role, "{file} {text}");
+                assert_eq!(warned[0]["severity"], "warning", "{file} {text}");
+                assert!(
+                    warned[0]["message"]
+                        .as_str()
+                        .is_some_and(|message| message.starts_with("not read as an ORCID iD: ")),
+                    "{file} {text}: {report}"
+                );
+            }
+            None => assert!(warned.is_empty(), "{file} {text}: {report}"),
+        }
+        assert_eq!(report["errors"], serde_json::json!([]), "{file} {text}");
+    }
+}

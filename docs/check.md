@@ -48,18 +48,17 @@ one author, so citesync compares it with the first author of the source.
 Each text finding names the file, the rule and the problem:
 
 ```text
-"pyproject.toml": authored-mismatch: "version differs from CITATION.cff"
+"pyproject.toml": version-mismatch: "version differs from CITATION.cff"
 ```
 
 | Rule | Meaning |
 | --- | --- |
-| `authored-mismatch` | A field differs from the source. The JSON report names the field in `term`. |
+| `name-mismatch`, `version-mismatch` and the other [field rules](rules.md) | A field differs from the source. The JSON report names the field in `term`. |
 | `unreadable` | citesync couldn't parse the file. The message says why. |
-| `managed-missing` | A managed output doesn't exist yet. |
-| `managed-drift` | A managed output differs from what the source gives. |
+| [`export-stale`](rules.md#export-stale) | A managed output is missing or differs from what the source gives. |
 
-Fix an `authored-mismatch` by hand, in whichever file is wrong. Run
-`citesync write` to fix the two managed rules.
+Fix a field mismatch by hand, in whichever file is wrong. Run `citesync write` to
+fix `export-stale`.
 
 | Exit | When |
 | ---: | --- |
