@@ -22,7 +22,7 @@ const TYPES = new Set([
 ]);
 const PRIVATE_SUFFIXES = [".localhost", ".local", ".internal", ".home.arpa"];
 
-export const NAMES = new Set([
+const SOURCE_NAMES = new Set([
   "CITATION.cff",
   "codemeta.json",
   ".zenodo.json",
@@ -133,7 +133,7 @@ function safeDecode(value: string): string {
 
 export function filename(url: string): string | undefined {
   const name = safeDecode(new URL(url).pathname.replace(/\/+$/, "").split("/").at(-1) ?? "");
-  return NAMES.has(name) ? name : undefined;
+  return SOURCE_NAMES.has(name) ? name : undefined;
 }
 
 function urlText(reason: string): string | undefined {

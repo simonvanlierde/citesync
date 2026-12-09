@@ -130,6 +130,7 @@ dependencies = [
  "citesync-core",
  "clap",
  "libc",
+ "rustix",
  "same-file",
  "serde",
  "serde_json",

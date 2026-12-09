@@ -48,7 +48,7 @@ pub(super) struct Person {
     pub(super) kind: Option<String>,
 }
 
-fn normalized(value: &str) -> String {
+pub(super) fn normalized(value: &str) -> String {
     value
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -66,8 +66,9 @@ fn words(value: &Value) -> Result<Option<String>, String> {
     Ok((!result.is_empty()).then_some(result))
 }
 
+/// Native CLI paths reach here unchanged, so a Windows path names its file after a backslash.
 fn basename(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
 fn format(path: &str) -> Option<&'static str> {
@@ -299,6 +300,44 @@ fn license(value: &Value) -> Option<String> {
         .unwrap_or(&normalized)
         .trim_end_matches(".html");
     (!id.is_empty()).then(|| id.to_owned())
+}
+
+pub(super) fn license_alternatives(text: &str) -> Option<Vec<&'static str>> {
+    if let Some(id) = spdx::identifiers::LICENSES
+        .iter()
+        .find(|id| id.name.eq_ignore_ascii_case(text))
+    {
+        return Some(vec![id.name]);
+    }
+    use spdx::expression::{ExprNode, Operator};
+    let expression = spdx::Expression::parse_mode(
+        text,
+        spdx::ParseMode {
+            allow_deprecated: true,
+            ..spdx::ParseMode::STRICT
+        },
+    )
+    .ok()?;
+    if expression
+        .iter()
+        .any(|node| matches!(node, ExprNode::Op(Operator::And)))
+    {
+        return None;
+    }
+    expression
+        .requirements()
+        .map(|term| match &term.req {
+            spdx::LicenseReq {
+                license:
+                    spdx::LicenseItem::Spdx {
+                        id,
+                        or_later: false,
+                    },
+                addition: None,
+            } => Some(id.name),
+            _ => None,
+        })
+        .collect()
 }
 
 fn identifier(value: &Value, term: &str) -> Option<String> {
@@ -665,7 +704,13 @@ impl Metadata {
             if let (Some(left), Some(right)) = (self.scalars.get(term), peer.scalars.get(term))
                 && !match term {
                     "version" => crate::versions::equivalent(left, right),
-                    "license" | "identifier" => left.eq_ignore_ascii_case(right),
+                    "license" => {
+                        left.eq_ignore_ascii_case(right)
+                            || license_alternatives(left)
+                                .zip(license_alternatives(right))
+                                .is_some_and(|(a, b)| a == b)
+                    }
+                    "identifier" => left.eq_ignore_ascii_case(right),
                     "swhid" => left
                         .split(';')
                         .next()

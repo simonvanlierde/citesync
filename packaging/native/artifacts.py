@@ -284,6 +284,15 @@ def smoke_hooks(binary: Path, sandbox: Path, env: dict[str, str]) -> None:
     need("managed-drift" in check, "default stage did not run the native check")
     need(output.read_bytes() == original_output, "default stage changed managed metadata")
     write = [prek, "run", "citesync-write", "--hook-stage", "manual", "--all-files", "--color", "never"]
+    config = consumer / "citesync.toml"
+    original_config = config.read_bytes()
+    config.write_text('source = "CITATION.cff"\n', encoding="utf-8")
+    call([git, "add", "citesync.toml"], cwd=consumer, env=env)
+    rejected = call(write, cwd=consumer, env=env, code=1)
+    need("write requires an explicit [managed] table" in rejected, "manual hook did not check for a managed table")
+    need(output.read_bytes() == original_output, "manual hook changed unmanaged metadata")
+    config.write_bytes(original_config)
+    call([git, "add", "citesync.toml"], cwd=consumer, env=env)
     result = call(write, cwd=consumer, env=env, code=1)  # prek reports a modified tracked file.
     need(output.read_bytes() != original_output, f"manual hook did not change managed metadata:\n{result}")
     need(authority.read_bytes() == original_authority, "manual hook changed the authority")

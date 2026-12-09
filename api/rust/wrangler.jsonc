@@ -18,5 +18,14 @@
     "enabled": true,
     "logs": { "invocation_logs": false },
     "traces": { "enabled": false }
+  },
+  "env": {
+    "preflight": {
+      "name": "preflight-citesync-api",
+      "routes": [],
+      "workers_dev": true,
+      "preview_urls": true,
+      "ratelimits": [{ "name": "LINT_LIMITER", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } }]
+    }
   }
 }

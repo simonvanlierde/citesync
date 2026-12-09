@@ -59,15 +59,29 @@ Operations use `Cache-Control: no-store`. The rules and OpenAPI can be cached fo
 
 ## Measure performance
 
-Run `pnpm exec wrangler tail citesync-api --format json` and send the cases to measure. Each event records `cpuTime` and `wallTime` in milliseconds. Keep under the rate limit, and record CPU percentiles and errors separately from wall time. The account is on the Workers Free plan, with a 10 ms CPU limit per request. On this plan, a 55 kB CFF with 400 authors takes about 25 ms at p50 and the other routes 2 ms or less. A local workerd run does not measure plan CPU.
+Run `pnpm exec wrangler tail preflight-citesync-api --format json` and send the cases to the preflight Worker's ordinary `workers.dev` URL. Cloudflare does not expose logs for version-specific URLs. Each event records `cpuTime` and `wallTime` in milliseconds. Keep under the rate limit, and record CPU percentiles and errors separately from wall time. The account is on the Workers Free plan, with a 10 ms CPU budget per request and some burst flexibility. In rehearsal, lint of a 55 kB CFF with 400 authors took 25 ms at p50 and 40 ms at p90. The other routes took at most 2 ms at p90. A local workerd run does not measure plan CPU.
 
 ## Deploy
 
-The [api workflow](../.github/workflows/api.yml) deploys on every push to `main` that changes `api/`, the Rust crates, the toolchain or the vendored mapping. It runs the local wire tests before deploying and the public wire tests after. It installs Wrangler from `pnpm-lock.yaml` before any secret is in the environment. It needs two secrets in the `cloudflare` environment, with the environment's deployment branches limited to `main`:
+The [api workflow](../.github/workflows/api.yml) runs after a relevant push to `main` or a manual dispatch from `main`. It builds the Worker once and runs the local wire tests. It deploys to a separate preflight Worker in the same account, with no production routes. The account needs a registered `workers.dev` subdomain. The workflow tests the candidate's version-specific URL before deploying the same build to production.
+
+The release checks add a live Crossref test DOI, replay of the captured response, and three lint requests with a 400-author CFF. A failed preflight leaves production untouched. After switching, the workflow confirms that the new production version serves all traffic. It then repeats the release checks against the production route.
+
+The workflow installs Wrangler from `pnpm-lock.yaml` before any secret is in the environment. It needs two secrets in the `cloudflare` environment, with deployment branches limited to `main`:
 
 - `CLOUDFLARE_ACCOUNT_ID`: the account that holds the `simonvanlierde.com` zone.
 - `CLOUDFLARE_API_TOKEN`: a custom token with **Account › Workers Scripts › Edit** on that account, and **Zone › Workers Routes › Edit** and **Zone › Zone › Read** on `simonvanlierde.com`, and nothing else. Wrangler looks up the route's `zone_name` with the List Zones API, which needs Zone Read.
 
-To deploy by hand, run `node api/rust/build.mjs`, then `pnpm exec wrangler deploy -c rust/wrangler.jsonc` from `api/`, with the same two values in the environment or after `wrangler login`. To roll back, run `pnpm exec wrangler rollback <version-id> --name citesync-api` with an earlier version from `wrangler deployments list --name citesync-api`.
+### Restore the previous version
+
+Before switching, the workflow saves the active production version and its restore command in the run summary. If the deploy, version check or smoke test fails, check the active deployment before retrying. Restore the recorded version for a Worker regression or repeated CPU-limit errors. A provider outage alone does not call for a rollback.
+
+Run the recorded command from `api/`, with the same credentials or after `wrangler login`:
+
+```sh
+pnpm exec wrangler rollback <version-id> --name citesync-api
+```
+
+Check the active version with `pnpm exec wrangler deployments status --name citesync-api`. Rerun the public wire checks from the repository root. Do not rebuild or revert Pages for a Worker-only rollback.
 
 The `global_fetch_strictly_public` compatibility flag sends a fetch to `simonvanlierde.com` through the public path, Workers included, not straight to the origin. The Worker also refuses record URLs on its own route and `workers.dev` host, so it can't call itself.

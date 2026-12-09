@@ -182,6 +182,29 @@ fn generation_archive_contains_exact_rendered_files() -> Result<(), Box<dyn std:
 }
 
 #[test]
+fn generation_and_export_detect_the_format_after_either_separator() -> Result<(), String> {
+    for path in [
+        "CITATION.cff",
+        "docs/CITATION.cff",
+        r"docs\CITATION.cff",
+        r"C:\project\CITATION.cff",
+    ] {
+        let generated = generate(path, CFF, false)?;
+        assert_eq!(
+            generated["files"]["CITATION.cff"],
+            String::from_utf8_lossy(CFF).as_ref(),
+            "{path}"
+        );
+        assert_eq!(
+            generated["files"]["citation.ris"],
+            export(path, CFF, "ris")?,
+            "{path}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn generation_keeps_authored_cff_bytes_in_the_download() -> Result<(), String> {
     let source = String::from_utf8_lossy(CFF).replace('\n', "\r\n");
     let generated = generate("CITATION.cff", source.as_bytes(), false)?;
@@ -198,7 +221,8 @@ fn draft_keeps_codemeta_extras_and_agent_roles() -> Result<(), String> {
         "author": [
             {"type": "Organization", "name": "Example Lab", "url": "https://example.org"},
             {"type": "Person", "givenName": "Ada", "familyName": "Example", "id": "https://orcid.org/0000-0002-1825-0097"},
-            {"type": "Role", "schema:author": "https://orcid.org/0000-0002-1825-0097", "roleName": "Software"}
+            {"type": "Role", "schema:author": "https://orcid.org/0000-0002-1825-0097", "roleName": "Software"},
+            {"@type": " Role ", "roleName": "Documentation"}
         ]
     }"#;
     let mut details = citesync_core::details("codemeta.json", source)?;
@@ -214,6 +238,7 @@ fn draft_keeps_codemeta_extras_and_agent_roles() -> Result<(), String> {
         "https://orcid.org/0000-0002-1825-0097"
     );
     assert_eq!(changed["author"][2]["type"], "Role");
+    assert_eq!(changed["author"][3]["@type"], " Role ");
     assert_eq!(changed["programmingLanguage"], "Rust");
     Ok(())
 }
@@ -286,4 +311,39 @@ fn zenodo_refuses_license_syntax_beyond_one_id() {
             Err("Zenodo takes one licence ID, not an expression".into())
         );
     }
+}
+
+#[test]
+fn cff_license_encodes_only_representable_choices() -> Result<(), String> {
+    let cargo = |license| {
+        format!(
+            "[package]\nname = 'ripple-counter'\nversion = '1.0.0'\nlicense = '{license}'\nauthors = ['Ada Example']\n"
+        )
+    };
+    for (input, expected) in [
+        ("MIT", "license: \"MIT\""),
+        (
+            "MIT OR Apache-2.0",
+            "license:\n  - \"MIT\"\n  - \"Apache-2.0\"",
+        ),
+        (
+            "https://example.org/license",
+            "license-url: \"https://example.org/license\"",
+        ),
+    ] {
+        let cff = export("Cargo.toml", cargo(input).as_bytes(), "cff")?;
+        assert!(cff.contains(expected), "{cff}");
+        assert_eq!(export("CITATION.cff", cff.as_bytes(), "cff")?, cff);
+    }
+    for input in [
+        "MIT AND Apache-2.0",
+        "GPL-2.0-only WITH Classpath-exception-2.0",
+        "LicenseRef-Example",
+    ] {
+        assert!(
+            matches!(export("Cargo.toml", cargo(input).as_bytes(), "cff"), Err(error) if error.contains("CFF license")),
+            "{input}"
+        );
+    }
+    Ok(())
 }

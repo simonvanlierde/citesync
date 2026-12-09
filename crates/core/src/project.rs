@@ -335,6 +335,9 @@ fn evaluate(
             let bytes = renderer
                 .render(&authority)
                 .map_err(|e| format!("render {path:?}: {e}"))?;
+            if bytes.len() > MAX_BYTES {
+                return Err(format!("managed output {path:?} exceeds {MAX_BYTES} bytes"));
+            }
             if current == &Input::Present(bytes.clone()) {
                 continue;
             }

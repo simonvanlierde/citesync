@@ -72,9 +72,12 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    // Older executables must reject the hook command before writing anything.
+    #[command(hide = true)]
+    HookWrite,
 }
 
-#[derive(Args)]
+#[derive(Args, Default)]
 struct Project {
     /// Project directory. Defaults to the nearest config or Git root.
     #[arg(long)]
@@ -399,6 +402,7 @@ fn main() -> ExitCode {
         }
         Command::Check(project) => run_project(&mut out, project, json, false, false),
         Command::Write { project, dry_run } => run_project(&mut out, project, json, true, dry_run),
+        Command::HookWrite => run_project(&mut out, Project::default(), json, true, false),
     }
     .and_then(|code| out.flush().map(|()| code).map_err(|e| e.to_string()));
     match result {

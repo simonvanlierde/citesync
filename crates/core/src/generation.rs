@@ -7,6 +7,7 @@ use crate::{
     render::{Renderer, document as render_document, json_bytes},
 };
 use indexmap::IndexMap;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 const FORM_FIELDS: &[(&str, &str)] = &[
@@ -38,7 +39,16 @@ pub fn export_with_workspace(
 }
 
 pub fn generate(path: &str, bytes: &[u8], archive: bool) -> Result<Value, String> {
-    let source = metadata::read(path, bytes, None, None)?;
+    generate_with_names(path, bytes, archive, &[])
+}
+
+pub fn generate_with_names(
+    path: &str,
+    bytes: &[u8],
+    archive: bool,
+    names: &[NameCorrection],
+) -> Result<Value, String> {
+    let (document, source, review) = reviewed_document(path, bytes, names)?;
     let authors = source
         .people
         .get("author")
@@ -60,7 +70,12 @@ pub fn generate(path: &str, bytes: &[u8], archive: bool) -> Result<Value, String
         let authored = name == "codemeta.json" && source.format.starts_with("codemeta")
             || name == "CITATION.cff" && source.format == metadata::CFF;
         if authored {
-            files.insert(name.into(), string(bytes.to_vec())?);
+            let text = if name == "codemeta.json" && !names.is_empty() {
+                string(json_bytes(&document)?)?
+            } else {
+                string(bytes.to_vec())?
+            };
+            files.insert(name.into(), text);
         } else {
             files.insert(name.into(), string(renderer.render(&source)?)?);
         }
@@ -92,25 +107,6 @@ pub fn generate(path: &str, bytes: &[u8], archive: bool) -> Result<Value, String
             Err(error) => return Err(error),
         }
     }
-    let review: Vec<_> = source
-        .people
-        .get("author")
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .filter_map(|(index, person)| {
-            if person.kind.as_deref() == Some("Organization") {
-                return None;
-            }
-            let name = person
-                .name
-                .as_deref()
-                .filter(|_| person.given.is_none() && person.family.is_none())?;
-            let (given, family) = crate::normalization::split_name(name);
-            Some(json!({"index": index, "original": name, "given": given, "family": family}))
-        })
-        .collect();
-
     let (templates, template_notes) = package_templates(&source);
     let mut result = json!({
         "files": files, "review": review, "notes": notes,
@@ -121,6 +117,108 @@ pub fn generate(path: &str, bytes: &[u8], archive: bool) -> Result<Value, String
         result["zip"] = archive_base64(&files)?.into();
     }
     Ok(result)
+}
+
+#[derive(Deserialize)]
+pub struct NameCorrection {
+    pub given: String,
+    pub family: String,
+}
+
+#[derive(Serialize)]
+struct ReviewName {
+    index: usize,
+    original: String,
+    given: String,
+    family: String,
+}
+
+fn reviewed_document(
+    path: &str,
+    bytes: &[u8],
+    names: &[NameCorrection],
+) -> Result<(Value, Metadata, Vec<ReviewName>), String> {
+    let (mut document, format) = metadata::document(path, bytes, None, None)?;
+    let mut record = metadata::record(&document, format)?;
+    let authors = record
+        .people
+        .get_mut("author")
+        .map_or(&mut [][..], Vec::as_mut_slice);
+    let review: Vec<_> = authors
+        .iter()
+        .enumerate()
+        .filter_map(|(index, person)| {
+            if person.kind.as_deref() == Some("Organization") {
+                return None;
+            }
+            let original = person
+                .name
+                .as_deref()
+                .filter(|_| person.given.is_none() && person.family.is_none())?;
+            let (given, family) = crate::normalization::split_name(original);
+            Some(ReviewName {
+                index,
+                original: original.into(),
+                given: given.into(),
+                family: family.into(),
+            })
+        })
+        .collect();
+    if names.is_empty() {
+        return Ok((document, record, review));
+    }
+    if names.len() != review.len() {
+        return Err("The authors changed. Open Author names and review them again.".into());
+    }
+    for (name, correction) in review.iter().zip(names) {
+        let author = &mut authors[name.index];
+        author.given = corrected_part(&correction.given);
+        author.family = corrected_part(&correction.family);
+        if author.given.is_none() && author.family.is_none() {
+            return Err("Enter a name for each reviewed author.".into());
+        }
+        author.name = None;
+    }
+    if format.starts_with("codemeta") {
+        let (role, slots) = author_slots(format)?;
+        let stored = document.get_mut(role).ok_or("Missing authored names.")?;
+        let nodes = match stored {
+            Value::Array(nodes) => nodes.as_mut_slice(),
+            node => std::slice::from_mut(node),
+        };
+        let mut people = nodes
+            .iter_mut()
+            .filter(|node| !is_role(node, &slots))
+            .enumerate();
+        for name in &review {
+            let (_, node) = people
+                .find(|(index, _)| *index == name.index)
+                .ok_or("Missing authored name.")?;
+            let node = node
+                .as_object_mut()
+                .ok_or("An authored name must be an object.")?;
+            let author = &authors[name.index];
+            node.shift_remove(slots.name);
+            for (key, part) in [(slots.given, &author.given), (slots.family, &author.family)] {
+                if let Some(part) = part {
+                    node.insert(key.into(), part.as_str().into());
+                }
+            }
+        }
+        crate::project::text(&json_bytes(&document)?)?;
+    }
+    Ok((document, record, review))
+}
+
+fn corrected_part(raw: &str) -> Option<String> {
+    let text = metadata::normalized(raw);
+    (!text.is_empty()).then_some(text)
+}
+
+fn is_role(node: &Value, slots: &AuthorSlots) -> bool {
+    metadata::jsonld_keyword(node, slots.kind)
+        .and_then(Value::as_str)
+        .is_some_and(|kind| kind.trim() == "Role")
 }
 
 fn package_templates(source: &Metadata) -> (Map<String, Value>, Vec<String>) {
@@ -174,8 +272,16 @@ fn string(bytes: Vec<u8>) -> Result<String, String> {
 }
 
 pub fn details(file: &str, bytes: &[u8]) -> Result<Value, String> {
-    let (raw, format) = metadata::document(file, bytes, None, None)?;
-    let record = metadata::record(&raw, format)?;
+    details_with_names(file, bytes, &[])
+}
+
+pub fn details_with_names(
+    file: &str,
+    bytes: &[u8],
+    names: &[NameCorrection],
+) -> Result<Value, String> {
+    let (raw, record, _) = reviewed_document(file, bytes, names)?;
+    let format = record.format;
     let (document, format) = if format.starts_with("codemeta") {
         (raw, format)
     } else {
@@ -195,10 +301,7 @@ pub fn details(file: &str, bytes: &[u8]) -> Result<Value, String> {
                 vec![node]
             }
         })
-        .filter(|node| {
-            crate::metadata::jsonld_keyword(node, slots.kind).and_then(Value::as_str)
-                != Some("Role")
-        });
+        .filter(|node| !is_role(node, &slots));
     let authors: Vec<_> = record.people.get("author").into_iter().flatten().zip(stored)
         .map(|(person, original)| json!({
             "given": person.given.as_deref().filter(|_| person.family.is_some()).unwrap_or_default(),
@@ -295,14 +398,7 @@ pub fn draft(details: &Value) -> Result<Vec<u8>, String> {
         authors.push(metadata.into());
     }
     if let Some(old) = doc.get(role).and_then(Value::as_array) {
-        authors.extend(
-            old.iter()
-                .filter(|node| {
-                    crate::metadata::jsonld_keyword(node, slots.kind).and_then(Value::as_str)
-                        == Some("Role")
-                })
-                .cloned(),
-        );
+        authors.extend(old.iter().filter(|node| is_role(node, &slots)).cloned());
     }
     doc.insert(role.into(), Value::Array(authors));
     let bytes = json_bytes(&doc)?;

@@ -1,10 +1,14 @@
-use citesync_core::{Edit, EditKind, Input, MAX_BYTES, Snapshot, project_path};
+use citesync_core::{Edit, Input, MAX_BYTES, Snapshot, project_path};
 use same_file::Handle;
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fs::{self, File, Metadata};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use tempfile::NamedTempFile;
+mod install;
+
+pub(super) use install::publish_capture;
+use install::{Directory, Staged};
 
 #[derive(Debug)]
 struct Observed {
@@ -41,36 +45,29 @@ pub fn root(path: &Path) -> io::Result<PathBuf> {
     fs::canonicalize(path)
 }
 
-fn parent(root: &Path, relative: &str) -> io::Result<Option<Handle>> {
-    let mut current = root.to_path_buf();
-    regular(&fs::symlink_metadata(&current)?, true, &current)?;
-    if let Some((parents, _)) = relative.rsplit_once('/') {
-        for step in parents.split('/') {
-            current.push(step);
-            match fs::symlink_metadata(&current) {
-                Ok(metadata) => regular(&metadata, true, &current)?,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-                Err(error) => return Err(error),
-            }
-        }
-    }
-    Handle::from_path(current).map(Some)
-}
-
 fn observe(root: &Path, relative: &str) -> io::Result<Observed> {
     project_path(relative).map_err(invalid)?;
-    let parent = parent(root, relative)?;
+    let mut directory = Directory::open(root)?;
     let missing = || Observed {
         input: Input::Missing,
         file: None,
         parent: None,
     };
-    if parent.is_none() {
-        return Ok(missing());
-    }
-    let path = root.join(relative);
-    let metadata = match fs::symlink_metadata(&path) {
-        Ok(metadata) => metadata,
+    let name = if let Some((parents, name)) = relative.rsplit_once('/') {
+        for step in parents.split('/') {
+            directory = match directory.subdirectory(OsStr::new(step)) {
+                Ok(child) => child,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(missing()),
+                Err(error) => return Err(error),
+            };
+        }
+        name
+    } else {
+        relative
+    };
+    let parent = Some(directory.identity()?);
+    let file = match directory.read(OsStr::new(name)) {
+        Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Ok(Observed {
                 parent,
@@ -79,25 +76,24 @@ fn observe(root: &Path, relative: &str) -> io::Result<Observed> {
         }
         Err(error) => return Err(error),
     };
-    regular(&metadata, false, &path)?;
-    let mut file = File::open(&path)?;
     let identity = Handle::from_file(file.try_clone()?)?;
+    Ok(Observed {
+        input: file_input(file),
+        file: Some(identity),
+        parent,
+    })
+}
+
+fn file_input(file: File) -> Input {
     let mut data = Vec::new();
-    let result = (&mut file)
-        .take((MAX_BYTES + 1) as u64)
-        .read_to_end(&mut data);
-    let input = match result {
+    let result = file.take((MAX_BYTES + 1) as u64).read_to_end(&mut data);
+    match result {
         Ok(_) if data.len() > MAX_BYTES => {
             Input::Unreadable(format!("file exceeds {MAX_BYTES} bytes"))
         }
         Ok(_) => Input::Present(data),
         Err(error) => Input::Unreadable(error.to_string()),
-    };
-    Ok(Observed {
-        input,
-        file: Some(identity),
-        parent,
-    })
+    }
 }
 
 fn observe_input(root: &Path, path: &str) -> Observed {
@@ -309,24 +305,17 @@ impl ReadSet {
         Ok(())
     }
 
-    fn prepare(&self, edits: &[Edit]) -> io::Result<Vec<NamedTempFile>> {
+    fn prepare(&self, edits: &[Edit]) -> io::Result<Vec<Staged>> {
         self.verify_targets(edits.iter().map(|edit| edit.path.as_str()), true)?;
         self.verify_read_set()?;
         let mut staged = Vec::new();
         for edit in edits {
             self.verify(&edit.path)?;
-            let target = self.root.join(&edit.path);
-            let dir = target
-                .parent()
-                .ok_or_else(|| invalid("expected target directory"))?;
-            let mut file = NamedTempFile::new_in(dir)?;
-            if edit.kind == EditKind::Replace {
-                file.as_file()
-                    .set_permissions(fs::metadata(&target)?.permissions())?;
-            }
-            file.write_all(&edit.bytes)?;
-            file.as_file().sync_all()?;
-            staged.push(file);
+            staged.push(Staged::new(
+                &self.root.join(&edit.path),
+                &self.observations[&edit.path],
+                edit,
+            )?);
         }
         self.verify_read_set()?;
         Ok(staged)
@@ -346,19 +335,18 @@ impl ReadSet {
             return report;
         }
         let result = self.prepare(edits).and_then(|staged| {
-            for (index, (file, edit)) in staged.into_iter().zip(edits).enumerate() {
+            for (index, (mut file, edit)) in staged.into_iter().zip(edits).enumerate() {
                 let target = self.root.join(&edit.path);
                 self.verify(&edit.path)?;
                 before(index, &target)?;
-                // Windows can refuse to replace a destination while its identity handle is open.
-                if let Some(observed) = self.observations.get_mut(&edit.path) {
-                    observed.file = None;
-                }
-                match edit.kind {
-                    EditKind::Create => file.persist_noclobber(&target),
-                    EditKind::Replace => file.persist(&target),
-                }
-                .map_err(|e| invalid(format!("cannot install {:?}: {}", edit.path, e.error)))?;
+                let observed = self
+                    .observations
+                    .get_mut(&edit.path)
+                    .ok_or_else(|| invalid("target was not observed"))?;
+                let result = file.install(edit, observed);
+                // Windows can defer removing the backup until its last handle closes.
+                observed.file = None;
+                result.map_err(|e| invalid(format!("cannot install {:?}: {e}", edit.path)))?;
                 report.applied.push(edit.path.clone());
             }
             Ok(())
@@ -379,6 +367,7 @@ pub struct ApplyReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use citesync_core::EditKind;
 
     fn edit(path: &str, kind: EditKind) -> Edit {
         Edit {
@@ -395,7 +384,7 @@ mod tests {
             for path in ["CITATION.cff", "citesync.toml", "a.json"] {
                 fs::write(dir.path().join(path), b"old")?;
             }
-            let mut observed = ReadSet::new(dir.path().to_path_buf());
+            let mut observed = ReadSet::new(dir.path().canonicalize()?);
             for path in ["CITATION.cff", "citesync.toml", "a.json", "b.json"] {
                 observed.add(path);
             }
@@ -418,7 +407,7 @@ mod tests {
         for competing_file in [false, true] {
             let dir = tempfile::tempdir()?;
             fs::write(dir.path().join("a.json"), b"old")?;
-            let mut observed = ReadSet::new(dir.path().to_path_buf());
+            let mut observed = ReadSet::new(dir.path().canonicalize()?);
             for path in ["a.json", "b.json", "c.json"] {
                 observed.add(path);
             }
@@ -453,11 +442,85 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn read_only_replacement_does_not_leave_a_backup() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let target = root.join("output.json");
+        fs::write(&target, b"old")?;
+        let mut permissions = fs::metadata(&target)?.permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&target, permissions)?;
+
+        let mut observed = ReadSet::new(root.clone());
+        observed.add("output.json");
+        let report = observed.apply(&[edit("output.json", EditKind::Replace)]);
+        assert!(report.error.is_none(), "{:?}", report.error);
+        assert_eq!(report.applied, ["output.json"]);
+        assert_eq!(fs::read(&target)?, b"new");
+        assert!(fs::metadata(&target)?.permissions().readonly());
+        assert_eq!(fs::read_dir(root)?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn concurrent_save_after_final_check_is_not_overwritten() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let target = root.join("output.json");
+        fs::write(&target, b"old")?;
+        let mut observed = ReadSet::new(root.clone());
+        observed.add("output.json");
+        let report = observed.apply_with(&[edit("output.json", EditKind::Replace)], |_, path| {
+            fs::write(path, b"saved by an editor")
+        });
+        assert!(report.applied.is_empty());
+        assert_eq!(report.pending, ["output.json"]);
+        assert!(
+            report
+                .error
+                .is_some_and(|error| error.contains("changed after planning"))
+        );
+        assert_eq!(fs::read(&target)?, b"saved by an editor");
+        assert_eq!(fs::read_dir(root)?.count(), 1);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_recreated_parent_does_not_redirect_a_staged_write() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        let parent = root.join("active");
+        let moved = root.join("moved");
+        fs::create_dir(&parent)?;
+        fs::write(parent.join("output.json"), b"old")?;
+        let mut observed = ReadSet::new(root.clone());
+        observed.add("active/output.json");
+        let report =
+            observed.apply_with(&[edit("active/output.json", EditKind::Replace)], |_, _| {
+                fs::rename(&parent, &moved)?;
+                fs::create_dir(&parent)?;
+                fs::write(parent.join("output.json"), b"other project file")
+            });
+        assert!(report.applied.is_empty());
+        assert_eq!(report.pending, ["active/output.json"]);
+        assert!(
+            report
+                .error
+                .is_some_and(|error| error.contains("changed after planning"))
+        );
+        assert_eq!(fs::read(parent.join("output.json"))?, b"other project file");
+        assert_eq!(fs::read(moved.join("output.json"))?, b"old");
+        assert_eq!(fs::read_dir(moved)?.count(), 1);
+        Ok(())
+    }
+
     #[cfg(unix)]
     #[test]
     fn symlink_outputs_and_ancestors_are_not_observed_as_regular_files() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
-        let root = dir.path();
+        let root = dir.path().canonicalize()?;
         fs::create_dir(root.join("elsewhere"))?;
         fs::write(root.join("elsewhere/target"), b"untouched")?;
         std::os::unix::fs::symlink("elsewhere/target", root.join("link"))?;
