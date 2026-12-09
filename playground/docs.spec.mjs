@@ -223,8 +223,9 @@ test("installation commands copy exactly and report blocked clipboard access", a
   await copy.focus();
   await expect(copy).toBeFocused();
   const target = await copy.boundingBox();
-  expect(target.width).toBeGreaterThanOrEqual(44);
-  expect(target.height).toBeGreaterThanOrEqual(44);
+  // 43.99 allows Firefox sub-pixel layout, which can report a 44 px target as 43.99993896484375.
+  expect(target.width).toBeGreaterThanOrEqual(43.99);
+  expect(target.height).toBeGreaterThanOrEqual(43.99);
   await page.keyboard.press("Enter");
   await expect(page.locator(".docs-copy-status")).toContainText("Copied to clipboard.");
   const expected = await page.locator("article pre code").first().textContent();

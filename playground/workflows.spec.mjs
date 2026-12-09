@@ -295,7 +295,8 @@ test("citation checkboxes and long repository paths fit on mobile", async ({ pag
     await page.setViewportSize({ width, height: 900 });
     for (const checkbox of await cite.section.getByRole("checkbox").all()) {
       expect((await checkbox.boundingBox()).width).toBeLessThanOrEqual(24);
-      expect((await checkbox.locator("..").boundingBox()).height).toBeGreaterThanOrEqual(44);
+      // 43.99 allows Firefox sub-pixel layout, which reports 43.99993896484375 for a 44 px row.
+      expect((await checkbox.locator("..").boundingBox()).height).toBeGreaterThanOrEqual(43.99);
     }
   }
   const repository = workflow(page, "repository");
