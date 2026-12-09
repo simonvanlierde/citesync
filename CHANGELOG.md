@@ -38,6 +38,10 @@ To upgrade from 0.10.0:
 - Rust preview TOML errors in citesync.toml, pyproject.toml and Cargo.toml fit on one line, such as `citesync.toml: line 1, column 10: string values must be quoted`, instead of ending in a literal `\n`.
 - `citesync generate` makes the other files when Zenodo can't take the licence, such as a Cargo crate's `MIT OR Apache-2.0`. It notes that `.zenodo.json` was not generated instead of failing ([export](docs/export.md)).
 - DataCite XML leaves out control characters, which made the XML invalid when one was in a keyword, name or licence. Keywords that are blank or repeat an earlier keyword once cleaned are left out.
+- `citesync generate` leaves the version out of the DESCRIPTION template, with a note, when a component is too large for R, such as `1.99999999999999999999999.0`. R read it as `NA.0`.
+- `citesync lint` text output names the key each finding is about, such as `"author.nick"`, as the JSON report's `term` does ([lint](docs/check.md#lint-many-files)).
+- APA citations, and the repository and DOI fields of BibTeX, drop control characters and bidirectional overrides, as the other plain-text formats already did. A metadata file can no longer send terminal escapes through `citesync export --format apa`.
+- `citesync lint` warns with [`metadata-omitted`](docs/rules.md#metadata-omitted) when it leaves a PKG-INFO or METADATA licence out: a legacy `License` that isn't SPDX, or a `LicenseRef-` expression.
 
 ## [0.10.0] - 2026-12-03
 

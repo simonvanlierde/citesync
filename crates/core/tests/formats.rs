@@ -557,3 +557,21 @@ fn provider_orcids_need_a_valid_check_digit() -> Result<(), String> {
     assert_eq!(authors[2]["orcid"], "0000-0002-1694-233X");
     Ok(())
 }
+
+#[test]
+fn plain_text_citations_drop_control_and_bidi_characters() -> Result<(), String> {
+    let record = br#"{"@context":"https://w3id.org/codemeta/3.0","@type":"SoftwareSourceCode",
+        "name":"Lens\u0007grind \u202ereversed\u202c","version":"1.0\u001b[2J",
+        "codeRepository":"https://example.org/lens\u2066grind",
+        "author":[{"@type":"Person","givenName":"Ada","familyName":"Lens"}]}"#;
+    for format in ["apa", "bibtex", "ris", "endnote"] {
+        let text = export("codemeta.json", record, format)?;
+        assert!(text.contains("Lens grind"), "{format}: {text:?}");
+        let unsafe_char = |c: char| {
+            c != '\n' && c.is_control()
+                || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        };
+        assert!(!text.contains(unsafe_char), "{format}: {text:?}");
+    }
+    Ok(())
+}

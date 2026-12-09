@@ -30,8 +30,9 @@ compared file. citesync reads Core Metadata versions 1.0, 1.1, 1.2 and 2.1 to 2.
 and needs `Name` and `Version`. It reads the headers only. It doesn't open the
 archive, run `setup.py` or read the README in the description body.
 
-A legacy `License` header that isn't valid SPDX is left out, and the CLI doesn't
-say so. Set `License-Expression` to keep the licence.
+A legacy `License` header that isn't valid SPDX is left out, and `lint` warns
+with [`metadata-omitted`](rules.md#metadata-omitted). Set `License-Expression`
+to keep the licence.
 
 The [release metadata guide](release-metadata.md) shows how to check both files
 of a built release against your citation files.

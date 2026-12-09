@@ -16,6 +16,11 @@ pub(super) fn parse(text: &str) -> Result<Value, String> {
     parse_record(text).map(|(record, _)| record)
 }
 
+/// Why the import left the licence out, for lint to report as `metadata-omitted`.
+pub(super) fn omitted(text: &str) -> Option<&'static str> {
+    parse_record(text).ok().and_then(|(_, notice)| notice)
+}
+
 fn author_slots() -> Result<(&'static str, &'static str), String> {
     crate::crosswalk::path(FORMAT, "author")?
         .split_once(" + ")

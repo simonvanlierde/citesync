@@ -73,3 +73,28 @@ fn reports_unsupported_manifests_without_trying_to_parse_them_as_codemeta() {
     );
     assert_eq!(report["findings"][0]["line"], serde_json::Value::Null);
 }
+
+#[test]
+fn distribution_metadata_reports_a_licence_the_import_leaves_out() {
+    let header = "Metadata-Version: 2.1\nName: lensgrind\nVersion: 1.0\n";
+    for (licence, omitted) in [
+        ("License: Free for academic use\n", true),
+        ("License-Expression: LicenseRef-Lab\n", true),
+        ("License: MIT\n", false),
+        ("License-Expression: MIT OR Apache-2.0\n", false),
+        ("", false),
+    ] {
+        for name in ["PKG-INFO", "METADATA"] {
+            let text = format!("{header}{licence}");
+            let report = hosted_lint_report(name, Some(name), text.as_bytes(), "0.11.0");
+            let findings = report["findings"].as_array().unwrap();
+            assert_eq!(findings.len(), usize::from(omitted), "{name}: {licence:?}");
+            if omitted {
+                assert_eq!(findings[0]["rule"], "metadata-omitted");
+                assert_eq!(findings[0]["term"], "license");
+                assert_eq!(findings[0]["severity"], "warning");
+                assert_eq!(report["summary"]["warnings"], 1);
+            }
+        }
+    }
+}

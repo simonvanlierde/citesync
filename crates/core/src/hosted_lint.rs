@@ -205,7 +205,14 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
         return match crate::metadata::read(name, input.as_bytes(), None, None) {
             Ok(_) => Report {
                 file,
-                findings: Vec::new(),
+                findings: matches!(name, "PKG-INFO" | "METADATA")
+                    .then(|| crate::core_metadata::omitted(input))
+                    .flatten()
+                    .map(|why| {
+                        finding(file, Some("license".into()), "metadata-omitted", why.into())
+                    })
+                    .into_iter()
+                    .collect(),
             },
             Err(message) => unreadable(file, message),
         };
