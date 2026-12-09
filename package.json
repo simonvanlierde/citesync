@@ -1,7 +1,7 @@
 {
   "name": "citesync-playground",
   "private": true,
-  "packageManager": "pnpm@12.23.0",
+  "packageManager": "pnpm@12.25.1",
   "scripts": {
     "check": "biome check --diagnostic-level=warn playground/*.mjs playground/*.mts shared/*.mjs playwright.config.mjs playwright.rust.config.mjs && node --test playground/*.test.mjs",
     "build:app": "node playground/build-app.mjs",
