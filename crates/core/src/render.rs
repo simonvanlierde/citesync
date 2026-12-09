@@ -270,8 +270,8 @@ fn render_person(
                 if given.is_empty() || family.is_empty() {
                     put("familyName", name)?;
                 } else {
-                    put("givenName", given)?;
-                    put("familyName", family)?;
+                    put("givenName", &given)?;
+                    put("familyName", &family)?;
                 }
             }
         }

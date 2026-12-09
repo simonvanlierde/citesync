@@ -1,6 +1,10 @@
 //! Render citations from one normalized authority.
 
-use crate::{crosswalk::path, metadata::Metadata};
+use crate::{
+    crosswalk::path,
+    metadata::Metadata,
+    normalization::{is_group_name, split_name},
+};
 use indexmap::{IndexMap, IndexSet};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -42,7 +46,9 @@ struct Record {
 }
 
 impl Record {
-    fn from_metadata(source: &Metadata) -> Self {
+    /// `split` reads a person kept as one string as given and family names, as `init` does for CFF:
+    /// citation styles print the family name first. Hosted cite splits names itself and passes false.
+    fn from_metadata(source: &Metadata, split: bool) -> Self {
         let scalar = |term| source.scalars.get(term).cloned().unwrap_or_default();
         let people = |role| {
             source
@@ -51,8 +57,18 @@ impl Record {
                 .into_iter()
                 .flatten()
                 .map(|author| {
-                    let given = author.given.clone().unwrap_or_default();
-                    let family = author.family.clone().unwrap_or_default();
+                    let organization = author.kind.as_deref() == Some("Organization");
+                    let (given, family) = match (&author.given, &author.family, &author.name) {
+                        (None, None, Some(name))
+                            if split && !organization && !is_group_name(name) =>
+                        {
+                            split_name(name)
+                        }
+                        (given, family, _) => (
+                            given.clone().unwrap_or_default(),
+                            family.clone().unwrap_or_default(),
+                        ),
+                    };
                     let name = author.name.clone().unwrap_or_else(|| {
                         [given.as_str(), family.as_str()]
                             .into_iter()
@@ -64,7 +80,7 @@ impl Record {
                         name,
                         given,
                         family,
-                        organization: author.kind.as_deref() == Some("Organization"),
+                        organization,
                         orcid: author.orcid.clone().filter(|id| !id.contains("://")),
                     }
                 })
@@ -110,11 +126,8 @@ pub(super) fn render_hosted(source: &Metadata, format: &str) -> Result<CitationE
     render_citation(source, format, false)
 }
 
-fn render_citation(
-    source: &Metadata,
-    format: &str,
-    require_authors: bool,
-) -> Result<CitationExport, String> {
+/// `local` exports need authors and split one-string names; hosted cite does neither.
+fn render_citation(source: &Metadata, format: &str, local: bool) -> Result<CitationExport, String> {
     let source = if matches!(format, "bibtex" | "ris" | "csl-json") {
         source.preferred.as_deref().unwrap_or(source)
     } else {
@@ -132,8 +145,8 @@ fn render_citation(
         }
         _ => CitationKind::Software,
     };
-    let record = Record::from_metadata(source);
-    if record.title.is_empty() || (require_authors && record.authors.is_empty()) {
+    let record = Record::from_metadata(source, local);
+    if record.title.is_empty() || (local && record.authors.is_empty()) {
         return Err("citation export requires a source name and authors".into());
     }
     let arxiv = if source.format == "arxiv" {

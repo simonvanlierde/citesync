@@ -504,19 +504,36 @@ fn read_people(doc: &Value, format: &str, role: &str) -> Result<Option<Vec<Perso
                     return Ok(None);
                 }
                 if format == "zenodo"
-                    && let Some((family, given)) =
-                        name.as_deref().and_then(|name| name.split_once(','))
+                    && let Some((given, family)) =
+                        name.as_deref().and_then(crate::normalization::zenodo_name)
                 {
                     (
-                        Some(given.trim().to_owned()),
-                        Some(family.trim().to_owned()),
+                        Some(given).filter(|given| !given.is_empty()),
+                        Some(family),
                         None,
                     )
                 } else {
                     (None, None, name)
                 }
-            } else {
+            } else if format.starts_with("cff") {
+                // CFF keeps a particle and a suffix apart; other formats hold them in the family name.
+                let part = |key| node.get(key).and_then(Value::as_str).map(normalized);
+                let parts: Vec<_> = [part("name-particle"), family, part("name-suffix")]
+                    .into_iter()
+                    .flatten()
+                    .filter(|part| !part.is_empty())
+                    .collect();
+                let family = (!parts.is_empty()).then(|| parts.join(" "));
                 (given, family, value("name")?)
+            } else {
+                let name = value("name")?;
+                let (given, family) = match &name {
+                    Some(name) if format.starts_with("codemeta") => {
+                        crate::normalization::complete_name_parts(name, given, family)
+                    }
+                    _ => (given, family),
+                };
+                (given, family, name)
             };
             if given.is_none() && family.is_none() && name.as_deref().is_none_or(str::is_empty) {
                 return Err(format!("{role}: expected a name"));
