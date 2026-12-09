@@ -13,7 +13,7 @@ See the [changelog](../CHANGELOG.md) for what has shipped. citesync is experimen
    citation version before upload. If extracting metadata is the main obstacle, try reading
    the wheel and source distribution directly. If the recipe is enough, make it reusable.
 2. **Make v1.0 safe to pin.** Document which command-line flags, [config keys](config.md),
-   hook IDs, exit codes and [JSON fields](output.md#json) scripts can rely on.
+   hook IDs, exit codes and [JSON fields](output.md) scripts can rely on.
    Test that contract with a CI workflow that uses the hook and reads a JSON report.
 
 After the pilot, propose the check for a research software template. The adoption goal is

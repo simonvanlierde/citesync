@@ -1,106 +1,88 @@
 # Configuration
 
-This page describes the v0.10.0 Python CLI. For the Rust CLI, see
-[Getting started](getting-started.md) and [what runs where](parity.md).
-
-citesync reads the first config it finds. It does not merge them.
-
-1. `citesync.toml`
-2. `.citesync.toml`
-3. `[tool.citesync]` in pyproject.toml
-4. `[workspace.metadata.citesync]`, then `[package.metadata.citesync]` in Cargo.toml
-5. `"citesync"` in package.json
-
-Run `citesync config` to see the settings in use, their origin and the repo
-root. Paths are relative to that root, with `/` separators.
+`check` and `write` read `citesync.toml` at the project root. It has two
+settings, and both are optional for `check`.
 
 ```toml
 source = "CITATION.cff"
-files = ["codemeta.json", ".zenodo.json"]
-manifests = ["src/core/package.json"]
+
+[managed]
+"codemeta.json" = "codemeta-3.0"
+".zenodo.json" = "zenodo"
+"CITATION.bib" = "bibtex"
 ```
 
-Without `source`, citesync uses CITATION.cff. Override it for one run with
-`--source`. Without `files`, citesync reads the citation files it finds.
-`manifests` replaces default discovery of root manifests and dataset files,
-including when you set it to an empty list. The source is always read.
+Any other key is an error, and the command exits 3.
 
-## Require values in selected files
+## Project root
 
-By default, omitted values do not fail check. To require values in a file, use
-CodeMeta terms:
+citesync starts in the current directory and walks up to the first directory
+that holds `citesync.toml` or `.git`. Use `--root path/to/project` to choose the
+directory yourself. Paths in the config and in findings are relative to the root
+and use `/` separators.
 
-```toml
-required-fields = { "codemeta.json" = ["version", "identifier", "author", "license"] }
+## Source
+
+`source` names the file that holds the correct values, the authority. Every other
+file is compared with it. `--source` overrides the setting for one run.
+
+Without a source, citesync uses the only supported file it finds. If it finds more
+than one, it stops with exit 3 and names them:
+
+```text
+error: multiple eligible authorities (CITATION.cff, pyproject.toml), select one with --source
 ```
 
-A missing file or value gives
-[`required-field-missing`](rules.md#required-field-missing) and exit 1, even if
-the source also lacks the value. An unreadable file gives `unreadable`.
-A missing source or explicitly listed manifest stops discovery with exit 3 first.
+## Which files it reads
 
-Requirements can include supported files omitted from `files` or `manifests`.
-They do not change what write reads or edits. A file must have a mapped slot
-for every selected term. Choose from `name`, `version`, `author`,
-`contributor`, `license`, `identifier`, `swhid`, `codeRepository`,
-`description`, `keywords` and `datePublished`.
+At the root, citesync reads `CITATION.cff`, `codemeta.json`, `.zenodo.json`,
+`Cargo.toml`, `pyproject.toml`, `package.json`, `PKG-INFO` and `METADATA`. It also
+reads the source and each path under `[managed]`. A file in a subdirectory is read
+only when you name it as the source or a managed output. See
+[supported files](formats.md) for what each reader takes from a file.
 
-Use a non-empty list per file. An empty table requires nothing. This checks for
-a usable value, not schema validity or factual accuracy. For example,
-`identifier` requires a DOI, and `author` requires at least one decoded
-person or organization. It does not require every author to have an ORCID.
+citesync refuses symlinks. Name the real file instead.
 
-## Fill values in existing citation files
+## Managed outputs
 
-[`fill-missing`](write.md#fill-missing-fields) lets write copy selected missing
-values by filename and CodeMeta term. Without it, write preserves omissions.
+`write` only creates or replaces the paths listed under `[managed]`. Each value
+names the renderer that makes the file from the source:
 
-## Other settings
+| Renderer | Output |
+| --- | --- |
+| `codemeta-3.0` (or `codemeta`) | codemeta.json with the CodeMeta 3.0 context |
+| `codemeta-4.0` | codemeta.json with the CodeMeta 4.0 context |
+| `cff` | CITATION.cff |
+| `zenodo` | .zenodo.json |
+| `bibtex` | biblatex-software `@software` entry |
+| `ris` | RIS `COMP` record |
 
-- `write-manifests` opts into editing supported manifest fields. It accepts
-  `version`, `author`, `contributor`, `license`, `codeRepository` and
-  `keywords`, or `"all"` for all six. Use `codeRepository`, not the rule's
-  shorthand `repository`.
-- `exports` lists [generated citation files](export.md#keep-exports-up-to-date).
-  The file suffix selects the format.
-- `codemeta-version` pins the context. Quote the version, such as `"3.0"`.
-  Without a pin, check accepts CodeMeta 2.0, 3.0, 3.1 and 4.0, and write leaves
-  `@context` unchanged. With a pin, check reports
-  [`context-mismatch`](rules.md#context-mismatch) and write repairs it.
-- `keywords-case-sensitive = true` compares keyword case.
-  `keywords-ignore-separators = true` compares `big-data`, `big_data` and
-  `big data` as equal. Both default to false. Cargo comparisons always ignore
-  separators.
-- `ignore` drops findings by rule ID, for example
-  `ignore = ["description-mismatch"]`. You cannot ignore `unreadable`. An
-  unknown rule is a config error. An unused rule prints a warning unless you
-  pass `-q`.
+A managed file is made again whole from the source. Anything in it the renderer
+can't derive from the source is lost, such as a note added by hand. Run
+`citesync write --dry-run` before the first write to see what changes.
 
-### Dataset files
+Rules for managed paths:
 
-`dataset-codemeta` names a separate [dataset CodeMeta file](datasets.md).
-Use a printable relative `.json` path that is distinct from other inputs and
-exports. If you set only `dataset-license`, the path defaults to
-`dataset.codemeta.json`. Both settings have command-line overrides.
+- Give exact paths: no globs, backslashes, `.` or `..` segments, and no `.git`.
+- The source, `citesync.toml` and package manifests (`Cargo.toml`, `pyproject.toml`,
+  `package.json` and other build files) can't be managed outputs.
+- Two outputs can't share a path, even one that differs only in case.
+- Create the parent directory of a nested output first. Otherwise `write` exits 3
+  with `has no parent directory`.
 
-The dataset file gets its shared fields from the source and its licence from
-`dataset-license`, or the source when that setting is absent. The dataset
-licence also applies when checking RO-Crate and Croissant, not to the software
-citation files. Check reports a missing or incorrect Dataset type. Write
-repairs it and keeps valid JSON-LD type aliases. Use `required-fields` with
-the dataset path to check for omitted values.
+A managed file is not compared as an authored file. `check` reports it as
+`managed-missing` or `managed-drift` when it differs from what the renderer makes.
 
-### Zenodo contributors
+## CodeMeta 4.0
 
-`zenodo-contributor-type` supplies the type for new .zenodo.json contributors.
-Existing contributors keep their type. citesync does not translate CRediT roles.
-In an existing file, add `"contributors": []` or select the absent field under
-`fill-missing` to allow additions.
+The `codemeta-3.0` renderer won't replace an existing CodeMeta 4.0 file, so a
+write can't downgrade it by accident. `check` and `write` stop with exit 3 instead.
+Use `codemeta-4.0` to keep 4.0, or pass `--migrate-codemeta` to replace it with 3.0.
 
-Use exact spelling from [Zenodo's contributor types](https://developers.zenodo.org/#representation),
-such as `Researcher` or `Other`. Accepted values are
-`ContactPerson`, `DataCollector`, `DataCurator`, `DataManager`, `Distributor`,
-`Editor`, `HostingInstitution`, `Other`, `Producer`, `ProjectLeader`,
-`ProjectManager`, `ProjectMember`, `RegistrationAgency`, `RegistrationAuthority`,
-`RelatedPerson`, `ResearchGroup`, `RightsHolder`, `Researcher`, `Sponsor`,
-`Supervisor` and `WorkPackageLeader`.
+## Cargo workspaces
+
+A `Cargo.toml` with fields set to `{ workspace = true }` takes those values from
+its workspace manifest. citesync looks for the workspace in the parent
+directories, or at `package.workspace` when it is set. To name the workspace
+manifest yourself, pass `--cargo-workspace path/to/Cargo.toml`. The workspace
+manifest is read, never compared or written.

@@ -1,8 +1,7 @@
 # What runs where
 
 The Rust CLI, Wasm Playground and Rust Worker share the metadata engine, but
-accept different inputs. The [v0.10.0 guide](https://github.com/simonvanlierde/citesync/blob/v0.10.0/docs/parity.md)
-describes the previous Python interfaces.
+accept different inputs.
 
 | Capability | CLI | Playground | HTTP API |
 | --- | --- | --- | --- |
