@@ -24,6 +24,7 @@ Install with [uv](https://docs.astral.sh/uv/). citesync needs Python 3.13 or new
 
 ```sh
 uv tool install citesync
+citesync --version
 ```
 
 From your repository, run `citesync check`. If you don't have a `CITATION.cff` yet,
