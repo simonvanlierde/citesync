@@ -1,4 +1,4 @@
-use crate::{Finding, crosswalk, project::text};
+use crate::{Finding, Rule, crosswalk, project::text};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
@@ -7,15 +7,15 @@ use yaml_edit::{AnchorRegistry, YamlFile, YamlNode};
 pub(super) const CFF: &str = "cff-1.2.0";
 pub(super) const CM3: &str = "https://w3id.org/codemeta/3.0";
 pub(super) const CM4: &str = "https://w3id.org/codemeta/4.0";
-const SCALARS: &[&str] = &[
-    "name",
-    "version",
-    "description",
-    "license",
-    "codeRepository",
-    "datePublished",
-    "identifier",
-    "swhid",
+const SCALARS: &[(&str, Rule)] = &[
+    ("name", Rule::NameMismatch),
+    ("version", Rule::VersionMismatch),
+    ("description", Rule::DescriptionMismatch),
+    ("license", Rule::LicenseMismatch),
+    ("codeRepository", Rule::RepositoryMismatch),
+    ("datePublished", Rule::DateMismatch),
+    ("identifier", Rule::DoiMismatch),
+    ("swhid", Rule::SwhidMismatch),
 ];
 const EXTRA: &[&str] = &[
     "resourceType",
@@ -27,7 +27,10 @@ const EXTRA: &[&str] = &[
     "arxivId",
     "primaryCategory",
 ];
-const ROLES: &[&str] = &["author", "contributor"];
+const ROLES: &[(&str, Rule)] = &[
+    ("author", Rule::AuthorMismatch),
+    ("contributor", Rule::ContributorMismatch),
+];
 
 #[derive(Debug, Default)]
 pub(super) struct Metadata {
@@ -37,6 +40,8 @@ pub(super) struct Metadata {
     pub(super) scalars: BTreeMap<&'static str, String>,
     pub(super) keywords: Option<Vec<String>>,
     pub(super) people: BTreeMap<&'static str, Vec<Person>>,
+    /// Per role, the ORCID slot values that are not an ORCID iD, so are not read as one.
+    pub(super) omitted: BTreeMap<&'static str, Vec<String>>,
 }
 
 #[derive(Debug)]
@@ -236,7 +241,11 @@ fn cargo(mut doc: Value, workspace: Option<&[u8]>) -> Result<Value, String> {
         .get_mut("package")
         .and_then(Value::as_object_mut)
         .ok_or("expected a Cargo [package] table")?;
-    for term in SCALARS.iter().chain(["author", "keywords"].iter()) {
+    for term in SCALARS
+        .iter()
+        .map(|(term, _)| term)
+        .chain(&["author", "keywords"])
+    {
         let Some(slot) = crosswalk::slot("cargo", term)? else {
             continue;
         };
@@ -447,7 +456,12 @@ pub(super) fn provider_orcid(
         }))
 }
 
-fn read_people(doc: &Value, format: &str, role: &str) -> Result<Option<Vec<Person>>, String> {
+fn read_people(
+    doc: &Value,
+    format: &str,
+    role: &'static str,
+    omitted: &mut BTreeMap<&'static str, Vec<String>>,
+) -> Result<Option<Vec<Person>>, String> {
     let Some(mapped) = crosswalk::slot(format, role)? else {
         return Ok(None);
     };
@@ -488,6 +502,12 @@ fn read_people(doc: &Value, format: &str, role: &str) -> Result<Option<Vec<Perso
                 // names nothing outside its document.
                 value("@id")?.and_then(|id| {
                     orcid(&id).or_else(|| {
+                        // Only an orcid.org IRI is meant as an ORCID in CodeMeta's node `@id`.
+                        if !format.starts_with("codemeta")
+                            || id.to_ascii_lowercase().contains("orcid.org/")
+                        {
+                            omitted.entry(role).or_default().push(id.clone());
+                        }
                         (format.starts_with("codemeta") && id.contains("://")).then_some(id)
                     })
                 })
@@ -608,7 +628,7 @@ pub(super) fn record(doc: &Value, format: &'static str) -> Result<Metadata, Stri
         format,
         ..Metadata::default()
     };
-    for &term in SCALARS {
+    for &(term, _) in SCALARS {
         if let Some(value) = scalar(doc, format, term)? {
             result.scalars.insert(term, value);
         }
@@ -640,7 +660,11 @@ pub(super) fn record(doc: &Value, format: &'static str) -> Result<Metadata, Stri
     if format == CFF
         && let Some(preferred) = field(doc, format, "preferredCitation")?.first()
     {
-        result.preferred = Some(Box::new(record(preferred, "cff-preferred")?));
+        let mut preferred = record(preferred, "cff-preferred")?;
+        for (role, values) in std::mem::take(&mut preferred.omitted) {
+            result.omitted.entry(role).or_default().extend(values);
+        }
+        result.preferred = Some(Box::new(preferred));
     }
     if let Some(value) = field(doc, format, "keywords")?.first() {
         result.keywords = Some(if let Some(values) = value.as_array() {
@@ -663,8 +687,8 @@ pub(super) fn record(doc: &Value, format: &'static str) -> Result<Metadata, Stri
             return Err("keywords: expected a list".into());
         });
     }
-    for &role in ROLES {
-        if let Some(people) = read_people(doc, format, role)? {
+    for &(role, _) in ROLES {
+        if let Some(people) = read_people(doc, format, role, &mut result.omitted)? {
             result.people.insert(role, people);
         }
     }
@@ -716,16 +740,16 @@ impl Person {
 impl Metadata {
     pub(super) fn compare(&self, source: &str, target: &str, peer: &Self) -> Vec<Finding> {
         let mut findings = Vec::new();
-        let mismatch = |term| {
+        let mismatch = |term, rule| {
             Finding::new(
                 target,
-                "authored-mismatch",
+                rule,
                 Some(term),
                 format!("{term} differs from {source}"),
             )
         };
         let manifest = |format| matches!(format, "cargo" | "pep621" | "npm" | "pkg-info");
-        for &term in SCALARS {
+        for &(term, rule) in SCALARS {
             if matches!(term, "name" | "description")
                 && (manifest(self.format) || manifest(peer.format))
             {
@@ -749,15 +773,15 @@ impl Metadata {
                     _ => left == right,
                 }
             {
-                findings.push(mismatch(term));
+                findings.push(mismatch(term, rule));
             }
         }
         if let (Some(left), Some(right)) = (&self.keywords, &peer.keywords)
             && left.iter().collect::<BTreeSet<_>>() != right.iter().collect::<BTreeSet<_>>()
         {
-            findings.push(mismatch("keywords"));
+            findings.push(mismatch("keywords", Rule::KeywordsMismatch));
         }
-        for &role in ROLES {
+        for &(role, rule) in ROLES {
             if let (Some(left), Some(right)) = (self.people.get(role), peer.people.get(role)) {
                 let (left, right) =
                     if role == "author" && (self.format == "npm" || peer.format == "npm") {
@@ -766,7 +790,7 @@ impl Metadata {
                         (left.as_slice(), right.as_slice())
                     };
                 if left.len() != right.len() || !left.iter().zip(right).all(|(a, b)| a.agrees(b)) {
-                    findings.push(mismatch(role));
+                    findings.push(mismatch(role, rule));
                 }
             }
         }

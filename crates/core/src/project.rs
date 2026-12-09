@@ -1,4 +1,4 @@
-use crate::{MAX_BYTES, metadata};
+use crate::{MAX_BYTES, Rule, metadata};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -35,13 +35,13 @@ pub struct Options<'a> {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct Finding {
     pub path: String,
-    pub rule: &'static str,
+    pub rule: Rule,
     pub term: Option<String>,
     pub message: String,
 }
 
 impl Finding {
-    pub(crate) fn new(path: &str, rule: &'static str, term: Option<&str>, message: String) -> Self {
+    pub(crate) fn new(path: &str, rule: Rule, term: Option<&str>, message: String) -> Self {
         Self {
             path: path.into(),
             rule,
@@ -322,13 +322,13 @@ fn evaluate(
                 Err(message) => {
                     result
                         .authored
-                        .push(Finding::new(path, "unreadable", None, message))
+                        .push(Finding::new(path, Rule::Unreadable, None, message))
                 }
             },
             Input::Unreadable(reason) => {
                 result
                     .authored
-                    .push(Finding::new(path, "unreadable", None, reason.clone()))
+                    .push(Finding::new(path, Rule::Unreadable, None, reason.clone()))
             }
             Input::Missing => (),
         }
@@ -356,16 +356,16 @@ fn evaluate(
             if current == &Input::Present(bytes.clone()) {
                 continue;
             }
-            let (rule, kind) = match current {
-                Input::Missing => ("managed-missing", EditKind::Create),
-                _ => ("managed-drift", EditKind::Replace),
+            let (message, kind) = match current {
+                Input::Missing => ("managed output is missing", EditKind::Create),
+                _ => (
+                    "managed output differs from the authority",
+                    EditKind::Replace,
+                ),
             };
-            result.managed.push(Finding::new(
-                path,
-                rule,
-                None,
-                "managed output differs from the authority".into(),
-            ));
+            result
+                .managed
+                .push(Finding::new(path, Rule::ExportStale, None, message.into()));
             result.edits.push(Edit {
                 path: path.clone(),
                 kind,

@@ -1,4 +1,5 @@
 use super::{CATALOG, Finding, Map, Value, Vocabulary, finding, items, ld};
+use crate::Rule;
 use indexmap::IndexMap;
 use std::collections::{BTreeSet, HashSet};
 
@@ -33,9 +34,9 @@ struct Walk<'a, 'b> {
 }
 
 impl Walk<'_, '_> {
-    fn add(&mut self, path: String, rule: &'static str, message: String) {
+    fn add(&mut self, path: String, rule: Rule, message: String) {
         if let Some(first) = self.found.get(&path)
-            && !(first.rule == "text-not-object" && rule == "wrong-type")
+            && !(first.rule == Rule::TextNotObject && rule == Rule::WrongType)
         {
             return;
         }
@@ -85,7 +86,10 @@ impl Walk<'_, '_> {
             } else if !key.starts_with("schema:") {
                 let message = format!("not a CodeMeta {} term", self.version);
                 let (rule, message) = if custom || term.contains(':') && term == key {
-                    ("foreign-term", format!("{message}; from another context"))
+                    (
+                        Rule::ForeignTerm,
+                        format!("{message}; from another context"),
+                    )
                 } else {
                     let hint = [("3.1", &CATALOG.vocab_3), ("4.0", &CATALOG.vocab_4)]
                         .into_iter()
@@ -101,11 +105,11 @@ impl Walk<'_, '_> {
                         );
                     if self.schema {
                         (
-                            "foreign-term",
+                            Rule::ForeignTerm,
                             format!("{message}; resolves under @vocab (schema.org){hint}"),
                         )
                     } else {
-                        ("unknown-term", format!("{message}{hint}"))
+                        (Rule::UnknownTerm, format!("{message}{hint}"))
                     }
                 };
                 self.add(format!("{path}{key}"), rule, message);
@@ -133,7 +137,7 @@ fn off_range(
     range: &[&str],
     vocabulary: &Vocabulary<'_>,
     version: &str,
-) -> Option<(&'static str, String)> {
+) -> Option<(Rule, String)> {
     let (last, rest) = range.split_last()?;
     let expects = || {
         if rest.is_empty() {
@@ -194,9 +198,9 @@ fn off_range(
             }
             _ => continue,
         };
-        return Some(("wrong-type", format!("{wrong}, {}", expects())));
+        return Some((Rule::WrongType, format!("{wrong}, {}", expects())));
     }
-    warning.then(|| ("text-not-object", format!("text, {}", expects())))
+    warning.then(|| (Rule::TextNotObject, format!("text, {}", expects())))
 }
 
 fn fits(kind: &str, range: &[&str], vocabulary: &Vocabulary<'_>) -> bool {

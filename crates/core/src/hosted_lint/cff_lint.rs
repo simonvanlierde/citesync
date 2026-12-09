@@ -203,7 +203,7 @@ fn escape_error(raw: &str) -> Option<EscapeError> {
 }
 
 pub(super) fn located(file: &str, message: String, line: usize, column: usize) -> Report<'_> {
-    let mut problem = finding(file, None, "unreadable", message);
+    let mut problem = finding(file, None, crate::Rule::Unreadable, message);
     problem.line = Some(line);
     problem.column = Some(column);
     Report {
