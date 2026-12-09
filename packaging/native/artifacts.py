@@ -233,8 +233,12 @@ def setup_consumer(base: Path, git: Path, env: dict[str, str]) -> Path:
     for repo in [hooks, consumer]:
         repo.mkdir()
         call([git, "init", "--quiet"], cwd=repo, env=env)
-    shutil.copyfile(ROOT / ".pre-commit-hooks.yaml", hooks / ".pre-commit-hooks.yaml")
-    call([git, "add", ".pre-commit-hooks.yaml"], cwd=hooks, env=env)
+    # The hook package reads the wheel version from the CLI crate.
+    manifests = [".pre-commit-hooks.yaml", "setup.py", "crates/cli/Cargo.toml"]
+    for name in manifests:
+        (hooks / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / name, hooks / name)
+    call([git, "add", *manifests], cwd=hooks, env=env)
     flags = ["-c", "user.name=Release smoke test", "-c", "user.email=release@example.org", "-c", "commit.gpgsign=false"]
     call([git, *flags, "commit", "--quiet", "-m", "test hook manifest"], cwd=hooks, env=env)
     revision = call([git, "rev-parse", "HEAD"], cwd=hooks, env=env).strip()
@@ -253,17 +257,25 @@ def setup_consumer(base: Path, git: Path, env: dict[str, str]) -> Path:
 
 
 def smoke_hooks(binary: Path, sandbox: Path, env: dict[str, str]) -> None:
-    """The check cannot write, and the writer runs only at the manual stage."""
-    git, prek = tool("git"), tool("prek")
+    """The hooks install the wheel themselves; the check cannot write, and the writer runs only at the manual stage."""
+    git, prek, uv = tool("git"), tool("prek"), tool("uv")
     hook_bin = sandbox / "hook-bin"
     hook_bin.mkdir()
-    shutil.copy2(binary, hook_bin / binary.name)
     if not WINDOWS:
-        (hook_bin / "git").symlink_to(git)
+        for command in (git, uv):
+            (hook_bin / command.name).symlink_to(command)
+    # citesync stays off PATH. prek builds the hook package with setuptools from PyPI and
+    # takes citesync only from the file index, which uv searches first.
+    python = Path(sys.executable).parent
     env = env | {
-        "PATH": os.pathsep.join(map(str, [hook_bin, *([git.parent] if WINDOWS else [])])),
+        "PATH": os.pathsep.join(map(str, [hook_bin, python, *([git.parent, uv.parent] if WINDOWS else [])])),
         "PREK_HOME": str(sandbox / "prek"),
+        "UV_CACHE_DIR": str(sandbox / "uv-cache"),
+        "UV_INDEX": (sandbox / "simple").as_uri(),
+        "UV_NO_BUILD_PACKAGE": "citesync",
+        "UV_PYTHON_DOWNLOADS": "never",
     }
+    need(shutil.which(binary.name, path=env["PATH"]) is None, "citesync is visible to the hooks")
     consumer = setup_consumer(sandbox, git, env)
     output = consumer / "codemeta.json"
     authority = consumer / "CITATION.cff"
@@ -278,6 +290,9 @@ def smoke_hooks(binary: Path, sandbox: Path, env: dict[str, str]) -> None:
     call([git, "add", "codemeta.json"], cwd=consumer, env=env)
     call(write, cwd=consumer, env=env)
     call([prek, "run", "--all-files", "--color", "never"], cwd=consumer, env=env)
+    copies = [path for path in (sandbox / "prek").rglob(binary.name) if path.is_file()]
+    need(bool(copies), "no hook environment holds the executable")
+    need(all(sha(path.read_bytes()) == sha(binary.read_bytes()) for path in copies), "hooks installed other bytes")
 
 
 def smoke_wheel(wheel: Path, binary: Path, sandbox: Path, env: dict[str, str], expected: str) -> None:

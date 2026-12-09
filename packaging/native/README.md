@@ -34,15 +34,18 @@ uv run --script packaging/native/artifacts.py smoke target/local-dist x86_64-unk
 The smoke test checks the archive and replays a saved citation with no
 Python or compiler on PATH. It installs the pinned wheel from a fresh file index with builds disabled. It
 checks both executable copies against the wheel, then runs the Git hooks in
-a separate consumer repository. CI runs the same test from the downloaded
+a separate consumer repository, with citesync off PATH. The hooks take the
+wheel from the same file index and setuptools from PyPI, so this step needs
+a network connection. CI runs the same test from the downloaded
 artifact on each target.
 
 ## Use the hooks
 
-Install the exact release you want on PATH before running prek or pre-commit.
-Pin that version in the step that installs the executable, and check
-`citesync --version` there. A pin on the hook repository selects its manifest,
-not the executable on PATH. Both hooks pass no filenames. The default hook
+The hooks use `language: python`. prek and pre-commit install the
+repository's [setup.py](../../setup.py), a placeholder that requires
+`citesync==` the version in the CLI crate, so each hook revision installs
+the wheel released from that commit. Installing a hook never builds Rust,
+and a platform without a wheel cannot install it. Both hooks pass no filenames. The default hook
 checks the project without editing it. The manual hook regenerates only
 outputs named in `[managed]`.
 

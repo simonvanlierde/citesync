@@ -10,7 +10,7 @@ Releases before 1.0 may include breaking changes.
 To upgrade from 0.10.0:
 
 - **Breaking:** citesync is now one native executable. `uv tool install citesync` and `pip install citesync` install it from a wheel for Linux (glibc 2.28 or newer), macOS 11 or newer and Windows, on x86-64 and ARM64. Elsewhere, an unpinned install resolves 0.10.0: pin `citesync==0.11.0` or build from source ([native packages](packaging/native/README.md)).
-- **Breaking:** The hooks no longer install citesync. Install the same version on PATH before running prek or pre-commit, then set the hook `rev` to `v0.11.0` ([pre-commit hook](README.md#pre-commit-hook)).
+- The hooks still install citesync themselves, now from the native wheel on PyPI. `pre-commit autoupdate` or `rev: v0.11.0` is enough where a wheel exists. Elsewhere, run a source build from a local hook ([pre-commit hook](README.md#pre-commit-hook)).
 - **Breaking:** citesync reads its settings only from `citesync.toml`. Move them from `.citesync.toml` or `[tool.citesync]` in `pyproject.toml`. `citesync write` changes only the files listed in its `[managed]` table. The `files`, `exports` and `write-manifests` settings no longer grant ownership. List the outputs, then run `citesync write --dry-run` before the first write ([Rust CLI](docs/rust-preview.md)).
 - **Breaking:** The `init`, `config`, `explain` and `lookup` commands, dataset checks, and the SARIF and JSON Lines report formats are not in this release. Use `--json` for machine-readable reports. Keep 0.10.0 where you need them ([rollback](README.md#roll-back-to-0100)).
 

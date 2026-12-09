@@ -48,7 +48,7 @@ identifier calls the API. The converter needs a network connection to load. See 
 
 ## Pre-commit hook
 
-Install citesync on PATH first, at the same version as the hook `rev`. For [prek](https://prek.j178.dev) or [pre-commit](https://pre-commit.com), in `.pre-commit-config.yaml`:
+For [prek](https://prek.j178.dev) or [pre-commit](https://pre-commit.com), in `.pre-commit-config.yaml`:
 
 ```yaml
 repos:
@@ -68,7 +68,10 @@ blocks the commit. The `citesync-write` hook only runs on request.
 prek run citesync-write --hook-stage manual --all-files
 ```
 
-With pre-commit, replace `prek` with `pre-commit`. The hook revision selects the manifest, not the executable.
+With pre-commit, replace `prek` with `pre-commit`. The hook installs the citesync wheel
+for its `rev` from PyPI into its own environment, so you need no citesync on PATH.
+The first run downloads it once. On a platform without a wheel, such as musl Linux,
+build citesync from source and run it from a `repo: local` hook with `language: system`.
 If a configured dataset or export uses a name the hook's filter does not recognise,
 set `always_run: true` on that hook.
 
@@ -81,8 +84,7 @@ last Python CLI and needs Python 3.13 or newer. Reinstall it by its exact versio
 uv tool install citesync==0.10.0   # or: pipx install --force citesync==0.10.0
 ```
 
-For the hooks, set `rev: v0.10.0`. That hook revision installs citesync 0.10.0 itself, so
-the executable on PATH no longer matters. Restore the 0.10.0 project configuration from
+For the hooks, set `rev: v0.10.0`. Each hook revision installs its own citesync version. Restore the 0.10.0 project configuration from
 version control: 0.10.0 does not read `[managed]`.
 
 ## Development
