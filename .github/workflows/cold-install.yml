@@ -6,7 +6,7 @@ name: cold install
 # the checkout. Commands for installing published assets go under another heading.
 on:
   pull_request:
-    paths: [README.md, .github/workflows/cold-install.yml, justfile, "just/**"]
+    paths: [README.md, .github/workflows/cold-install.yml, justfile]
   schedule:
     - cron: "47 5 * * 1" # Mondays, 05:47 UTC
   workflow_dispatch:

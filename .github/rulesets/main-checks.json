@@ -13,7 +13,9 @@
           { "context": "git hooks", "integration_id": 15368 },
           { "context": "pull request title", "integration_id": 15368 },
           { "context": "DCO sign-off", "integration_id": 15368 },
-          { "context": "dependency review", "integration_id": 15368 }
+          { "context": "dependency review", "integration_id": 15368 },
+          { "context": "Rust workspace", "integration_id": 15368 },
+          { "context": "docs tooling: lint, types, tests", "integration_id": 15368 }
         ]
       }
     }
