@@ -213,6 +213,22 @@ mod tests {
     }
 
     #[test]
+    fn reduced_mappings_read_like_the_full_files() {
+        for (reduced, full) in [
+            (
+                MAPPING_3,
+                include_str!("../../../src/citesync/mapping-local.json"),
+            ),
+            (
+                MAPPING_4,
+                include_str!("../../../src/citesync/mapping-4.0.json"),
+            ),
+        ] {
+            assert_eq!(load(reduced), load(full));
+        }
+    }
+
+    #[test]
     fn resolves_the_pinned_mapping_vectors() -> Result<(), Box<dyn std::error::Error>> {
         #[derive(Deserialize)]
         struct Vector {
