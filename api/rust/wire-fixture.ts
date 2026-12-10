@@ -72,6 +72,8 @@ preferred-citation:
 const upstream: FetchOne = async (target, init) => {
   const url = new URL(target);
   if (init.redirect !== "manual" || !init.signal) throw new Error("expected bounded manual fetch");
+  const authorization = new Headers(init.headers).get("authorization");
+  if (authorization && (url.protocol !== "https:" || url.hostname !== "api.github.com")) leaked += 1;
   if (url.hostname === "api.crossref.org") {
     switch (decodeURIComponent(url.pathname)) {
       case "/works/10.1234/estuary":
@@ -165,8 +167,6 @@ const upstream: FetchOne = async (target, init) => {
         : atom;
     return new Response(body, { headers: { "content-type": "application/atom+xml" } });
   }
-  const authorization = new Headers(init.headers).get("authorization");
-  if (url.hostname !== "api.github.com" && authorization) leaked += 1;
   if (url.hostname === "api.github.com" && url.pathname === "/repos/river-lab/limited/commits") {
     if (authorization !== `Bearer ${GITHUB_TOKEN}`) return new Response(null, { status: 403 });
     return Response.json([{ sha: revision }]);
