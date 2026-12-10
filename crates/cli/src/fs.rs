@@ -541,6 +541,33 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn junction_inputs_and_ancestors_are_refused_as_reparse_points() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::create_dir(dir.path().join("elsewhere"))?;
+        fs::write(dir.path().join("elsewhere/target.json"), b"untouched")?;
+        // Junctions need no privilege, unlike symlinks.
+        for link in ["folder.json", "parent"] {
+            let status = std::process::Command::new("cmd")
+                .arg("/C")
+                .arg("mklink")
+                .arg("/J")
+                .arg(dir.path().join(link))
+                .arg(dir.path().join("elsewhere"))
+                .status()?;
+            assert!(status.success(), "mklink /J {link}");
+        }
+        let mut observed = ReadSet::new(dir.path().canonicalize()?);
+        for path in ["folder.json", "parent/target.json"] {
+            assert!(
+                matches!(observed.add(path), Input::Unreadable(reason) if reason.contains("reparse point")),
+                "{path}"
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn unexpected_types_are_refused_and_missing_parents_are_missing() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
