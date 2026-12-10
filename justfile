@@ -124,6 +124,12 @@ repo-settings:
 repo-about:
     gh repo edit --description 'Generate and synchronize software citation files from package metadata. CLI, pre-commit hook and browser playground.' --homepage 'https://simonvanlierde.com/citesync/' --add-topic rust --add-topic citation --add-topic codemeta --add-topic zenodo --add-topic software-metadata --add-topic pre-commit
 
+# Time lint, generate and citation replay in the Rust core (wall time; not part of `check`).
+# Extra arguments reach divan (`just bench lint_cff`).
+[positional-arguments]
+bench *args:
+    cargo bench --locked -p citesync-core --bench core -- "$@"
+
 # Build the native CLI, browser Wasm, and static Playground without Python.
 playground-build:
     cargo build --locked --release --bin citesync

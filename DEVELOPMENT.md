@@ -17,6 +17,8 @@ just check
 ```
 
 `just ci` also builds the Playground and Zensical docs and runs the browser tests.
+`just bench` times lint, generate and citation replay in the Rust core; compare runs on the same
+machine only.
 See the [Playground setup](playground/README.md#run-locally) for the extra build tools.
 `just` lists the other tasks.
 See [Contributing](.github/CONTRIBUTING.md) and [release verification](https://simonvanlierde.com/citesync/docs/getting-started/#verify-a-release-download).
