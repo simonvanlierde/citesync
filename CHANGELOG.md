@@ -8,7 +8,7 @@ Releases before 1.0 may include breaking changes.
 ### Fixed
 
 - On Windows, a folder where citesync expects a metadata file reads as unreadable with the reason `unexpected file type`, as on Linux and macOS, not `Access is denied`.
-- `cite --save-responses` stops before the lookup when the directory's parent is missing or is a file. It used to look the citation up first and then fail to save it, on Windows also for a parent that is a file.
+- `cite --save-responses DIR` stops before the lookup when the parent of `DIR` is missing, or on Windows is a file. It used to look the citation up and only then fail to save it.
 
 ## [0.11.0] - 2026-12-09
 

@@ -303,7 +303,7 @@ impl Capture {
 pub(super) fn new_directory(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {
         Ok(_) => Err("--save-responses requires a new directory".into()),
-        // Windows reports a path under a regular file as not found, so check the parent too.
+        // A missing parent also reads as not found, and so does a file parent on Windows.
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             let parent = path
                 .parent()
