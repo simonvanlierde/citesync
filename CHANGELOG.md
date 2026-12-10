@@ -9,6 +9,7 @@ Releases before 1.0 may include breaking changes.
 
 - `citesync generate` and the Playground make the package templates for a record with a repository URL, or with a title after the name such as "lensgrind: optics for hand-ground lenses". Only the R DESCRIPTION template is left out, with a note, because DESCRIPTION has no mapped field for either.
 - A field finding from `check` or `write` gives the source's value and the file's, such as `version differs from CITATION.cff: expected '1.2.0', found '1.1.0'`.
+- A `.zenodo.json` from `export`, `generate` or a managed write gives the SWHID entry in `related_identifiers` the relation `isIdenticalTo`, which Zenodo requires on each entry.
 
 ## [0.11.0] - 2026-12-09
 
