@@ -235,6 +235,28 @@ pub(super) fn document(
             document(preferred, "cff-preferred", false)?.into(),
         )?;
     }
+    if format.starts_with("codemeta")
+        && let Some(preferred) = &source.preferred
+    {
+        let mut work = document(preferred, format, true)?;
+        work.shift_remove("@context");
+        if let Some(kind_slot) = root_slot(format, "resourceType")? {
+            let kind = match preferred
+                .bibliography
+                .get("resourceType")
+                .map(String::as_str)
+            {
+                Some("article" | "conference-paper" | "conference" | "preprint") => {
+                    "ScholarlyArticle"
+                }
+                Some("data" | "dataset" | "database") => "Dataset",
+                Some(kind) if kind.starts_with("software") => "SoftwareSourceCode",
+                _ => "CreativeWork",
+            };
+            work.insert(kind_slot.into(), kind.into());
+        }
+        set_simple(&mut body, path(format, "preferredCitation")?, work.into())?;
+    }
     if format == "cff-preferred"
         && let Some(pages) = source.bibliography.get("pagination")
     {

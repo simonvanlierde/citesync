@@ -796,3 +796,27 @@ fn pyproject_url_labels_are_normalised() -> Result<(), String> {
     );
     Ok(())
 }
+
+/// The pinned mapping writes a CFF preferred citation to CodeMeta `referencePublication`.
+#[test]
+fn codemeta_keeps_the_preferred_citation() -> Result<(), String> {
+    let cff = include_bytes!("goldens/cff-article/CITATION.cff");
+    for format in ["codemeta-3.0", "codemeta-4.0"] {
+        let doc: serde_json::Value = serde_json::from_str(&export("CITATION.cff", cff, format)?)
+            .map_err(|error| error.to_string())?;
+        let article = &doc["referencePublication"];
+        assert_eq!(article["@type"], "ScholarlyArticle", "{format}: {doc}");
+        assert_eq!(article["name"], "The ripple counter", "{format}: {doc}");
+        assert_eq!(
+            article["identifier"], "https://doi.org/10.5555/ripple-article",
+            "{format}: {doc}"
+        );
+        assert_eq!(article["datePublished"], "2026", "{format}: {doc}");
+        assert_eq!(
+            article["author"][0]["familyName"], "Skłodowska-Curie",
+            "{format}: {doc}"
+        );
+        assert!(article.get("@context").is_none(), "{format}: {doc}");
+    }
+    Ok(())
+}

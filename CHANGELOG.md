@@ -16,6 +16,7 @@ Releases before 1.0 may include breaking changes.
 - A DOI whose registrant has subdivisions, such as `10.1000.10/abc`, is read and exported. It was dropped from every export.
 - BibTeX, RIS and CSL-JSON exports, `generate` and a managed `.bib` or `.ris` work again for a CFF whose `preferred-citation` has a type such as `software`, `book`, `report`, `thesis` or `generic`. They cite the main record, as 0.10.0 did, and `generate` notes it. A preferred citation of type `data` is cited as a dataset. These failed with "unsupported preferred citation type".
 - pyproject.toml `[project.urls]` labels are compared as the packaging spec says: case, punctuation and spaces do not count, and `Source Code` and `GitHub` count as `Source`. A repository under such a label was ignored, though the same URL in the built `PKG-INFO` was found.
+- CodeMeta output from a CFF keeps its `preferred-citation` as `referencePublication`, with the title, authors, DOI and date, and a type such as `ScholarlyArticle`. It was dropped.
 
 ## [0.11.0] - 2026-12-09
 
