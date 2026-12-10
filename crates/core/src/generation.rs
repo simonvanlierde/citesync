@@ -79,7 +79,7 @@ pub fn generate_with_names(
         } else {
             match renderer.render(&source) {
                 Ok(rendered) => {
-                    if name == "CITATION.cff"
+                    if name != "codemeta.json"
                         && source
                             .scalars
                             .get("datePublished")

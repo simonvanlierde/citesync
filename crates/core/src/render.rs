@@ -131,7 +131,7 @@ pub(super) fn document(
         let Some(key) = root_slot(format, term)? else {
             continue;
         };
-        if term == "datePublished" && matches!(format, CFF | "cff-preferred") {
+        if term == "datePublished" && matches!(format, CFF | "cff-preferred" | "zenodo") {
             if let Some(date) = full_date(text) {
                 set_simple(&mut body, key, date.into())?;
             } else if format == "cff-preferred"

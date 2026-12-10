@@ -614,3 +614,33 @@ fn cff_dates_are_full_dates_or_left_out() -> Result<(), String> {
     assert!(!cff.contains("date-published"), "{cff}");
     Ok(())
 }
+
+/// Zenodo `publication_date` is `YYYY-MM-DD` (https://developers.zenodo.org/#deposit-metadata).
+#[test]
+fn zenodo_publication_dates_are_full_dates_or_left_out() -> Result<(), String> {
+    for (published, expected) in [
+        ("2026-03-01", Some("2026-03-01")),
+        ("2026-03-01T10:00:00Z", Some("2026-03-01")),
+        ("2026-03", None),
+        ("2026", None),
+    ] {
+        let codemeta = format!(
+            r#"{{"@context":"https://w3id.org/codemeta/3.0","name":"Lens","license":"MIT","datePublished":"{published}","author":[{{"@type":"Person","givenName":"Ada","familyName":"Lovelace"}}]}}"#
+        );
+        let zenodo: serde_json::Value =
+            serde_json::from_str(&export("codemeta.json", codemeta.as_bytes(), "zenodo")?)
+                .map_err(|error| error.to_string())?;
+        assert_eq!(
+            zenodo["publication_date"].as_str(),
+            expected,
+            "{published}: {zenodo}"
+        );
+        let notes = generate("codemeta.json", codemeta.as_bytes(), false)?["notes"].to_string();
+        assert_eq!(
+            notes.contains(".zenodo.json omits the release date"),
+            expected.is_none(),
+            "{published}: {notes}"
+        );
+    }
+    Ok(())
+}
