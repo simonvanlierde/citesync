@@ -13,6 +13,11 @@ Releases before 1.0 may include breaking changes.
 - A `.zenodo.json` from `export`, `generate` or a managed write gives the SWHID entry in `related_identifiers` the relation `isIdenticalTo`, which Zenodo requires on each entry.
 - The [hosted API](api/README.md#github-token-for-citation-lookup) sends an optional `GITHUB_TOKEN` secret to the GitHub API, so citing a GitHub repository is less likely to hit GitHub's anonymous rate limit (HTTP 403).
 
+### Fixed
+
+- A file that `citesync write` creates, and a `--save-responses` directory, get the permissions your umask allows, as other new files do. They were readable only by you (mode 600 and 700).
+- `citesync.toml` can no longer manage a file inside `.git` through another name for it, such as the Windows short name `GIT~1` or `.git` with an invisible Unicode character in it on macOS HFS+. Such a `[managed]` path is refused like `.git` ([managed outputs](docs/config.md#managed-outputs)).
+
 ## [0.11.0] - 2026-12-09
 
 To upgrade from 0.10.0:
