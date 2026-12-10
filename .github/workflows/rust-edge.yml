@@ -50,3 +50,28 @@ jobs:
           tool: wasm-bindgen@${{ steps.binder.outputs.version }}
       - run: node api/rust/build.mjs
       - run: node --test api/rust/wire.test.mjs
+
+  openapi:
+    # The v1 spec is the Worker's public contract: a breaking change needs a new version, not an edit.
+    name: OpenAPI v1 breaking changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare api/rust/openapi-v1.json with the base branch
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |-
+          set -euo pipefail
+          git fetch --quiet --depth=1 origin "$BASE_SHA"
+          if ! git show "$BASE_SHA:api/rust/openapi-v1.json" >"$RUNNER_TEMP/base.json"; then
+            echo "::notice::The base branch has no api/rust/openapi-v1.json to compare with."
+            exit 0
+          fi
+          cp api/rust/openapi-v1.json "$RUNNER_TEMP/revision.json"
+          docker run --rm -v "$RUNNER_TEMP:/specs:ro" \
+            tufin/oasdiff:v1.41.0@sha256:cb7cd2acde680a724c9d08c27bc687c83628c02c5869ead033b857935fb4e9f4 \
+            breaking /specs/base.json /specs/revision.json --fail-on ERR
