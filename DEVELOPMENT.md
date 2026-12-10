@@ -117,8 +117,7 @@ Fetch and Cite work there. Don't weaken the content security policy to add them.
 ### Deploy the Worker
 
 The [Worker maintainer guide](api/README.md) covers the deploy workflow, its secrets, the
-restore command and CPU measurement. The Worker runs on the Workers Free plan, with 10 ms of
-CPU per request.
+restore command and CPU measurement.
 
 ### Refresh the social card
 
