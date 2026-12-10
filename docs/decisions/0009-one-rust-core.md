@@ -12,7 +12,7 @@ The hosted API runs on the Cloudflare Workers Free plan, which allows 10 ms of C
 
 ## Decision
 
-One Rust core reads, compares and renders metadata. The native CLI links it directly. The Playground and the Cloudflare Worker run the same core compiled to WebAssembly. The Worker and Playground only add I/O around it.
+One Rust core reads, compares and renders metadata. The native CLI links it directly. The Playground and the Cloudflare Worker run the same core compiled to WebAssembly. The Worker and Playground add I/O around it. [Architecture](../architecture.md#layers) lists the parts they still duplicate.
 
 - `write` never edits the source or a hand-maintained file. It rebuilds each file listed under `[managed]` in `citesync.toml` whole, so no YAML writer that keeps comments is needed.
 - A package manifest can't be a managed output. This replaces the `write-manifests` and `files` settings of [0003](0003-manifests-opt-in.md).
