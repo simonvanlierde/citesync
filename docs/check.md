@@ -100,8 +100,9 @@ report.
 
 ### Lint over HTTP
 
-To lint a published record, pass its URL. citesync sends it to the
-[HTTP API](api.md), which answers with the same report as `citesync lint --json`:
+To lint a published record, pass its URL to `citesync lint-url`. citesync sends
+it to the [HTTP API](api.md), which answers with the same report as
+`citesync lint --json`:
 
 ```sh
 citesync lint-url 'https://hssi.hsdcloud.org/api/view/software/geospacelab/?view=jsonld'
