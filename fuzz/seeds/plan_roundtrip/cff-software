@@ -1,0 +1,26 @@
+#cff-version: 1.2.0
+message: If you use this software, please cite it as below.
+type: software
+title: "lensgrind: optics for hand-ground lenses"
+abstract: Grinds <lenses> & polishes them by hand.
+version: 1.4.0
+date-released: 2026-10-31
+authors:
+  - given-names: Marie
+    family-names: Skłodowska-Curie
+    orcid: https://orcid.org/0000-0002-1825-0097
+    affiliation: Example Lab
+  - given-names: Antonie
+    name-particle: van
+    family-names: Leeuwenhoek
+  - given-names: Luogeng
+    family-names: Hua
+doi: 10.5555/lensgrind
+identifiers:
+  - type: swh
+    value: swh:1:dir:d198bc9d7a6bcf6db04f476d29314f157507d505
+repository-code: https://example.org/lensgrind
+license: Apache-2.0
+keywords:
+  - optics
+  - microscopy

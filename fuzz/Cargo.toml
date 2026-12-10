@@ -1,0 +1,87 @@
+# Fuzz targets for cargo-fuzz, which needs a nightly toolchain; see README.md.
+# Outside the workspace, so stable builds and `cargo test --workspace` never compile it.
+[package]
+name = "citesync-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+citesync-core = { path = "../crates/core" }
+libfuzzer-sys = "0.4"
+serde_json = { version = "1", features = ["preserve_order"] }
+# The capture target compiles the CLI's capture reader, so it needs that module's dependencies.
+base64 = "0.22.1"
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10.9"
+tempfile = "3"
+toml = "1.1"
+
+[[bin]]
+name = "hosted_lint_report"
+path = "fuzz_targets/hosted_lint_report.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hosted_cite"
+path = "fuzz_targets/hosted_cite.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hosted_cite_arxiv"
+path = "fuzz_targets/hosted_cite_arxiv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "identifiers"
+path = "fuzz_targets/identifiers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "openalex"
+path = "fuzz_targets/openalex.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "export"
+path = "fuzz_targets/export.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "details"
+path = "fuzz_targets/details.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "plan_roundtrip"
+path = "fuzz_targets/plan_roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "capture"
+path = "fuzz_targets/capture.rs"
+test = false
+doc = false
+bench = false

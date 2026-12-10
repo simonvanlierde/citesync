@@ -33,6 +33,12 @@ jobs:
         run: |
           cargo fmt --all --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
+      # The fuzz crate sits outside the workspace and builds on stable without the sanitizer flags,
+      # so a core API change breaks it here rather than in the weekly fuzz run.
+      - name: Lint the fuzz targets
+        run: |
+          cargo fmt --check --manifest-path fuzz/Cargo.toml
+          cargo clippy --locked --manifest-path fuzz/Cargo.toml -- -D warnings
       - name: Install xmllint for the DataCite schema test
         run: command -v xmllint || { sudo apt-get update && sudo apt-get install -y --no-install-recommends libxml2-utils; }
       - name: Build native and Wasm without Python on PATH

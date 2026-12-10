@@ -1,0 +1,5 @@
+!# Package release settings stay with the maintainers.
+[package]
+name = "Ripple counter"
+version = "1.1.0"
+authors = ["Robin Sample", "Ada Example"]
