@@ -45,10 +45,10 @@ one author, so citesync compares it with the first author of the source.
 
 ## Findings and exit codes
 
-Each text finding names the file, the rule and the problem:
+Each text finding names the file, the rule and the problem. A field rule's message gives the source's value, then the file's:
 
 ```text
-"pyproject.toml": version-mismatch: "version differs from CITATION.cff"
+"pyproject.toml": version-mismatch: "version differs from CITATION.cff: expected '1.2.0', found '1.1.0'"
 ```
 
 | Rule | Meaning |
