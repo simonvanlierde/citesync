@@ -697,11 +697,16 @@ pub(super) fn record(doc: &Value, format: &'static str) -> Result<Metadata, Stri
 
 impl Person {
     fn label(&self) -> String {
-        match (&self.name, &self.given, &self.family) {
+        let name = match (&self.name, &self.given, &self.family) {
             (Some(name), _, _) => name.clone(),
             (None, Some(given), Some(family)) => format!("{given} {family}"),
             (None, Some(part), None) | (None, None, Some(part)) => part.clone(),
-            (None, None, None) => self.orcid.clone().unwrap_or_else(|| "unnamed".into()),
+            (None, None, None) => return self.orcid.clone().unwrap_or_else(|| "unnamed".into()),
+        };
+        // agrees() compares ORCIDs, so a mismatch can differ in the ORCID alone.
+        match &self.orcid {
+            Some(orcid) => format!("{name} ({orcid})"),
+            None => name,
         }
     }
 
@@ -861,6 +866,41 @@ mod tests {
                 "version differs from CITATION.cff: expected '1.2.0', found '1.1.0'",
                 "keywords differs from CITATION.cff: expected ['optics', 'cli'], found ['optics']",
                 "author differs from CITATION.cff: expected ['Marie Curie'], found ['Marie Hua']",
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn person_mismatch_messages_show_a_differing_orcid() -> Result<(), String> {
+        let cff = |orcid: &str| {
+            format!(
+                "cff-version: 1.2.0\nmessage: Cite it.\ntitle: lensgrind\nauthors:\n  - given-names: Marie\n    \
+                 family-names: Curie\n    orcid: https://orcid.org/{orcid}\n"
+            )
+        };
+        let source = read(
+            "CITATION.cff",
+            cff("0000-0002-1825-0097").as_bytes(),
+            None,
+            None,
+        )?;
+        let peer = read(
+            "CITATION.cff",
+            cff("0000-0001-5109-3700").as_bytes(),
+            None,
+            None,
+        )?;
+        let messages: Vec<_> = source
+            .compare("CITATION.cff", ".zenodo.json", &peer)
+            .into_iter()
+            .map(|finding| finding.message)
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                "author differs from CITATION.cff: expected ['Marie Curie (0000-0002-1825-0097)'], \
+                 found ['Marie Curie (0000-0001-5109-3700)']"
             ]
         );
         Ok(())
