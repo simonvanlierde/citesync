@@ -83,6 +83,19 @@ jobs:
             cargo build --locked --release --target wasm32-unknown-unknown -p citesync-wasm
             node playground/build-app.mjs
           )
+      - name: Check the Playground's page weight
+        env:
+          # Bytes the browser fetches, gzip -9 per file, og.png left out: 1,704,119 on
+          # 2026-12-10 (the Wasm module is 1,384,253 of it) plus 10%. Raise it on purpose.
+          BUDGET: "1875000"
+        run: |
+          set -euo pipefail
+          weight=$(find site -type f ! -name og.png -print0 | xargs -0 gzip -9c | wc -c)
+          echo "Playground weight: $weight of $BUDGET bytes (gzip)" >>"$GITHUB_STEP_SUMMARY"
+          if [ "$weight" -gt "$BUDGET" ]; then
+            echo "::error::The Playground weighs $weight bytes gzipped, over its $BUDGET byte budget."
+            exit 1
+          fi
       - run: pnpm run test:browser:rust
         env:
           PLAYWRIGHT_OUTPUT_DIR: test-results/offline
