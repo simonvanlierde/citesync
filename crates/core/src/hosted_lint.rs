@@ -29,8 +29,8 @@ struct Catalog {
 }
 
 static CATALOG: LazyLock<Catalog> = LazyLock::new(|| Catalog {
-    vocab_3: vocabulary(include_str!("../../../src/citesync/mapping-local.json")),
-    vocab_4: vocabulary(include_str!("../../../src/citesync/mapping-4.0.json")),
+    vocab_3: vocabulary(crate::crosswalk::MAPPING_3),
+    vocab_4: vocabulary(crate::crosswalk::MAPPING_4),
 });
 
 fn vocabulary(source: &'static str) -> Vocabulary<'static> {

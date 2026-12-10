@@ -18,3 +18,7 @@ unsafe_code = "forbid"
 
 [profile.release]
 strip = "debuginfo"
+# opt-level stays 3: "s" cost 12% and "z" 80% more CPU per lint, and the Worker is CPU-bound.
+lto = true
+codegen-units = 1
+panic = "abort"

@@ -18,10 +18,12 @@ struct Row {
 
 type Paths = HashMap<String, HashMap<String, Option<String>>>;
 
-static PATHS: LazyLock<Result<Paths, String>> =
-    LazyLock::new(|| load(include_str!("../../../src/citesync/mapping-local.json")));
-static PATHS_4: LazyLock<Result<Paths, String>> =
-    LazyLock::new(|| load(include_str!("../../../src/citesync/mapping-4.0.json")));
+/// The pinned mappings, reduced by `build.rs` to the fields the core reads.
+pub(crate) const MAPPING_3: &str = include_str!(concat!(env!("OUT_DIR"), "/mapping-local.json"));
+pub(crate) const MAPPING_4: &str = include_str!(concat!(env!("OUT_DIR"), "/mapping-4.0.json"));
+
+static PATHS: LazyLock<Result<Paths, String>> = LazyLock::new(|| load(MAPPING_3));
+static PATHS_4: LazyLock<Result<Paths, String>> = LazyLock::new(|| load(MAPPING_4));
 
 fn load(source: &str) -> Result<Paths, String> {
     let mapping: Mapping = serde_json::from_str(source).map_err(|error| error.to_string())?;
