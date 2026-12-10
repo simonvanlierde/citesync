@@ -2,9 +2,10 @@
 
 You need [uv](https://docs.astral.sh/uv/) 0.13.9 or later, [just](https://just.systems), Node.js 26,
 [pnpm](https://pnpm.io/), and [rustup](https://rustup.rs/) to install the pinned Rust toolchain.
+uv runs the Zensical docs build and the git hooks. The repository's own tooling is Rust:
+`cargo xtask` lists the docs, packaging and Pages rollback tasks.
 
 ```sh
-uv sync
 pnpm install --frozen-lockfile
 uv tool install prek==0.5.7   # once per machine
 prek install           # git hooks

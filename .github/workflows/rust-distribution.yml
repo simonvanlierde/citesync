@@ -7,7 +7,9 @@ on:
     paths:
       - .github/workflows/rust-distribution.yml
       - .pre-commit-hooks.yaml
-      - setup.py
+      - pyproject.toml
+      - xtask/**
+      - .cargo/config.toml
       - Cargo.lock
       - Cargo.toml
       - rust-toolchain.toml
@@ -71,15 +73,11 @@ jobs:
           manylinux: ${{ matrix.manylinux || '' }}
           container: ${{ matrix.container || 'off' }}
           args: --release --locked --out ../../dist
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: false
       - name: Pack the wheel executable into the native archive
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
-        run: uv run --python 3.14 --script packaging/native/artifacts.py pack dist "$TARGET"
+        run: cargo xtask dist pack dist "$TARGET"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-dist-${{ matrix.target }}
@@ -114,8 +112,17 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: false
+      - name: Install Python and prek for the hook test
+        shell: bash
+        run: |
+          uv python install 3.14
+          uv tool install prek==0.5.12
+          uv tool dir --bin >> "$GITHUB_PATH"
       - name: Install the wheel and exercise the binary and both hooks
         shell: bash
         env:
           TARGET: ${{ matrix.target }}
-        run: uv run --python 3.14 --with prek==0.5.12 --script packaging/native/artifacts.py smoke dist "$TARGET"
+          UV_PYTHON: "3.14"
+        # rustup on the runner image installs the toolchain rust-toolchain.toml pins. The
+        # smoke test itself runs the packages with no Rust or Python on PATH.
+        run: cargo xtask dist smoke dist "$TARGET"
