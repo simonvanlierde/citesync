@@ -546,7 +546,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         fs::create_dir(dir.path().join("folder.json"))?;
         fs::write(dir.path().join("plain"), b"file")?;
-        let mut observed = ReadSet::new(dir.path().to_path_buf());
+        let mut observed = ReadSet::new(dir.path().canonicalize()?);
         for path in ["folder.json", "plain/child.json"] {
             assert!(
                 matches!(observed.add(path), Input::Unreadable(reason) if reason.contains("unexpected file type")),
@@ -562,7 +562,7 @@ mod tests {
     fn errors_other_than_not_found_are_not_read_as_missing() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         let long = "x".repeat(300);
-        let mut observed = ReadSet::new(dir.path().to_path_buf());
+        let mut observed = ReadSet::new(dir.path().canonicalize()?);
         for path in [long.clone(), format!("{long}/a.json")] {
             assert!(
                 matches!(observed.add(&path), Input::Unreadable(_)),
@@ -577,7 +577,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         fs::write(dir.path().join("limit.json"), vec![b' '; MAX_BYTES])?;
         fs::write(dir.path().join("over.json"), vec![b' '; MAX_BYTES + 1])?;
-        let mut observed = ReadSet::new(dir.path().to_path_buf());
+        let mut observed = ReadSet::new(dir.path().canonicalize()?);
         assert!(
             matches!(observed.add("limit.json"), Input::Present(data) if data.len() == MAX_BYTES)
         );
@@ -597,7 +597,7 @@ mod tests {
             member.join("Cargo.toml"),
             b"[package]\nname = 'ripple'\nversion = '1.0.0'\n",
         )?;
-        let mut observed = ReadSet::new(member);
+        let mut observed = ReadSet::new(member.canonicalize()?);
         observed.add("Cargo.toml");
         assert!(observed.cargo_workspaces()?.is_empty());
         Ok(())
@@ -625,7 +625,7 @@ mod tests {
                 b"[package]\nname = 'ripple'\nversion.workspace = true\n",
             )?;
             fs::write(member.join("a.json"), b"old")?;
-            let mut observed = ReadSet::new(member.clone());
+            let mut observed = ReadSet::new(member.canonicalize()?);
             observed.add("Cargo.toml");
             observed.add("a.json");
             assert_eq!(observed.cargo_workspaces()?.len(), 1);
