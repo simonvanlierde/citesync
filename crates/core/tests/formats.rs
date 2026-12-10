@@ -252,7 +252,7 @@ fn static_distribution_metadata_uses_the_mapped_header_values() -> Result<(), St
     assert_eq!(citation["name"], "ripple");
     assert_eq!(citation["version"], "1.2.0");
     assert_eq!(citation["author"][0]["name"], "Ada Example");
-    assert_eq!(citation["license"], "Apache-2.0");
+    assert_eq!(citation["license"], "https://spdx.org/licenses/Apache-2.0");
     assert_eq!(citation["codeRepository"], "https://example.org/ripple");
     Ok(())
 }
@@ -659,6 +659,37 @@ fn zenodo_description_is_escaped_html() -> Result<(), String> {
     assert!(
         back.contains(r#"abstract: "Grinds <lenses> & polishes them by hand.""#),
         "{back}"
+    );
+    Ok(())
+}
+
+/// CodeMeta types `license` as `@id` (https://w3id.org/codemeta/3.0 and /4.0), so a bare
+/// `"MIT"` is a relative IRI. The SPDX licence URL is the IRI, one per OR alternative.
+#[test]
+fn codemeta_license_is_an_spdx_url() -> Result<(), String> {
+    let cargo = include_bytes!("goldens/cargo-crate/Cargo.toml");
+    for format in ["codemeta-3.0", "codemeta-4.0"] {
+        let doc: serde_json::Value = serde_json::from_str(&export("Cargo.toml", cargo, format)?)
+            .map_err(|error| error.to_string())?;
+        assert_eq!(
+            doc["license"],
+            serde_json::json!([
+                "https://spdx.org/licenses/MIT",
+                "https://spdx.org/licenses/Apache-2.0"
+            ]),
+            "{format}"
+        );
+        let back = export("codemeta.json", doc.to_string().as_bytes(), "cff")?;
+        assert!(
+            back.contains("license:\n  - \"MIT\"\n  - \"Apache-2.0\"\n"),
+            "{back}"
+        );
+    }
+    let cff = include_bytes!("goldens/cff-software/CITATION.cff");
+    let doc = export("CITATION.cff", cff, "codemeta-3.0")?;
+    assert!(
+        doc.contains(r#""license": "https://spdx.org/licenses/Apache-2.0""#),
+        "{doc}"
     );
     Ok(())
 }

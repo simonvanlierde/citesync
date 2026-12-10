@@ -775,7 +775,7 @@ fn schema_date(value: &str) -> &str {
     value
 }
 
-fn schema_license(value: &str) -> Option<Value> {
+pub(super) fn schema_license(value: &str) -> Option<Value> {
     if let Some(url) = value
         .strip_prefix("https://")
         .or_else(|| value.strip_prefix("http://"))

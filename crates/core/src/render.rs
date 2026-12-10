@@ -182,6 +182,9 @@ pub(super) fn document(
             )
         } else if format == CFF && term == "swhid" {
             Value::String(text.split(';').next().unwrap_or(text).to_owned())
+        } else if format.starts_with("codemeta") && term == "license" {
+            // CodeMeta types license as @id, so a bare SPDX ID would be a relative IRI.
+            citation_export::schema_license(text).unwrap_or_else(|| text.as_str().into())
         } else if format.starts_with("codemeta") && term == "identifier" {
             Value::String(format!("https://doi.org/{text}"))
         } else {
