@@ -89,8 +89,10 @@ jobs:
           )
       - name: Check the Playground's page weight
         env:
-          # Bytes the browser fetches, gzip -9 per file, og.png left out: 1,704,119 on
-          # 2026-12-10 (the Wasm module is 1,384,253 of it) plus 10%. Raise it on purpose.
+          # Every file the Playground can fetch, gzip -9 per file, og.png left out. An upper
+          # bound: browsers fetch the non-Latin font subsets only for text that needs them.
+          # 1,704,119 on 2026-12-10 (the Wasm module is 1,384,253 of it) plus 10%. Raise it
+          # on purpose.
           BUDGET: "1875000"
         run: |
           set -euo pipefail
