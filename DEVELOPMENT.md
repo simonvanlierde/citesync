@@ -46,12 +46,8 @@ arguments reach Playwright: `just playground-check --project=chromium` runs one 
 Set `CHROME_PATH` to use a different Chromium. Screenshots and retained traces go to
 `test-results/`.
 
-To test the shipped Fetch and Cite forms against the hosted API, build the app, then run:
-
-```sh
-CITESYNC_LIVE_API=1 pnpm run test:browser:rust -- rust-hosted.spec.mjs --workers=1
-```
-
+To test the shipped Fetch and Cite forms against the hosted API, run `just playground-build`,
+then `CITESYNC_LIVE_API=1 pnpm run test:browser:rust -- rust-hosted.spec.mjs --workers=1`.
 The test sends only a pinned public CFF URL and a public DOI to the API. The regular
 browser suite never contacts it.
 
@@ -67,6 +63,8 @@ browser suite never contacts it.
 See [Contributing](.github/CONTRIBUTING.md) for the commit and pull request rules.
 
 ## Maintainer tasks
+
+<!-- NOTE: cold-install.yml runs every sh block in this file, so blocks below use text fences. -->
 
 The CLI release, the Pages site and the Worker are separate decisions. Releasing one never
 publishes or rolls back another.
@@ -86,7 +84,7 @@ then checks and publishes. To try the Linux package before a release, follow
 To rebuild the last Python release, start from its tag, which holds the package source,
 lockfile and release workflow:
 
-```sh
+```text
 git worktree add --detach ../citesync-v0.10.0 v0.10.0
 cd ../citesync-v0.10.0
 uv build
