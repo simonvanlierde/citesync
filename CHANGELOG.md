@@ -5,6 +5,10 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- Linting a `CITATION.cff` reads the YAML once instead of twice. A 400-author file takes about 10% less CPU time.
+
 ## [0.11.0] - 2026-12-09
 
 To upgrade from 0.10.0:
