@@ -5,6 +5,10 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- The [HTTP API guide](docs/api.md) and the [pre-commit hook guide](docs/pre-commit.md) are on the docs site. The site no longer has a `repository/` page, which repeated the README, or the `rust-preview/` maintainer notes. Write recovery steps moved to [How write works](docs/write.md#safety).
+
 ## [0.11.0] - 2026-12-09
 
 To upgrade from 0.10.0:

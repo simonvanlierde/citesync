@@ -126,7 +126,7 @@ docs:
 
 # Refresh the social card shared by the playground and docs.
 og-card:
-    pnpm exec playwright screenshot --browser=chromium --viewport-size=1200,630 "file://$PWD/docs/og-card.html" playground/og.png
+    pnpm exec playwright screenshot --browser=chromium --viewport-size=1200,630 "file://$PWD/playground/og-card.html" playground/og.png
     cargo xtask og-card-version
 
 # Build and serve the playground locally; no citation data leaves the browser.

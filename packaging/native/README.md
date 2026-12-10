@@ -13,10 +13,8 @@ The distribution workflow builds and runs this matrix:
 | macOS 11 or newer | Intel, Apple silicon | `macosx_11_0` |
 | Windows | x86-64, ARM64 | `win_amd64`, `win_arm64` |
 
-The matrix does not ship a musl wheel or native musl archive. An unpinned
-`uvx citesync` on an unsupported target may resolve an older Python release.
-Use `uvx citesync@<rust-release>` to select the Rust release explicitly.
-Check the native target and the release checksum before unpacking an archive.
+The matrix does not ship a musl wheel or native musl archive. The
+[README](../../README.md#usage) says what users on other platforms do.
 
 ## Verify the Linux package locally
 
@@ -47,38 +45,13 @@ repository's [pyproject.toml](../../pyproject.toml), a package with no code that
 the wheel released from that commit. A test in `xtask` fails when the two versions differ. Installing a hook never builds Rust,
 and a platform without a wheel cannot install it. Both hooks pass no filenames. The default hook
 checks the project without editing it. The manual hook regenerates only
-outputs named in `[managed]`.
-
-```sh
-prek run citesync --all-files
-prek run citesync-write --hook-stage manual --all-files
-```
+outputs named in `[managed]`. The [hook guide](../../docs/pre-commit.md) shows
+users how to set them up.
 
 ## Verify a download
 
-Each release has a `SHA256SUMS-<target>` file for the wheel, archive and
-dependency inventory of each target. Every file has a signed provenance
-bundle (`.intoto.jsonl`) beside it. These commands check the Linux x86-64
-archive of 0.11.0. Change the version and target together for another
-download, and use the matching `.whl` name to check a wheel.
-
-```sh
-target=x86_64-unknown-linux-gnu
-gh release download v0.11.0 --repo simonvanlierde/citesync \
-  --pattern "citesync-0.11.0-$target.tar.gz" --pattern "SHA256SUMS-$target"
-sha256sum --ignore-missing --check "SHA256SUMS-$target"
-gh attestation verify "citesync-0.11.0-$target.tar.gz" \
-  --repo simonvanlierde/citesync \
-  --signer-workflow simonvanlierde/citesync/.github/workflows/python-release.yml \
-  --source-ref refs/tags/v0.11.0
-```
-
-On macOS, use `shasum -a 256 --ignore-missing --check` instead of `sha256sum`.
-[GitHub CLI](https://cli.github.com/) checks the signature against the
-[Sigstore trust roots](https://docs.sigstore.dev/cosign/signing/overview/) and
-shows the repository, release workflow and tag. Don't install a file that
-fails either check. To verify offline, pass the downloaded
-`<file>.intoto.jsonl` with `--bundle`.
+The [download verification guide](../../docs/assurance.md#verify-a-release-download)
+has the checksum and provenance commands.
 
 ## Release handoff
 
