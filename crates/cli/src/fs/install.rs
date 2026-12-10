@@ -115,7 +115,8 @@ impl Directory {
 
     fn mkdir(&self, name: &OsStr) -> io::Result<()> {
         #[cfg(unix)]
-        fs::mkdirat(&self.file, name, Mode::RWXU)?;
+        // The umask narrows this, as for `create_dir`; a capture stage becomes the output.
+        fs::mkdirat(&self.file, name, Mode::from_raw_mode(0o777))?;
         #[cfg(windows)]
         fs::create_dir(self.path.join(name))?;
         Ok(())
@@ -223,7 +224,8 @@ impl Directory {
             &self.file,
             name,
             OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
-            Mode::RUSR | Mode::WUSR,
+            // The umask narrows this, as for `File::create`.
+            Mode::from_raw_mode(0o666),
         )?);
         #[cfg(windows)]
         let file = fs::OpenOptions::new()
