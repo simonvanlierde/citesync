@@ -58,12 +58,18 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: Read the Wasm binding version from Cargo.lock
+        id: binder
+        run: |
+          awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print "version=" $3; found = 1 } END { exit !found }' Cargo.lock >>"$GITHUB_OUTPUT"
+      # A prebuilt, checksummed binary: building it from source took about 80 s.
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: wasm-bindgen@${{ steps.binder.outputs.version }}
       - name: Build the Playground without Python
         run: |
           set -euo pipefail
           rustup show active-toolchain
-          binder=$(node -p 'require("node:fs").readFileSync("Cargo.lock", "utf8").match(/^name = "wasm-bindgen"\nversion = "([^"]+)"/m)[1]')
-          cargo install wasm-bindgen-cli --version "=$binder" --locked
           tools="$RUNNER_TEMP/rust-app-tools"
           mkdir -p "$tools"
           for name in cc as ld ar node wasm-bindgen; do
