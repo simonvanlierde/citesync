@@ -68,7 +68,8 @@ fix `export-stale`.
 | 3 | citesync couldn't run, for example because of a bad config, a missing or unreadable source, more than one possible source, or a failed write. |
 
 For exit 2 or 3, text mode prints the error on stderr. With `--json`, the
-[error report](output.md#errors) goes to stdout.
+[error report](output.md#errors) goes to stdout. When the reader of stdout stops
+early, as `head` does, citesync exits 3 without a message.
 
 ## Lint many files
 

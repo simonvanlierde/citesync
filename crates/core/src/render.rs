@@ -28,6 +28,13 @@ fn person_path(format: &str, role: &str, suffix: &str) -> Result<Option<&'static
         .and_then(|leaf| leaf.strip_prefix('.')))
 }
 
+/// The `YYYY-MM-DD` date of a full date or a datetime, the one shape CFF and Zenodo take.
+pub(super) fn full_date(text: &str) -> Option<&str> {
+    citation_export::date_parts(text)
+        .filter(|parts| parts.len() == 3)
+        .and_then(|_| text.get(..10))
+}
+
 pub(super) fn set_simple(
     root: &mut Map<String, Value>,
     key: &str,
@@ -124,6 +131,19 @@ pub(super) fn document(
         let Some(key) = root_slot(format, term)? else {
             continue;
         };
+        if term == "datePublished" && matches!(format, CFF | "cff-preferred" | "zenodo") {
+            if let Some(date) = full_date(text) {
+                set_simple(&mut body, key, date.into())?;
+            } else if format == "cff-preferred"
+                && let Some([year]) = citation_export::date_parts(text).as_deref()
+                && let Some(slot) = path(format, term)?
+                    .split(" | ")
+                    .find(|slot| *slot == "year")
+            {
+                set_simple(&mut body, slot, (*year).into())?;
+            }
+            continue;
+        }
         let value = if matches!(format, CFF | "cff-preferred") && term == "license" {
             if let Some((scheme, rest)) = text.split_once("://")
                 && ["https", "http", "sftp", "ftp"]
@@ -153,8 +173,18 @@ pub(super) fn document(
                 return Err("Zenodo takes one licence ID, not an expression".into());
             }
             Value::String(text.to_ascii_lowercase())
+        } else if format == "zenodo" && term == "description" {
+            // Zenodo reads the description as HTML.
+            Value::String(
+                text.replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;"),
+            )
         } else if format == CFF && term == "swhid" {
             Value::String(text.split(';').next().unwrap_or(text).to_owned())
+        } else if format.starts_with("codemeta") && term == "license" {
+            // CodeMeta types license as @id, so a bare SPDX ID would be a relative IRI.
+            citation_export::schema_license(text).unwrap_or_else(|| text.as_str().into())
         } else if format.starts_with("codemeta") && term == "identifier" {
             Value::String(format!("https://doi.org/{text}"))
         } else {
@@ -215,6 +245,28 @@ pub(super) fn document(
             key,
             document(preferred, "cff-preferred", false)?.into(),
         )?;
+    }
+    if format.starts_with("codemeta")
+        && let Some(preferred) = &source.preferred
+    {
+        let mut work = document(preferred, format, true)?;
+        work.shift_remove("@context");
+        if let Some(kind_slot) = root_slot(format, "resourceType")? {
+            let kind = match preferred
+                .bibliography
+                .get("resourceType")
+                .map(String::as_str)
+            {
+                Some("article" | "conference-paper" | "conference" | "preprint") => {
+                    "ScholarlyArticle"
+                }
+                Some("data" | "dataset" | "database") => "Dataset",
+                Some(kind) if kind.starts_with("software") => "SoftwareSourceCode",
+                _ => "CreativeWork",
+            };
+            work.insert(kind_slot.into(), kind.into());
+        }
+        set_simple(&mut body, path(format, "preferredCitation")?, work.into())?;
     }
     if format == "cff-preferred"
         && let Some(pages) = source.bibliography.get("pagination")
