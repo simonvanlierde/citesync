@@ -1,7 +1,7 @@
 {
   "manifest": {
     "schema_version": 1,
-    "mapping_sha256": "7ddcf1628ece0c6825d7d87476cc9af171c12d5827f8dae1a7bd059b0ce3aac9",
+    "mapping_sha256": "MAPPING_SHA256",
     "responses": [
       {
         "provider": "crossref",
