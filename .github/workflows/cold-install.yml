@@ -27,7 +27,7 @@ jobs:
     # doesn't read workflow images, so with Dependabot it moves on `copier update`.
     container: buildpack-deps:trixie@sha256:880a5e3d451b50a7b1acd06093a980771a40c2fac2bce29a2145e0f4825266f4
     env:
-      # As in python.yml: uv checks every package against OSV's malware advisories before
+      # uv checks every package against OSV's malware advisories before
       # its code runs. The preview flag only silences the "experimental" warning.
       UV_MALWARE_CHECK: "1"
       UV_PREVIEW_FEATURES: malware-check
@@ -55,7 +55,7 @@ jobs:
         id: rust
         run: |
           awk -F '"' '$1 == "channel = " { print "channel=" $2; found = 1 } END { exit !found }' rust-toolchain.toml >> "$GITHUB_OUTPUT"
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: ${{ steps.rust.outputs.channel }}
           components: clippy, rustfmt
