@@ -28,8 +28,21 @@
     "citation.datacite.xml not generated: no file gives a DOI: set `doi` in CITATION.cff or `identifier` in codemeta.json, which DataCite requires"
   ],
   "findings": [],
-  "templates": {},
+  "templates": {
+    "pyproject.toml": "# Incomplete metadata template: review build settings, sources and dependencies.\n[project]\nname = \"cellcount\"\ndescription = \"Counts cells in microscope images.\"\nlicense = \"BSD-3-Clause\"\nversion = \"2.0.0\"\n\n[[project.authors]]\nname = \"Hua Luogeng\"\n\n[[project.authors]]\nname = \"Marie Skłodowska-Curie\"\n\n[project.urls]\nRepository = \"https://example.org/cellcount\"\n",
+    "Cargo.toml": "# Incomplete metadata template: review build settings, sources and dependencies.\n[package]\nname = \"cellcount\"\ndescription = \"Counts cells in microscope images.\"\nlicense = \"BSD-3-Clause\"\nversion = \"2.0.0\"\nrepository = \"https://example.org/cellcount\"\nauthors = [\"Hua Luogeng\", \"Marie Skłodowska-Curie\"]\n",
+    "package.json": "{\n  \"name\": \"cellcount\",\n  \"description\": \"Counts cells in microscope images.\",\n  \"license\": \"BSD-3-Clause\",\n  \"version\": \"2.0.0\",\n  \"repository\": \"https://example.org/cellcount\",\n  \"private\": true,\n  \"author\": {\n    \"name\": \"Hua Luogeng\"\n  }\n}\n",
+    "Project.toml": "# Incomplete metadata template: review dependencies and compat bounds.\nname = \"cellcount\"\nversion = \"2.0.0\"\n\n[[authors]]\ngiven-names = \"Hua\"\nfamily-names = \"Luogeng\"\n\n[[authors]]\ngiven-names = \"Marie\"\nfamily-names = \"Skłodowska-Curie\"\n",
+    "typst.toml": "# Incomplete metadata template: review entrypoint, compiler and exclude.\n[package]\nname = \"cellcount\"\nversion = \"2.0.0\"\nauthors = [\"Hua Luogeng\", \"Marie Skłodowska-Curie\"]\nlicense = \"BSD-3-Clause\"\ndescription = \"Counts cells in microscope images.\"\nrepository = \"https://example.org/cellcount\"\nkeywords = [\"microscopy\", \"images\"]\n",
+    "_extension.yml": "# Incomplete metadata template: review quarto-required and contributes.\ntitle: cellcount\nversion: 2.0.0\nauthor: Hua Luogeng\n"
+  },
   "template_notes": [
-    "Package templates need a short title and structured names, licence, version and keywords."
+    "package.json: only the first author is carried over; npm has one author slot.",
+    "DESCRIPTION: omitted; it has no mapped field for the repository URL.",
+    "Project.toml: add the uuid Pkg generates for a new package.",
+    "typst.toml: add the entrypoint and compiler version.",
+    "typst.toml: add a handle or email to each author.",
+    "_extension.yml: only the first author is carried over; Quarto has one author string.",
+    "_extension.yml: add quarto-required and contributes under _extensions/<name>/."
   ]
 }

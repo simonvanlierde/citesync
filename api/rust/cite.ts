@@ -147,6 +147,7 @@ export async function cite(
   engine: CiteEngine,
   version: string,
   mapping: { tag: string; commit: string; sha256: string },
+  githubToken?: string,
 ): Promise<unknown> {
   if (typeof input.identifier !== "string") throw new Problem(400, "give a citation identifier");
   const query: Identifier | null = JSON.parse(engine.identify(input.identifier));
@@ -180,7 +181,13 @@ export async function cite(
       if (fromReplay) throw new Problem(400, `citation capture lacks a response for ${provider}`);
       if (responses.size >= 10) throw new Problem(400, "citation lookup needs more than 10 responses");
       try {
-        const response = await upstream(url, { redirect: "manual", signal, headers: { "user-agent": userAgent } });
+        const headers: Record<string, string> = { "user-agent": userAgent };
+        // Only https://api.github.com gets the token, not raw.githubusercontent.com. Redirects stay manual:
+        // a followed redirect would carry the header on.
+        const { protocol, hostname } = new URL(url);
+        if (githubToken && protocol === "https:" && hostname === "api.github.com")
+          headers.authorization = `Bearer ${githubToken}`;
+        const response = await upstream(url, { redirect: "manual", signal, headers });
         const status = response.status;
         let bytes: Uint8Array<ArrayBuffer> | undefined;
         if (status === 200) {
