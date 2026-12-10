@@ -73,8 +73,9 @@ flowchart TD
 ```
 
 Citation lookup exists twice: in Rust for `citesync cite --replay` and in
-TypeScript for the Worker. The batch lint report and SARIF output exist in the
-core and again in each TypeScript worker. Change both copies together.
+TypeScript for the Worker. The batch lint report exists in the core and again in
+each TypeScript worker. SARIF output exists only in the two TypeScript workers.
+Change every copy together.
 
 ## Modules
 
