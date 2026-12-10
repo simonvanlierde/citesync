@@ -28,6 +28,8 @@ Releases before 1.0 may include breaking changes.
 - pyproject.toml `[project.urls]` labels are compared as the packaging spec says: case, punctuation and spaces do not count, so `SOURCE` and `Home Page` match `Source` and `Homepage`. A repository under such a label was ignored, though the same URL in the built `PKG-INFO` was found.
 - CodeMeta output from a CFF keeps its `preferred-citation` as `referencePublication`, with the title, authors, DOI and date, and a type such as `ScholarlyArticle`. It was dropped.
 - Linting a `CITATION.cff` reads the YAML once instead of twice. A 400-author file takes about 10% less CPU time.
+- On Windows, a folder where citesync expects a metadata file reads as unreadable with the reason `unexpected file type`, as on Linux and macOS, not `Access is denied`.
+- `cite --save-responses DIR` stops before the lookup when the parent of `DIR` is missing, or on Windows is a file. It used to look the citation up and only then fail to save it.
 
 ## [0.11.0] - 2026-12-09
 

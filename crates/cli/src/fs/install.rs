@@ -64,7 +64,7 @@ impl Directory {
                     let attrs = file.metadata()?;
                     if !attrs.is_dir() || attrs.file_attributes() & REPARSE_POINT != 0 {
                         return Err(invalid(format!(
-                            "refuse reparse point or non-directory at {}",
+                            "refuse reparse point or unexpected file type at {}",
                             directory.display()
                         )));
                     }
@@ -203,11 +203,13 @@ impl Directory {
         );
         #[cfg(windows)]
         let file = {
+            const BACKUP_SEMANTICS: u32 = 0x0200_0000;
             const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
             const REPARSE_POINT: u32 = 0x0400;
+            // Backup semantics let a directory open, so the type check below refuses it.
             let file = fs::OpenOptions::new()
                 .read(true)
-                .custom_flags(OPEN_REPARSE_POINT)
+                .custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT)
                 .open(&path)?;
             if file.metadata()?.file_attributes() & REPARSE_POINT != 0 {
                 return Err(invalid(format!(
