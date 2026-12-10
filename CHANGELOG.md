@@ -13,14 +13,14 @@ Releases before 1.0 may include breaking changes.
 
 To upgrade from 0.10.0:
 
-- **Breaking:** citesync is now one native executable. `uv tool install citesync` and `pip install citesync` install it from a wheel for Linux (glibc 2.28 or newer), macOS 11 or newer and Windows, on x86-64 and ARM64. Elsewhere, an unpinned install resolves 0.10.0: pin `citesync==0.11.0` or build from source ([native packages](packaging/native/README.md)).
-- The hooks still install citesync themselves, now from the native wheel on PyPI. `pre-commit autoupdate` or `rev: v0.11.0` is enough where a wheel exists. Elsewhere, run a source build from a local hook ([pre-commit hook](README.md#pre-commit-hook)).
+- **Breaking:** citesync is now one native executable. `uv tool install citesync` and `pip install citesync` install it from a wheel for Linux (glibc 2.28 or newer), macOS 11 or newer and Windows, on x86-64 and ARM64. Elsewhere, an unpinned install resolves 0.10.0: pin `citesync==0.11.0` or [build from source](docs/getting-started.md#build-from-source).
+- The hooks still install citesync themselves, now from the native wheel on PyPI. `pre-commit autoupdate` or `rev: v0.11.0` is enough where a wheel exists. Elsewhere, run a source build from a local hook ([pre-commit hook](docs/pre-commit.md#what-the-hook-installs)).
 - **Breaking:** citesync reads its settings only from `citesync.toml`. Move them from `.citesync.toml` or `[tool.citesync]` in `pyproject.toml`. `citesync write` changes only the files listed in its `[managed]` table. The `files`, `exports` and `write-manifests` settings no longer grant ownership. List the outputs, then run `citesync write --dry-run` before the first write ([managed outputs](docs/config.md#managed-outputs)).
 - **Breaking:** The `init`, `config`, `explain` and `lookup` commands, dataset checks, and the SARIF and JSON Lines report formats are not in this release. Use `--json` for machine-readable reports. Keep 0.10.0 where you need them ([rollback](README.md#roll-back-to-0100)).
 
 ### Changed
 
-- **Breaking:** The [hosted API](api/README.md) no longer serves the Python-only endpoints. Generate and export citation files locally in the [CLI or Playground](docs/parity.md).
+- **Breaking:** The [hosted API](docs/api.md) no longer serves the Python-only endpoints. Generate and export citation files locally in the [CLI or Playground](docs/parity.md).
 - The CLI, Wasm Playground and HTTP Worker use the Rust metadata engine. Native archives and wheels contain the same executable.
 - The Playground still downloads citation captures. The CLI replays saved [citation captures](docs/cite.md#replay-a-citation-offline) without a connection. Online citation and URL lint use the hosted API.
 - Pages rollback accepts artifacts from successful main deployments and the pinned backup from before the Rust switch. An open tab may need a reload when a deployment replaces its old hashed assets.
@@ -164,7 +164,7 @@ To upgrade from 0.8.0:
 - **Breaking:** Use full option names in scripts. Abbreviations such as `--jso` now return a usage error ([commands](https://github.com/simonvanlierde/citesync/blob/v0.10.0/docs/check.md)).
 - The [documentation](https://simonvanlierde.com/citesync/docs/) uses Zensical with local search.
   Existing heading links still work, and the theme choice follows you between the docs and playground.
-- `check` averaged 56.8 ± 1.5 ms versus 53.7 ± 3.5 ms in 0.6.0 (+6%, within the observed variation); median peak memory was 18.9 MiB versus 18.1 MiB. Measurements used the same repository files, Python 3.14 and one pinned CPU on a shared Linux host: 30 runs after three warm-ups, with five fresh processes for memory ([benchmark](.github/CONTRIBUTING.md#profile)).
+- `check` averaged 56.8 ± 1.5 ms versus 53.7 ± 3.5 ms in 0.6.0 (+6%, within the observed variation); median peak memory was 18.9 MiB versus 18.1 MiB. Measurements used the same repository files, Python 3.14 and one pinned CPU on a shared Linux host: 30 runs after three warm-ups, with five fresh processes for memory ([benchmark](https://github.com/simonvanlierde/citesync/blob/v0.10.0/.github/CONTRIBUTING.md#profile)).
 
 ### Added
 
