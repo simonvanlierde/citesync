@@ -63,7 +63,7 @@ Run `pnpm exec wrangler tail preflight-citesync-api --format json` and send the 
 
 ## Deploy
 
-The [api workflow](../.github/workflows/api.yml) runs after a relevant push to `main` or a manual dispatch from `main`. It builds the Worker once and runs the local wire tests. It deploys to a separate preflight Worker in the same account, with no production routes. The account needs a registered `workers.dev` subdomain. The workflow tests the candidate's version-specific URL before deploying the same build to production.
+The [api workflow](../.github/workflows/api.yml) runs after a relevant push to `main` or a manual dispatch from `main`. It builds the Worker once and runs the local wire tests in a job without the Cloudflare secrets. The deploy job installs Wrangler afresh and takes only the built files from that job. It deploys to a separate preflight Worker in the same account, with no production routes. The account needs a registered `workers.dev` subdomain. The workflow tests the candidate's version-specific URL before deploying the same build to production.
 
 The release checks add a live Crossref test DOI, replay of the captured response, and three lint requests with a 400-author CFF. A failed preflight leaves production untouched. After switching, the workflow confirms that the new production version serves all traffic. It then repeats the release checks against the production route.
 
