@@ -761,3 +761,38 @@ fn preferred_citations_of_other_types_fall_back_to_the_software() -> Result<(), 
     }
     Ok(())
 }
+
+/// `[project.urls]` labels compare after normalisation (lower case, no punctuation or
+/// whitespace), and `sourcecode` and `github` are aliases of `source`
+/// (https://packaging.python.org/en/latest/specifications/well-known-project-urls/).
+#[test]
+fn pyproject_url_labels_are_normalised() -> Result<(), String> {
+    for label in [
+        "Source",
+        "source",
+        "Source Code",
+        "source-code",
+        "GitHub",
+        "Repository",
+        "REPOSITORY",
+        "Homepage",
+        "Home Page",
+        "home_page",
+    ] {
+        let pyproject = format!(
+            "[build-system]\nrequires = []\n[project]\nname = 'lens'\nauthors = [{{name = 'Ada Lovelace'}}]\n[project.urls]\n\"{label}\" = 'https://example.org/lens'\nDocs = 'https://example.org/docs'\n"
+        );
+        let cff = export("pyproject.toml", pyproject.as_bytes(), "cff")?;
+        assert!(
+            cff.contains("repository-code: \"https://example.org/lens\""),
+            "{label}: {cff}"
+        );
+    }
+    let pyproject = b"[build-system]\nrequires = []\n[project]\nname = 'lens'\nauthors = [{name = 'Ada Lovelace'}]\n[project.urls]\nhomepage = 'https://example.org/home'\nsource-code = 'https://example.org/lens'\n";
+    let cff = export("pyproject.toml", pyproject, "cff")?;
+    assert!(
+        cff.contains("repository-code: \"https://example.org/lens\""),
+        "{cff}"
+    );
+    Ok(())
+}

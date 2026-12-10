@@ -593,7 +593,7 @@ pub(super) fn document(
         "pkg-info" => crate::core_metadata::parse(raw)?,
         "cargo" => cargo(toml_doc(raw)?, workspace)?,
         "pep621" => {
-            let doc = toml_doc(raw)?;
+            let mut doc = toml_doc(raw)?;
             let project = doc
                 .get("project")
                 .and_then(Value::as_object)
@@ -609,6 +609,7 @@ pub(super) fn document(
                     }
                 }
             }
+            pep621_urls(&mut doc)?;
             doc
         }
         _ => json_doc(raw)?,
@@ -617,6 +618,49 @@ pub(super) fn document(
         format = cm_format(&doc)?;
     }
     Ok((doc, format))
+}
+
+/// Copy `[project.urls]` entries to the labels the pep621 rows name, comparing labels as
+/// https://packaging.python.org/en/latest/specifications/well-known-project-urls/ does:
+/// lower case without punctuation or whitespace, with `sourcecode` and `github` as `source`.
+fn pep621_urls(doc: &mut Value) -> Result<(), String> {
+    let Some(urls) = doc
+        .pointer_mut("/project/urls")
+        .and_then(Value::as_object_mut)
+    else {
+        return Ok(());
+    };
+    let label = |text: &str| {
+        let key: String = text
+            .chars()
+            .filter(|ch| ch.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect();
+        match key.as_str() {
+            "sourcecode" | "github" => "source".to_owned(),
+            _ => key,
+        }
+    };
+    let mut found = Vec::new();
+    if let Some(path) = crosswalk::slot("pep621", "codeRepository")? {
+        for slot in path
+            .split(" | ")
+            .filter_map(|path| path.strip_prefix("project.urls."))
+            .filter(|slot| !urls.contains_key(*slot))
+        {
+            if let Some(url) = urls
+                .iter()
+                .find(|(key, _)| label(key) == label(slot))
+                .map(|(_, url)| url.clone())
+            {
+                found.push((slot, url));
+            }
+        }
+    }
+    for (slot, url) in found {
+        urls.insert(slot.into(), url);
+    }
+    Ok(())
 }
 
 pub(super) fn read(
