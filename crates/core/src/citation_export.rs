@@ -628,7 +628,7 @@ fn csl_work(
             CitationKind::Dataset => "dataset",
             CitationKind::Article => "article-journal",
             CitationKind::Conference => "paper-conference",
-            CitationKind::Preprint => "manuscript",
+            CitationKind::Preprint => "article",
         },
         "title": record.title,
         "author": authors,

@@ -693,3 +693,13 @@ fn codemeta_license_is_an_spdx_url() -> Result<(), String> {
     );
     Ok(())
 }
+
+/// CSL 1.0.2 Appendix III: `article` is the type for preprints; `manuscript` points there.
+#[test]
+fn csl_preprints_are_articles() -> Result<(), String> {
+    let csl: serde_json::Value = serde_json::from_str(&export("arxiv.json", PREPRINT, "csl-json")?)
+        .map_err(|error| error.to_string())?;
+    assert_eq!(csl[0]["type"], "article", "{csl}");
+    assert_eq!(csl[0]["genre"], "Preprint", "{csl}");
+    Ok(())
+}

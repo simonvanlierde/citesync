@@ -12,6 +12,7 @@ Releases before 1.0 may include breaking changes.
 - `.zenodo.json` output writes `publication_date` as `YYYY-MM-DD`, the format Zenodo documents. A datetime keeps its date, and a year or year-month is left out, which `generate` notes; Zenodo then uses the publication date.
 - `.zenodo.json` output escapes `&`, `<` and `>` in the description, which Zenodo reads as HTML. A plain-text `<lenses>` was stripped as an unknown tag. Reading a `.zenodo.json` turns the escapes back into text.
 - CodeMeta output writes `license` as an SPDX URL, such as `https://spdx.org/licenses/MIT`, with one URL per alternative of an OR expression. CodeMeta types `license` as an IRI, so a bare `MIT` read as a relative link. The `jsonld` export already wrote URLs.
+- CSL-JSON output gives a preprint, such as an arXiv paper, the type `article`, which CSL 1.0.2 names for preprints, instead of `manuscript`.
 
 ## [0.11.0] - 2026-12-09
 
