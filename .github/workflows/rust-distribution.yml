@@ -4,6 +4,7 @@ on:
   workflow_call:
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/workflows/rust-distribution.yml
       - .pre-commit-hooks.yaml
@@ -35,6 +36,8 @@ env:
 
 jobs:
   package:
+    # Drafts skip the 12 packaging and smoke jobs; marking the pull request ready runs them.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ matrix.os }}
     name: Package ${{ matrix.target }}
     timeout-minutes: 30

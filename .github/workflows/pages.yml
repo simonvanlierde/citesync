@@ -5,6 +5,7 @@ name: playground
 # on another branch only uploads the preview.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "**.md"
       - "crates/**"
@@ -44,7 +45,10 @@ concurrency:
 
 jobs:
   build:
-    if: inputs.rollback_run == ''
+    # Drafts skip the 3-browser build; marking the pull request ready runs it.
+    if: >-
+      inputs.rollback_run == ''
+      && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -101,7 +105,8 @@ jobs:
           PLAYWRIGHT_OUTPUT_DIR: test-results/offline
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          save-cache: false
+          # No other job saves a cache under this key, so there is nothing to restore.
+          enable-cache: false
           version: "0.13.9"
           python-version: "3.14"
       - name: Add Zensical documentation
