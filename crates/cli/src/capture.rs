@@ -303,7 +303,21 @@ impl Capture {
 pub(super) fn new_directory(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {
         Ok(_) => Err("--save-responses requires a new directory".into()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        // Windows reports a path under a regular file as not found, so check the parent too.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let parent = path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."));
+            if fs::metadata(parent).is_ok_and(|metadata| metadata.is_dir()) {
+                Ok(())
+            } else {
+                Err(format!(
+                    "--save-responses needs an existing parent directory: {}",
+                    parent.display()
+                ))
+            }
+        }
         Err(error) => Err(error.to_string()),
     }
 }
@@ -367,7 +381,13 @@ mod tests {
             Some("--save-responses requires a new directory")
         );
         fs::write(dir.path().join("plain"), b"file").map_err(|error| error.to_string())?;
-        assert!(new_directory(&dir.path().join("plain/child")).is_err());
+        for missing_parent in ["plain/child", "absent/child"] {
+            assert!(
+                new_directory(&dir.path().join(missing_parent)).is_err(),
+                "{missing_parent}"
+            );
+        }
+        assert_eq!(new_directory(&dir.path().join("fresh")), Ok(()));
         Ok(())
     }
 }
