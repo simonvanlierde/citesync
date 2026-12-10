@@ -562,7 +562,9 @@ mod tests {
     fn errors_other_than_not_found_are_not_read_as_missing() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         let long = "x".repeat(300);
+        fs::write(dir.path().join("a.json"), b"{}")?;
         let mut observed = ReadSet::new(dir.path().canonicalize()?);
+        assert_eq!(observed.add("a.json"), Input::Present(b"{}".to_vec()));
         for path in [long.clone(), format!("{long}/a.json")] {
             assert!(
                 matches!(observed.add(&path), Input::Unreadable(_)),
@@ -598,7 +600,7 @@ mod tests {
             b"[package]\nname = 'ripple'\nversion = '1.0.0'\n",
         )?;
         let mut observed = ReadSet::new(member.canonicalize()?);
-        observed.add("Cargo.toml");
+        assert!(matches!(observed.add("Cargo.toml"), Input::Present(_)));
         assert!(observed.cargo_workspaces()?.is_empty());
         Ok(())
     }
