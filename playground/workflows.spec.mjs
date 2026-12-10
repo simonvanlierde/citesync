@@ -181,6 +181,31 @@ test("only explicit public inputs go to the corresponding API endpoints", async 
   expect(await page.evaluate(() => window.prettyPrintedCaptures)).toBe(1);
 });
 
+test("a large capture preview is cut and the download keeps the whole file", async ({ page }) => {
+  const large = { ...capture, files: { ...capture.files, "response-2.bin": "A".repeat(400 * 1024) } };
+  await page.route("**/api/v1/cite", (route) =>
+    route.fulfill({ json: { citation: { format: "bibtex", text: "Lens calibration" }, capture: large } }),
+  );
+  await page.goto("/");
+  await openDisclosure(page.locator("#additional-workflows"));
+  const cite = workflow(page, "cite");
+  await openDisclosure(cite.section);
+  await cite.section.getByLabel("Public identifier").fill(identifier);
+  await cite.section.getByLabel("Include source responses").check();
+  await cite.section.getByRole("button", { name: "Get citation" }).click();
+  await expect(cite.preview).toHaveText("Lens calibration");
+  await expect(cite.section.getByRole("button", { name: "Show all" })).toBeHidden();
+  await cite.output.selectOption("citation-capture.json");
+  const whole = `${JSON.stringify(large, null, 2)}\n`;
+  expect((await cite.preview.textContent()).length).toBeLessThan(whole.length);
+  const download = page.waitForEvent("download");
+  await cite.section.getByRole("button", { name: "Download output" }).click();
+  expect(readFileSync(await (await download).path(), "utf8")).toBe(whole);
+  await cite.section.getByRole("button", { name: "Show all" }).click();
+  await expect(cite.section.getByRole("button", { name: "Show all" })).toBeHidden();
+  expect(await cite.preview.textContent()).toBe(whole);
+});
+
 test("batch alerts repeat and keep the previous report on invalid input", async ({ page }) => {
   await page.goto("/");
   await openDisclosure(page.locator("#additional-workflows"));
