@@ -224,8 +224,14 @@ pub fn doi(input: &str) -> Option<String> {
     };
     let bare = bare.trim();
     let (registrant, suffix) = bare.strip_prefix("10.")?.split_once('/')?;
-    ((4..=9).contains(&registrant.len())
-        && registrant.bytes().all(|byte| byte.is_ascii_digit())
+    // The registrant may have dot-separated subdivisions, such as 10.1000.10 (DOI Handbook 2.2.2).
+    (registrant
+        .split('.')
+        .next()
+        .is_some_and(|code| (4..=9).contains(&code.len()))
+        && registrant
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
         && (1..=300).contains(&suffix.chars().count())
         && !suffix
             .chars()

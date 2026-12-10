@@ -1,4 +1,4 @@
-use citesync_core::{Input, Options, Snapshot, export, generate, plan};
+use citesync_core::{Input, Options, Snapshot, doi, export, generate, plan};
 
 const CFF: &[u8] = include_bytes!("fixtures/CITATION.cff");
 const JOURNAL: &[u8] = include_bytes!("fixtures/journal.cff");
@@ -702,4 +702,21 @@ fn csl_preprints_are_articles() -> Result<(), String> {
     assert_eq!(csl[0]["type"], "article", "{csl}");
     assert_eq!(csl[0]["genre"], "Preprint", "{csl}");
     Ok(())
+}
+
+/// A DOI registrant may have dot-separated subdivisions, such as `10.1000.10`
+/// (DOI Handbook 2.2.2).
+#[test]
+fn dois_accept_registrant_subdivisions() {
+    for (input, expected) in [
+        ("10.5555/ripple", Some("10.5555/ripple")),
+        ("10.1000.10/abc", Some("10.1000.10/abc")),
+        ("https://doi.org/10.1000.10.2/abc", Some("10.1000.10.2/abc")),
+        ("10.1000./abc", None),
+        ("10.1000..1/abc", None),
+        ("10.1000.x/abc", None),
+        ("10.123/abc", None),
+    ] {
+        assert_eq!(doi(input).as_deref(), expected, "{input}");
+    }
 }
