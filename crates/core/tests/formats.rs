@@ -644,3 +644,21 @@ fn zenodo_publication_dates_are_full_dates_or_left_out() -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Zenodo reads `description` as HTML (https://developers.zenodo.org/#deposit-metadata), so
+/// plain text is escaped on the way out and unescaped on the way in.
+#[test]
+fn zenodo_description_is_escaped_html() -> Result<(), String> {
+    let cff = include_bytes!("goldens/cff-software/CITATION.cff");
+    let zenodo = export("CITATION.cff", cff, "zenodo")?;
+    assert!(
+        zenodo.contains(r#""description": "Grinds &lt;lenses&gt; &amp; polishes them by hand.""#),
+        "{zenodo}"
+    );
+    let back = export(".zenodo.json", zenodo.as_bytes(), "cff")?;
+    assert!(
+        back.contains(r#"abstract: "Grinds <lenses> & polishes them by hand.""#),
+        "{back}"
+    );
+    Ok(())
+}

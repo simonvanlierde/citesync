@@ -291,6 +291,12 @@ fn scalar(doc: &Value, format: &str, term: &str) -> Result<Option<String>, Strin
                 "datePublished" | "volume" | "issue" if value.is_number() => {
                     Some(value.to_string())
                 }
+                // The renderer escapes plain text for Zenodo's HTML description.
+                "description" if format == "zenodo" => words(value)?.map(|text| {
+                    text.replace("&lt;", "<")
+                        .replace("&gt;", ">")
+                        .replace("&amp;", "&")
+                }),
                 "codeRepository" => words(value.get("url").unwrap_or(value))?
                     .map(|value| crate::normalization::repository_decode(&value, format)),
                 _ => words(value).map_err(|error| format!("{term}: {error}"))?,

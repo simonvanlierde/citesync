@@ -173,6 +173,13 @@ pub(super) fn document(
                 return Err("Zenodo takes one licence ID, not an expression".into());
             }
             Value::String(text.to_ascii_lowercase())
+        } else if format == "zenodo" && term == "description" {
+            // Zenodo reads the description as HTML.
+            Value::String(
+                text.replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;"),
+            )
         } else if format == CFF && term == "swhid" {
             Value::String(text.split(';').next().unwrap_or(text).to_owned())
         } else if format.starts_with("codemeta") && term == "identifier" {
