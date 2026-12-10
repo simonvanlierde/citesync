@@ -114,9 +114,9 @@ impl Directory {
     }
 
     /// `mode` applies on Unix only, narrowed by the umask.
-    fn mkdir(&self, name: &OsStr, mode: u32) -> io::Result<()> {
+    fn mkdir(&self, name: &OsStr, mode: u16) -> io::Result<()> {
         #[cfg(unix)]
-        fs::mkdirat(&self.file, name, Mode::from_raw_mode(mode))?;
+        fs::mkdirat(&self.file, name, Mode::from_raw_mode(mode.into()))?;
         #[cfg(windows)]
         {
             let _ = mode;
@@ -125,7 +125,7 @@ impl Directory {
         Ok(())
     }
 
-    fn reserve(&self, prefix: &str, mode: u32) -> io::Result<OsString> {
+    fn reserve(&self, prefix: &str, mode: u16) -> io::Result<OsString> {
         let reservation = tempfile::Builder::new()
             .prefix(prefix)
             .disable_cleanup(true)
