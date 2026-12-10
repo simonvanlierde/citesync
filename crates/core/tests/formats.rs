@@ -575,3 +575,42 @@ fn plain_text_citations_drop_control_and_bidi_characters() -> Result<(), String>
     }
     Ok(())
 }
+
+/// CFF dates are `YYYY-MM-DD` (schema.json `#/definitions/date`) and a reference `year` is an
+/// integer. A datetime keeps its date; a year or year-month has no CFF date and is left out.
+#[test]
+fn cff_dates_are_full_dates_or_left_out() -> Result<(), String> {
+    for (published, expected) in [
+        ("2026-03-01", Some("2026-03-01")),
+        ("2026-03-01T10:00:00Z", Some("2026-03-01")),
+        ("2026-03", None),
+        ("2026", None),
+    ] {
+        let codemeta = format!(
+            r#"{{"@context":"https://w3id.org/codemeta/3.0","name":"Lens","datePublished":"{published}","author":[{{"@type":"Person","givenName":"Ada","familyName":"Lovelace"}}]}}"#
+        );
+        let cff = export("codemeta.json", codemeta.as_bytes(), "cff")?;
+        let line = cff.lines().find(|line| line.starts_with("date-released:"));
+        assert_eq!(
+            line,
+            expected
+                .map(|date| format!("date-released: \"{date}\""))
+                .as_deref(),
+            "{published}: {cff}"
+        );
+        let notes = generate("codemeta.json", codemeta.as_bytes(), false)?["notes"].to_string();
+        assert_eq!(
+            notes.contains("CITATION.cff omits the release date"),
+            expected.is_none(),
+            "{published}: {notes}"
+        );
+    }
+    let cff = export(
+        "CITATION.cff",
+        include_bytes!("goldens/cff-article/CITATION.cff"),
+        "cff",
+    )?;
+    assert!(cff.contains("\n  year: 2026\n"), "{cff}");
+    assert!(!cff.contains("date-published"), "{cff}");
+    Ok(())
+}

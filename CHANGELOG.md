@@ -8,6 +8,7 @@ Releases before 1.0 may include breaking changes.
 ### Fixed
 
 - A command whose output goes to a reader that stops early, such as `citesync generate pyproject.toml | head`, exits with code 3 and no "Broken pipe" error.
+- CITATION.cff output writes only valid CFF dates. A datetime such as `2026-03-01T10:00:00Z` becomes `2026-03-01`, a preferred citation published in `2026` gets `year: 2026`, and a year or year-month release date is left out, which `generate` notes. cffconvert rejected the `"2026"` it wrote before. `check` treats a datetime and its date as the same release date.
 
 ## [0.11.0] - 2026-12-09
 

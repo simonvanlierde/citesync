@@ -28,6 +28,13 @@ fn person_path(format: &str, role: &str, suffix: &str) -> Result<Option<&'static
         .and_then(|leaf| leaf.strip_prefix('.')))
 }
 
+/// The `YYYY-MM-DD` date of a full date or a datetime, the one shape CFF and Zenodo take.
+pub(super) fn full_date(text: &str) -> Option<&str> {
+    citation_export::date_parts(text)
+        .filter(|parts| parts.len() == 3)
+        .and_then(|_| text.get(..10))
+}
+
 pub(super) fn set_simple(
     root: &mut Map<String, Value>,
     key: &str,
@@ -124,6 +131,19 @@ pub(super) fn document(
         let Some(key) = root_slot(format, term)? else {
             continue;
         };
+        if term == "datePublished" && matches!(format, CFF | "cff-preferred") {
+            if let Some(date) = full_date(text) {
+                set_simple(&mut body, key, date.into())?;
+            } else if format == "cff-preferred"
+                && let Some([year]) = citation_export::date_parts(text).as_deref()
+                && let Some(slot) = path(format, term)?
+                    .split(" | ")
+                    .find(|slot| *slot == "year")
+            {
+                set_simple(&mut body, slot, (*year).into())?;
+            }
+            continue;
+        }
         let value = if matches!(format, CFF | "cff-preferred") && term == "license" {
             if let Some((scheme, rest)) = text.split_once("://")
                 && ["https", "http", "sftp", "ftp"]

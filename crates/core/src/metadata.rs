@@ -765,6 +765,14 @@ impl Metadata {
                                 .is_some_and(|(a, b)| a == b)
                     }
                     "identifier" => left.eq_ignore_ascii_case(right),
+                    // A datetime agrees with its date, which is all CFF and Zenodo keep.
+                    "datePublished" => match (
+                        crate::citation_export::date_parts(left),
+                        crate::citation_export::date_parts(right),
+                    ) {
+                        (Some(a), Some(b)) => a == b,
+                        _ => left == right,
+                    },
                     "swhid" => left
                         .split(';')
                         .next()

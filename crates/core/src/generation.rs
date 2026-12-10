@@ -4,7 +4,7 @@ use crate::{
     crosswalk::path,
     generation_templates::{TemplatePerson, TemplateRecord, render as templates},
     metadata::{self, Metadata},
-    render::{Renderer, document as render_document, json_bytes},
+    render::{Renderer, document as render_document, full_date, json_bytes},
 };
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
@@ -79,6 +79,16 @@ pub fn generate_with_names(
         } else {
             match renderer.render(&source) {
                 Ok(rendered) => {
+                    if name == "CITATION.cff"
+                        && source
+                            .scalars
+                            .get("datePublished")
+                            .is_some_and(|date| full_date(date).is_none())
+                    {
+                        notes.push(format!(
+                            "{name} omits the release date because it is not a YYYY-MM-DD date."
+                        ));
+                    }
                     files.insert(name.into(), string(rendered)?);
                 }
                 // Zenodo takes one licence ID, so a dual-licensed crate would otherwise get no bundle.
