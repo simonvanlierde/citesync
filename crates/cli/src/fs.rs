@@ -523,6 +523,44 @@ mod tests {
         Ok(())
     }
 
+    /// A write stage holds the old file and the new one before it is linked in, so other
+    /// users must not reach it, whatever the umask.
+    #[cfg(unix)]
+    #[test]
+    fn write_stages_stay_private() -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().canonicalize()?;
+        fs::write(root.join("old.json"), b"old")?;
+        let mut observed = ReadSet::new(root.clone());
+        observed.add("old.json");
+        observed.add("created.json");
+        let mut modes = Vec::new();
+        let report = observed.apply_with(
+            &[
+                edit("old.json", EditKind::Replace),
+                edit("created.json", EditKind::Create),
+            ],
+            |_, _| {
+                for entry in fs::read_dir(&root)? {
+                    let entry = entry?;
+                    if entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with(".citesync-write-")
+                    {
+                        modes.push(entry.metadata()?.permissions().mode() & 0o777);
+                    }
+                }
+                Ok(())
+            },
+        );
+        assert!(report.error.is_none(), "{:?}", report.error);
+        assert!(!modes.is_empty());
+        assert!(modes.iter().all(|&mode| mode == 0o700), "{modes:?}");
+        Ok(())
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_recreated_parent_does_not_redirect_a_staged_write() -> io::Result<()> {
