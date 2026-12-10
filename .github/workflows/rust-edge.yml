@@ -61,17 +61,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Compare api/rust/openapi-v1.json with the base branch
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |-
-          set -euo pipefail
-          git fetch --quiet --depth=1 origin "$BASE_SHA"
-          if ! git show "$BASE_SHA:api/rust/openapi-v1.json" >"$RUNNER_TEMP/base.json"; then
+          # The pull request's merge commit and its first parent, the base branch it merges into.
+          fetch-depth: 2
+      - name: Take api/rust/openapi-v1.json from the base branch
+        id: base
+        run: |
+          if git show HEAD^1:api/rust/openapi-v1.json >base-openapi-v1.json; then
+            echo "found=true" >>"$GITHUB_OUTPUT"
+          else
             echo "::notice::The base branch has no api/rust/openapi-v1.json to compare with."
-            exit 0
           fi
-          cp api/rust/openapi-v1.json "$RUNNER_TEMP/revision.json"
-          docker run --rm -v "$RUNNER_TEMP:/specs:ro" \
-            tufin/oasdiff:v1.41.0@sha256:cb7cd2acde680a724c9d08c27bc687c83628c02c5869ead033b857935fb4e9f4 \
-            breaking /specs/base.json /specs/revision.json --fail-on ERR
+      - if: steps.base.outputs.found == 'true'
+        uses: docker://tufin/oasdiff:v1.41.0@sha256:cb7cd2acde680a724c9d08c27bc687c83628c02c5869ead033b857935fb4e9f4
+        with:
+          args: breaking base-openapi-v1.json api/rust/openapi-v1.json --fail-on ERR
