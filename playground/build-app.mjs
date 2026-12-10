@@ -5,6 +5,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = dirname(here);
@@ -17,6 +18,7 @@ const read = (name) => readFile(join(here, name));
 const readText = (name) => readFile(join(here, name), "utf8");
 const escapeHtml = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
+const wasmGzipBudget = 1_200_000;
 const textDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 function run(command, args) {
@@ -129,6 +131,12 @@ async function assets(scratch) {
   files.set("worker.mjs", stripTypeScriptTypes(worker));
   for (const name of ["citesync_wasm.js", "citesync_wasm_bg.wasm"]) {
     files.set(name, await readFile(join(scratch, name)));
+  }
+  // The Wasm is most of the first load. A dependency or profile change that grows it past the
+  // budget fails here; raise the budget only on purpose.
+  const wasmGzip = gzipSync(files.get("citesync_wasm_bg.wasm")).length;
+  if (wasmGzip > wasmGzipBudget) {
+    throw new Error(`citesync_wasm_bg.wasm is ${wasmGzip} bytes gzipped, over the ${wasmGzipBudget}-byte budget.`);
   }
   for (const name of fonts) files.set(`fonts/${name}`, await read(`fonts/${name}`));
   return { files, examples };

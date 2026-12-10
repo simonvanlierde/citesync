@@ -94,6 +94,9 @@ function outputFiles(kind, data, format) {
   return files;
 }
 
+// Filling a <pre> with a 4 MB capture blocks the page for about 200 ms; longer output is cut.
+const previewLimit = 256 * 1024;
+
 function resultView(kind, download) {
   const result = $(`[data-workflow-result="${kind}"]`);
   result.className = "workflow-result";
@@ -117,10 +120,25 @@ function resultView(kind, download) {
     preview.tabIndex = 0;
     preview.setAttribute("role", "region");
     preview.setAttribute("aria-label", `${workflowNames[kind]} output preview`);
+    const note = document.createElement("p");
+    note.textContent = `The preview shows the first ${previewLimit / 1024} kB. Download output holds the whole file. `;
+    const showAll = document.createElement("button");
+    showAll.type = "button";
+    showAll.textContent = "Show all";
+    note.append(showAll);
+    let text = "";
     function update() {
       const content = files[choice.selectedIndex][1];
-      preview.textContent = typeof content === "function" ? content() : content;
+      text = typeof content === "function" ? content() : content;
+      note.hidden = text.length <= previewLimit;
+      preview.textContent = note.hidden ? text : `${text.slice(0, previewLimit)}\n…`;
     }
+    showAll.addEventListener("click", () => {
+      note.hidden = true;
+      preview.textContent = text;
+      // The button hides itself; keep keyboard focus on the text it revealed.
+      preview.focus();
+    });
     choice.addEventListener("change", update);
     update();
     const button = document.createElement("button");
@@ -128,12 +146,12 @@ function resultView(kind, download) {
     button.textContent = "Download output";
     button.addEventListener("click", () => {
       const [name] = files[choice.selectedIndex];
-      download(preview.textContent, name.split("/").at(-1), "text/plain;charset=utf-8");
+      download(text, name.split("/").at(-1), "text/plain;charset=utf-8");
     });
     const controls = document.createElement("div");
     controls.className = "controls";
     controls.append(label, choice, button);
-    output.replaceChildren(controls, preview);
+    output.replaceChildren(controls, note, preview);
   }
 
   return async (event, run, format = "json") => {
