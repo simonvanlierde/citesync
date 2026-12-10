@@ -5,6 +5,10 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- `citesync.toml` can no longer manage a file inside `.git` through another name for it, such as the Windows short name `GIT~1` or `.git` with an invisible Unicode character in it on macOS HFS+. Such a `[managed]` path is refused like `.git` ([managed outputs](docs/config.md#managed-outputs)).
+
 ## [0.11.0] - 2026-12-09
 
 To upgrade from 0.10.0:
