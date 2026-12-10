@@ -35,3 +35,51 @@ fn text_findings_name_the_term_they_are_about() {
         "{text}"
     );
 }
+
+/// Every command that prints to stdout stops quietly when the reader has gone,
+/// as in `citesync generate pyproject.toml | head`.
+#[test]
+fn closed_stdout_exits_without_an_error_message() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fs::write(
+        root.join("CITATION.cff"),
+        include_bytes!("../../core/tests/fixtures/CITATION.cff"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        include_bytes!("../../core/tests/fixtures/Cargo.toml"),
+    )
+    .unwrap();
+    fs::write(
+        root.join("citesync.toml"),
+        include_bytes!("../../core/tests/fixtures/citesync.toml"),
+    )
+    .unwrap();
+    let cff = root.join("CITATION.cff");
+    let root = root.to_str().unwrap();
+    let cff = cff.to_str().unwrap();
+    for args in [
+        vec!["rules"],
+        vec!["generate", cff],
+        vec!["export", cff, "--format", "bibtex"],
+        vec!["lint", cff, "--json"],
+        vec!["check", "--root", root],
+        vec!["write", "--dry-run", "--root", root],
+    ] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let output = Command::new(env!("CARGO_BIN_EXE_citesync"))
+            .args(&args)
+            .stdout(writer)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            "",
+            "{args:?} printed an error"
+        );
+        assert_eq!(output.status.code(), Some(3), "{args:?}");
+    }
+}

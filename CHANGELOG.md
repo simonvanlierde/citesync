@@ -5,6 +5,10 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- A command whose output goes to a reader that stops early, such as `citesync generate pyproject.toml | head`, exits with code 3 and no "Broken pipe" error.
+
 ## [0.11.0] - 2026-12-09
 
 To upgrade from 0.10.0:
