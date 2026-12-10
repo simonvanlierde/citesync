@@ -49,6 +49,15 @@ fuzz_target!(|data: &[u8]| {
         Ok(first) => first,
         Err(error) => {
             assert_ne!(error, "managed output does not produce a stable plan");
+            // No managed output is in the snapshot, so only the check that re-plans the written
+            // files can find a CodeMeta 4.0 file in the way: a renderer refused its own output.
+            // Prefix and suffix, not a substring: other errors quote the input.
+            let refused = error.strip_prefix("managed output ").is_some_and(|rest| {
+                rest.ends_with(
+                    " is CodeMeta 4.0, use codemeta-4.0 or explicitly migrate to codemeta-3.0",
+                )
+            });
+            assert!(!refused, "{error}");
             return;
         }
     };
