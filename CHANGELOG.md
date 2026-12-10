@@ -5,6 +5,10 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- `citesync generate` and the Playground make the package templates for a record with a repository URL, or with a title after the name such as "lensgrind: optics for hand-ground lenses". Only the R DESCRIPTION template is left out, with a note, because DESCRIPTION has no mapped field for either.
+
 ## [0.11.0] - 2026-12-09
 
 To upgrade from 0.10.0:
