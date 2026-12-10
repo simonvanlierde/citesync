@@ -622,7 +622,8 @@ pub(super) fn document(
 
 /// Copy `[project.urls]` entries to the labels the pep621 rows name, comparing labels as
 /// https://packaging.python.org/en/latest/specifications/well-known-project-urls/ does:
-/// lower case without punctuation or whitespace, with `sourcecode` and `github` as `source`.
+/// lower case without punctuation or whitespace. Aliases such as `sourcecode` and `github`
+/// match once the row lists them, as the pkg-info row does.
 fn pep621_urls(doc: &mut Value) -> Result<(), String> {
     let Some(urls) = doc
         .pointer_mut("/project/urls")
@@ -631,15 +632,10 @@ fn pep621_urls(doc: &mut Value) -> Result<(), String> {
         return Ok(());
     };
     let label = |text: &str| {
-        let key: String = text
-            .chars()
+        text.chars()
             .filter(|ch| ch.is_alphanumeric())
             .flat_map(char::to_lowercase)
-            .collect();
-        match key.as_str() {
-            "sourcecode" | "github" => "source".to_owned(),
-            _ => key,
-        }
+            .collect::<String>()
     };
     let mut found = Vec::new();
     if let Some(path) = crosswalk::slot("pep621", "codeRepository")? {

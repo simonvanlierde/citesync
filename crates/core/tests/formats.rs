@@ -770,9 +770,6 @@ fn pyproject_url_labels_are_normalised() -> Result<(), String> {
     for label in [
         "Source",
         "source",
-        "Source Code",
-        "source-code",
-        "GitHub",
         "Repository",
         "REPOSITORY",
         "Homepage",
@@ -788,7 +785,20 @@ fn pyproject_url_labels_are_normalised() -> Result<(), String> {
             "{label}: {cff}"
         );
     }
-    let pyproject = b"[build-system]\nrequires = []\n[project]\nname = 'lens'\nauthors = [{name = 'Ada Lovelace'}]\n[project.urls]\nhomepage = 'https://example.org/home'\nsource-code = 'https://example.org/lens'\n";
+    let pyproject = b"[build-system]\nrequires = []\n[project]\nname = 'lens'\nauthors = [{name = 'Ada Lovelace'}]\n[project.urls]\nhomepage = 'https://example.org/home'\nSOURCE = 'https://example.org/lens'\n";
+    let cff = export("pyproject.toml", pyproject, "cff")?;
+    assert!(
+        cff.contains("repository-code: \"https://example.org/lens\""),
+        "{cff}"
+    );
+    Ok(())
+}
+
+/// `GitHub` and `Source Code` are not in the pep621 row, so they never outrank `Repository`,
+/// which the pkg-info row also ranks first.
+#[test]
+fn pyproject_urls_follow_the_row_order() -> Result<(), String> {
+    let pyproject = b"[build-system]\nrequires = []\n[project]\nname = 'lens'\nauthors = [{name = 'Ada Lovelace'}]\n[project.urls]\nRepository = 'https://example.org/lens'\nGitHub = 'https://example.org/mirror'\n";
     let cff = export("pyproject.toml", pyproject, "cff")?;
     assert!(
         cff.contains("repository-code: \"https://example.org/lens\""),
