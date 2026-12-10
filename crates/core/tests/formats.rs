@@ -720,3 +720,44 @@ fn dois_accept_registrant_subdivisions() {
         assert_eq!(doi(input).as_deref(), expected, "{input}");
     }
 }
+
+/// A preferred citation of a type the citation formats do not model cites the software
+/// record, as 0.10.0 did; CFF's `data` is a dataset. Types from CFF 1.2.0 `#/definitions/reference`.
+#[test]
+fn preferred_citations_of_other_types_fall_back_to_the_software() -> Result<(), String> {
+    for (kind, csl_type, title) in [
+        ("data", "dataset", "Ripple readings"),
+        ("software", "software", "Ripple counter"),
+        ("book", "software", "Ripple counter"),
+        ("report", "software", "Ripple counter"),
+        ("thesis", "software", "Ripple counter"),
+        ("generic", "software", "Ripple counter"),
+    ] {
+        let cff = format!(
+            "cff-version: 1.2.0\nmessage: Cite it.\ntitle: Ripple counter\nauthors:\n  - given-names: Ada\n    family-names: Lovelace\npreferred-citation:\n  type: {kind}\n  title: Ripple readings\n  authors:\n    - given-names: Ada\n      family-names: Lovelace\n"
+        );
+        let csl: serde_json::Value =
+            serde_json::from_str(&export("CITATION.cff", cff.as_bytes(), "csl-json")?)
+                .map_err(|error| error.to_string())?;
+        assert_eq!(csl[0]["type"], csl_type, "{kind}");
+        assert_eq!(csl[0]["title"], title, "{kind}");
+        for format in ["bibtex", "ris"] {
+            export("CITATION.cff", cff.as_bytes(), format)?;
+        }
+        let bundle = generate("CITATION.cff", cff.as_bytes(), false)?;
+        let notes: Vec<_> = bundle["notes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        assert_eq!(
+            notes
+                .iter()
+                .any(|note| note.ends_with(&format!("preferred citation type {kind:?}."))),
+            csl_type == "software",
+            "{kind}: {notes:?}"
+        );
+    }
+    Ok(())
+}

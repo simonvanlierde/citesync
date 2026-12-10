@@ -138,23 +138,30 @@ pub(super) fn render_hosted(source: &Metadata, format: &str) -> Result<CitationE
 
 /// `local` exports need authors and split one-string names; hosted cite does neither.
 fn render_citation(source: &Metadata, format: &str, local: bool) -> Result<CitationExport, String> {
-    let source = if matches!(format, "bibtex" | "ris" | "csl-json") {
-        source.preferred.as_deref().unwrap_or(source)
-    } else {
-        source
+    let mut notes = Vec::new();
+    let (source, kind) = match source.preferred.as_deref() {
+        Some(preferred) if matches!(format, "bibtex" | "ris" | "csl-json") => {
+            if let Some(kind) = citation_kind(preferred) {
+                (preferred, kind)
+            } else {
+                // 0.10.0 cited the main record for these too.
+                let kind = preferred.bibliography.get("resourceType");
+                notes.push(format!(
+                    "The citation uses the main record: citesync has no citation for preferred citation type {:?}.",
+                    kind.map_or("", String::as_str)
+                ));
+                (
+                    source,
+                    citation_kind(source).unwrap_or(CitationKind::Software),
+                )
+            }
+        }
+        _ => (
+            source,
+            citation_kind(source).unwrap_or(CitationKind::Software),
+        ),
     };
     let get = |term| source.bibliography.get(term).cloned().unwrap_or_default();
-    let kind = match get("resourceType").as_str() {
-        "Dataset" | "dataset" => CitationKind::Dataset,
-        "article" | "journal-article" | "ScholarlyArticle" => CitationKind::Article,
-        "conference-paper" | "conference" | "proceedings-article" => CitationKind::Conference,
-        "preprint" if source.format != "arxiv" => CitationKind::Preprint,
-        _ if source.format == "arxiv" => CitationKind::Preprint,
-        _ if source.format == "cff-preferred" => {
-            return Err("unsupported preferred citation type".into());
-        }
-        _ => CitationKind::Software,
-    };
     let record = Record::from_metadata(source, local);
     if record.title.is_empty() || (local && record.authors.is_empty()) {
         return Err("citation export requires a source name and authors".into());
@@ -188,12 +195,25 @@ fn render_citation(source: &Metadata, format: &str, local: bool) -> Result<Citat
         "jsonld" => jsonld(&record, dataset),
         _ => Err(format!("unsupported citation format {format:?}")),
     }?;
-    let notes = if record.date.is_none() && !record.date_source.is_empty() && format != "jsonld" {
-        vec!["The citation omits the release date because it is not a YYYY, YYYY-MM or YYYY-MM-DD date.".into()]
-    } else {
-        Vec::new()
-    };
+    if record.date.is_none() && !record.date_source.is_empty() && format != "jsonld" {
+        notes.push("The citation omits the release date because it is not a YYYY, YYYY-MM or YYYY-MM-DD date.".into());
+    }
     Ok(CitationExport { text, notes })
+}
+
+/// The citation kind of a record, or None for a preferred citation of a type no format models.
+fn citation_kind(source: &Metadata) -> Option<CitationKind> {
+    let kind = source.bibliography.get("resourceType").map(String::as_str);
+    Some(match kind.unwrap_or_default() {
+        // `data` is the CFF reference type for a dataset.
+        "Dataset" | "dataset" | "data" => CitationKind::Dataset,
+        "article" | "journal-article" | "ScholarlyArticle" => CitationKind::Article,
+        "conference-paper" | "conference" | "proceedings-article" => CitationKind::Conference,
+        _ if source.format == "arxiv" => CitationKind::Preprint,
+        "preprint" => CitationKind::Preprint,
+        _ if source.format == "cff-preferred" => return None,
+        _ => CitationKind::Software,
+    })
 }
 
 fn unsafe_character(ch: char) -> bool {
