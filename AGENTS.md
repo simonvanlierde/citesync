@@ -19,5 +19,5 @@ that CI runs. `just fmt` fixes what it can first.
 
 `README.md` is for users. `DEVELOPMENT.md` has the setup and checks.
 Record user-facing changes under `[Unreleased]` in `CHANGELOG.md`.
-`.github/CONTRIBUTING.md` has the commit and sign-off rules and the
-release steps (`just review-stamp`, then `.github/scripts/tag-release.sh X.Y.Z`).
+`.github/CONTRIBUTING.md` has the commit and sign-off rules. `DEVELOPMENT.md`
+has the release steps under "Maintainer tasks".
