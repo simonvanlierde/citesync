@@ -136,6 +136,8 @@ function resultView(kind, download) {
     showAll.addEventListener("click", () => {
       note.hidden = true;
       preview.textContent = text;
+      // The button hides itself; keep keyboard focus on the text it revealed.
+      preview.focus();
     });
     choice.addEventListener("change", update);
     update();

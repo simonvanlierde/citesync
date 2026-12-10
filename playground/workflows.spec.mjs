@@ -203,6 +203,7 @@ test("a large capture preview is cut and the download keeps the whole file", asy
   expect(readFileSync(await (await download).path(), "utf8")).toBe(whole);
   await cite.section.getByRole("button", { name: "Show all" }).click();
   await expect(cite.section.getByRole("button", { name: "Show all" })).toBeHidden();
+  await expect(cite.preview).toBeFocused();
   expect(await cite.preview.textContent()).toBe(whole);
 });
 
