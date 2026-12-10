@@ -1,0 +1,12 @@
+((# The maintainers keep this file by hand.
+cff-version: 1.2.0
+message: Cite this software.
+title: Ripple counter
+version: 1.2.0
+authors:
+  - given-names: Ada
+    family-names: Example
+    orcid: https://orcid.org/0000-0002-1825-0097
+  - given-names: Robin
+    family-names: Sample
+repository-code: https://example.org/ripple

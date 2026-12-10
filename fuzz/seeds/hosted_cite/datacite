@@ -1,0 +1,2 @@
+-10.12345/Example
+{"data":{"attributes":{"doi":"10.12345/Example","titles":[{"title":"Lens toolkit"}],"types":{"resourceTypeGeneral":"Software"},"creators":[{"name":"Example, Ada","givenName":"Ada","familyName":"Example"}],"publicationYear":2026}}}
