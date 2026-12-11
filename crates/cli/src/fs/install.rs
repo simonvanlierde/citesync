@@ -113,15 +113,19 @@ impl Directory {
         Self::open(&path)
     }
 
-    fn mkdir(&self, name: &OsStr) -> io::Result<()> {
+    /// `mode` applies on Unix only, narrowed by the umask.
+    fn mkdir(&self, name: &OsStr, mode: u16) -> io::Result<()> {
         #[cfg(unix)]
-        fs::mkdirat(&self.file, name, Mode::RWXU)?;
+        fs::mkdirat(&self.file, name, Mode::from_raw_mode(mode.into()))?;
         #[cfg(windows)]
-        fs::create_dir(self.path.join(name))?;
+        {
+            let _ = mode;
+            fs::create_dir(self.path.join(name))?;
+        }
         Ok(())
     }
 
-    fn reserve(&self, prefix: &str) -> io::Result<OsString> {
+    fn reserve(&self, prefix: &str, mode: u16) -> io::Result<OsString> {
         let reservation = tempfile::Builder::new()
             .prefix(prefix)
             .disable_cleanup(true)
@@ -129,7 +133,7 @@ impl Directory {
                 let name = path
                     .file_name()
                     .ok_or_else(|| invalid("expected a staging name"))?;
-                self.mkdir(name)?;
+                self.mkdir(name, mode)?;
                 Ok(name.to_os_string())
             })?;
         let (name, _) = reservation.into_parts();
@@ -225,7 +229,8 @@ impl Directory {
             &self.file,
             name,
             OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
-            Mode::RUSR | Mode::WUSR,
+            // The umask narrows this, as for `File::create`.
+            Mode::from_raw_mode(0o666),
         )?);
         #[cfg(windows)]
         let file = fs::OpenOptions::new()
@@ -282,7 +287,8 @@ pub(crate) fn publish_capture(destination: &Path, files: &[(&str, &[u8])]) -> io
     let name = destination
         .file_name()
         .ok_or_else(|| invalid("expected a capture directory name"))?;
-    let stage_name = parent.reserve(".citesync-capture-")?;
+    // The stage becomes the output, so it gets the mode `create_dir` gives.
+    let stage_name = parent.reserve(".citesync-capture-", 0o777)?;
     let result = (|| {
         let stage = parent.subdirectory(&stage_name)?;
         for (name, bytes) in files {
@@ -325,7 +331,8 @@ impl Staged {
         if Some(&parent.identity()?) != observed.parent.as_ref() {
             return Err(invalid(format!("{:?} changed after planning", edit.path)));
         }
-        let temporary = parent.reserve(".citesync-write-")?;
+        // Private: it holds the new file and the previous one while they are swapped.
+        let temporary = parent.reserve(".citesync-write-", 0o700)?;
         // Keep cleanup relative to the parent handle, even if its path moves.
         let directory = parent.subdirectory(&temporary);
         let mut stage = Self {

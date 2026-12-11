@@ -488,7 +488,7 @@ test("search metadata and project information are present without JavaScript", a
   await expect(repository.getByRole("button", { name: "Copy command" })).toBeHidden();
   await expect(repository.getByRole("link", { name: "Set up pre-commit" })).toHaveAttribute(
     "href",
-    "docs/repository/#pre-commit-hook",
+    "docs/pre-commit/#pre-commit-hook",
   );
   await expect(repository.getByRole("link", { name: "GitHub Actions" })).toHaveAttribute(
     "href",

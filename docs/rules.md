@@ -97,7 +97,7 @@ To fix: Make the file agree with the source, or the other way round if the sourc
 
 The release date differs from the source's. Severity: error.
 
-CFF `date-released`, CodeMeta `datePublished` and Zenodo `publication_date` compare as written, so `2024-01-02` and `2024-01-02T10:00:00Z` differ. Manifests have no release date.
+CFF `date-released`, CodeMeta `datePublished` and Zenodo `publication_date` compare by date, so `2024-01-02` and `2024-01-02T10:00:00Z` agree, while `2024` and `2024-01-01` differ. Manifests have no release date.
 
 To fix: Make the file agree with the source, or the other way round if the source is wrong.
 

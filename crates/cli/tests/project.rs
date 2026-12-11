@@ -43,6 +43,10 @@ fn cli_preserves_authored_bytes_and_is_idempotent() {
         );
         assert_eq!(report["authored"][0]["term"], "version");
         assert_eq!(report["authored"][0]["rule"], "version-mismatch");
+        assert_eq!(
+            report["authored"][0]["message"],
+            "version differs from CITATION.cff: expected '1.2.0', found '1.1.0'"
+        );
         assert_eq!(report["managed"][0]["rule"], "export-stale");
         if existing {
             assert_eq!(fs::read(&target).unwrap(), OLD);

@@ -1,9 +1,9 @@
 name: advisories
 
-# The stack workflows audit dependencies on push and pull request, and zizmor
-# audits workflows. A new advisory can land against a lockfile or action with no commit here, so
-# this audits again every Monday. A failed scheduled run opens one issue, or comments on the
-# open one.
+# Dependency review checks what a pull request adds, and zizmor audits workflows. A new
+# advisory can land against a lockfile or action with no commit here, so this audits the
+# Cargo and pnpm lockfiles and the workflows again every Monday. A failed scheduled run
+# opens one issue, or comments on the open one.
 on:
   schedule:
     - cron: "23 5 * * 1" # Mondays, 05:23 UTC
@@ -33,25 +33,35 @@ jobs:
           cache: false
         env:
           GH_TOKEN: ${{ github.token }}
-  python:
-    name: "python: uv audit"
+  dependencies:
+    name: "dependencies: cargo-deny, pnpm audit"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
-          version: "0.13.9"
-      - run: uv audit --locked --preview-features audit-command
-
+          tool: cargo-deny@0.22.0
+      # Every crate in the CLI, the wheels and the Worker Wasm. Yanked crates only warn.
+      - run: cargo deny --locked check advisories
+      # The pnpm audits run even when cargo-deny fails, so one run reports all three lockfiles.
+      - if: ${{ !cancelled() }}
+        uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          runtime: node@26
+          install: false
+      # pnpm audit reads the lockfile, so nothing is installed.
+      - if: ${{ !cancelled() }}
+        run: pnpm audit
+      - if: ${{ !cancelled() }}
+        run: pnpm --dir api audit
   notify:
     # Scheduled runs only. Opens one issue, or comments on the open one, when an audit fails.
     # The only job that may write issues.
     name: "advisories: report failure"
-    needs: ['actions', 'python']
+    needs: ['actions', 'dependencies']
     # A job that runs past timeout-minutes ends cancelled, not failed.
     if: always() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     permissions:
