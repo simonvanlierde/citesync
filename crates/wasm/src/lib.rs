@@ -130,73 +130,53 @@ pub fn rules(version: &str) -> Result<String, JsError> {
     json(&citesync_core::hosted_rules(version))
 }
 
+/// One citation lookup. `step` names the next provider response to `feed`, or gives the report.
 #[wasm_bindgen]
-pub fn citation(
-    provider: &str,
-    identifier: &str,
-    source: &str,
-    bytes: &[u8],
-    format: &str,
-    datacite: Option<Vec<u8>>,
-) -> Result<String, JsError> {
-    json(
-        &citesync_core::hosted_cite_enriched(
-            provider,
-            identifier,
-            source,
-            bytes,
-            format,
-            datacite.as_deref(),
-        )
-        .map_err(|error| JsError::new(&error))?,
-    )
+pub struct Citation {
+    request: citesync_core::CiteRequest,
+    held: std::collections::HashMap<String, Option<Vec<u8>>>,
 }
 
 #[wasm_bindgen]
-pub fn arxiv_lookup_id(identifier: &str, bytes: &[u8]) -> Result<String, JsError> {
-    let canonical =
-        citesync_core::arxiv_record_id(identifier, bytes).map_err(|error| JsError::new(&error))?;
-    json(&citesync_core::arxiv_parts(&canonical).0.into())
-}
+impl Citation {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        identifier: &str,
+        format: &str,
+        preferred: bool,
+        openalex: Option<String>,
+    ) -> Result<Citation, JsError> {
+        let request =
+            citesync_core::CiteRequest::new(identifier, format, preferred, openalex.as_deref())
+                .map_err(|error| JsError::new(&error))?;
+        Ok(Self {
+            request,
+            held: std::collections::HashMap::new(),
+        })
+    }
 
-#[wasm_bindgen]
-pub fn citation_identifier(raw: &str) -> Result<String, JsError> {
-    json(&serde_json::json!(
-        citesync_core::citation_identifier(raw)
-            .map(|(provider, value)| serde_json::json!({"provider": provider, "value": value}))
-    ))
-}
+    /// Hold a provider response: its body, or none when the provider has no record.
+    pub fn feed(&mut self, url: String, bytes: Option<Vec<u8>>) {
+        self.held.insert(url, bytes);
+    }
 
-#[wasm_bindgen]
-pub fn openalex_id(raw: &str) -> Option<String> {
-    citesync_core::openalex_id(raw).map(str::to_owned)
-}
-
-#[wasm_bindgen]
-pub fn openalex_target(id: &str, bytes: &[u8]) -> Result<String, JsError> {
-    let work = citesync_core::openalex_work(id, bytes).map_err(|error| JsError::new(&error))?;
-    let target = citesync_core::openalex_target(&work)
-        .map_err(|error| JsError::new(&error))?
-        .ok_or_else(|| {
-            JsError::new(&format!(
-                "OpenAlex {id}: no DOI or arXiv identifier to resolve"
-            ))
-        })?;
-    json(&serde_json::json!({"provider": target.0, "value": target.1}))
-}
-
-#[wasm_bindgen]
-pub fn openalex_evidence(
-    id: &str,
-    bytes: &[u8],
-    references: &[u8],
-    selected: &str,
-) -> Result<String, JsError> {
-    let work = citesync_core::openalex_work(id, bytes).map_err(|error| JsError::new(&error))?;
-    let work_selected =
-        serde_json::from_str(selected).map_err(|error| JsError::new(&error.to_string()))?;
-    json(
-        &citesync_core::openalex_evidence(id, &work, references, &work_selected)
-            .map_err(|error| JsError::new(&error))?,
-    )
+    /// `{"fetch": {provider, url, optional}}` or `{"report": …}`.
+    pub fn step(&self, version: &str) -> Result<String, JsError> {
+        let step = self
+            .request
+            .step(version, |url| {
+                self.held.get(url).map(|bytes| bytes.as_deref())
+            })
+            .map_err(|error| JsError::new(&error))?;
+        json(&match step {
+            citesync_core::CiteStep::Fetch {
+                provider,
+                url,
+                optional,
+            } => {
+                serde_json::json!({"fetch": {"provider": provider, "url": url, "optional": optional}})
+            }
+            citesync_core::CiteStep::Done(report) => serde_json::json!({ "report": report }),
+        })
+    }
 }

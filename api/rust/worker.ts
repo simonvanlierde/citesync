@@ -23,7 +23,11 @@ type Limiter = { limit(options: { key: string }): Promise<{ success: boolean }> 
 // GITHUB_TOKEN is an optional secret that lifts the GitHub API rate limit for hosted cite.
 export type Env = { LINT_LIMITER: Limiter; GITHUB_TOKEN?: string };
 export type Engine = {
-  lint(files: [label: string, filename: string | undefined, bytes: Uint8Array][], format: string, version: string): string;
+  lint(
+    files: [label: string, filename: string | undefined, bytes: Uint8Array][],
+    format: string,
+    version: string,
+  ): string;
   rules(version: string): string;
 } & CiteEngine;
 

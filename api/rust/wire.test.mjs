@@ -251,6 +251,12 @@ test("cite uses Crossref and falls back only to DataCite on 404 with verified po
   await problem(await request("/cite", json({ ...payload, replay: impossibleDate })), 400, /invalid response/);
   capture.files["response-2.bin"] = "ZXhhbXBsZQ==";
   await problem(await request("/cite", json({ ...payload, replay: capture })), 400, /checksum differs/);
+  // CLI replay gives the same message: crates/cli/tests/cite.rs.
+  await problem(
+    await request("/cite", json({ identifier: "10.1234/nowhere" })),
+    400,
+    /^DOI '10\.1234\/nowhere': no record at Crossref or DataCite$/,
+  );
   await problem(await request("/cite", json({ identifier: "10.1234/moved" })), 502, /moved/);
   await problem(await request("/cite", json({ identifier: "10.1234/overflow" })), 502, /4 MB/);
   await problem(await request("/cite", json({ identifier: "10.1234/slow" })), 504, /timed out/);

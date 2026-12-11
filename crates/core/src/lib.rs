@@ -22,8 +22,8 @@ pub use generation::{
 };
 
 pub use hosted_cite::{
-    arxiv_record_id, hosted_cite, hosted_cite_arxiv, hosted_cite_enriched, openalex_evidence,
-    openalex_target, openalex_work,
+    CITE_FORMATS, CiteRequest, CiteStep, arxiv_record_id, hosted_cite, hosted_cite_arxiv,
+    openalex_evidence, openalex_target, openalex_work,
 };
 pub use hosted_lint::{
     ReportFormat, hosted_explain, hosted_lint_report, hosted_rules, hosted_validate,

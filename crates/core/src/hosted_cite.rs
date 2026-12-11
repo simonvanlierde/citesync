@@ -12,8 +12,10 @@ use std::collections::BTreeMap;
 use unicode_normalization::UnicodeNormalization;
 
 mod openalex;
+mod resolve;
 
 pub use openalex::{openalex_evidence, openalex_target, openalex_work};
+pub use resolve::{CITE_FORMATS, CiteRequest, Step as CiteStep};
 
 fn mapped<'a>(data: &'a Value, provider: &str, term: &str) -> Result<Vec<&'a Value>, String> {
     slot(provider, term)?.map_or_else(|| Ok(Vec::new()), |slot| resolve(data, slot))
@@ -114,6 +116,8 @@ fn datacite_people(people: &mut BTreeMap<&str, Vec<Person>>) {
     }
 }
 
+/// Render one provider response. An arXiv record goes through [`hosted_cite_arxiv`] without
+/// DataCite name boundaries.
 pub fn hosted_cite(
     provider: &str,
     identifier: &str,
@@ -121,23 +125,11 @@ pub fn hosted_cite(
     bytes: &[u8],
     format: &str,
 ) -> Result<Value, String> {
-    hosted_cite_enriched(provider, identifier, source, bytes, format, None)
-}
-
-/// Render with optional DataCite name boundaries for an arXiv record.
-pub fn hosted_cite_enriched(
-    provider: &str,
-    identifier: &str,
-    source: &str,
-    bytes: &[u8],
-    format: &str,
-    datacite: Option<&[u8]>,
-) -> Result<Value, String> {
     if bytes.len() > 4_000_000 {
         return Err("citation metadata response exceeds 4 MB".into());
     }
     match provider {
-        "arxiv" => return hosted_cite_arxiv(identifier, source, bytes, format, |_| datacite),
+        "arxiv" => return hosted_cite_arxiv(identifier, source, bytes, format, |_| None),
         "github" | "github-preferred" => {
             return github(
                 identifier,
