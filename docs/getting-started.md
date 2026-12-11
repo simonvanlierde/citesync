@@ -7,10 +7,18 @@ that it runs:
 citesync --version
 ```
 
-The [native packages guide](../packaging/native/README.md) lists the supported
-platforms. Elsewhere, build it from a checkout with
-`cargo build --locked --release --bin citesync` and put `target/release/citesync`
-on your PATH.
+The README lists the platforms that have a wheel or archive.
+
+## Build from source
+
+On other platforms, build citesync with the Rust toolchain from a checkout,
+then put `target/release/citesync` on your PATH:
+
+```sh
+git clone https://github.com/simonvanlierde/citesync.git
+cd citesync
+cargo build --locked --release --bin citesync
+```
 
 ## Create your citation file
 
@@ -51,18 +59,19 @@ replaces.
 
 ## Add checks to your workflow
 
-[Set up the pre-commit hook](../README.md#pre-commit-hook) to check metadata
+[Set up the pre-commit hook](pre-commit.md) to check metadata
 before committing.
 
 ### Run in GitHub Actions
 
-Install a pinned executable from a verified archive before running the check.
-The executable must be on PATH in the job that checks your checkout.
+Install a pinned citesync in the job that checks your checkout. GitHub-hosted
+runners include pipx:
 
 ```yaml
+- uses: actions/checkout@v7
+- run: pipx install citesync==0.11.0
 - run: citesync check
 ```
 
-## Verify a release download
-
-See [download verification](assurance.md#verify-a-release-download).
+To install from a release archive instead, [verify the download](assurance.md#verify-a-release-download)
+before you unpack it.

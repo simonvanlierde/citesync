@@ -22,8 +22,7 @@ const ZENSICAL: [&str; 7] = [
     "build",
     "--strict",
 ];
-const GUIDES: [(&str, &str); 9] = [
-    ("README.md", "repository.md"),
+const GUIDES: [(&str, &str); 8] = [
     ("playground/README.md", "playground.md"),
     ("CHANGELOG.md", "changelog.md"),
     (".github/CONTRIBUTING.md", "contributing.md"),
@@ -44,7 +43,6 @@ const GUIDES: [(&str, &str); 9] = [
     ),
 ];
 const IMAGES: [&str; 6] = ["png", "svg", "jpg", "jpeg", "webp", "gif"];
-const BADGE_KINDS: [&str; 4] = ["link_open", "link_close", "image", "softbreak"];
 
 static LINK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -186,16 +184,14 @@ fn only_comments(html: &str) -> bool {
     remainder.is_empty()
 }
 
-/// The text of a paragraph or heading, and which kinds of inline element it holds.
+/// The text of a paragraph or heading.
 struct Inline {
     start: usize,
     stop: usize,
     heading: bool,
     /// A tight list item's text, which has no paragraph events of its own.
     implicit: bool,
-    kinds: BTreeSet<&'static str>,
     text: String,
-    images: usize,
 }
 
 impl Inline {
@@ -205,9 +201,7 @@ impl Inline {
             stop,
             heading,
             implicit,
-            kinds: BTreeSet::new(),
             text: String::new(),
-            images: 0,
         }
     }
 }
@@ -231,7 +225,6 @@ struct Blocks {
     lines: Vec<String>,
     description: String,
     headings: BTreeSet<String>,
-    is_readme: bool,
     is_changelog: bool,
 }
 
@@ -250,12 +243,7 @@ impl Blocks {
             line.truncate(line.trim_end_matches('\n').len());
             line.push_str(&format!(" {{#{anchor}}}\n"));
         }
-        if self.is_readme
-            && block.kinds.contains("image")
-            && block.kinds.iter().all(|kind| BADGE_KINDS.contains(kind))
-        {
-            self.blank((block.start, block.stop));
-        } else if !block.heading && self.description.is_empty() {
+        if !block.heading && self.description.is_empty() {
             self.description = if block.text.chars().count() <= 160 {
                 block.text
             } else {
@@ -329,10 +317,7 @@ impl Stage {
         let path =
             if let Some((_, guide)) = GUIDES.iter().find(|(name, _)| *name == relative_target) {
                 (*guide).to_owned()
-            } else if let Some(page) = relative_target
-                .strip_prefix("docs/")
-                .filter(|_| target.file_name().is_none_or(|name| name != "og-card.html"))
-            {
+            } else if let Some(page) = relative_target.strip_prefix("docs/") {
                 page.to_owned()
             } else if target.extension().is_some_and(|extension| {
                 IMAGES.contains(&extension.to_string_lossy().to_lowercase().as_str())
@@ -383,7 +368,6 @@ impl Stage {
         let span = |range: &std::ops::Range<usize>| {
             (line_of(range.start), line_of(range.end.max(1) - 1) + 1)
         };
-        let is_readme = source == self.root.join("README.md");
         let is_changelog = source == self.root.join("CHANGELOG.md");
         let name = self.name(source);
 
@@ -392,7 +376,6 @@ impl Stage {
             lines,
             description: String::new(),
             headings: BTreeSet::new(),
-            is_readme,
             is_changelog,
         };
         let mut inline: Option<Inline> = None;
@@ -437,37 +420,10 @@ impl Stage {
                     let block =
                         inline.get_or_insert_with(|| Inline::new(span(&range), false, true));
                     block.stop = block.stop.max(span(&range).1);
-                    let top = block.images == 0;
-                    let kind = match &event {
-                        Event::Start(Tag::Image { .. }) => {
-                            block.images += 1;
-                            "image"
-                        }
-                        Event::End(TagEnd::Image) => {
-                            block.images = block.images.saturating_sub(1);
-                            continue;
-                        }
-                        Event::Text(text) => {
-                            block.text.push_str(text);
-                            if text.trim().is_empty() {
-                                continue;
-                            }
-                            "text"
-                        }
-                        Event::Code(code) => {
-                            block.text.push_str(code);
-                            "code_inline"
-                        }
-                        Event::SoftBreak => {
-                            block.text.push(' ');
-                            "softbreak"
-                        }
-                        Event::Start(Tag::Link { .. }) => "link_open",
-                        Event::End(TagEnd::Link) => "link_close",
-                        _ => "other",
-                    };
-                    if top {
-                        block.kinds.insert(kind);
+                    match &event {
+                        Event::Text(text) | Event::Code(text) => block.text.push_str(text),
+                        Event::SoftBreak => block.text.push(' '),
+                        _ => {}
                     }
                 }
             }
@@ -516,9 +472,7 @@ impl Stage {
             std::fs::remove_dir_all(&self.out)?;
         }
         let docs = self.root.join("docs");
-        copy_tree(&docs, &self.out, &|name| {
-            !name.ends_with(".md") && name != "og-card.html"
-        })?;
+        copy_tree(&docs, &self.out, &|name| !name.ends_with(".md"))?;
         for name in ["og.png", "favicon.svg", "logo.svg", "theme.mjs"] {
             std::fs::copy(
                 self.root.join("playground").join(name),
@@ -593,15 +547,14 @@ mod tests {
         Stage::new(&root, temp.path()).unwrap().prepare().unwrap();
         let read = |name: &str| std::fs::read_to_string(temp.path().join(name)).unwrap();
         let home = read("README.md");
-        assert!(home.contains("[Playground guide](playground.md)"));
-        assert!(home.contains("(repository.md#pre-commit-hook)"));
+        assert!(home.contains("[Use the playground](playground.md)"));
+        assert!(home.contains("(pre-commit.md)"));
+        assert!(!temp.path().join("repository.md").exists());
         assert!(
             temp.path()
                 .join("reference/tests/fixtures/README/index.md")
                 .exists()
         );
-        assert!(temp.path().join("files/playground/og.png").is_file());
-        assert!(!read("repository.md").contains("img.shields.io"));
         let changelog = read("changelog.md");
         let source = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
         let released = Regex::new(r"(?m)^## \[0\.7\.0\] - (\S+)").unwrap();
@@ -609,7 +562,7 @@ mod tests {
         assert!(changelog.contains(&format!("{{#070---{released}}}")));
         assert!(changelog.contains("{#added-1}"));
         assert!(!read("rules.md").contains("Edit that file, not this one"));
-        assert!(read("playground.md").contains("blob/main/docs/og-card.html"));
+        assert!(read("api.md").contains("](parity.md)"));
         let roadmap = read("roadmap.md");
         assert!(roadmap.contains("## Current release\n"));
         assert!(roadmap.contains("## Path to v1.0\n"));
@@ -652,11 +605,14 @@ mod tests {
     fn staging_rewrites_links_outside_code() {
         let temp = tempfile::tempdir().unwrap();
         std::fs::write(temp.path().join("other.txt"), "x").unwrap();
+        std::fs::write(temp.path().join("card.png"), "x").unwrap();
         let output = staged(
             temp.path(),
-            "Read [other](other.txt#top) and [web](https://example.org/).\n\n```md\n[kept](missing.md)\n```\n",
+            "Read [other](other.txt#top), [card](card.png) and [web](https://example.org/).\n\n```md\n[kept](missing.md)\n```\n",
         )
         .unwrap();
+        assert!(output.contains("[card](files/card.png)"), "{output}");
+        assert!(temp.path().join("docs/files/card.png").is_file());
         assert!(
             output.contains(&format!("[other]({GITHUB}other.txt#top)")),
             "{output}"

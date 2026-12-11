@@ -1,7 +1,7 @@
 # Rust Worker candidate
 
 This TypeScript Worker runs the shared Rust module and serves the
-[public API](../README.md). The local contract tests run in workerd with
+[public API](../../docs/api.md). The local contract tests run in workerd with
 synthetic upstream records and no live provider calls.
 
 Install the pinned Rust toolchain, the wasm-bindgen CLI version from
@@ -41,5 +41,5 @@ The Worker does not serve the Python-only endpoints or preserve every legacy
 input format. `/lint` returns 400 for a known unsupported filename.
 `/validate` reports it as a finding and still checks the other files.
 `/source` can return the original text and filename hint without linting it.
-See the [cutover checklist](../../docs/rust-preview.md#hosted-api-cutover)
-for the supported routes and rollback steps.
+See the [HTTP API guide](../../docs/api.md) for the supported routes and the
+[Worker guide](../README.md#restore-the-previous-version) for rollback.
