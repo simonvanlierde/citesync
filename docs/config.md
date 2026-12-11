@@ -68,7 +68,8 @@ can't derive from the source is lost, such as a note added by hand. Run
 
 Rules for managed paths:
 
-- Give exact paths: no globs, backslashes, `.` or `..` segments, and no `.git`.
+- Give exact paths: no globs, backslashes, `.` or `..` segments, and no `.git` or
+  another name for it, such as the Windows short name `GIT~1`.
 - The source, `citesync.toml` and package manifests (`Cargo.toml`, `pyproject.toml`,
   `package.json` and other build files) can't be managed outputs.
 - Two outputs can't share a path, even one that differs only in case.

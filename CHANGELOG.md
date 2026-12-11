@@ -5,6 +5,11 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- A file that `citesync write` creates, and a `--save-responses` directory, get the permissions your umask allows, as other new files do. They were readable only by you (mode 600 and 700).
+- `citesync.toml` can no longer manage a file inside `.git` through another name for it, such as the Windows short name `GIT~1` or `.git` with an invisible Unicode character in it on macOS HFS+. Such a `[managed]` path is refused like `.git` ([managed outputs](docs/config.md#managed-outputs)).
+
 ### Changed
 
 - `citesync generate` and the Playground make the package templates for a record with a repository URL, or with a title after the name such as "lensgrind: optics for hand-ground lenses". Only the R DESCRIPTION template is left out, with a note, because DESCRIPTION has no mapped field for either.
