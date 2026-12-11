@@ -13,7 +13,7 @@ source or config.
 | Option | Use |
 | --- | --- |
 | `--source PATH` | Compare against this project-relative file instead of the configured source. |
-| `--root DIR` | Use this directory as the project root. |
+| `--root DIR` | Use this directory as the project root. A symlink in `DIR` is followed. |
 | `--cargo-workspace PATH` | Read inherited Cargo fields from this workspace manifest. |
 | `--migrate-codemeta` | Allow a managed CodeMeta 4.0 file to be planned as 3.0. |
 | `--json` | Print a [JSON report](output.md#check-and-write). |

@@ -15,6 +15,7 @@ Releases before 1.0 may include breaking changes.
 
 ### Fixed
 
+- `--root` follows a symlink in its path, as `cd` does, so `--root /tmp/project` works on macOS, where `/tmp` is a symlink. It exited 3 with "refuse symlink". Symlinks inside the project are still refused.
 - A file that `citesync write` creates, and a `--save-responses` directory, get the permissions your umask allows, as other new files do. They were readable only by you (mode 600 and 700).
 - `citesync.toml` can no longer manage a file inside `.git` through another name for it, such as the Windows short name `GIT~1` or `.git` with an invisible Unicode character in it on macOS HFS+. Such a `[managed]` path is refused like `.git` ([managed outputs](docs/config.md#managed-outputs)).
 - A command whose output goes to a reader that stops early, such as `citesync generate pyproject.toml | head`, exits with code 3 and no "Broken pipe" error.

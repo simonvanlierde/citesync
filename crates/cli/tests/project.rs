@@ -277,3 +277,27 @@ fn rejects_managed_citation_that_would_exceed_the_read_limit() {
         assert_eq!(fs::read(&target).unwrap(), b"previous citation");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn root_through_a_symlinked_directory_resolves_like_cd() {
+    let directory = tempfile::tempdir().unwrap();
+    let real = directory.path().join("real");
+    fs::create_dir(&real).unwrap();
+    fixture(&real);
+    let link = directory.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    for root in [link.clone(), link.join("..").join("link")] {
+        let output = Command::new(env!("CARGO_BIN_EXE_citesync"))
+            .args(["check", "--json", "--root"])
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    }
+}
