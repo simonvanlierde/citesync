@@ -46,7 +46,7 @@ A successful operation returns 200 even if its findings include errors. HTTP req
 | 400 | A request is malformed or an operation cannot use its inputs. URL lint requires one HTTPS URL on a public DNS host with the default port and no credentials. |
 | 404 | The path is not one of the endpoints above. |
 | 405 | The method is unsupported. `Allow` lists supported methods. |
-| 413 | A body exceeds 100 kB, or 6 MB for cite. |
+| 413 | A body exceeds 100 kB, or 6 MB for cite. A CITATION.cff sent to lint or validate may be at most 20 kB, because linting it takes more CPU time than the hosting plan allows. Use [`citesync lint`](check.md#lint-many-files) or the [Playground](https://simonvanlierde.com/citesync/) for larger files; neither has this limit. |
 | 415 | The body has an unsupported media type or charset. Use UTF-8. |
 | 429 | Over 20 operations a minute from one IPv4 address or IPv6 /64. `Retry-After` says when to retry. |
 | 500 | The operation failed unexpectedly. |

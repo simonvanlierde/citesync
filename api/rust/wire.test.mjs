@@ -98,6 +98,23 @@ test("raw-body lint delegates bytes, names and findings to the Rust engine", asy
   await problem(await request("/lint?unexpected=1", json({})), 400);
 });
 
+test("a CITATION.cff over 20 kB gets 413 pointing to the CLI and the Playground; other formats keep 100 kB", async () => {
+  const big = `cff-version: 1.2.0\nabstract: "${"a".repeat(20_000)}"\n`;
+  const cff = { method: "POST", headers: { "content-type": "application/yaml" }, body: big };
+  await problem(await request("/lint?filename=CITATION.cff", cff), 413, /20 kB.*citesync lint.*Playground/);
+  await problem(await request(`/lint?${target("/big/CITATION.cff")}`), 413, /20 kB/);
+  assert.equal((await request(`/source?${target("/big/CITATION.cff")}`)).status, 200);
+  for (const name of ["CITATION.cff", "project/citation.cff"]) {
+    await problem(await request("/validate", json({ files: { [name]: big } })), 413, /20 kB/);
+  }
+  const atCap = `cff-version: 1.2.0\nabstract: "${"a".repeat(19_950)}"\n`;
+  assert.equal(new TextEncoder().encode(atCap).length <= 20_000, true);
+  assert.equal((await request("/lint?filename=CITATION.cff", { ...cff, body: atCap })).status, 200);
+  const record = JSON.stringify({ "@context": "https://w3id.org/codemeta/3.0", description: "a".repeat(50_000) });
+  assert.equal((await request("/lint", json(JSON.parse(record)))).status, 200);
+  assert.equal((await request("/validate", json({ files: { "codemeta.json": record } }))).status, 200);
+});
+
 test("GET lint follows an approved redirect and honors weak ETags and HEAD without a body", async () => {
   const path = `/lint?${target("/redirect")}`;
   const reads = async () => Number((await (await request(`/source?${target("/fetches")}`)).json()).text);

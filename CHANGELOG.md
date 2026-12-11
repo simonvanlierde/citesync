@@ -7,6 +7,7 @@ Releases before 1.0 may include breaking changes.
 
 ### Changed
 
+- The [hosted API](docs/api.md#status-codes) answers a CITATION.cff larger than 20 kB, sent to `/lint` or `/validate` or fetched by `GET /lint?url=`, with 413 and a pointer to `citesync lint` and the Playground, which have no such limit. Linting a larger CFF can exceed the 10 ms CPU limit of the Workers Free plan. Other formats keep the 100 kB limit.
 - The [HTTP API guide](docs/api.md) and the [pre-commit hook guide](docs/pre-commit.md) are on the docs site. The site no longer has a `repository/` page, which repeated the README, or the `rust-preview/` maintainer notes. Write recovery steps moved to [How write works](docs/write.md#safety).
 - `citesync generate` and the Playground make the package templates for a record with a repository URL, or with a title after the name such as "lensgrind: optics for hand-ground lenses". Only the R DESCRIPTION template is left out, with a note, because DESCRIPTION has no mapped field for either.
 - A field finding from `check` or `write` gives the source's value and the file's, such as `version differs from CITATION.cff: expected '1.2.0', found '1.1.0'`.
