@@ -18,7 +18,7 @@ Run it in one process, without parallelism, until the benchmark misses its budge
 - 10,000 files in 3 s or less, about 300 µs a file.
 - One file in 70 ms or less.
 
-`just bench-lint` measures both.
+No recipe in this repository measures them yet.
 
 Two options were rejected:
 
@@ -32,11 +32,11 @@ The value checks are two lenient rules, since the schema.org data model treats r
 - `lint` runs the per-file CodeMeta rules `check` runs: `unknown-term`, `foreign-term`, `wrong-type`, `text-not-object`, `role-dangling` and `unreadable`. It has no cross-file comparison, no config and no `ignore` list.
 - `lint` also reads a file with no CodeMeta context when its inline `@context` sets `@vocab` to schema.org, as CodeMeta 4.0 with a `context-not-codemeta` warning. Aggregators such as NASA HSSI publish records this way. `check` still refuses them, since `write` would replace the inline context.
 - A bad file gives a finding and the batch goes on. Only an `unreadable` finding carries a line and column, from the JSON parser.
-- `--format jsonl` accepts paths and prints one object per file as it goes, without keeping any previous findings. Exact deduplication retains path names, and a directory walk sorts each directory's entries.
+- `lint` takes file paths, not directories. `--json` prints one report for the batch. The API's `POST /validate` also offers JSON Lines and SARIF ([HTTP API](../api.md)).
 - If the benchmark misses its budget, parallelism is the first fix. Record it in a new decision.
 
 ## Extension to other metadata files
 
-The same command now checks every metadata format citesync can read. Directory discovery uses registered filenames. Explicit paths with other names still read as CodeMeta, for corpora that use record IDs as filenames.
+The same command now checks every metadata format citesync can read. A path with a registered filename reads as that format. Paths with other names read as CodeMeta, for corpora that use record IDs as filenames.
 
 The command uses the existing readers and reports only findings that can be determined from one file. It neither looks for a source nor checks exports that depend on one. The CodeMeta performance budget above still applies.

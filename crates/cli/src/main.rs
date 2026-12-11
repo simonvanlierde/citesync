@@ -365,8 +365,31 @@ fn report_error(out: &mut impl Write, message: &str, json: bool, code: u8) -> Ex
     ExitCode::from(code)
 }
 
+/// Standard output that remembers a reader that went away, as with `citesync generate | head`.
+struct Stdout {
+    lock: io::StdoutLock<'static>,
+    closed: bool,
+}
+
+impl Write for Stdout {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let result = self.lock.write(buf);
+        self.closed |= matches!(&result, Err(e) if e.kind() == io::ErrorKind::BrokenPipe);
+        result
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        let result = self.lock.flush();
+        self.closed |= matches!(&result, Err(e) if e.kind() == io::ErrorKind::BrokenPipe);
+        result
+    }
+}
+
 fn main() -> ExitCode {
-    let mut out = io::stdout().lock();
+    let mut out = Stdout {
+        lock: io::stdout().lock(),
+        closed: false,
+    };
     let Cli { json, command } = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(error) if error.use_stderr() => {
@@ -411,6 +434,8 @@ fn main() -> ExitCode {
     .and_then(|code| out.flush().map(|()| code).map_err(|e| e.to_string()));
     match result {
         Ok(code) => ExitCode::from(code),
+        // A closed pipe is the reader's choice, not an error to report.
+        Err(_) if out.closed => ExitCode::from(3),
         Err(error) => report_error(&mut out, &error, json, 3),
     }
 }

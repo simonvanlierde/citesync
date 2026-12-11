@@ -3,7 +3,8 @@ nav:
   - Playground: https://simonvanlierde.com/citesync/
   - Start here:
       - getting-started.md
-      - Browser playground: playground.md
+      - Use the playground: playground.md
+      - pre-commit.md
   - Use citesync:
       - Check metadata: check.md
       - Regenerate managed files: write.md
@@ -16,13 +17,14 @@ nav:
       - formats.md
       - rules.md
       - output.md
+      - api.md
       - parity.md
       - contributions.md
   - Project:
-      - contributing.md
       - Security and download verification: assurance.md
-      - architecture.md
-      - Design decisions: decisions
+      - accessibility.md
       - changelog.md
       - roadmap.md
-      - accessibility.md
+      - contributing.md
+      - architecture.md
+      - Design decisions: decisions

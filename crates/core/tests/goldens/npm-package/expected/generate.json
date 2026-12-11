@@ -22,8 +22,20 @@
     "citation.datacite.xml not generated: no file gives a DOI: set `doi` in CITATION.cff or `identifier` in codemeta.json, which DataCite requires"
   ],
   "findings": [],
-  "templates": {},
+  "templates": {
+    "pyproject.toml": "# Incomplete metadata template: review build settings, sources and dependencies.\n[project]\nname = \"lens-viewer\"\ndescription = \"Shows lens profiles in the browser.\"\nlicense = \"MIT\"\nversion = \"0.9.0\"\n\n[[project.authors]]\nname = \"Antonie van Leeuwenhoek\"\n\n[project.urls]\nRepository = \"https://example.org/lens-viewer\"\n",
+    "Cargo.toml": "# Incomplete metadata template: review build settings, sources and dependencies.\n[package]\nname = \"lens-viewer\"\ndescription = \"Shows lens profiles in the browser.\"\nlicense = \"MIT\"\nversion = \"0.9.0\"\nrepository = \"https://example.org/lens-viewer\"\nauthors = [\"Antonie van Leeuwenhoek\"]\n",
+    "package.json": "{\n  \"name\": \"lens-viewer\",\n  \"description\": \"Shows lens profiles in the browser.\",\n  \"license\": \"MIT\",\n  \"version\": \"0.9.0\",\n  \"repository\": \"https://example.org/lens-viewer\",\n  \"private\": true,\n  \"author\": {\n    \"name\": \"Antonie van Leeuwenhoek\"\n  }\n}\n",
+    "Project.toml": "# Incomplete metadata template: review dependencies and compat bounds.\nversion = \"0.9.0\"\n\n[[authors]]\ngiven-names = \"Antonie\"\nfamily-names = \"van Leeuwenhoek\"\n",
+    "typst.toml": "# Incomplete metadata template: review entrypoint, compiler and exclude.\n[package]\nname = \"lens-viewer\"\nversion = \"0.9.0\"\nauthors = [\"Antonie van Leeuwenhoek\"]\nlicense = \"MIT\"\ndescription = \"Shows lens profiles in the browser.\"\nrepository = \"https://example.org/lens-viewer\"\nkeywords = [\"optics\", \"viewer\"]\n",
+    "_extension.yml": "# Incomplete metadata template: review quarto-required and contributes.\ntitle: lens-viewer\nversion: 0.9.0\nauthor: Antonie van Leeuwenhoek\n"
+  },
   "template_notes": [
-    "Package templates need a short title and structured names, licence, version and keywords."
+    "DESCRIPTION: omitted; it has no mapped field for the repository URL.",
+    "Project.toml: name omitted; a Julia package name is an identifier, such as Lensgrind.",
+    "Project.toml: add the uuid Pkg generates for a new package.",
+    "typst.toml: add the entrypoint and compiler version.",
+    "typst.toml: add a handle or email to each author.",
+    "_extension.yml: add quarto-required and contributes under _extensions/<name>/."
   ]
 }

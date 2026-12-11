@@ -300,6 +300,12 @@ fn scalar(doc: &Value, format: &str, term: &str) -> Result<Option<String>, Strin
                 "datePublished" | "volume" | "issue" if value.is_number() => {
                     Some(value.to_string())
                 }
+                // The renderer escapes plain text for Zenodo's HTML description.
+                "description" if format == "zenodo" => words(value)?.map(|text| {
+                    text.replace("&lt;", "<")
+                        .replace("&gt;", ">")
+                        .replace("&amp;", "&")
+                }),
                 "codeRepository" => words(value.get("url").unwrap_or(value))?
                     .map(|value| crate::normalization::repository_decode(&value, format)),
                 _ => words(value).map_err(|error| format!("{term}: {error}"))?,
@@ -596,7 +602,7 @@ pub(super) fn document(
         "pkg-info" => crate::core_metadata::parse(raw)?,
         "cargo" => cargo(toml_doc(raw)?, workspace)?,
         "pep621" => {
-            let doc = toml_doc(raw)?;
+            let mut doc = toml_doc(raw)?;
             let project = doc
                 .get("project")
                 .and_then(Value::as_object)
@@ -612,6 +618,7 @@ pub(super) fn document(
                     }
                 }
             }
+            pep621_urls(&mut doc)?;
             doc
         }
         _ => json_doc(raw)?,
@@ -620,6 +627,45 @@ pub(super) fn document(
         format = cm_format(&doc)?;
     }
     Ok((doc, format))
+}
+
+/// Copy `[project.urls]` entries to the labels the pep621 rows name, comparing labels as
+/// https://packaging.python.org/en/latest/specifications/well-known-project-urls/ does:
+/// lower case without punctuation or whitespace. Aliases such as `sourcecode` and `github`
+/// match once the row lists them, as the pkg-info row does.
+fn pep621_urls(doc: &mut Value) -> Result<(), String> {
+    let Some(urls) = doc
+        .pointer_mut("/project/urls")
+        .and_then(Value::as_object_mut)
+    else {
+        return Ok(());
+    };
+    let label = |text: &str| {
+        text.chars()
+            .filter(|ch| ch.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    let mut found = Vec::new();
+    if let Some(path) = crosswalk::slot("pep621", "codeRepository")? {
+        for slot in path
+            .split(" | ")
+            .filter_map(|path| path.strip_prefix("project.urls."))
+            .filter(|slot| !urls.contains_key(*slot))
+        {
+            if let Some(url) = urls
+                .iter()
+                .find(|(key, _)| label(key) == label(slot))
+                .map(|(_, url)| url.clone())
+            {
+                found.push((slot, url));
+            }
+        }
+    }
+    for (slot, url) in found {
+        urls.insert(slot.into(), url);
+    }
+    Ok(())
 }
 
 pub(super) fn read(
@@ -705,6 +751,20 @@ pub(super) fn record(doc: &Value, format: &'static str) -> Result<Metadata, Stri
 }
 
 impl Person {
+    fn label(&self) -> String {
+        let name = match (&self.name, &self.given, &self.family) {
+            (Some(name), _, _) => name.clone(),
+            (None, Some(given), Some(family)) => format!("{given} {family}"),
+            (None, Some(part), None) | (None, None, Some(part)) => part.clone(),
+            (None, None, None) => return self.orcid.clone().unwrap_or_else(|| "unnamed".into()),
+        };
+        // agrees() compares ORCIDs, so a mismatch can differ in the ORCID alone.
+        match &self.orcid {
+            Some(orcid) => format!("{name} ({orcid})"),
+            None => name,
+        }
+    }
+
     fn names(&self) -> Vec<String> {
         if let Some(name) = &self.name {
             return vec![
@@ -746,15 +806,24 @@ impl Person {
     }
 }
 
+fn quoted(value: &str) -> String {
+    format!("'{value}'")
+}
+
+fn listed(values: &[String]) -> String {
+    let items: Vec<_> = values.iter().map(|value| quoted(value)).collect();
+    format!("[{}]", items.join(", "))
+}
+
 impl Metadata {
     pub(super) fn compare(&self, source: &str, target: &str, peer: &Self) -> Vec<Finding> {
         let mut findings = Vec::new();
-        let mismatch = |term, rule| {
+        let mismatch = |term, rule, expected: String, found: String| {
             Finding::new(
                 target,
                 rule,
                 Some(term),
-                format!("{term} differs from {source}"),
+                format!("{term} differs from {source}: expected {expected}, found {found}"),
             )
         };
         let manifest = |format| matches!(format, "cargo" | "pep621" | "npm" | "pkg-info");
@@ -774,6 +843,14 @@ impl Metadata {
                                 .is_some_and(|(a, b)| a == b)
                     }
                     "identifier" => left.eq_ignore_ascii_case(right),
+                    // A datetime agrees with its date, which is all CFF and Zenodo keep.
+                    "datePublished" => match (
+                        crate::citation_export::date_parts(left),
+                        crate::citation_export::date_parts(right),
+                    ) {
+                        (Some(a), Some(b)) => a == b,
+                        _ => left == right,
+                    },
                     "swhid" => left
                         .split(';')
                         .next()
@@ -782,13 +859,18 @@ impl Metadata {
                     _ => left == right,
                 }
             {
-                findings.push(mismatch(term, rule));
+                findings.push(mismatch(term, rule, quoted(left), quoted(right)));
             }
         }
         if let (Some(left), Some(right)) = (&self.keywords, &peer.keywords)
             && left.iter().collect::<BTreeSet<_>>() != right.iter().collect::<BTreeSet<_>>()
         {
-            findings.push(mismatch("keywords", Rule::KeywordsMismatch));
+            findings.push(mismatch(
+                "keywords",
+                Rule::KeywordsMismatch,
+                listed(left),
+                listed(right),
+            ));
         }
         for &(role, rule) in ROLES {
             if let (Some(left), Some(right)) = (self.people.get(role), peer.people.get(role)) {
@@ -799,7 +881,10 @@ impl Metadata {
                         (left.as_slice(), right.as_slice())
                     };
                 if left.len() != right.len() || !left.iter().zip(right).all(|(a, b)| a.agrees(b)) {
-                    findings.push(mismatch(role, rule));
+                    let names = |people: &[Person]| {
+                        listed(&people.iter().map(Person::label).collect::<Vec<_>>())
+                    };
+                    findings.push(mismatch(role, rule, names(left), names(right)));
                 }
             }
         }
@@ -808,3 +893,79 @@ impl Metadata {
 }
 
 pub(super) use crate::render::Renderer;
+
+#[cfg(test)]
+mod tests {
+    use super::read;
+
+    #[test]
+    fn mismatch_messages_show_the_expected_and_found_values() -> Result<(), String> {
+        let cff = |version: &str, keywords: &str, family: &str| {
+            format!(
+                "cff-version: 1.2.0\nmessage: Cite it.\ntitle: lensgrind\nversion: {version}\n\
+                 keywords: [{keywords}]\nauthors:\n  - given-names: Marie\n    family-names: {family}\n"
+            )
+        };
+        let source = read(
+            "CITATION.cff",
+            cff("1.2.0", "optics, cli", "Curie").as_bytes(),
+            None,
+            None,
+        )?;
+        let peer = read(
+            "CITATION.cff",
+            cff("1.1.0", "optics", "Hua").as_bytes(),
+            None,
+            None,
+        )?;
+        let messages: Vec<_> = source
+            .compare("CITATION.cff", ".zenodo.json", &peer)
+            .into_iter()
+            .map(|finding| finding.message)
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                "version differs from CITATION.cff: expected '1.2.0', found '1.1.0'",
+                "keywords differs from CITATION.cff: expected ['optics', 'cli'], found ['optics']",
+                "author differs from CITATION.cff: expected ['Marie Curie'], found ['Marie Hua']",
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn person_mismatch_messages_show_a_differing_orcid() -> Result<(), String> {
+        let cff = |orcid: &str| {
+            format!(
+                "cff-version: 1.2.0\nmessage: Cite it.\ntitle: lensgrind\nauthors:\n  - given-names: Marie\n    \
+                 family-names: Curie\n    orcid: https://orcid.org/{orcid}\n"
+            )
+        };
+        let source = read(
+            "CITATION.cff",
+            cff("0000-0002-1825-0097").as_bytes(),
+            None,
+            None,
+        )?;
+        let peer = read(
+            "CITATION.cff",
+            cff("0000-0001-5109-3700").as_bytes(),
+            None,
+            None,
+        )?;
+        let messages: Vec<_> = source
+            .compare("CITATION.cff", ".zenodo.json", &peer)
+            .into_iter()
+            .map(|finding| finding.message)
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                "author differs from CITATION.cff: expected ['Marie Curie (0000-0002-1825-0097)'], \
+                 found ['Marie Curie (0000-0001-5109-3700)']"
+            ]
+        );
+        Ok(())
+    }
+}

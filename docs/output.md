@@ -20,7 +20,7 @@ Accept unknown keys and rule IDs: new versions can add them.
       "path": "pyproject.toml",
       "rule": "version-mismatch",
       "term": "version",
-      "message": "version differs from CITATION.cff"
+      "message": "version differs from CITATION.cff: expected '1.2.0', found '1.1.0'"
     }
   ],
   "managed": [],

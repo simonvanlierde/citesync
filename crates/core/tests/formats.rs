@@ -1,4 +1,4 @@
-use citesync_core::{Input, Options, Snapshot, export, generate, plan};
+use citesync_core::{Input, Options, Snapshot, doi, export, generate, plan};
 
 const CFF: &[u8] = include_bytes!("fixtures/CITATION.cff");
 const JOURNAL: &[u8] = include_bytes!("fixtures/journal.cff");
@@ -252,7 +252,7 @@ fn static_distribution_metadata_uses_the_mapped_header_values() -> Result<(), St
     assert_eq!(citation["name"], "ripple");
     assert_eq!(citation["version"], "1.2.0");
     assert_eq!(citation["author"][0]["name"], "Ada Example");
-    assert_eq!(citation["license"], "Apache-2.0");
+    assert_eq!(citation["license"], "https://spdx.org/licenses/Apache-2.0");
     assert_eq!(citation["codeRepository"], "https://example.org/ripple");
     Ok(())
 }
@@ -572,6 +572,261 @@ fn plain_text_citations_drop_control_and_bidi_characters() -> Result<(), String>
                 || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
         };
         assert!(!text.contains(unsafe_char), "{format}: {text:?}");
+    }
+    Ok(())
+}
+
+/// CFF dates are `YYYY-MM-DD` (schema.json `#/definitions/date`) and a reference `year` is an
+/// integer. A datetime keeps its date; a year or year-month has no CFF date and is left out.
+#[test]
+fn cff_dates_are_full_dates_or_left_out() -> Result<(), String> {
+    for (published, expected) in [
+        ("2026-03-01", Some("2026-03-01")),
+        ("2026-03-01T10:00:00Z", Some("2026-03-01")),
+        ("2026-03", None),
+        ("2026", None),
+    ] {
+        let codemeta = format!(
+            r#"{{"@context":"https://w3id.org/codemeta/3.0","name":"Lens","datePublished":"{published}","author":[{{"@type":"Person","givenName":"Ada","familyName":"Lovelace"}}]}}"#
+        );
+        let cff = export("codemeta.json", codemeta.as_bytes(), "cff")?;
+        let line = cff.lines().find(|line| line.starts_with("date-released:"));
+        assert_eq!(
+            line,
+            expected
+                .map(|date| format!("date-released: \"{date}\""))
+                .as_deref(),
+            "{published}: {cff}"
+        );
+        let notes = generate("codemeta.json", codemeta.as_bytes(), false)?["notes"].to_string();
+        assert_eq!(
+            notes.contains("CITATION.cff omits the release date"),
+            expected.is_none(),
+            "{published}: {notes}"
+        );
+    }
+    let cff = export(
+        "CITATION.cff",
+        include_bytes!("goldens/cff-article/CITATION.cff"),
+        "cff",
+    )?;
+    assert!(cff.contains("\n  year: 2026\n"), "{cff}");
+    assert!(!cff.contains("date-published"), "{cff}");
+    Ok(())
+}
+
+/// Zenodo `publication_date` is `YYYY-MM-DD` (https://developers.zenodo.org/#deposit-metadata).
+#[test]
+fn zenodo_publication_dates_are_full_dates_or_left_out() -> Result<(), String> {
+    for (published, expected) in [
+        ("2026-03-01", Some("2026-03-01")),
+        ("2026-03-01T10:00:00Z", Some("2026-03-01")),
+        ("2026-03", None),
+        ("2026", None),
+    ] {
+        let codemeta = format!(
+            r#"{{"@context":"https://w3id.org/codemeta/3.0","name":"Lens","license":"MIT","datePublished":"{published}","author":[{{"@type":"Person","givenName":"Ada","familyName":"Lovelace"}}]}}"#
+        );
+        let zenodo: serde_json::Value =
+            serde_json::from_str(&export("codemeta.json", codemeta.as_bytes(), "zenodo")?)
+                .map_err(|error| error.to_string())?;
+        assert_eq!(
+            zenodo["publication_date"].as_str(),
+            expected,
+            "{published}: {zenodo}"
+        );
+        let notes = generate("codemeta.json", codemeta.as_bytes(), false)?["notes"].to_string();
+        assert_eq!(
+            notes.contains(".zenodo.json omits the release date"),
+            expected.is_none(),
+            "{published}: {notes}"
+        );
+    }
+    Ok(())
+}
+
+/// Zenodo reads `description` as HTML (https://developers.zenodo.org/#deposit-metadata), so
+/// plain text is escaped on the way out and unescaped on the way in.
+#[test]
+fn zenodo_description_is_escaped_html() -> Result<(), String> {
+    let cff = include_bytes!("goldens/cff-software/CITATION.cff");
+    let zenodo = export("CITATION.cff", cff, "zenodo")?;
+    assert!(
+        zenodo.contains(r#""description": "Grinds &lt;lenses&gt; &amp; polishes them by hand.""#),
+        "{zenodo}"
+    );
+    let back = export(".zenodo.json", zenodo.as_bytes(), "cff")?;
+    assert!(
+        back.contains(r#"abstract: "Grinds <lenses> & polishes them by hand.""#),
+        "{back}"
+    );
+    Ok(())
+}
+
+/// CodeMeta types `license` as `@id` (https://w3id.org/codemeta/3.0 and /4.0), so a bare
+/// `"MIT"` is a relative IRI. The SPDX licence URL is the IRI, one per OR alternative.
+#[test]
+fn codemeta_license_is_an_spdx_url() -> Result<(), String> {
+    let cargo = include_bytes!("goldens/cargo-crate/Cargo.toml");
+    for format in ["codemeta-3.0", "codemeta-4.0"] {
+        let doc: serde_json::Value = serde_json::from_str(&export("Cargo.toml", cargo, format)?)
+            .map_err(|error| error.to_string())?;
+        assert_eq!(
+            doc["license"],
+            serde_json::json!([
+                "https://spdx.org/licenses/MIT",
+                "https://spdx.org/licenses/Apache-2.0"
+            ]),
+            "{format}"
+        );
+        let back = export("codemeta.json", doc.to_string().as_bytes(), "cff")?;
+        assert!(
+            back.contains("license:\n  - \"MIT\"\n  - \"Apache-2.0\"\n"),
+            "{back}"
+        );
+    }
+    let cff = include_bytes!("goldens/cff-software/CITATION.cff");
+    let doc = export("CITATION.cff", cff, "codemeta-3.0")?;
+    assert!(
+        doc.contains(r#""license": "https://spdx.org/licenses/Apache-2.0""#),
+        "{doc}"
+    );
+    Ok(())
+}
+
+/// CSL 1.0.2 Appendix III: `article` is the type for preprints; `manuscript` points there.
+#[test]
+fn csl_preprints_are_articles() -> Result<(), String> {
+    let csl: serde_json::Value = serde_json::from_str(&export("arxiv.json", PREPRINT, "csl-json")?)
+        .map_err(|error| error.to_string())?;
+    assert_eq!(csl[0]["type"], "article", "{csl}");
+    assert_eq!(csl[0]["genre"], "Preprint", "{csl}");
+    Ok(())
+}
+
+/// A DOI registrant may have dot-separated subdivisions, such as `10.1000.10`
+/// (DOI Handbook 2.2.2).
+#[test]
+fn dois_accept_registrant_subdivisions() {
+    for (input, expected) in [
+        ("10.5555/ripple", Some("10.5555/ripple")),
+        ("10.1000.10/abc", Some("10.1000.10/abc")),
+        ("https://doi.org/10.1000.10.2/abc", Some("10.1000.10.2/abc")),
+        ("10.1000./abc", None),
+        ("10.1000..1/abc", None),
+        ("10.1000.x/abc", None),
+        ("10.123/abc", None),
+    ] {
+        assert_eq!(doi(input).as_deref(), expected, "{input}");
+    }
+}
+
+/// A preferred citation of a type the citation formats do not model cites the software
+/// record, as 0.10.0 did; CFF's `data` is a dataset. Types from CFF 1.2.0 `#/definitions/reference`.
+#[test]
+fn preferred_citations_of_other_types_fall_back_to_the_software() -> Result<(), String> {
+    for (kind, csl_type, title) in [
+        ("data", "dataset", "Ripple readings"),
+        ("software", "software", "Ripple counter"),
+        ("book", "software", "Ripple counter"),
+        ("report", "software", "Ripple counter"),
+        ("thesis", "software", "Ripple counter"),
+        ("generic", "software", "Ripple counter"),
+    ] {
+        let cff = format!(
+            "cff-version: 1.2.0\nmessage: Cite it.\ntitle: Ripple counter\nauthors:\n  - given-names: Ada\n    family-names: Lovelace\npreferred-citation:\n  type: {kind}\n  title: Ripple readings\n  authors:\n    - given-names: Ada\n      family-names: Lovelace\n"
+        );
+        let csl: serde_json::Value =
+            serde_json::from_str(&export("CITATION.cff", cff.as_bytes(), "csl-json")?)
+                .map_err(|error| error.to_string())?;
+        assert_eq!(csl[0]["type"], csl_type, "{kind}");
+        assert_eq!(csl[0]["title"], title, "{kind}");
+        for format in ["bibtex", "ris"] {
+            export("CITATION.cff", cff.as_bytes(), format)?;
+        }
+        let bundle = generate("CITATION.cff", cff.as_bytes(), false)?;
+        let notes: Vec<_> = bundle["notes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .collect();
+        assert_eq!(
+            notes
+                .iter()
+                .any(|note| note.ends_with(&format!("preferred citation type {kind:?}."))),
+            csl_type == "software",
+            "{kind}: {notes:?}"
+        );
+    }
+    Ok(())
+}
+
+/// `[project.urls]` labels compare after normalisation (lower case, no punctuation or
+/// whitespace), and `sourcecode` and `github` are aliases of `source`
+/// (https://packaging.python.org/en/latest/specifications/well-known-project-urls/).
+#[test]
+fn pyproject_url_labels_are_normalised() -> Result<(), String> {
+    for label in [
+        "Source",
+        "source",
+        "Repository",
+        "REPOSITORY",
+        "Homepage",
+        "Home Page",
+        "home_page",
+    ] {
+        let pyproject = format!(
+            "[build-system]\nrequires = []\n[project]\nname = 'lens'\nauthors = [{{name = 'Ada Lovelace'}}]\n[project.urls]\n\"{label}\" = 'https://example.org/lens'\nDocs = 'https://example.org/docs'\n"
+        );
+        let cff = export("pyproject.toml", pyproject.as_bytes(), "cff")?;
+        assert!(
+            cff.contains("repository-code: \"https://example.org/lens\""),
+            "{label}: {cff}"
+        );
+    }
+    let pyproject = b"[build-system]\nrequires = []\n[project]\nname = 'lens'\nauthors = [{name = 'Ada Lovelace'}]\n[project.urls]\nhomepage = 'https://example.org/home'\nSOURCE = 'https://example.org/lens'\n";
+    let cff = export("pyproject.toml", pyproject, "cff")?;
+    assert!(
+        cff.contains("repository-code: \"https://example.org/lens\""),
+        "{cff}"
+    );
+    Ok(())
+}
+
+/// `GitHub` and `Source Code` are not in the pep621 row, so they never outrank `Repository`,
+/// which the pkg-info row also ranks first.
+#[test]
+fn pyproject_urls_follow_the_row_order() -> Result<(), String> {
+    let pyproject = b"[build-system]\nrequires = []\n[project]\nname = 'lens'\nauthors = [{name = 'Ada Lovelace'}]\n[project.urls]\nRepository = 'https://example.org/lens'\nGitHub = 'https://example.org/mirror'\n";
+    let cff = export("pyproject.toml", pyproject, "cff")?;
+    assert!(
+        cff.contains("repository-code: \"https://example.org/lens\""),
+        "{cff}"
+    );
+    Ok(())
+}
+
+/// The pinned mapping writes a CFF preferred citation to CodeMeta `referencePublication`.
+#[test]
+fn codemeta_keeps_the_preferred_citation() -> Result<(), String> {
+    let cff = include_bytes!("goldens/cff-article/CITATION.cff");
+    for format in ["codemeta-3.0", "codemeta-4.0"] {
+        let doc: serde_json::Value = serde_json::from_str(&export("CITATION.cff", cff, format)?)
+            .map_err(|error| error.to_string())?;
+        let article = &doc["referencePublication"];
+        assert_eq!(article["@type"], "ScholarlyArticle", "{format}: {doc}");
+        assert_eq!(article["name"], "The ripple counter", "{format}: {doc}");
+        assert_eq!(
+            article["identifier"], "https://doi.org/10.5555/ripple-article",
+            "{format}: {doc}"
+        );
+        assert_eq!(article["datePublished"], "2026", "{format}: {doc}");
+        assert_eq!(
+            article["author"][0]["familyName"], "Skłodowska-Curie",
+            "{format}: {doc}"
+        );
+        assert!(article.get("@context").is_none(), "{format}: {doc}");
     }
     Ok(())
 }

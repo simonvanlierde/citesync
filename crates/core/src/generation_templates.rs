@@ -74,10 +74,20 @@ pub(crate) fn render(record: &TemplateRecord<'_>) -> Option<(Map<String, Value>,
             package(fmt, file, record, &names, &mut notes)?.into(),
         );
     }
-    templates.insert(
-        "DESCRIPTION".into(),
-        description(record, &mut notes)?.into(),
-    );
+    // DESCRIPTION has no pinned slot for codeRepository or for a title split from name,
+    // so such a record drops only that template.
+    if record.repository.is_some() {
+        notes.push("DESCRIPTION: omitted; it has no mapped field for the repository URL.".into());
+    } else if record.name.contains(": ") {
+        notes.push(
+            "DESCRIPTION: omitted; it has no mapped field for a title after the name.".into(),
+        );
+    } else {
+        templates.insert(
+            "DESCRIPTION".into(),
+            description(record, &mut notes)?.into(),
+        );
+    }
     templates.insert("Project.toml".into(), julia(record, &mut notes)?.into());
     templates.insert(
         "typst.toml".into(),
@@ -390,10 +400,6 @@ fn quarto(r: &TemplateRecord<'_>, names: &[String], notes: &mut Vec<String>) -> 
 }
 
 fn description(r: &TemplateRecord<'_>, notes: &mut Vec<String>) -> Option<String> {
-    // DESCRIPTION has no pinned slot for codeRepository or for a title split from name.
-    if r.repository.is_some() || r.name.contains(": ") {
-        return None;
-    }
     let field = |term| path("r-description", term).ok();
     let mut out = String::new();
     let name = r.name;
@@ -661,8 +667,8 @@ mod tests {
     }
 
     #[test]
-    fn declines_records_requiring_unmapped_description_fields() {
-        let record = TemplateRecord {
+    fn unmapped_description_fields_drop_only_that_template() -> Result<(), String> {
+        let plain = TemplateRecord {
             name: "lensgrind",
             version: Some("1.2.3"),
             description: None,
@@ -671,21 +677,48 @@ mod tests {
             keywords: &[],
             authors: &[],
         };
-        assert!(render(&record).is_some());
+        let (_, notes) = render(&TemplateRecord {
+            name: "Lensgrind: Gauge field instruments",
+            ..plain
+        })
+        .ok_or("declined a split title")?;
         assert!(
-            render(&TemplateRecord {
-                repository: Some("https://example.org/lensgrind"),
-                ..record
-            })
-            .is_none()
+            notes
+                .iter()
+                .any(|note| note.starts_with("DESCRIPTION: omitted"))
+        );
+        let record = TemplateRecord {
+            repository: Some("https://example.org/lensgrind"),
+            ..plain
+        };
+        let (files, notes) = render(&record).ok_or("declined a repository")?;
+        assert!(!files.contains_key("DESCRIPTION"));
+        for file in [
+            "pyproject.toml",
+            "Cargo.toml",
+            "package.json",
+            "Project.toml",
+            "typst.toml",
+            "_extension.yml",
+        ] {
+            assert!(files.contains_key(file), "{file} missing");
+        }
+        assert!(
+            files["Cargo.toml"]
+                .as_str()
+                .is_some_and(|toml| toml.contains("https://example.org/lensgrind"))
         );
         assert!(
-            render(&TemplateRecord {
-                name: "Lensgrind: Gauge field instruments",
-                ..record
-            })
-            .is_none()
+            notes
+                .iter()
+                .any(|note| note.starts_with("DESCRIPTION: omitted"))
         );
+        assert!(
+            !notes
+                .iter()
+                .any(|note| note.starts_with("DESCRIPTION: add"))
+        );
+        Ok(())
     }
 
     #[test]

@@ -11,7 +11,7 @@ Generate a `CITATION.cff` from package metadata, then check that it agrees with
 `codemeta.json`, `.zenodo.json` and your package manifests. Use the CLI or pre-commit
 hook to catch differences before a release. The
 [browser playground](https://simonvanlierde.com/citesync/) generates citation files
-locally with WebAssembly. The [HTTP API](api/README.md) handles hosted lint and citation lookup.
+locally with WebAssembly. The [HTTP API](docs/api.md) handles hosted lint and citation lookup.
 
 citesync is experimental. The CLI and configuration can change without notice.
 
@@ -26,18 +26,26 @@ citesync --version
 ```
 
 Wheels and archives cover Linux (glibc 2.28 or newer), macOS 11 or newer and Windows,
-on x86-64 and ARM64. Keep the version pin: elsewhere, an unpinned install resolves the
-0.10.0 Python release. On other platforms, build from this checkout with
-`cargo build --locked --release --bin citesync` and put `target/release/citesync` on your PATH.
+on x86-64 and ARM64. Keep the version pin: on other platforms, an unpinned install
+falls back to the 0.10.0 Python release. To run citesync there,
+[build it from source](docs/getting-started.md#build-from-source).
+[Verify a download](docs/assurance.md#verify-a-release-download)
+before you install it.
 
-From your repository, run `citesync check`. Use `citesync generate FILE` to generate
-citations from one file, or `citesync lint FILE` to check a file on its own.
-See the [native packages guide](packaging/native/README.md) for distribution builds
-and the [changelog](CHANGELOG.md) for the upgrade steps from 0.10.0.
+From your repository, make a `CITATION.cff` from your package manifest, check that
+your metadata files agree with it, and lint a file on its own:
 
-- [Get started](https://simonvanlierde.com/citesync/docs/getting-started/) to check, preview and update your files.
+```sh
+citesync export pyproject.toml --format cff > CITATION.cff
+citesync check --source CITATION.cff
+citesync lint CITATION.cff
+```
+
+- [Get started](https://simonvanlierde.com/citesync/docs/getting-started/) to configure the files citesync may regenerate.
 - [Find supported files](https://simonvanlierde.com/citesync/docs/formats/) to see what citesync can read and write.
 - [Export a citation](https://simonvanlierde.com/citesync/docs/export/) for a paper, website or reference manager.
+
+The [changelog](CHANGELOG.md) lists the upgrade steps from 0.10.0.
 
 ## Browser playground
 
@@ -48,32 +56,9 @@ identifier calls the API. The converter needs a network connection to load. See 
 
 ## Pre-commit hook
 
-For [prek](https://prek.j178.dev) or [pre-commit](https://pre-commit.com), in `.pre-commit-config.yaml`:
-
-```yaml
-repos:
-  - repo: https://github.com/simonvanlierde/citesync
-    rev: v0.11.0
-    hooks:
-      - id: citesync
-      - id: citesync-write
-```
-
-Run `prek install` to enable the hook. The `citesync` hook runs when a commit changes a recognised metadata file, config or
-[citation export](https://simonvanlierde.com/citesync/docs/export/#keep-exports-up-to-date).
-It checks the repository, not just the changed files. An error finding or a failed check
-blocks the commit. The `citesync-write` hook only runs on request.
-
-```sh
-prek run citesync-write --hook-stage manual --all-files
-```
-
-With pre-commit, replace `prek` with `pre-commit`. The hook installs the citesync wheel
-for its `rev` from PyPI into its own environment, so you need no citesync on PATH.
-The first run downloads it once. On a platform without a wheel, such as musl Linux,
-build citesync from source and run it from a `repo: local` hook with `language: system`.
-If a `[managed]` output uses a name the hook's filter does not recognise,
-set `always_run: true` on that hook.
+citesync ships a `citesync` hook that checks metadata on each commit and a manual
+`citesync-write` hook. The [hook guide](docs/pre-commit.md)
+has the `.pre-commit-config.yaml` entry.
 
 ## Roll back to 0.10.0
 
@@ -87,9 +72,10 @@ uv tool install citesync==0.10.0   # or: pipx install --force citesync==0.10.0
 For the hooks, set `rev: v0.10.0`. Each hook revision installs its own citesync version. Restore the 0.10.0 project configuration from
 version control: 0.10.0 does not read `[managed]`.
 
-## Development
+## Contributing
 
-See [DEVELOPMENT.md](DEVELOPMENT.md) for setup and checks.
+See [CONTRIBUTING.md](.github/CONTRIBUTING.md) for how to report a bug or send a change,
+and [DEVELOPMENT.md](DEVELOPMENT.md) to set up and check a checkout.
 
 ## Licence
 
