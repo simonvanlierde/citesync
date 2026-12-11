@@ -15,6 +15,7 @@ Releases before 1.0 may include breaking changes.
 
 ### Fixed
 
+- A bug that stops citesync exits 3 with `error: internal error` and a link to report it, as documented for errors. It exited 134 (abort) on Linux and macOS and 0xC0000409 on Windows.
 - `--root` follows a symlink in its path, as `cd` does, so `--root /tmp/project` works on macOS, where `/tmp` is a symlink. It exited 3 with "refuse symlink". Symlinks inside the project are still refused.
 - A file that `citesync write` creates, and a `--save-responses` directory, get the permissions your umask allows, as other new files do. They were readable only by you (mode 600 and 700).
 - `citesync.toml` can no longer manage a file inside `.git` through another name for it, such as the Windows short name `GIT~1` or `.git` with an invisible Unicode character in it on macOS HFS+. Such a `[managed]` path is refused like `.git` ([managed outputs](docs/config.md#managed-outputs)).

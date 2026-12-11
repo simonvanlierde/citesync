@@ -387,6 +387,18 @@ impl Write for Stdout {
 }
 
 fn main() -> ExitCode {
+    std::panic::set_hook(Box::new(|info| {
+        let _ = writeln!(
+            io::stderr().lock(),
+            "error: internal error: {}\nhelp: please report this at https://github.com/simonvanlierde/citesync/issues",
+            printable(&info.to_string().replace(":\n", ": "))
+        );
+        std::process::exit(3);
+    }));
+    // Lets tests reach the panic hook; compiled out of release builds.
+    if cfg!(debug_assertions) && std::env::var_os("CITESYNC_PANIC_FOR_TEST").is_some() {
+        panic!("test panic");
+    }
     let mut out = Stdout {
         lock: io::stdout().lock(),
         closed: false,

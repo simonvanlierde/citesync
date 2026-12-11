@@ -65,7 +65,7 @@ fix `export-stale`.
 | 0 | No findings. |
 | 1 | At least one finding. |
 | 2 | Invalid command-line arguments. |
-| 3 | citesync couldn't run, for example because of a bad config, a missing or unreadable source, more than one possible source, or a failed write. |
+| 3 | citesync couldn't run, for example because of a bad config, a missing or unreadable source, more than one possible source, or a failed write. A bug in citesync also exits 3, with `error: internal error` and a request to report it. |
 
 For exit 2 or 3, text mode prints the error on stderr. With `--json`, the
 [error report](output.md#errors) goes to stdout. When the reader of stdout stops

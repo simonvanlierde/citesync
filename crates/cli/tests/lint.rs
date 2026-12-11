@@ -83,3 +83,16 @@ fn closed_stdout_exits_without_an_error_message() {
         assert_eq!(output.status.code(), Some(3), "{args:?}");
     }
 }
+
+#[test]
+fn a_panic_exits_3_with_a_report_request() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_citesync"))
+        .arg("rules")
+        .env("CITESYNC_PANIC_FOR_TEST", "1")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{stderr}");
+    assert!(stderr.starts_with("error: internal error"), "{stderr}");
+    assert!(stderr.contains("citesync/issues"), "{stderr}");
+}
