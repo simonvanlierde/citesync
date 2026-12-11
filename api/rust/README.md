@@ -1,8 +1,8 @@
 # Rust Worker candidate
 
-This TypeScript Worker runs the shared Rust module. The local contract tests
-run in workerd with synthetic upstream records and no live provider calls.
-Nothing here changes the deployed Worker or its OpenAPI document.
+This TypeScript Worker runs the shared Rust module and serves the
+[public API](../README.md). The local contract tests run in workerd with
+synthetic upstream records and no live provider calls.
 
 Install the pinned Rust toolchain, the wasm-bindgen CLI version from
 `Cargo.lock`, and the repository's Node and pnpm versions. From the repository
@@ -37,14 +37,9 @@ boundaries for arXiv authors, but arXiv still supplies their names and order.
 If DataCite is unavailable, the citation still works. RIS preprints keep
 their arXiv URL but do not yet include the separate arXiv note tag.
 
-The Rust Worker does not port the Python-only endpoints or preserve
-every legacy input format. `/lint` returns 400 for a known unsupported
-filename. `/validate` reports it as a finding and still checks the other
-files. `/source` can return the original text and filename hint without
-linting it. The existing deployment is unchanged. See
-the [cutover checklist](../../docs/rust-preview.md#hosted-api-cutover)
+The Worker does not serve the Python-only endpoints or preserve every legacy
+input format. `/lint` returns 400 for a known unsupported filename.
+`/validate` reports it as a finding and still checks the other files.
+`/source` can return the original text and filename hint without linting it.
+See the [cutover checklist](../../docs/rust-preview.md#hosted-api-cutover)
 for the supported routes and rollback steps.
-
-Before switching Workers, run the public smoke tests against the preview
-and measure representative CPU on the actual plan. Keep the previous
-Worker artifact for rollback.

@@ -1,14 +1,31 @@
+// The Rust lint API Worker. api/rust/README.md says how to build and test it.
 {
-  "name": "citesync-rust-candidate",
+  "name": "citesync-api",
   "main": "entry.ts",
   "compatibility_date": "2026-11-17",
+  // global_fetch_strictly_public: a fetch to simonvanlierde.com goes through the public
+  // internet path, Workers and WAF included, not straight to the zone's origin.
   "compatibility_flags": ["global_fetch_strictly_public"],
   "workers_dev": false,
   "preview_urls": false,
+  "routes": [{ "pattern": "simonvanlierde.com/citesync/api/*", "zone_name": "simonvanlierde.com" }],
+  // Cache the rules and OpenAPI description. Lint reports use Cache-Control: no-store.
+  "cache": { "enabled": true },
+  // per client IP and Cloudflare location; approximate by design
   "ratelimits": [{ "name": "LINT_LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }],
+  // Invocation logs and traces record request and fetch URLs, which this Worker must not log.
   "observability": {
     "enabled": true,
     "logs": { "invocation_logs": false },
     "traces": { "enabled": false }
+  },
+  "env": {
+    "preflight": {
+      "name": "preflight-citesync-api",
+      "routes": [],
+      "workers_dev": true,
+      "preview_urls": true,
+      "ratelimits": [{ "name": "LINT_LIMITER", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } }]
+    }
   }
 }

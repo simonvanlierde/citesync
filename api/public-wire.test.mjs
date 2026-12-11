@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { assertMixedJsonl, assertMixedReport, assertMixedSarif, mixedFiles } from "./wire-cases.mjs";
 
 const api = (process.env.CITESYNC_WIRE_API ?? "https://simonvanlierde.com/citesync/api/v1").replace(/\/$/, "");
+const release = process.env.CITESYNC_WIRE_RELEASE === "1";
 const docsFixture =
   "https://raw.githubusercontent.com/simonvanlierde/citesync/6152c971f300ac79c834e737ea118d8173b85cdf/CITATION.cff";
 const cff = "cff-version: 1.2.0\nmessage: Cite this.\ntitle: River notebook\nauthors:\n  - family-names: Carberry\n";
@@ -119,4 +120,39 @@ test("citation replay returns the citation and its verified provenance", async (
   assert.equal(report.schema_version, 1);
   assert.equal(report.work.record.name, "Lens Calibration");
   assert.deepEqual(report.provenance.responses, replay.manifest.responses);
+});
+
+test("live citation captures the Crossref test DOI and replays its exact report", { skip: !release }, async () => {
+  const payload = { identifier: "10.5555/12345678", format: "csl-json" };
+  const online = await request("/cite", json({ ...payload, capture: true }));
+  assert.equal(online.headers.get("cache-control"), "no-store");
+  const { capture, ...expected } = JSON.parse(online.body);
+  assert.equal(expected.schema_version, 1);
+  assert.deepEqual(expected.errors, []);
+  assert.equal(capture.manifest.responses[0].provider, "crossref");
+  assert.equal(capture.manifest.responses[0].status, 200);
+  assert.equal(JSON.parse(expected.citation.text)[0].DOI, payload.identifier);
+  const offline = await request("/cite", json({ ...payload, replay: capture }));
+  assert.deepEqual(JSON.parse(offline.body), expected);
+});
+
+test("representative 55 kB CFF returns its lint report three times", { skip: !release }, async () => {
+  const body =
+    "cff-version: 1.2.0\nmessage: Cite this.\ntitle: River notebook\nauthors:\n" +
+    Array.from(
+      { length: 400 },
+      (_, i) =>
+        `  - given-names: Riley\n    family-names: River ${i}\n    affiliation: Centre for Longitudinal Measurements, Catchment Studies and Samples\n`,
+    ).join("");
+  assert.ok(Buffer.byteLength(body) >= 54_000 && Buffer.byteLength(body) <= 56_000);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const reply = await request("/lint?filename=CITATION.cff", {
+      method: "POST",
+      headers: { "content-type": "application/yaml; charset=utf-8" },
+      body,
+    });
+    const report = JSON.parse(reply.body);
+    assert.equal(report.summary.errors, 0);
+    assert.equal(report.summary.files, 1);
+  }
 });

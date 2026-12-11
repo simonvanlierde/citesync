@@ -196,6 +196,12 @@ test("unsupported methods, rate limits and preflight keep their wire headers", a
   await problem(await request("/lint?url=http%3A%2F%2Fexample.test"), 400, /https/);
 });
 
+test("the retired Python endpoints return 404", async () => {
+  for (const route of ["/check", "/config", "/explain", "/export", "/generate", "/init", "/lookup", "/write"]) {
+    await problem(await request(route, json({})), 404, /no such endpoint/);
+  }
+});
+
 test("cite uses Crossref and falls back only to DataCite on 404 with verified portable replay", async () => {
   const crossref = await request("/cite", json({ identifier: "doi:10.1234/river", format: "ris" }));
   assert.equal(crossref.status, 200);

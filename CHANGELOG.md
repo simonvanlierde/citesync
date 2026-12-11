@@ -12,6 +12,7 @@ Releases before 1.0 may include breaking changes.
 
 ### Changed
 
+- **Breaking:** The [hosted API](api/README.md) no longer serves the Python-only endpoints. Generate and export citation files locally in the CLI or Playground.
 - The Rust Playground still downloads citation captures. Replay now runs offline in the CLI rather than in the browser.
 - Pages rollback accepts artifacts from successful main deployments and the pinned backup from before the Rust switch. An open tab may need a reload when a deployment replaces its old hashed assets.
 

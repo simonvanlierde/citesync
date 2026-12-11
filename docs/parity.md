@@ -1,10 +1,16 @@
 # What runs where
 
-This table describes the released Python CLI and the Python Playground and HTTP API. Compare inputs at the same CiteSync version, with the same filenames, configuration and tags.
+The [current HTTP API guide](../api/README.md) lists the routes that the hosted Worker serves. The [OpenAPI description](https://simonvanlierde.com/citesync/api/v1/openapi.json) defines the current request and response fields.
 
-The [Rust integration preview](rust-preview.md) changes the local repository contract. The [Playground guide](../playground/README.md) lists its supported inputs. The Rust Playground keeps Fetch and online citation on the existing HTTP API. It can download a citation capture but cannot replay one in the browser.
+The Python HTTP API column below is historical. Routes retired at the switch to Rust return 404 on the hosted Worker.
 
-| Capability | Before | CLI | Playground | HTTP API |
+The [Rust integration preview](rust-preview.md) changes the local repository contract. The [Playground guide](../playground/README.md) lists its supported inputs. Fetch and online citation still use the hosted API. The Rust Playground can download a citation capture but cannot replay one in the browser.
+
+## Python release
+
+Compare inputs at the same CiteSync version, with the same filenames, configuration and tags.
+
+| Capability | Before | Python CLI | Python Playground | Python HTTP API (historical) |
 | --- | --- | --- | --- | --- |
 | Generate citations and package templates, edit imported details or an incomplete draft, review name splits, bundle citation files | Playground | `citesync generate request.json` (or `-` for stdin) | Use a file or Enter details | `POST /generate` |
 | Lint supported metadata independently, one file or a batch, with lines and columns when available | CLI (batch). Playground and API (one file). | `citesync lint FILE ...` or a directory or path list | Live findings or Validate a batch | `POST /validate` with a file map, or `POST /lint` for one raw file |
@@ -20,7 +26,7 @@ The [Rust integration preview](rust-preview.md) changes the local repository con
 
 ## Bring the same inputs
 
-- Generation takes a supported filename and UTF-8 text, or structured project details. `edit` returns details for the form, `draft` saves an incomplete form as CodeMeta, `names` supplies corrections in review order, and `archive` adds a ZIP of the citation files. The [OpenAPI description](https://simonvanlierde.com/citesync/api/v1/openapi.json) defines the request.
+- Generation takes a supported filename and UTF-8 text, or structured project details. `edit` returns details for the form, `draft` saves an incomplete form as CodeMeta, `names` supplies corrections in review order, and `archive` adds a ZIP of the citation files.
 - Repository commands take a checkout in the CLI. In the Playground and API, supply the relevant files with their paths relative to its root. Include `citesync.toml` or the project `pyproject.toml` if the checkout uses it. Include tag names for release-version checks. Include files referred to by the config, even if they don't have standard names. No files are discovered outside the supplied set. Explicit-input repository operations accept up to 64 supplied files, 50 path entries per configuration collection and a 1 MB result.
 - Use the normal authenticated checkout or download workflow for a private repository. Select the needed files from that checkout in the Playground, where they stay in the browser, or pass them deliberately to an API instance you trust. Do not send Git credentials, signed URLs or `.git` data. A hosted preview returns a patch for your checkout. It never writes to the remote repository. Check the patch with `git apply --check citesync.patch` before applying it.
 - Cite accepts public provider identifiers. Replay uses captured response bodies rather than the network. The browser's online Cite and URL validation actions send the identifier or URL to the API. The CLI's `lint-url` does the same. The CLI's `cite` contacts providers directly.
