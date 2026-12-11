@@ -216,14 +216,20 @@ test("batch alerts repeat and keep the previous report on invalid input", async 
   await run.click();
   await expect(validate.alert).toHaveText("Choose at least one file.");
   await expect(validate.preview).toContainText('"files": 1');
-  await validate.alert.evaluate((element) => {
-    element.dataset.seen = "";
-    new MutationObserver(() => {
-      element.dataset.seen += `${element.textContent}\n`;
-    }).observe(element, { childList: true });
-  });
+  // The page's one live region reads the repeated error out again.
+  const announcer = page.locator("#announcer");
+  await expect(announcer).toHaveText("Choose at least one file.");
+  for (const element of [validate.alert, announcer]) {
+    await element.evaluate((element) => {
+      element.dataset.seen = "";
+      new MutationObserver(() => {
+        element.dataset.seen += `${element.textContent}\n`;
+      }).observe(element, { childList: true });
+    });
+  }
   await run.click();
   await expect(validate.alert).toHaveAttribute("data-seen", "\nChoose at least one file.\n");
+  await expect(announcer).toHaveAttribute("data-seen", "Choose at least one file.\n");
   await expect(validate.preview).toContainText('"files": 1');
 });
 
