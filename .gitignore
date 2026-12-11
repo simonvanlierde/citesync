@@ -70,3 +70,7 @@ test-results/
 # Real names fetched by tests/contracts/shared-names/fetch_real_names.py
 tests/contracts/shared-names/.cache/
 /.cache/
+
+# Cargo build outputs
+/target/
+/playground/rust-project/

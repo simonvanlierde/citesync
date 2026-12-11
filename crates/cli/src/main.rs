@@ -1,0 +1,421 @@
+mod capture;
+mod cite;
+mod fs;
+mod hosted;
+
+use citesync_core::{
+    CONFIG_PATH, Options, discover_paths, hosted_rules, hosted_validate, plan_with_workspaces,
+};
+use clap::{Args, Parser, Subcommand};
+use serde::Serialize;
+use serde_json::json;
+use similar::TextDiff;
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+#[derive(Parser)]
+#[command(
+    version,
+    about = "Check software metadata and regenerate explicitly managed files."
+)]
+struct Cli {
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Lint standalone documents without reading project config.
+    Lint {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
+    /// Ask the public CiteSync API to fetch and lint an HTTPS URL.
+    #[command(after_help = "Example: citesync lint-url https://example.org/codemeta.json")]
+    LintUrl {
+        #[arg(value_parser = hosted::public_url)]
+        url: String,
+        /// Override the metadata filename inferred from the URL.
+        #[arg(long)]
+        filename: Option<String>,
+    },
+    /// Render a public citation or replay a saved capture offline.
+    Cite(cite::Citation),
+    /// List v1 rules and their reference URLs.
+    Rules,
+    /// Generate a JSON bundle of citation files from one metadata document.
+    Generate {
+        /// Metadata document, or - for CodeMeta on standard input.
+        file: PathBuf,
+        /// Include a base64 ZIP of the generated citation files.
+        #[arg(long)]
+        archive: bool,
+    },
+    /// Render one citation format from one metadata document.
+    Export {
+        /// Metadata document, or - for CodeMeta on standard input.
+        file: PathBuf,
+        #[arg(long, value_parser = ["apa", "bibtex", "cff", "codemeta", "codemeta-3.0", "codemeta-4.0", "csl-json", "datacite", "endnote", "jsonld", "ris", "zenodo"])]
+        format: String,
+    },
+    /// Compare project metadata with the configured authority.
+    Check(Project),
+    /// Regenerate only paths listed in [managed].
+    Write {
+        #[command(flatten)]
+        project: Project,
+        /// Preview the exact replacements without writing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    // Older executables must reject the hook command before writing anything.
+    #[command(hide = true)]
+    HookWrite,
+}
+
+#[derive(Args, Default)]
+struct Project {
+    /// Project directory. Defaults to the nearest config or Git root.
+    #[arg(long)]
+    root: Option<PathBuf>,
+    /// Project-relative authority path, overriding citesync.toml.
+    #[arg(long, value_parser = path_argument)]
+    source: Option<String>,
+    /// Project-relative Cargo workspace manifest for inherited metadata.
+    #[arg(long, value_parser = path_argument)]
+    cargo_workspace: Option<String>,
+    /// Permit managed CodeMeta 4.0 to be replaced with 3.0.
+    #[arg(long)]
+    migrate_codemeta: bool,
+}
+
+fn path_argument(value: &str) -> Result<String, String> {
+    citesync_core::project_path(value)?;
+    Ok(value.into())
+}
+
+fn terminal_diff(text: &str) -> String {
+    use std::fmt::Write as _;
+    let mut escaped = String::new();
+    for ch in text.chars() {
+        if (ch.is_control() && !matches!(ch, '\n' | '\t'))
+            || matches!(ch, '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        {
+            let _ = write!(escaped, "{}", ch.escape_unicode());
+        } else {
+            escaped.push(ch);
+        }
+    }
+    escaped
+}
+
+fn emit(out: &mut impl Write, value: &impl Serialize) -> Result<(), String> {
+    serde_json::to_writer(&mut *out, value).map_err(|e| e.to_string())?;
+    writeln!(out).map_err(|e| e.to_string())
+}
+
+fn show(out: &mut impl Write, findings: &[citesync_core::Finding]) -> Result<(), String> {
+    for finding in findings {
+        writeln!(
+            out,
+            "{:?}: {}: {:?}",
+            finding.path, finding.rule, finding.message
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn project_root(project: &Project) -> io::Result<PathBuf> {
+    if let Some(root) = &project.root {
+        return fs::root(root);
+    }
+    let cwd = std::env::current_dir()?;
+    for path in cwd.ancestors() {
+        if std::fs::symlink_metadata(path.join(CONFIG_PATH)).is_ok() || path.join(".git").exists() {
+            return fs::root(path);
+        }
+    }
+    fs::root(&cwd)
+}
+
+fn run_project(
+    out: &mut impl Write,
+    project: Project,
+    json: bool,
+    write: bool,
+    dry_run: bool,
+) -> Result<u8, String> {
+    let options = Options {
+        source: project.source.as_deref(),
+        write,
+        migrate_codemeta: project.migrate_codemeta,
+        cargo_workspace: project.cargo_workspace.as_deref(),
+    };
+    let root = project_root(&project).map_err(|e| e.to_string())?;
+    let mut observed = fs::ReadSet::new(root);
+    let config = observed.add(CONFIG_PATH);
+    for path in discover_paths(&config, options)? {
+        observed.add(&path);
+    }
+    let workspaces = if options.cargo_workspace.is_some() {
+        Default::default()
+    } else {
+        observed
+            .cargo_workspaces()
+            .map_err(|error| error.to_string())?
+    };
+    let snapshot = observed.snapshot();
+    let plan = plan_with_workspaces(&snapshot, options, &workspaces)?;
+    observed
+        .verify_targets(
+            citesync_core::managed_paths(&config)?
+                .iter()
+                .map(String::as_str),
+            write,
+        )
+        .map_err(|e| e.to_string())?;
+    let mut status =
+        u8::from(!plan.authored.is_empty() || !plan.managed.is_empty() && (!write || dry_run));
+    let apply = (write && !dry_run).then(|| observed.apply(&plan.edits));
+    if let Some(report) = &apply
+        && report.error.is_some()
+    {
+        status = 3;
+    }
+    if json {
+        let mut value = serde_json::to_value(&plan).map_err(|e| e.to_string())?;
+        if let Some(report) = &apply {
+            value["apply"] = serde_json::to_value(report).map_err(|e| e.to_string())?;
+        }
+        emit(out, &value)?;
+    } else {
+        show(out, &plan.authored)?;
+        if !write || dry_run {
+            show(out, &plan.managed)?;
+        }
+        if write && dry_run {
+            for edit in &plan.edits {
+                let old = match &snapshot[&edit.path] {
+                    citesync_core::Input::Present(bytes) => String::from_utf8_lossy(bytes),
+                    _ => "".into(),
+                };
+                let new = String::from_utf8_lossy(&edit.bytes);
+                let safe_path = format!("{:?}", edit.path);
+                let old_path = if edit.kind == citesync_core::EditKind::Create {
+                    "/dev/null"
+                } else {
+                    &safe_path
+                };
+                write!(
+                    out,
+                    "{}",
+                    TextDiff::from_lines(&terminal_diff(&old), &terminal_diff(&new))
+                        .unified_diff()
+                        .header(old_path, &safe_path)
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+        if let Some(report) = apply {
+            for path in report.applied {
+                writeln!(out, "wrote {path:?}").map_err(|e| e.to_string())?;
+            }
+            if let Some(error) = report.error {
+                return Err(format!("{error}; not written: {:?}", report.pending));
+            }
+        }
+    }
+    Ok(status)
+}
+
+fn run_lint(out: &mut impl Write, paths: Vec<PathBuf>, json: bool) -> Result<u8, String> {
+    let inputs = paths
+        .into_iter()
+        .map(|path| {
+            let bytes =
+                read_document(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+            Ok((path.to_string_lossy().into_owned(), bytes))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let report = hosted_validate(
+        inputs
+            .iter()
+            .map(|(path, bytes)| (path.as_str(), Some(path.as_str()), bytes.as_slice())),
+        env!("CARGO_PKG_VERSION"),
+    );
+    let findings = report["findings"].as_array().ok_or("invalid lint report")?;
+    if json {
+        emit(out, &report)?;
+    } else {
+        for found in findings {
+            writeln!(
+                out,
+                "{}: {}: {}",
+                found["file"],
+                found["rule"].as_str().unwrap_or_default(),
+                found["message"]
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(u8::from(!findings.is_empty()))
+}
+
+fn run_rules(out: &mut impl Write, json: bool) -> Result<u8, String> {
+    let report = hosted_rules(env!("CARGO_PKG_VERSION"));
+    if json {
+        emit(out, &report)?;
+    } else {
+        for rule in report["rules"].as_array().ok_or("invalid rule registry")? {
+            writeln!(
+                out,
+                "{}: {}",
+                rule["rule"].as_str().unwrap_or_default(),
+                rule["summary"].as_str().unwrap_or_default()
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(0)
+}
+
+fn read_document(path: &Path) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take((citesync_core::MAX_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn run_generation(
+    out: &mut impl Write,
+    file: &Path,
+    archive: bool,
+    format: Option<&str>,
+    json: bool,
+) -> Result<u8, String> {
+    let (label, bytes) = if file == Path::new("-") {
+        let mut bytes = Vec::new();
+        io::stdin()
+            .lock()
+            .take((citesync_core::MAX_BYTES + 1) as u64)
+            .read_to_end(&mut bytes)
+            .map_err(|error| error.to_string())?;
+        ("codemeta.json".into(), bytes)
+    } else {
+        let bytes = read_document(file).map_err(|error| format!("{}: {error}", file.display()))?;
+        (file.to_string_lossy(), bytes)
+    };
+    if let Some(format) = format {
+        let text = citesync_core::export(&label, &bytes, format)?;
+        if json {
+            emit(
+                out,
+                &serde_json::json!({"schema_version": 1, "format": format, "text": text}),
+            )?;
+        } else {
+            out.write_all(text.as_bytes())
+                .map_err(|error| error.to_string())?;
+        }
+    } else {
+        let mut output = citesync_core::generate(&label, &bytes, archive)?;
+        output["schema_version"] = 1.into();
+        emit(out, &output)?;
+    }
+    Ok(0)
+}
+
+/// Escapes control characters, which upstream error text can use to drive the terminal.
+fn printable(message: &str) -> String {
+    let mut shown = String::with_capacity(message.len());
+    for c in message.chars() {
+        if c.is_control() {
+            shown.extend(c.escape_default());
+        } else {
+            shown.push(c);
+        }
+    }
+    shown
+}
+
+fn report_error(out: &mut impl Write, message: &str, json: bool, code: u8) -> ExitCode {
+    if json {
+        let _ = emit(
+            out,
+            &json!({
+                "schema_version": 1,
+                "tool": {"name": "citesync", "version": env!("CARGO_PKG_VERSION")},
+                "error": message,
+                "errors": [{"message": message, "help": null}],
+            }),
+        );
+        let _ = out.flush();
+    } else {
+        let _ = writeln!(io::stderr().lock(), "error: {}", printable(message));
+    }
+    ExitCode::from(code)
+}
+
+fn main() -> ExitCode {
+    let mut out = io::stdout().lock();
+    let Cli { json, command } = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) if error.use_stderr() => {
+            let wants_json = std::env::args_os()
+                .skip(1)
+                .take_while(|arg| arg != "--")
+                .any(|arg| arg == "--json");
+            if wants_json {
+                let message = error.to_string();
+                let headline = message
+                    .lines()
+                    .next()
+                    .unwrap_or("invalid command-line arguments");
+                return report_error(&mut out, headline.trim_start_matches("error: "), true, 2);
+            }
+            error.exit();
+        }
+        Err(error) => {
+            drop(out);
+            error.exit();
+        }
+    };
+    if let Command::Cite(citation) = &command
+        && let Err(error) = citation.validate(json)
+    {
+        return report_error(&mut out, &error, json, 2);
+    }
+    let result = match command {
+        Command::Lint { files } => run_lint(&mut out, files, json),
+        Command::LintUrl { url, filename } => hosted::lint_url(&url, filename.as_deref())
+            .and_then(|(report, code)| emit(&mut out, &report).map(|()| code)),
+        Command::Cite(citation) => citation.run(&mut out, json),
+        Command::Rules => run_rules(&mut out, json),
+        Command::Generate { file, archive } => run_generation(&mut out, &file, archive, None, json),
+        Command::Export { file, format } => {
+            run_generation(&mut out, &file, false, Some(&format), json)
+        }
+        Command::Check(project) => run_project(&mut out, project, json, false, false),
+        Command::Write { project, dry_run } => run_project(&mut out, project, json, true, dry_run),
+        Command::HookWrite => run_project(&mut out, Project::default(), json, true, false),
+    }
+    .and_then(|code| out.flush().map(|()| code).map_err(|e| e.to_string()));
+    match result {
+        Ok(code) => ExitCode::from(code),
+        Err(error) => report_error(&mut out, &error, json, 3),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn printable_escapes_only_control_characters() {
+        assert_eq!(super::printable("it's \"fine\""), "it's \"fine\"");
+        assert_eq!(super::printable("a\u{1b}[2Jb\n"), "a\\u{1b}[2Jb\\n");
+    }
+}

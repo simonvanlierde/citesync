@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "bibtex": {
+    "slots": {
+      "volume": "volume",
+      "issue": "number",
+      "pagination": "pages"
+    },
+    "containerTitle": {
+      "conference": "booktitle",
+      "default": "journal"
+    },
+    "arxivPreprint": {
+      "slots": {
+        "arxivId": "eprint",
+        "primaryCategory": "primaryClass"
+      },
+      "fixed": {
+        "archivePrefix": "arXiv"
+      }
+    }
+  },
+  "ris": {
+    "slots": {
+      "volume": "VL",
+      "issue": "IS"
+    },
+    "containerTitle": {
+      "conference": "T2",
+      "default": "JF"
+    },
+    "pagination": {
+      "start": "SP",
+      "end": "EP",
+      "range_pattern": "([A-Za-z]*[0-9]+)\\s*[-–]\\s*([A-Za-z]*[0-9]+)"
+    }
+  }
+}

@@ -19,15 +19,16 @@ async function sourceAction(page, id) {
   await page.locator(id).click();
 }
 
-test("names the converter download host", async ({ page }) => {
-  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+test("identifies which operations use the network", async ({ page }) => {
+  await page.route("**/citesync_wasm_bg.wasm", (route) => route.abort());
   await page.goto("/");
   const footer = page.getByRole("contentinfo", { name: "About citesync" });
-  await expect(footer.getByText("cdn.jsdelivr.net")).toBeVisible();
+  await expect(footer.getByText(/converter runs in this browser/)).toBeVisible();
+  await expect(footer.getByText(/contact the CiteSync API/)).toBeVisible();
 });
 
 test("empty preview offers an example only when using a file", async ({ page }) => {
-  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.route("**/citesync_wasm_bg.wasm", (route) => route.abort());
   await page.goto("/");
   await sourceAction(page, "#clear-input");
   const hint = page.locator("#empty-result");
@@ -45,7 +46,7 @@ test("empty preview offers an example only when using a file", async ({ page }) 
 });
 
 test("source options close with Escape and return focus to More", async ({ page }) => {
-  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.route("**/citesync_wasm_bg.wasm", (route) => route.abort());
   await page.goto("/");
   const summary = page.locator("#source-more > summary");
   await summary.press("Enter");
@@ -68,7 +69,7 @@ test("format selection shows its chevron without image policy violations", async
       }
     });
   });
-  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.route("**/citesync_wasm_bg.wasm", (route) => route.abort());
   await page.goto("/");
   const input = page.locator("#source-format-search");
   expect(
@@ -114,7 +115,7 @@ test("automatic detection, live name corrections, exports, form and parse recove
   await page.locator("#name-review summary").click();
   await expect(page.locator("#review-0-family")).toHaveValue("Skłodowska-Curie");
   await page.locator("#review-0-family").fill("Curie");
-  await expect(page.locator("#output")).toContainText("family-names: Curie");
+  await expect(page.locator("#output")).toContainText(/family-names: *"?Curie"? *$/m);
   await expect(page.locator("#review-0-family")).toBeFocused();
   await expect(page.locator("#zip")).toBeEnabled();
   await choose(page, "output-file", "citation.bib");
@@ -182,7 +183,7 @@ test("automatic detection, live name corrections, exports, form and parse recove
 });
 
 test("background runtime failure preserves a draft and retries without a generate button", async ({ page }) => {
-  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.route("**/citesync_wasm_bg.wasm", (route) => route.abort());
   await page.goto("/");
   const input = page.locator("#input");
   const draft = JSON.stringify({ ...JSON.parse(await input.inputValue()), name: "Pocket Observatory" }, null, 2);
@@ -191,9 +192,9 @@ test("background runtime failure preserves a draft and retries without a generat
   await expect(page.locator("#message")).toContainText("could not load");
   await expect(page.locator("#input")).toHaveValue(draft);
   await accessible(page);
-  await page.unroute("https://cdn.jsdelivr.net/**");
+  await page.unroute("**/citesync_wasm_bg.wasm");
   await page.locator("#retry").click();
-  await expect(page.locator("#output")).toContainText("title: Pocket Observatory", { timeout: 90000 });
+  await expect(page.locator("#output")).toContainText(/title: *"?Pocket Observatory"? *$/m, { timeout: 90000 });
   await expect(page.locator("#download")).toBeEnabled();
 });
 
@@ -206,7 +207,7 @@ test("a newer draft wins while the runtime loads; ambiguous input needs an overr
   const gate = new Promise((resolve) => {
     release = resolve;
   });
-  await page.route("**/runtime.json", async (route) => {
+  await page.route("**/citesync_wasm_bg.wasm", async (route) => {
     await gate;
     await route.continue();
   });
@@ -229,7 +230,7 @@ test("a newer draft wins while the runtime loads; ambiguous input needs an overr
 });
 
 test("all built-in examples use the same project and author without the converter", async ({ page }) => {
-  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.route("**/citesync_wasm_bg.wasm", (route) => route.abort());
   await page.route("**/example-preview.json", async (route) => {
     await page.locator("#retry").waitFor({ state: "visible", timeout: 90000 });
     await route.continue();
@@ -300,7 +301,7 @@ test("examples follow the selected format and name editing stays optional", asyn
   }
   await page.locator("#name-review summary").click();
   await page.locator("#review-0-family").fill("Curie");
-  await expect(page.locator("#output")).toContainText("family-names: Curie");
+  await expect(page.locator("#output")).toContainText(/family-names: *"?Curie"? *$/m);
   await expect(page.locator("#copy")).toBeEnabled();
   await choose(page, "output-file", "package.json");
   await expect(page.locator("#output")).toContainText('"private": true');
@@ -350,7 +351,7 @@ test("the repository command copies independently of the converter and recovers 
   browserName,
 }, testInfo) => {
   if (browserName === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.route("**/citesync_wasm_bg.wasm", (route) => route.abort());
   await page.goto("/");
   const section = page.getByRole("region", { name: "Use citesync in your repository" });
   const command = section.getByText("uvx citesync check", { exact: true });
@@ -702,29 +703,9 @@ test("Python distribution metadata examples and uploads generate citation files"
   await accessible(page);
 });
 
-test("Maven metadata generates citations from a POM", async ({ page }) => {
+test("automatic detection keeps a supported example’s selected filename", async ({ page }) => {
   await page.goto("/");
-  await choose(page, "source-format", "pom.xml");
-  await sourceAction(page, "#example");
-  await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
-  await expect(page.locator("#output")).toContainText("radiumatlas");
-  await choose(page, "source-format", "auto");
-  await page
-    .locator("#input")
-    .fill(
-      "<project><modelVersion>4.0.0</modelVersion><name>Optics</name>" +
-        "<developers><developer><name>Mira Example</name></developer></developers></project>",
-    );
-  await expect(page.locator("#detected-format")).toHaveText("Detected pom.xml");
-  await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
-  await choose(page, "output-file", "codemeta.json");
-  await expect(page.locator("#output")).toContainText("Optics");
-  await expect(page.locator("#output")).toContainText("Mira");
-});
-
-test("automatic detection keeps the selected example's format", async ({ page }) => {
-  await page.goto("/");
-  for (const filename of ["pom.xml", "JuliaProject.toml"]) {
+  for (const filename of ["PKG-INFO", "Cargo.toml"]) {
     await choose(page, "source-format", filename);
     await choose(page, "source-format", "auto");
     await expect(page.locator("#detected-format")).toHaveText(`Detected ${filename}`);
@@ -733,75 +714,15 @@ test("automatic detection keeps the selected example's format", async ({ page })
   }
 });
 
-test("Composer example, pasted metadata and file upload generate citations", async ({ page }) => {
-  await page.goto("/");
-  await choose(page, "source-format", "composer.json");
-  await sourceAction(page, "#example");
-  await expect(page.locator("#output")).toContainText("radiation/radiumatlas", { timeout: 90000 });
-  await choose(page, "source-format", "auto");
-  const text = JSON.stringify({
-    name: "optics/measurement",
-    authors: [{ name: "Ada Example" }, { name: "Mira Example" }],
-    license: "MIT",
-  });
-  await page.locator("#input").fill(text);
-  await expect(page.locator("#detected-format")).toHaveText("Detected composer.json");
-  await expect(page.locator("#output")).toContainText("optics/measurement");
-  const upload = JSON.stringify({ authors: [{ name: "Mira Example" }], version: "2.3.4" });
-  await page.locator("#file-picker").setInputFiles({
-    name: "composer.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(upload),
-  });
-  await page.locator("#discard-proceed").click();
-  await expect(page.locator("#input")).toHaveValue(upload);
-  await expect(page.locator("#detected-format")).toHaveText("Detected composer.json");
-  await page.getByRole("tab", { name: "Enter details" }).click();
-  await expect(page.locator("#title")).toHaveValue("");
-  await expect(page.locator('#authors [data-part="given"]')).toHaveValue("Mira");
-  await expect(page.locator('#authors [data-part="family"]')).toHaveValue("Example");
-});
-
-test("R and Julia examples follow the selected format and generate citations", async ({ page }) => {
-  await page.goto("/");
-  await choose(page, "source-format", "DESCRIPTION");
-  await sourceAction(page, "#example");
-  await expect(page.locator("#input")).toHaveValue(/Package: radiumatlas/);
-  await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
-  await expect(page.locator("#output")).toContainText("Skłodowska-Curie");
-  for (const filename of ["Project.toml", "JuliaProject.toml"]) {
-    await choose(page, "source-format", filename);
-    await expect(page.locator("#input")).toHaveValue(/name = "radiumatlas"/);
-    await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
-    await expect(page.locator("#output")).toContainText("Skłodowska-Curie");
-  }
-  await choose(page, "source-format", "auto");
-  await page
-    .locator("#input")
-    .fill(
-      'Package: lensgrind\nTitle: Microscope optics\nVersion: 1.0\nAuthors@R: c(person("Marie", "Curie", role="aut"), person("Grace", "Hopper", role="ctb"))',
-    );
-  await expect(page.locator("#detected-format")).toHaveText("Detected DESCRIPTION");
-  await choose(page, "output-file", "codemeta.json");
-  await expect(page.locator("#output")).toContainText('"contributor"');
-  await expect(page.locator("#output")).toContainText("Hopper");
-  await accessible(page);
-});
-
 test("the file lists are grouped, sorted and searchable, and checked names stay closed", async ({ page }) => {
   await page.goto("/");
   const search = page.getByRole("combobox", { name: "Input filename" });
   await search.click();
   await expect(page.locator("#source-format-list .picker-group")).toHaveText([
     "Citation files",
-    "Java",
     "JavaScript",
-    "Julia",
-    "PHP",
     "Python",
-    "R",
     "Rust",
-    "Other metadata",
   ]);
   await search.fill("python");
   await expect(page.locator('#source-format-list [role="option"]:visible')).toHaveText([
@@ -895,9 +816,41 @@ test("a one-word Latin name is listed but doesn't open the name review", async (
   await page
     .locator("#input")
     .fill('[project]\nname = "lensgrind"\nversion = "1.4.0"\nauthors = [{name = "Astral"}]\n');
-  await expect(page.locator("#output")).toContainText("family-names: Astral", { timeout: 90000 });
+  await expect(page.locator("#output")).toContainText(/family-names: *"?Astral"? *$/m, { timeout: 90000 });
   await expect(page.locator("#name-review")).toBeVisible();
   await expect(page.locator("#name-review")).not.toHaveAttribute("open", "");
+});
+
+test("name corrections keep other authored CodeMeta fields", async ({ page }) => {
+  await page.goto("/");
+  const metadata = {
+    "@context": "https://w3id.org/codemeta/3.0",
+    name: "Lens Toolkit",
+    license: { "@id": "https://spdx.org/licenses/MIT" },
+    author: [
+      { "@type": "Role", roleName: "Maintainer" },
+      { givenName: "Dylan", familyName: "Lake" },
+      { "@type": "Person", name: "Riley River", "@id": "https://example.org/people/riley" },
+    ],
+  };
+  await choose(page, "source-format", "codemeta.json");
+  await page.locator("#input").fill(JSON.stringify(metadata));
+  await expect(page.locator("#review-0-given")).toHaveValue("Riley");
+  const review = page.locator("#name-review");
+  await expect(review).not.toHaveAttribute("open", "");
+  await review.locator("summary").click();
+  await page.locator("#review-0-given").fill("R.");
+  await expect(page.locator("#output")).toContainText(/given-names: *"?R\."? *$/m);
+  await choose(page, "output-file", "codemeta.json");
+  const output = page.locator("#output");
+  await expect(output).toContainText('"givenName": "R."');
+  expect(JSON.parse(await output.textContent())).toEqual({
+    ...metadata,
+    author: [
+      ...metadata.author.slice(0, 2),
+      { "@type": "Person", "@id": "https://example.org/people/riley", givenName: "R.", familyName: "River" },
+    ],
+  });
 });
 
 test("name corrections survive a source edit, and a refresh keeps a typed search", async ({ page }) => {
@@ -908,15 +861,15 @@ test("name corrections survive a source edit, and a refresh keeps a typed search
   await expect(page.locator("#name-review")).toHaveAttribute("open", "", { timeout: 90000 });
   await page.locator("#review-0-given").fill("罗庚");
   await page.locator("#review-0-family").fill("华");
-  await expect(page.locator("#output")).toContainText("family-names: 华");
+  await expect(page.locator("#output")).toContainText(/family-names: *"?华"? *$/m);
   await page.locator("#input").fill(pyproject.replace("1.4.0", "1.4.2"));
   await expect(page.locator("#output")).toContainText("1.4.2");
-  await expect(page.locator("#output")).toContainText("family-names: 华");
+  await expect(page.locator("#output")).toContainText(/family-names: *"?华"? *$/m);
   await expect(page.locator("#review-0-given")).toHaveValue("罗庚");
   await page.getByRole("button", { name: "Names look right" }).click();
   await page.locator("#input").fill(pyproject.replace("1.4.0", "1.4.1"));
   await expect(page.locator("#output")).toContainText("1.4.1");
-  await expect(page.locator("#output")).toContainText("family-names: 华");
+  await expect(page.locator("#output")).toContainText(/family-names: *"?华"? *$/m);
   await expect(page.locator("#name-review")).not.toHaveAttribute("open", "");
   await expect(page.locator("#copy")).toBeEnabled();
   const output = page.getByRole("combobox", { name: "Output file" });
@@ -936,13 +889,11 @@ test("conversion problems announce why exports are blocked", async ({ page }) =>
       "@context": "https://w3id.org/codemeta/3.0",
       "@type": "SoftwareSourceCode",
       name: "lensgrind",
-      author: [{ "@type": "Person", familyName: "Leeuwenhoek" }],
-      custom: "unsupported",
     }),
   );
-  const status = page.locator("#status");
-  await expect(status).toHaveText("Resolve the conversion problems before exporting.", { timeout: 90000 });
-  await expect(status).toHaveAttribute("role", "status");
+  const message = page.locator("#message");
+  await expect(message).toContainText(/requires.*authors/i);
+  await expect(message).toHaveAttribute("role", "alert");
   await expect(page.locator("#copy")).toBeDisabled();
   await expect(page.locator("#input")).toBeFocused();
 });
@@ -957,9 +908,8 @@ test("every input format has a working example", async ({ page }) => {
     await sourceAction(page, "#example");
     await expect(page.locator("#input")).not.toHaveValue(/^(?:undefined)?$/);
     await expect(page.getByRole("button", { name: "Copy file" })).toBeEnabled({ timeout: 90000 });
-    const name = filename === "composer.json" ? "radiation/radiumatlas" : "radiumatlas";
-    await expect(page.locator("#output")).toContainText(`title: ${name}\n`);
-    await expect(page.locator("#output")).toContainText("family-names: Skłodowska-Curie");
+    await expect(page.locator("#output")).toContainText(/title: *"?radiumatlas"? *$/m);
+    await expect(page.locator("#output")).toContainText(/family-names: *"?Skłodowska-Curie"? *$/m);
     await expect(page.locator("#findings-summary")).toHaveText(`No findings in ${filename}.`, { timeout: 90000 });
   }
 });

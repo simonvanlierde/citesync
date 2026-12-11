@@ -1,0 +1,5 @@
+# Vendored from simonvanlierde/credit-matrix conformance/names/people.json, MIT licensed
+# (tests/contracts/shared-names/LICENSE); crates/core/src/normalization.rs checks the sha256 line.
+# No commit on credit-matrix main holds these exact bytes, so the Git blob pins them.
+blob 9a38a4859e7b3e840fbdec7e10f6aef44e3154b9
+sha256 bfbb8273fd77f20941f195a4333b70230497fbbe0fa85f857dd1cdbd54c836f2 shared-names.json conformance/names/people.json

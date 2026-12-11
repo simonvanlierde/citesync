@@ -1,0 +1,423 @@
+use citesync_core::{Input, Options, Snapshot, export, generate, plan};
+
+const CFF: &[u8] = include_bytes!("fixtures/CITATION.cff");
+const JOURNAL: &[u8] = include_bytes!("fixtures/journal.cff");
+const CONFERENCE: &[u8] = include_bytes!("fixtures/conference.cff");
+const PREPRINT: &[u8] = include_bytes!("fixtures/arxiv.json");
+
+#[test]
+fn bibliography_uses_the_pinned_profile_for_real_documents() -> Result<(), String> {
+    for (bytes, entry, container, ris_type, ris_slot) in [
+        (JOURNAL, "@article", "journal", "JOUR", "JF"),
+        (CONFERENCE, "@inproceedings", "booktitle", "CPAPER", "T2"),
+    ] {
+        let bib = export("CITATION.cff", bytes, "bibtex")?;
+        assert!(bib.starts_with(entry), "{bib}");
+        assert!(
+            bib.contains(&format!("  {container} = {{Ripple Studies}}")),
+            "{bib}"
+        );
+        assert!(bib.contains("  volume = {9}"), "{bib}");
+        assert!(bib.contains("  number = {2}"), "{bib}");
+        assert!(bib.contains("  pages = {S12--S19}"), "{bib}");
+        let ris = export("CITATION.cff", bytes, "ris")?;
+        assert!(ris.starts_with(&format!("TY  - {ris_type}\n")), "{ris}");
+        assert!(
+            ris.contains(&format!("{ris_slot}  - Ripple Studies\n")),
+            "{ris}"
+        );
+        assert!(ris.contains("VL  - 9\n"), "{ris}");
+        assert!(ris.contains("IS  - 2\n"), "{ris}");
+        assert!(ris.contains("SP  - S12\n"), "{ris}");
+        assert!(ris.contains("EP  - S19\n"), "{ris}");
+    }
+    let bib = export("arxiv.json", PREPRINT, "bibtex")?;
+    assert!(bib.starts_with("@misc"), "{bib}");
+    for expected in [
+        "  eprint = {2612.00001v2}",
+        "  primaryClass = {cs.DL}",
+        "  archivePrefix = {arXiv}",
+    ] {
+        assert!(bib.contains(expected), "{bib}");
+    }
+    Ok(())
+}
+
+#[test]
+fn managed_formats_regenerate_only_adopted_files() -> Result<(), String> {
+    let mut snapshot = Snapshot::from([
+        ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+        (
+            "citesync.toml".into(),
+            Input::Present(
+                b"
+source = 'CITATION.cff'
+[managed]
+'copies/CITATION.cff' = 'cff'
+'.zenodo.json' = 'zenodo'
+'refs/software.bib' = 'bibtex'
+'refs/software.ris' = 'ris'
+"
+                .to_vec(),
+            ),
+        ),
+    ]);
+    let first = plan(
+        &snapshot,
+        Options {
+            write: true,
+            ..Default::default()
+        },
+    )?;
+    assert_eq!(first.edits.len(), 4);
+    for edit in first.edits {
+        snapshot.insert(edit.path, Input::Present(edit.bytes));
+    }
+    assert!(
+        plan(
+            &snapshot,
+            Options {
+                write: true,
+                ..Default::default()
+            }
+        )?
+        .edits
+        .is_empty()
+    );
+    assert_eq!(snapshot["CITATION.cff"], Input::Present(CFF.to_vec()));
+    Ok(())
+}
+
+#[test]
+fn codemeta_four_requires_an_explicit_version_or_migration() -> Result<(), String> {
+    let config = |renderer: &str| {
+        Input::Present(
+            format!("source = 'CITATION.cff'\n[managed]\n'codemeta.json' = '{renderer}'")
+                .into_bytes(),
+        )
+    };
+    let mut snapshot = Snapshot::from([
+        ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+        ("citesync.toml".into(), config("codemeta-3.0")),
+        ("codemeta.json".into(), Input::Present(br#"{"@context":["https://schema.org","https://w3id.org/codemeta/4.0"],"name":"Previously managed"}"#.to_vec())),
+    ]);
+    let write = Options {
+        write: true,
+        ..Default::default()
+    };
+    assert!(
+        plan(&snapshot, write)
+            .unwrap_err()
+            .contains("explicitly migrate")
+    );
+    let migrate = plan(
+        &snapshot,
+        Options {
+            migrate_codemeta: true,
+            ..write
+        },
+    )?;
+    assert!(String::from_utf8_lossy(&migrate.edits[0].bytes).contains("codemeta/3.0"));
+    snapshot.insert("citesync.toml".into(), config("codemeta-4.0"));
+    let adopt = plan(&snapshot, write)?;
+    assert!(String::from_utf8_lossy(&adopt.edits[0].bytes).contains("codemeta/4.0"));
+    Ok(())
+}
+
+#[test]
+fn dynamic_source_fields_do_not_borrow_from_a_peer() {
+    let snapshot = Snapshot::from([
+        (
+            "pyproject.toml".into(),
+            Input::Present(
+                b"[project]\nname = 'ripple'\ndynamic = ['authors', 'version']\n".to_vec(),
+            ),
+        ),
+        ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+        (
+            "citesync.toml".into(),
+            Input::Present(
+                b"source = 'pyproject.toml'\n[managed]\n'codemeta.json' = 'codemeta-3.0'".to_vec(),
+            ),
+        ),
+    ]);
+    let error = plan(
+        &snapshot,
+        Options {
+            write: true,
+            ..Default::default()
+        },
+    )
+    .unwrap_err();
+    assert!(
+        error.contains("requires a source name and authors"),
+        "{error}"
+    );
+}
+
+#[test]
+fn generation_archive_contains_exact_rendered_files() -> Result<(), Box<dyn std::error::Error>> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use std::{
+        collections::BTreeSet,
+        io::{Cursor, Read},
+    };
+    let generated = generate("CITATION.cff", CFF, true)?;
+    let bytes = STANDARD.decode(generated["zip"].as_str().ok_or("missing archive")?)?;
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes))?;
+    let files = generated["files"].as_object().ok_or("missing files")?;
+    assert_eq!(
+        files.keys().cloned().collect::<BTreeSet<_>>(),
+        archive
+            .file_names()
+            .map(|name| name.map(std::borrow::Cow::into_owned))
+            .collect::<Result<BTreeSet<_>, _>>()?
+    );
+    for (name, output) in files {
+        let mut contents = String::new();
+        archive.by_name(name)?.read_to_string(&mut contents)?;
+        assert_eq!(output.as_str(), Some(contents.as_str()), "{name}");
+    }
+    Ok(())
+}
+
+#[test]
+fn generation_keeps_authored_cff_bytes_in_the_download() -> Result<(), String> {
+    let source = String::from_utf8_lossy(CFF).replace('\n', "\r\n");
+    let generated = generate("CITATION.cff", source.as_bytes(), false)?;
+    assert_eq!(generated["files"]["CITATION.cff"], source);
+    Ok(())
+}
+
+#[test]
+fn draft_keeps_codemeta_extras_and_agent_roles() -> Result<(), String> {
+    let source = br#"{
+        "@context": "https://w3id.org/codemeta/3.0",
+        "name": "Ripple",
+        "programmingLanguage": "Rust",
+        "author": [
+            {"type": "Organization", "name": "Example Lab", "url": "https://example.org"},
+            {"type": "Person", "givenName": "Ada", "familyName": "Example", "id": "https://orcid.org/0000-0002-1825-0097"},
+            {"type": "Role", "schema:author": "https://orcid.org/0000-0002-1825-0097", "roleName": "Software"},
+            {"@type": " Role ", "roleName": "Documentation"}
+        ]
+    }"#;
+    let mut details = citesync_core::details("codemeta.json", source)?;
+    assert_eq!(details["authors"][0]["organization"], true);
+    details["authors"][0]["family"] = "Example Optics Lab".into();
+    let changed: serde_json::Value = serde_json::from_slice(&citesync_core::draft(&details)?)
+        .map_err(|error| error.to_string())?;
+    assert_eq!(changed["author"][0]["@type"], "Organization");
+    assert_eq!(changed["author"][0]["name"], "Example Optics Lab");
+    assert_eq!(changed["author"][0]["url"], "https://example.org");
+    assert_eq!(
+        changed["author"][1]["id"],
+        "https://orcid.org/0000-0002-1825-0097"
+    );
+    assert_eq!(changed["author"][2]["type"], "Role");
+    assert_eq!(changed["author"][3]["@type"], " Role ");
+    assert_eq!(changed["programmingLanguage"], "Rust");
+    Ok(())
+}
+
+#[test]
+fn static_distribution_metadata_uses_the_mapped_header_values() -> Result<(), String> {
+    let bytes = b"Metadata-Version: 2.6\nName: ripple\nVersion: 1.2.0\nAuthor-email: Ada Example <ada@example.org>\nProject-URL: Source, https://example.org/ripple\nLicense-Expression: Apache-2.0\n\nArbitrary body.\n";
+    let citation = export("METADATA", bytes, "codemeta")?;
+    let citation: serde_json::Value =
+        serde_json::from_str(&citation).map_err(|error| error.to_string())?;
+    assert_eq!(citation["name"], "ripple");
+    assert_eq!(citation["version"], "1.2.0");
+    assert_eq!(citation["author"][0]["name"], "Ada Example");
+    assert_eq!(citation["license"], "Apache-2.0");
+    assert_eq!(citation["codeRepository"], "https://example.org/ripple");
+    Ok(())
+}
+
+#[test]
+fn generation_renders_the_same_name_parts_as_the_review() -> Result<(), String> {
+    let source = b"[project]\nname = 'lensgrind'\nauthors = [{name = 'Ada Example'}]\n";
+    let generated = generate("pyproject.toml", source, false)?;
+    let cff = generated["files"]["CITATION.cff"]
+        .as_str()
+        .ok_or("missing CFF")?;
+    assert_eq!(generated["review"][0]["given"], "Ada");
+    assert_eq!(generated["review"][0]["family"], "Example");
+    assert!(cff.contains("given-names: \"Ada\""), "{cff}");
+    assert!(cff.contains("family-names: \"Example\""), "{cff}");
+    Ok(())
+}
+
+#[test]
+fn generation_keeps_templates_for_a_family_only_form_name() -> Result<(), String> {
+    let details = serde_json::json!({
+        "title": "lensgrind",
+        "authors": [{"given": "", "family": "Example"}],
+    });
+    let draft = citesync_core::draft(&details)?;
+    let generated = generate("codemeta.json", &draft, false)?;
+    let templates = &generated["templates"];
+    let cargo = templates["Cargo.toml"]
+        .as_str()
+        .ok_or("missing Cargo template")?;
+    let package = templates["package.json"]
+        .as_str()
+        .ok_or("missing npm template")?;
+    assert!(cargo.contains("authors = [\"Example\"]"), "{cargo}");
+    assert!(package.contains("\"name\": \"Example\""), "{package}");
+    Ok(())
+}
+
+#[test]
+fn zenodo_regenerates_its_own_lowercase_license() -> Result<(), String> {
+    for id in ["Apache-2.0", "MIT"] {
+        let cff = format!("{}\nlicense: {id}\n", String::from_utf8_lossy(CFF));
+        let zenodo = export("CITATION.cff", cff.as_bytes(), "zenodo")?;
+        assert!(zenodo.contains(&format!("\"license\": \"{}\"", id.to_lowercase())));
+        assert_eq!(export(".zenodo.json", zenodo.as_bytes(), "zenodo")?, zenodo);
+    }
+    Ok(())
+}
+
+#[test]
+fn zenodo_refuses_license_syntax_beyond_one_id() {
+    for value in ["MIT+", "MIT OR Apache-2.0"] {
+        let cff = format!("{}\nlicense: {value}\n", String::from_utf8_lossy(CFF));
+        assert_eq!(
+            export("CITATION.cff", cff.as_bytes(), "zenodo"),
+            Err("Zenodo takes one licence ID, not an expression".into())
+        );
+    }
+}
+
+#[test]
+fn cff_license_encodes_only_representable_choices() -> Result<(), String> {
+    let cargo = |license| {
+        format!(
+            "[package]\nname = 'ripple-counter'\nversion = '1.0.0'\nlicense = '{license}'\nauthors = ['Ada Example']\n"
+        )
+    };
+    for (input, expected) in [
+        ("MIT", "license: \"MIT\""),
+        (
+            "MIT OR Apache-2.0",
+            "license:\n  - \"MIT\"\n  - \"Apache-2.0\"",
+        ),
+        (
+            "https://example.org/license",
+            "license-url: \"https://example.org/license\"",
+        ),
+    ] {
+        let cff = export("Cargo.toml", cargo(input).as_bytes(), "cff")?;
+        assert!(cff.contains(expected), "{cff}");
+        assert_eq!(export("CITATION.cff", cff.as_bytes(), "cff")?, cff);
+    }
+    for input in [
+        "MIT AND Apache-2.0",
+        "GPL-2.0-only WITH Classpath-exception-2.0",
+        "LicenseRef-Example",
+    ] {
+        assert!(
+            matches!(export("Cargo.toml", cargo(input).as_bytes(), "cff"), Err(error) if error.contains("CFF license")),
+            "{input}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn person_ids_other_than_orcids_do_not_make_a_file_unreadable() -> Result<(), String> {
+    let codemeta = |id: &str| {
+        format!(
+            r#"{{"@context": "https://w3id.org/codemeta/3.0", "@type": "SoftwareSourceCode",
+            "name": "Ripple", "version": "1.2.0",
+            "author": [{{"@type": "Person", "@id": "{id}", "givenName": "Marie", "familyName": "Skłodowska-Curie"}}],
+            "contributor": [{{"@type": "Person", "@id": "{id}", "givenName": "Antonie", "familyName": "van Leeuwenhoek"}}]}}"#
+        )
+    };
+    let mut cases: Vec<(&str, &str, String)> =
+        ["#marie", "_:b0", "person-1", "https://orcid.org/person-1"]
+            .into_iter()
+            .map(|id| ("codemeta.json", id, codemeta(id)))
+            .collect();
+    cases.push((
+        "CITATION.cff",
+        "#marie",
+        "cff-version: 1.2.0\nmessage: Cite it.\ntitle: Ripple\nversion: 1.2.0\nauthors:\n  - given-names: Marie\n    family-names: Skłodowska-Curie\n    orcid: \"#marie\"\n".into(),
+    ));
+    cases.push((
+        ".zenodo.json",
+        "_:b0",
+        r#"{"title": "Ripple", "version": "1.2.0", "creators": [{"name": "Skłodowska-Curie, Marie", "orcid": "_:b0"}], "contributors": [{"name": "van Leeuwenhoek, Antonie", "orcid": "_:b0", "type": "Other"}]}"#.into(),
+    ));
+    for (path, id, text) in cases {
+        let bytes = text.as_bytes();
+        for format in ["codemeta", "zenodo", "cff", "bibtex", "csl-json"] {
+            let out =
+                export(path, bytes, format).map_err(|e| format!("{path} {id} {format}: {e}"))?;
+            // Only CodeMeta keeps an IRI that is not an ORCID, as the node identifier.
+            let kept = format == "codemeta" && id.contains("://");
+            assert_eq!(out.contains(id), kept, "{path} {id} {format}: {out}");
+        }
+        generate(path, bytes, false).map_err(|e| format!("{path} {id} generate: {e}"))?;
+        let checked = plan(
+            &Snapshot::from([(path.into(), Input::Present(bytes.to_vec()))]),
+            Options::default(),
+        )
+        .map_err(|e| format!("{path} {id} check: {e}"))?;
+        assert!(
+            checked.authored.is_empty(),
+            "{path} {id}: {:?}",
+            checked.authored
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn zenodo_contributors_carry_the_type_zenodo_requires() -> Result<(), String> {
+    let source = br#"{"@context": "https://w3id.org/codemeta/3.0", "@type": "SoftwareSourceCode",
+        "name": "Ripple", "version": "1.2.0",
+        "author": [{"@type": "Person", "givenName": "Hua", "familyName": "Luogeng"}],
+        "contributor": [{"@type": "Person", "givenName": "Antonie", "familyName": "van Leeuwenhoek"}]}"#;
+    let managed = plan(
+        &Snapshot::from([
+            ("codemeta.json".into(), Input::Present(source.to_vec())),
+            (
+                "citesync.toml".into(),
+                Input::Present(
+                    b"source = 'codemeta.json'\n[managed]\n'.zenodo.json' = 'zenodo'\n".to_vec(),
+                ),
+            ),
+        ]),
+        Options {
+            write: true,
+            ..Default::default()
+        },
+    )?;
+    let generated = generate("codemeta.json", source, false)?;
+    for (place, text) in [
+        ("export", export("codemeta.json", source, "zenodo")?),
+        (
+            "generate",
+            generated["files"][".zenodo.json"]
+                .as_str()
+                .ok_or("generate made no .zenodo.json")?
+                .to_owned(),
+        ),
+        (
+            "write",
+            String::from_utf8(managed.edits[0].bytes.clone()).map_err(|e| e.to_string())?,
+        ),
+    ] {
+        let data: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        let contributors = data["contributors"].as_array().ok_or(place)?;
+        assert!(!contributors.is_empty(), "{place}: {text}");
+        for contributor in contributors {
+            assert_eq!(contributor["type"], "Other", "{place}: {text}");
+        }
+        // A creator has no type in Zenodo's schema.
+        assert_eq!(data["creators"][0].get("type"), None, "{place}: {text}");
+    }
+    Ok(())
+}

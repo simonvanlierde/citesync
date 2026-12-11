@@ -1,13 +1,15 @@
 import fs from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { openDisclosure } from "./disclosure-test.mjs";
 
 const pinned = JSON.parse(fs.readFileSync(new URL("../src/citesync/mapping-local.json", import.meta.url)));
 const source = fs.readFileSync(new URL("../src/citesync/MAPPING_SOURCE", import.meta.url), "utf8");
 
-test("field lookup uses the pinned mapping without waiting for Python", async ({ page }, testInfo) => {
-  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+test("field lookup uses the pinned mapping without waiting for Wasm", async ({ page }, testInfo) => {
+  await page.route("**/*.wasm", (route) => route.abort());
   await page.goto("/");
+  await expect(page.locator("#download")).toHaveCSS("transition-property", "transform");
   const disclosure = page.locator("#field-lookup > summary");
   await expect(disclosure).toContainText("Find a field in another format");
   await expect(disclosure).toContainText("it’s called name");
@@ -95,7 +97,7 @@ test("field lookup uses the pinned mapping without waiting for Python", async ({
 });
 
 test("lookup expands beside repository setup on desktop and stacks above it on phones", async ({ page }) => {
-  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.route("**/*.wasm", (route) => route.abort());
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const lookup = page.locator("#field-lookup");
@@ -103,7 +105,7 @@ test("lookup expands beside repository setup on desktop and stacks above it on p
   const resultTitle = page.locator("#result-title");
   const before = await heading.boundingBox();
   expect(before.x).toBeCloseTo((await resultTitle.boundingBox()).x, 0);
-  await lookup.locator("summary").click();
+  await openDisclosure(lookup);
   await page.getByRole("searchbox", { name: "Find a field" }).fill("author");
   await expect(lookup.getByRole("table")).toHaveCount(1);
   const position = await heading.evaluate((node) => node.getBoundingClientRect().top + window.scrollY);
@@ -118,14 +120,14 @@ test("lookup expands beside repository setup on desktop and stacks above it on p
 });
 
 test("field lookup retains a typed search when loading fails and retries", async ({ page }) => {
-  await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+  await page.route("**/*.wasm", (route) => route.abort());
   let attempts = 0;
   await page.route("**/lookup.json", (route) => {
     attempts++;
     return attempts === 1 ? route.fulfill({ status: 503, body: "unavailable" }) : route.continue();
   });
   await page.goto("/");
-  await page.locator("#field-lookup > summary").click();
+  await openDisclosure(page.locator("#field-lookup"));
   await page.getByRole("searchbox", { name: "Find a field" }).fill("license");
   await expect(page.locator("#lookup-status")).toContainText("could not load");
   await page.getByRole("button", { name: "Retry field lookup" }).click();

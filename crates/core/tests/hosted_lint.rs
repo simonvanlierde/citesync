@@ -1,0 +1,186 @@
+use citesync_core::{hosted_explain, hosted_lint_report, hosted_rules, hosted_validate};
+
+#[test]
+fn raw_and_named_wire_lint_preserve_the_filename_and_line_modes() {
+    let label = "https://example.test/codemeta.json";
+    let malformed = b"{\r  \"@context\": \"https://w3id.org/codemeta/3.0\",\r  \"name\": @\r}";
+    for (name, line) in [(None, 1), (Some("codemeta.json"), 3)] {
+        let report = hosted_lint_report(label, name, malformed, "0.11.0-alpha.1");
+        assert_eq!(report["tool"]["version"], "0.11.0-alpha.1");
+        assert_eq!(report["schema_version"], 1);
+        assert_eq!(report["summary"]["errors"], 1);
+        assert_eq!(report["findings"][0]["file"], label);
+        assert_eq!(report["findings"][0]["line"], line);
+        assert_eq!(report["findings"][0]["rule"], "unreadable");
+        assert_eq!(
+            report["findings"][0]["help"],
+            "Fix the file so its parser accepts it."
+        );
+    }
+}
+
+#[test]
+fn batch_lint_uses_the_same_code_for_cff_and_codemeta() {
+    let json = br#"{"@context":"https://w3id.org/codemeta/3.0","notARealTerm":"example"}"#;
+    let cff = b"# comment\ncff-version: 1.2.0\ntitle: Ripple counter\n";
+    let bad_cff = b"cff-version: 2.0.0\ntitle: Ripple counter\n";
+    let report = hosted_validate(
+        [
+            ("codemeta.json", Some("codemeta.json"), json.as_slice()),
+            ("CITATION.cff", Some("CITATION.cff"), cff.as_slice()),
+            ("dir/CITATION.cff", Some("CITATION.cff"), bad_cff.as_slice()),
+        ],
+        "0.11.0-alpha.1",
+    );
+    assert_eq!(
+        report["summary"],
+        serde_json::json!({"files": 3, "errors": 2, "warnings": 0, "info": 0})
+    );
+    assert_eq!(report["findings"][0]["term"], "notARealTerm");
+    assert_eq!(report["findings"][1]["file"], "dir/CITATION.cff");
+    let rules = hosted_rules("0.11.0-alpha.1");
+    let listed = rules["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|rule| rule["rule"] == "unreadable")
+        .unwrap();
+    assert!(listed.get("help").is_none());
+    assert_eq!(listed["severity"], "error");
+    assert_eq!(
+        hosted_explain("unreadable").unwrap()["help"],
+        report["findings"][1]["help"]
+    );
+}
+
+#[test]
+fn reports_invalid_utf8_as_a_finding() {
+    let report = hosted_lint_report("codemeta.json", None, b"{\xff}", "0.11.0-alpha.1");
+    assert_eq!(report["findings"][0]["message"], "not UTF-8 at byte 1");
+}
+
+#[test]
+fn reports_unsupported_manifests_without_trying_to_parse_them_as_codemeta() {
+    let maven = b"<project><modelVersion>4.0.0</modelVersion></project>";
+    let report = hosted_lint_report("project/pom.xml", Some("pom.xml"), maven, "0.11.0-alpha.1");
+    assert_eq!(
+        report["findings"][0]["message"],
+        "unsupported metadata format"
+    );
+    assert_eq!(
+        report["findings"][0]["help"],
+        "Use a supported metadata format."
+    );
+    assert_eq!(report["findings"][0]["line"], serde_json::Value::Null);
+}
+
+#[test]
+fn every_rule_the_planner_or_lint_emits_is_published() {
+    // Findings carry a `Rule`, so `Rule::ALL` is every id the CLI, Wasm and Worker can emit.
+    let published = hosted_rules("");
+    let published: Vec<_> = published["rules"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|rule| rule["rule"].as_str())
+        .collect();
+    let unpublished: Vec<_> = citesync_core::Rule::ALL
+        .iter()
+        .map(|rule| rule.id())
+        .filter(|id| !published.contains(id))
+        .collect();
+    assert!(
+        unpublished.is_empty(),
+        "not in docs/rules.md: {unpublished:?}"
+    );
+}
+
+#[test]
+fn lint_warns_about_an_orcid_that_check_does_not_read() {
+    let cff = |orcid: &str| {
+        format!(
+            "cff-version: 1.2.0\nmessage: Cite it.\ntitle: Ripple\nauthors:\n  - given-names: Marie\n    family-names: Curie\n    orcid: \"{orcid}\"\n"
+        )
+    };
+    let preferred = |orcid: &str| {
+        format!(
+            "cff-version: 1.2.0\nmessage: Cite it.\ntitle: Ripple\nauthors:\n  - given-names: Pierre\n    family-names: Curie\npreferred-citation:\n  type: article\n  title: Ripple\n  authors:\n    - given-names: Marie\n      family-names: Curie\n      orcid: \"{orcid}\"\n"
+        )
+    };
+    let zenodo = |role: &str, orcid: &str| {
+        format!(
+            r#"{{"title": "Ripple", "{role}": [{{"name": "Curie, Marie", "orcid": "{orcid}", "type": "Other"}}]}}"#
+        )
+    };
+    let codemeta = |role: &str, id: &str| {
+        format!(
+            r#"{{"@context": "https://w3id.org/codemeta/3.0", "name": "Ripple", "{role}": [{{"@type": "Person", "@id": "{id}", "givenName": "Marie", "familyName": "Curie"}}]}}"#
+        )
+    };
+    let valid = "https://orcid.org/0000-0002-1825-0097";
+    // (file, text, the role warned about, or None when the value reads as an ORCID or is no ORCID slot)
+    let cases = [
+        ("CITATION.cff", cff("not-an-orcid"), Some("author")),
+        (
+            "CITATION.cff",
+            cff("https://orcid.org/0000-0002-1825"),
+            Some("author"),
+        ),
+        ("CITATION.cff", preferred("#marie"), Some("author")),
+        ("CITATION.cff", cff(valid), None),
+        (".zenodo.json", zenodo("creators", "_:b0"), Some("author")),
+        (
+            ".zenodo.json",
+            zenodo("contributors", "0000-0002-1825-009"),
+            Some("contributor"),
+        ),
+        (
+            ".zenodo.json",
+            zenodo("creators", "0000-0002-1825-0097"),
+            None,
+        ),
+        (
+            "codemeta.json",
+            codemeta("author", "https://orcid.org/person-1"),
+            Some("author"),
+        ),
+        (
+            "codemeta.json",
+            codemeta("contributor", "http://www.orcid.org/1234"),
+            Some("contributor"),
+        ),
+        ("codemeta.json", codemeta("author", valid), None),
+        // A local node id or another IRI is not meant as an ORCID.
+        ("codemeta.json", codemeta("author", "#marie"), None),
+        ("codemeta.json", codemeta("author", "_:b0"), None),
+        (
+            "codemeta.json",
+            codemeta("author", "https://example.org/people/marie"),
+            None,
+        ),
+    ];
+    for (file, text, role) in cases {
+        let report = hosted_lint_report(file, Some(file), text.as_bytes(), "");
+        let warned: Vec<_> = report["findings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|finding| finding["rule"] == "metadata-omitted")
+            .collect();
+        match role {
+            Some(role) => {
+                assert_eq!(warned.len(), 1, "{file} {text}: {report}");
+                assert_eq!(warned[0]["term"], role, "{file} {text}");
+                assert_eq!(warned[0]["severity"], "warning", "{file} {text}");
+                assert!(
+                    warned[0]["message"]
+                        .as_str()
+                        .is_some_and(|message| message.starts_with("not read as an ORCID iD: ")),
+                    "{file} {text}: {report}"
+                );
+            }
+            None => assert!(warned.is_empty(), "{file} {text}: {report}"),
+        }
+        assert_eq!(report["errors"], serde_json::json!([]), "{file} {text}");
+    }
+}

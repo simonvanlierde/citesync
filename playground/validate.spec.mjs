@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { openDisclosure } from "./disclosure-test.mjs";
 
 const address = "https://example.org/records/rain-gauge.json";
 const clean = JSON.stringify(
@@ -47,11 +48,11 @@ test("the editable example opens in one workspace, and findings select their sou
     timeout: 90000,
   });
   await expect(page.locator("#findings-pane")).not.toHaveAttribute("open", "");
-  await expect(page.locator("#findings-lead")).toContainText("publisher");
-  await page.locator("#findings-pane > summary").click();
+  await expect(page.locator("#findings-lead")).toContainText(/publisher|ex:detectorModel/);
+  await openDisclosure(page.locator("#findings-pane"));
   await expect(page.locator("#findings h3")).toHaveText(["Warnings (2)"]);
   await expect(page.locator("#output")).toContainText("radiumatlas");
-  const item = page.locator(".findings li").first();
+  const item = page.locator(".findings li").filter({ hasText: "publisher" });
   await expect(item).toContainText("publisher");
   await expect(item.getByRole("link", { name: "text-not-object" })).toHaveAttribute("href", /#text-not-object$/);
   await item.getByRole("button", { name: /Line \d+/ }).click();
@@ -65,7 +66,7 @@ test("the editable example opens in one workspace, and findings select their sou
     await item.getByRole("button", { name: `Line ${publisherLine}`, exact: true }).click();
     const gutterOffset = await input.evaluate((element, lineNumber) => {
       const css = getComputedStyle(element);
-      const marked = document.querySelector('#line-gutter [data-severity="warning"]');
+      const marked = document.querySelector(`#line-gutter [data-severity="warning"][data-line="${lineNumber}"]`);
       const lineTop =
         element.getBoundingClientRect().top +
         Number.parseFloat(css.paddingTop) +
@@ -270,13 +271,13 @@ test("pasted metadata stays local and Ctrl+Enter checks it", async ({ page }) =>
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
 });
 
-test("the download matches citesync lint --format jsonl byte for byte", async ({ page }) => {
+test("the findings download agrees with native lint and retains Unicode", async ({ page }) => {
   const record = clean.replace('"Tidal Notes"', '"Regenmesser Zürich",\n  "ex:Maßeinheit\\u007f": "mm"');
   await page.goto("/");
   await page.locator("#input").fill(record);
   await expect(page.locator("#findings-summary")).toHaveText("1 warning in codemeta.json.", { timeout: 90000 });
   const download = page.waitForEvent("download");
-  await page.locator("#findings-pane > summary").click();
+  await openDisclosure(page.locator("#findings-pane"));
   await page.getByRole("button", { name: "Download findings (.jsonl)" }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe("citesync-lint.jsonl");
@@ -284,23 +285,14 @@ test("the download matches citesync lint --format jsonl byte for byte", async ({
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "citesync-lint-"));
   try {
     fs.writeFileSync(path.join(directory, "codemeta.json"), record);
-    const cli = spawnSync(
-      "uv",
-      [
-        "run",
-        "--frozen",
-        "--project",
-        new URL("..", import.meta.url).pathname,
-        "citesync",
-        "lint",
-        "codemeta.json",
-        "--format",
-        "jsonl",
-      ],
-      { cwd: directory, encoding: "buffer" },
-    );
-    expect(browser.toString("utf8")).toContain("\\u00df");
-    expect(browser.equals(cli.stdout)).toBe(true);
+    const binary = path.resolve(process.env.CITESYNC_BINARY ?? "target/release/citesync");
+    const cli = spawnSync(binary, ["lint", "--json", "codemeta.json"], {
+      cwd: directory,
+      encoding: "utf8",
+    });
+    expect(cli.error).toBeUndefined();
+    expect(browser.toString("utf8")).toContain("Maßeinheit");
+    expect(JSON.parse(browser).findings).toEqual(JSON.parse(cli.stdout).findings);
   } finally {
     fs.rmSync(directory, { recursive: true });
   }
@@ -317,7 +309,7 @@ test("the first example can be downloaded without fixing its warnings", async ({
 
 for (const action of ["clear", "example", "open", "drop", "fetch"]) {
   test(`a cancelled ${action} keeps the edited source`, async ({ page }) => {
-    await page.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
+    await page.route("**/citesync_wasm_bg.wasm", (route) => route.abort());
     let requests = 0;
     await page.route(api, (route) => {
       requests++;

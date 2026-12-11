@@ -3,13 +3,16 @@
   "private": true,
   "packageManager": "pnpm@12.25.1",
   "scripts": {
-    "check": "biome check --diagnostic-level=warn playground/*.mjs playwright.config.mjs && node --test playground/*.test.mjs",
-    "test:browser": "playwright test"
+    "check": "biome check --diagnostic-level=warn playground/*.mjs playground/*.mts shared/*.mjs playwright.config.mjs playwright.rust.config.mjs && node --test playground/*.test.mjs",
+    "build:app": "node playground/build-app.mjs",
+    "test:browser": "playwright test",
+    "test:browser:rust": "playwright test --config playwright.rust.config.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
     "@biomejs/biome": "2.6.8",
     "@playwright/test": "1.64.1",
-    "credit-matrix": "0.13.0"
+    "credit-matrix": "0.13.0",
+    "typescript": "7.0.2"
   }
 }

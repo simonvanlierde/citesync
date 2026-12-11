@@ -1,6 +1,7 @@
 # Developing citesync
 
-You need [uv](https://docs.astral.sh/uv/) 0.13.9 or later, [just](https://just.systems), Node.js 26 and [pnpm](https://pnpm.io/).
+You need [uv](https://docs.astral.sh/uv/) 0.13.9 or later, [just](https://just.systems), Node.js 26,
+[pnpm](https://pnpm.io/), and [rustup](https://rustup.rs/) to install the pinned Rust toolchain.
 
 ```sh
 uv sync

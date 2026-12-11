@@ -1,0 +1,275 @@
+use std::fs;
+use std::process::Command;
+
+fn run(root: &std::path::Path, command: &str, extra: &[&str]) -> (i32, serde_json::Value) {
+    let output = Command::new(env!("CARGO_BIN_EXE_citesync"))
+        .args([command, "--json", "--root"])
+        .arg(fs::canonicalize(root).unwrap())
+        .args(extra)
+        .output()
+        .unwrap();
+    let code = output.status.code().unwrap();
+    let value = serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {:?}", String::from_utf8_lossy(&output.stderr)));
+    (code, value)
+}
+
+const CFF: &[u8] = include_bytes!("../../core/tests/fixtures/CITATION.cff");
+const CARGO: &[u8] = include_bytes!("../../core/tests/fixtures/Cargo.toml");
+const CONFIG: &[u8] = include_bytes!("../../core/tests/fixtures/citesync.toml");
+const OLD: &[u8] = include_bytes!("../../core/tests/fixtures/codemeta.json");
+
+fn fixture(root: &std::path::Path) {
+    fs::write(root.join("CITATION.cff"), CFF).unwrap();
+    fs::write(root.join("Cargo.toml"), CARGO).unwrap();
+    fs::write(root.join("citesync.toml"), CONFIG).unwrap();
+}
+
+#[test]
+fn cli_preserves_authored_bytes_and_is_idempotent() {
+    for existing in [false, true] {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        fixture(root);
+        let target = root.join("codemeta.json");
+        if existing {
+            fs::write(&target, OLD).unwrap();
+        }
+        let (code, report) = run(root, "write", &["--dry-run"]);
+        assert_eq!(code, 1);
+        assert_eq!(
+            report["edits"][0]["kind"],
+            if existing { "replace" } else { "create" }
+        );
+        assert_eq!(report["authored"][0]["term"], "version");
+        assert_eq!(report["authored"][0]["rule"], "version-mismatch");
+        assert_eq!(report["managed"][0]["rule"], "export-stale");
+        if existing {
+            assert_eq!(fs::read(&target).unwrap(), OLD);
+        } else {
+            assert!(!target.exists());
+        }
+        let (code, applied) = run(root, "write", &[]);
+        assert_eq!(code, 1);
+        assert_eq!(
+            applied["apply"]["applied"],
+            serde_json::json!(["codemeta.json"])
+        );
+        let bytes: Vec<u8> = serde_json::from_value(report["edits"][0]["bytes"].clone()).unwrap();
+        assert_eq!(fs::read(target).unwrap(), bytes);
+        assert_eq!(fs::read(root.join("CITATION.cff")).unwrap(), CFF);
+        assert_eq!(fs::read(root.join("Cargo.toml")).unwrap(), CARGO);
+        assert_eq!(fs::read(root.join("citesync.toml")).unwrap(), CONFIG);
+        let (code, second) = run(root, "write", &["--dry-run"]);
+        assert_eq!(code, 1);
+        assert_eq!(second["edits"], serde_json::json!([]));
+        assert_eq!(second["authored"], report["authored"]);
+    }
+}
+
+#[test]
+fn cli_rejects_an_identity_alias_even_under_a_different_extension() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fixture(root);
+    fs::hard_link(root.join("CITATION.cff"), root.join("codemeta.json")).unwrap();
+    let (code, result) = run(root, "write", &[]);
+    assert_eq!(code, 3);
+    assert!(result["error"].as_str().unwrap().contains("aliases"));
+    assert_eq!(fs::read(root.join("codemeta.json")).unwrap(), CFF);
+}
+
+#[test]
+fn nested_cargo_inherits_from_parent_without_adopting_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = directory.path();
+    let root = workspace.join("members/ripple");
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("src/lib.rs"), b"").unwrap();
+    let parent = workspace.join("Cargo.toml");
+    let ancestor = b"# Kept by hand\n[workspace]\nmembers = ['members/ripple']\nresolver = '3'\n[workspace.package]\nversion = '0.5.0'\nauthors = ['Ada Example']\n";
+    let member =
+        b"[package]\nname = 'ripple'\nversion.workspace = true\nauthors.workspace = true\n";
+    fs::write(&parent, ancestor).unwrap();
+    fs::write(root.join("Cargo.toml"), member).unwrap();
+    fs::write(
+        root.join("citesync.toml"),
+        CONFIG
+            .strip_prefix(b"source = \"CITATION.cff\"")
+            .map(|rest| [b"source = \"Cargo.toml\"".as_slice(), rest].concat())
+            .unwrap(),
+    )
+    .unwrap();
+
+    let (code, report) = run(&root, "write", &[]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(
+        report["apply"]["applied"],
+        serde_json::json!(["codemeta.json"])
+    );
+    let actual: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("codemeta.json")).unwrap()).unwrap();
+    assert_eq!(actual["version"], "0.5.0");
+    assert_eq!(actual["author"][0]["name"], "Ada Example");
+    assert_eq!(fs::read(&parent).unwrap(), ancestor);
+    assert_eq!(fs::read(root.join("Cargo.toml")).unwrap(), member);
+    assert!(!workspace.join("codemeta.json").exists());
+
+    let output = root.join("codemeta.json");
+    fs::remove_file(&output).unwrap();
+    fs::hard_link(&parent, &output).unwrap();
+    let (code, report) = run(&root, "write", &[]);
+    assert_eq!(code, 3, "{report}");
+    assert!(report["error"].as_str().unwrap().contains("aliases"));
+    assert_eq!(fs::read(&output).unwrap(), ancestor);
+    assert_eq!(fs::read(&parent).unwrap(), ancestor);
+}
+
+#[test]
+fn dynamic_pep621_does_not_infer_missing_fields_from_a_peer() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fs::write(root.join("Cargo.toml"), CARGO).unwrap();
+    fs::write(root.join("CITATION.cff"), CFF).unwrap();
+    fs::write(
+        root.join("citesync.toml"),
+        b"source = 'pyproject.toml'\n[managed]\n'codemeta.json' = 'codemeta-3.0'\n",
+    )
+    .unwrap();
+    let input =
+        b"[project]\nname = 'ripple'\ndynamic = ['version']\nauthors = [{name = 'Ada Example'}]\n";
+    fs::write(root.join("pyproject.toml"), input).unwrap();
+    let (code, report) = run(root, "write", &[]);
+    assert!(matches!(code, 0 | 1), "{report}");
+    let rendered: serde_json::Value =
+        serde_json::from_slice(&fs::read(root.join("codemeta.json")).unwrap()).unwrap();
+    assert!(rendered.get("version").is_none());
+    assert_eq!(rendered["author"][0]["name"], "Ada Example");
+    assert_eq!(fs::read(root.join("pyproject.toml")).unwrap(), input);
+    let managed = fs::read(root.join("codemeta.json")).unwrap();
+    fs::write(
+        root.join("pyproject.toml"),
+        b"[project]\nname = 'ripple'\ndynamic = ['authors', 'version']\n",
+    )
+    .unwrap();
+    let (code, report) = run(root, "write", &[]);
+    assert_eq!(code, 3, "{report}");
+    assert_eq!(fs::read(root.join("codemeta.json")).unwrap(), managed);
+}
+
+#[test]
+fn cli_generation_and_export_use_the_shared_renderers() {
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("CITATION.cff");
+    fs::write(&source, CFF).unwrap();
+    let command = |arguments: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_citesync"))
+            .args(arguments)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    let bundle = command(&["generate", "--json", "--archive"]);
+    let ris = command(&["export", "--json", "--format", "ris"]);
+    assert_eq!(bundle["files"]["citation.ris"], ris["text"]);
+    assert!(bundle["zip"].as_str().is_some_and(|text| !text.is_empty()));
+    assert_eq!(fs::read(source).unwrap(), CFF);
+}
+
+#[test]
+fn a_virtual_cargo_root_is_a_read_only_workspace_fact_not_a_peer() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let member = root.join("member");
+    fs::create_dir(&member).unwrap();
+    fs::write(root.join("Cargo.toml"), b"[workspace]\nmembers = ['member']\n[workspace.package]\nversion = '0.5.0'\nauthors = ['Ada Example']\n").unwrap();
+    fs::write(
+        member.join("Cargo.toml"),
+        b"[package]\nname = 'ripple'\nversion.workspace = true\nauthors.workspace = true\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("citesync.toml"),
+        b"source = 'member/Cargo.toml'\n[managed]\n'codemeta.json' = 'codemeta-3.0'\n",
+    )
+    .unwrap();
+    let (code, report) = run(root, "write", &[]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["authored"], serde_json::json!([]));
+}
+
+#[test]
+fn preview_refuses_an_output_whose_directory_does_not_exist() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fixture(root);
+    fs::write(
+        root.join("citesync.toml"),
+        b"source = 'CITATION.cff'\n[managed]\n'refs/software.bib' = 'bibtex'\n",
+    )
+    .unwrap();
+    let (code, report) = run(root, "write", &["--dry-run"]);
+    assert_eq!(code, 3, "{report}");
+    assert!(report["error"].as_str().unwrap().contains("directory"));
+    assert!(!root.join("refs").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unchanged_unreadable_authored_peer_is_not_a_stale_input() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fixture(root);
+    std::os::unix::fs::symlink("missing.json", root.join("package.json")).unwrap();
+    let (code, report) = run(root, "write", &[]);
+    assert_eq!(code, 1, "{report}");
+    assert!(
+        report["authored"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|finding| finding["rule"] == "unreadable")
+    );
+    assert_eq!(
+        report["apply"]["applied"],
+        serde_json::json!(["codemeta.json"])
+    );
+    assert!(root.join("package.json").is_symlink());
+}
+
+#[test]
+fn rejects_managed_citation_that_would_exceed_the_read_limit() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let source = format!(
+        "{}\nabstract: '{}'\n",
+        String::from_utf8_lossy(CFF),
+        "%".repeat(510_000)
+    );
+    fs::write(root.join("CITATION.cff"), source).unwrap();
+    fs::write(
+        root.join("citesync.toml"),
+        b"source = 'CITATION.cff'\n[managed]\n'citation.bib' = 'bibtex'\n",
+    )
+    .unwrap();
+    let target = root.join("citation.bib");
+    fs::write(&target, b"previous citation").unwrap();
+    for extra in [&["--dry-run"][..], &[]] {
+        let (code, report) = run(root, "write", extra);
+        assert_eq!(code, 3, "{report}");
+        assert!(
+            report["error"]
+                .as_str()
+                .unwrap()
+                .contains("exceeds 1000000 bytes"),
+            "{report}"
+        );
+        assert_eq!(fs::read(&target).unwrap(), b"previous citation");
+    }
+}

@@ -1,0 +1,118 @@
+name: Rust distribution
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/rust-distribution.yml
+      - .pre-commit-hooks.yaml
+      - Cargo.lock
+      - Cargo.toml
+      - rust-toolchain.toml
+      - crates/**
+      - src/citesync/mapping-*.json
+      - src/citesync/*-write-*.json
+      - packaging/native/**
+      - LICENSE
+      - NOTICE
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-distribution-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.13.10"
+  RUST_TOOLCHAIN: "1.100.1"
+
+jobs:
+  package:
+    runs-on: ${{ matrix.os }}
+    name: Package ${{ matrix.target }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            manylinux: "2_28"
+            container: quay.io/pypa/manylinux_2_28_x86_64:latest@sha256:9555ba6c479fa69a2aa80ad1dc57154a60d562b19df159361d9379a02beb1e36
+          - os: ubuntu-24.04
+            target: aarch64-unknown-linux-gnu
+            manylinux: "2_28"
+            container: ghcr.io/rust-cross/manylinux_2_28-cross:aarch64@sha256:ca53fa07ecf1c3e6408c51fbca64c036d9d29af832d3f8bb954910e89097f275
+          - {os: macos-15, target: x86_64-apple-darwin}
+          - {os: macos-15, target: aarch64-apple-darwin}
+          - {os: windows-2025, target: x86_64-pc-windows-msvc}
+          - {os: windows-2025, target: aarch64-pc-windows-msvc}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare the wheel build
+        shell: bash
+        run: |
+          cp LICENSE NOTICE packaging/native/
+          # Keep the output directory writable by the runner after the manylinux build.
+          mkdir dist
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          maturin-version: v1.16.0
+          rust-toolchain: ${{ env.RUST_TOOLCHAIN }}
+          working-directory: packaging/native
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux || '' }}
+          container: ${{ matrix.container || 'off' }}
+          args: --release --locked --out ../../dist
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - name: Pack the wheel executable into the native archive
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: uv run --python 3.14 --script packaging/native/artifacts.py pack dist "$TARGET"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rust-dist-${{ matrix.target }}
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+
+  smoke:
+    needs: package
+    runs-on: ${{ matrix.os }}
+    name: Smoke ${{ matrix.target }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, target: x86_64-unknown-linux-gnu}
+          - {os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu}
+          - {os: macos-15-intel, target: x86_64-apple-darwin}
+          - {os: macos-15, target: aarch64-apple-darwin}
+          - {os: windows-2025, target: x86_64-pc-windows-msvc}
+          - {os: windows-11-arm, target: aarch64-pc-windows-msvc}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rust-dist-${{ matrix.target }}
+          path: dist/
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - name: Install offline and exercise the binary and both hooks
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: uv run --python 3.14 --with prek==0.5.12 --script packaging/native/artifacts.py smoke dist "$TARGET"

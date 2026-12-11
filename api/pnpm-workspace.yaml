@@ -4,6 +4,7 @@ allowBuilds:
   esbuild: false
   workerd: false
 
-# Remove once this Miniflare pin no longer needs the GHSA-37g9-w4hg-h9qr fix.
+# GHSA-37g9-w4hg-h9qr: remove once Miniflare itself requires ws 8.23.1 or later.
+# No Miniflare version in the selector, so a Wrangler update keeps the fix.
 overrides:
-  "miniflare@5.20261117.0-beta>ws": 8.23.1
+  "miniflare>ws": ^8.23.1
