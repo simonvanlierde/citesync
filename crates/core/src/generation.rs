@@ -167,13 +167,14 @@ fn reviewed_document(
         .iter()
         .enumerate()
         .filter_map(|(index, person)| {
-            if person.kind.as_deref() == Some("Organization") {
-                return None;
-            }
             let original = person
                 .name
                 .as_deref()
                 .filter(|_| person.given.is_none() && person.family.is_none())?;
+            let organization = person.kind.as_deref() == Some("Organization");
+            if crate::normalization::keeps_whole(original, organization) {
+                return None;
+            }
             let (given, family) = crate::normalization::split_name(original);
             Some(ReviewName {
                 index,
@@ -264,7 +265,14 @@ fn package_templates(source: &Metadata) -> (Map<String, Value>, Vec<String>) {
                             author.family.clone().unwrap_or_default(),
                         )
                     },
-                    crate::normalization::split_name,
+                    |name| {
+                        let organization = author.kind.as_deref() == Some("Organization");
+                        if crate::normalization::keeps_whole(name, organization) {
+                            (String::new(), name.to_owned())
+                        } else {
+                            crate::normalization::split_name(name)
+                        }
+                    },
                 )
         })
         .collect();

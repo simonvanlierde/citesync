@@ -493,11 +493,12 @@ pub fn hosted_cite_arxiv<'a>(
             let Some(name) = person.name.as_deref() else {
                 continue;
             };
-            if person.family.is_some() || person.kind.as_deref() == Some("Organization") {
+            let organization = person.kind.as_deref() == Some("Organization");
+            if person.family.is_some() || crate::normalization::keeps_whole(name, organization) {
                 continue;
             }
             let words = name.split_whitespace().collect::<Vec<_>>();
-            if words.is_empty() || crate::normalization::is_group_name(name) {
+            if words.is_empty() {
                 continue;
             }
             let key = name_key(name);

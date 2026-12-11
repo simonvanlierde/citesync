@@ -308,6 +308,7 @@ fn render_person(
             person.given.as_deref(),
             person.family.as_deref(),
             person.name.as_deref(),
+            organization,
         )
     };
     if format == "zenodo" {

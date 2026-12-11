@@ -3,7 +3,7 @@
 use crate::{
     crosswalk::path,
     metadata::Metadata,
-    normalization::{family_before, is_group_name, split_name},
+    normalization::{family_before, keeps_whole, split_name},
 };
 use indexmap::{IndexMap, IndexSet};
 use serde::Serialize;
@@ -59,15 +59,13 @@ impl Record {
                 .map(|author| {
                     let organization = author.kind.as_deref() == Some("Organization");
                     let (given, family) = match (&author.given, &author.family, &author.name) {
-                        (None, None, Some(name))
-                            if split && !organization && !is_group_name(name) =>
-                        {
+                        (None, None, Some(name)) if split && !keeps_whole(name, organization) => {
                             split_name(name)
                         }
                         // Family first ("Hua Luogeng" with given name "Luogeng"): the record keeps
                         // no family name, but a citation needs one, as `init` guesses for CFF.
                         (Some(given), None, Some(name))
-                            if split && !organization && !is_group_name(name) =>
+                            if split && !keeps_whole(name, organization) =>
                         {
                             (
                                 given.clone(),

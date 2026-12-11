@@ -135,6 +135,11 @@ fn files_without_a_name_slot_get_parts_or_the_whole_name() {
             "van Lierde, Simon",
         ),
         (
+            json!({"name": "The Lensgrind Project Developers"}),
+            "-\n    family-names: \"The Lensgrind Project Developers\"\n",
+            "The Lensgrind Project Developers",
+        ),
+        (
             json!({"name": "Cher"}),
             "-\n    family-names: \"Cher\"\n",
             "Cher",
@@ -190,5 +195,27 @@ fn a_preferred_citation_entity_keeps_its_name() -> Result<(), String> {
         text.ends_with("  authors:\n    -\n      name: \"Example Optics Lab\"\n"),
         "{text}"
     );
+    Ok(())
+}
+
+/// A group name stays whole in package templates and is not offered for a name review.
+#[test]
+fn templates_and_review_keep_a_group_name_whole() -> Result<(), String> {
+    let codemeta = json!({
+        "@context": "https://w3id.org/codemeta/3.0",
+        "name": "lensgrind",
+        "version": "1.4.0",
+        "description": "Optics for hand-ground lenses",
+        "license": "https://spdx.org/licenses/MIT",
+        "codeRepository": "https://github.com/example/lensgrind",
+        "keywords": ["optics"],
+        "author": [{"@type": "Person", "name": "The Lensgrind Project Developers"}],
+    })
+    .to_string();
+    let bundle = citesync_core::generate("codemeta.json", codemeta.as_bytes(), false)?;
+    let text = bundle.to_string();
+    assert!(!text.contains("The Lensgrind Project\\\""), "{text}");
+    assert!(!text.contains("given-names = \\\"\\\""), "{text}");
+    assert_eq!(bundle["review"], json!([]), "{}", bundle["review"]);
     Ok(())
 }

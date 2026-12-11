@@ -205,17 +205,19 @@ pub(super) fn family_before(name: &str, given: &str) -> Option<String> {
 
 /// The given and family names a file that keeps them apart writes, as 0.10.0's `init` did.
 ///
-/// With neither part, `name` is split. With only a given name, the words of `name` before it are the
+/// With neither part, `name` is split, unless [`keeps_whole`] holds: then it is the family name. With only a given name, the words of `name` before it are the
 /// family name (family first, "Hua Luogeng"). When the parts do not identify a split of `name`, the
 /// whole name is the family name. A stated part is never replaced by a guess.
 pub(super) fn writable_name(
     given: Option<&str>,
     family: Option<&str>,
     name: Option<&str>,
+    organization: bool,
 ) -> (Option<String>, Option<String>) {
     let owned = |part: Option<&str>| part.map(str::to_owned);
     let (given, family) = match (given, family, name) {
         (_, Some(_), _) | (_, None, None) => (owned(given), owned(family)),
+        (None, None, Some(name)) if keeps_whole(name, organization) => (None, owned(Some(name))),
         (Some(given), None, Some(name)) => (owned(Some(given)), family_before(name, given)),
         (None, None, Some(name)) => {
             let (given, family) = split_name(name);
@@ -238,11 +240,17 @@ pub(super) fn writable_name(
     }
 }
 
-/// Whether a one-string name reads as a group ("The Rust Project Developers"), which is never split.
+/// Whether every writer keeps a one-string name whole: an organization's, or one that reads as a
+/// group ("The Rust Project Developers").
+pub(super) fn keeps_whole(name: &str, organization: bool) -> bool {
+    organization || is_group_name(name)
+}
+
+/// Whether a one-string name reads as a group.
 ///
 /// "AI" matches only in capitals, so the family name Ai still splits. A group without one of these
 /// last words ("Hugging Face") still splits: no source can tell.
-pub(super) fn is_group_name(name: &str) -> bool {
+fn is_group_name(name: &str) -> bool {
     let Some(word) = name.split_whitespace().last() else {
         return false;
     };

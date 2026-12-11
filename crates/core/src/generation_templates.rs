@@ -290,10 +290,12 @@ fn julia(r: &TemplateRecord<'_>, notes: &mut Vec<String>) -> Option<String> {
             .authors
             .iter()
             .map(|person| {
-                let mut author = Map::from_iter([
-                    (given.into(), person.given.into()),
-                    (family.into(), person.family.into()),
-                ]);
+                let mut author = Map::new();
+                // A whole or one-word name has no given name, and an empty one is not a name.
+                if !person.given.is_empty() {
+                    author.insert(given.into(), person.given.into());
+                }
+                author.insert(family.into(), person.family.into());
                 if let Some(orcid) = person.orcid {
                     let key = own_key("julia", "author.@id", "author")?;
                     author.insert(key.into(), format!("https://orcid.org/{orcid}").into());
