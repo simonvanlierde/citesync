@@ -1,0 +1,20 @@
+cff-version: "1.2.0"
+message: "If you use this software, please cite it."
+type: "software"
+repository-code: "https://example.org/lensgrind"
+abstract: "Grinds lenses from the command line."
+license:
+  - "MIT"
+  - "Apache-2.0"
+title: "lensgrind"
+version: "0.3.1"
+keywords:
+  - "optics"
+  - "cli"
+authors:
+  -
+    given-names: "Marie"
+    family-names: "Skłodowska-Curie"
+  -
+    given-names: "Example"
+    family-names: "Lab"

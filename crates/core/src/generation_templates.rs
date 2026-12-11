@@ -412,8 +412,9 @@ fn description(r: &TemplateRecord<'_>, notes: &mut Vec<String>) -> Option<String
     notes.push("DESCRIPTION: add a Title, a one-line summary in title case.".into());
     if let Some(v) = r.version.filter(|v| {
         v.contains(['.', '-'])
+            // R reads each component as a 32-bit integer and rejects the version past that.
             && v.split(['.', '-'])
-                .all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit()))
+                .all(|p| p.bytes().all(|c| c.is_ascii_digit()) && p.parse::<i32>().is_ok())
     }) {
         writeln!(out, "{}: {v}", field("version")?).ok()?;
     } else {
@@ -685,6 +686,41 @@ mod tests {
             })
             .is_none()
         );
+    }
+
+    #[test]
+    fn description_omits_versions_beyond_the_r_integer_range() {
+        let record = |version| TemplateRecord {
+            name: "lensgrind",
+            version: Some(version),
+            description: None,
+            license: None,
+            repository: None,
+            keywords: &[],
+            authors: &[],
+        };
+        for (version, kept) in [
+            ("2147483647.0", true),
+            ("1.2-3", true),
+            ("2147483648.0", false),
+            ("1.99999999999999999999999.0", false),
+            ("1.+2", false),
+        ] {
+            let (files, notes) = render(&record(version)).unwrap();
+            let description = files["DESCRIPTION"].as_str().unwrap();
+            assert_eq!(
+                description.contains(&format!("\nVersion: {version}\n")),
+                kept,
+                "{version}"
+            );
+            assert_eq!(
+                notes
+                    .iter()
+                    .any(|note| note.starts_with("DESCRIPTION: Version omitted")),
+                !kept,
+                "{version}"
+            );
+        }
     }
 
     // Recorded from the v0.10.0 Python package templates.

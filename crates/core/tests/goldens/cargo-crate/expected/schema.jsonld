@@ -1,0 +1,28 @@
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "lensgrind",
+  "description": "Grinds lenses from the command line.",
+  "version": "0.3.1",
+  "codeRepository": "https://example.org/lensgrind",
+  "license": [
+    "https://spdx.org/licenses/MIT",
+    "https://spdx.org/licenses/Apache-2.0"
+  ],
+  "keywords": [
+    "optics",
+    "cli"
+  ],
+  "author": [
+    {
+      "@type": "Person",
+      "givenName": "Marie",
+      "familyName": "Skłodowska-Curie",
+      "name": "Marie Skłodowska-Curie"
+    },
+    {
+      "@type": "Person",
+      "name": "Example Lab"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+cff-version: "1.2.0"
+message: "If you use this software, please cite it."
+type: "software"
+repository-code: "https://example.org/microscopy-tools"
+date-released: "2026-03-01"
+abstract: "Counts cells under the microscope."
+doi: "10.5555/microscopy-tools"
+license: "MIT"
+title: "Example microscopy tools"
+version: "1.0.0"
+keywords:
+  - "microscopy"
+  - "cell counting"
+authors:
+  -
+    given-names: "Marie"
+    family-names: "Skłodowska-Curie"
+    orcid: "https://orcid.org/0000-0002-1825-0097"
+  -
+    given-names: "Antonie"
+    family-names: "van Leeuwenhoek"

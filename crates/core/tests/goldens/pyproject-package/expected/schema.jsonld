@@ -1,0 +1,27 @@
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "cellcount",
+  "description": "Counts cells in microscope images.",
+  "version": "2.0.0",
+  "codeRepository": "https://example.org/cellcount",
+  "license": "https://spdx.org/licenses/BSD-3-Clause",
+  "keywords": [
+    "microscopy",
+    "images"
+  ],
+  "author": [
+    {
+      "@type": "Person",
+      "givenName": "Hua",
+      "familyName": "Luogeng",
+      "name": "Hua Luogeng"
+    },
+    {
+      "@type": "Person",
+      "givenName": "Marie",
+      "familyName": "Skłodowska-Curie",
+      "name": "Marie Skłodowska-Curie"
+    }
+  ]
+}

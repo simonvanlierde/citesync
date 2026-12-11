@@ -1,0 +1,9 @@
+%0 Computer Program
+%T lensgrind
+%7 0.3.1
+%A Skłodowska-Curie, Marie
+%A Example Lab
+%U https://example.org/lensgrind
+%X Grinds lenses from the command line.
+%K optics
+%K cli

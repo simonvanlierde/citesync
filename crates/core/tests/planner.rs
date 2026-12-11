@@ -366,3 +366,292 @@ fn toml_errors_are_one_line() {
         );
     }
 }
+
+#[test]
+fn project_paths_refuse_reserved_and_non_portable_parts() {
+    for path in [
+        "",
+        "a//b.json",
+        "/a.json",
+        "../a.json",
+        "a./b.json",
+        "a /b.json",
+        " a.json",
+        "a\\b.json",
+        "a:b.json",
+        "out/*.json",
+        "a\u{7}.json",
+        "CON",
+        "nul.json",
+        "COM1.json",
+        "lpt9",
+        "com².txt",
+        ".git/config",
+        "sub/.GIT",
+    ] {
+        assert!(citesync_core::project_path(path).is_err(), "{path:?}");
+    }
+    for path in [
+        "CITATION.cff",
+        "docs/refs.bib",
+        "COM.json",
+        "COM10.json",
+        ".github/x",
+    ] {
+        assert_eq!(citesync_core::project_path(path), Ok(()), "{path:?}");
+    }
+}
+
+#[test]
+fn authority_input_at_the_byte_limit_is_read_and_one_byte_over_is_refused() {
+    let limit = citesync_core::MAX_BYTES;
+    for (size, accepted) in [(limit, true), (limit + 1, false)] {
+        let mut source = CFF.to_vec();
+        source.push(b'#');
+        source.resize(size - 1, b'x');
+        source.push(b'\n');
+        let snapshot = Snapshot::from([("CITATION.cff".into(), Input::Present(source))]);
+        let result = plan(&snapshot, Options::default());
+        assert_eq!(result.is_ok(), accepted, "{size}: {:?}", result.err());
+    }
+}
+
+#[test]
+fn a_cargo_workspace_manifest_cannot_be_a_managed_output() {
+    let snapshot = Snapshot::from([
+        (
+            "citesync.toml".into(),
+            Input::Present(
+                b"source = 'CITATION.cff'\n[managed]\n'shared.toml' = 'codemeta-3.0'\n".to_vec(),
+            ),
+        ),
+        ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+        (
+            "shared.toml".into(),
+            Input::Present(b"[workspace]\n[workspace.package]\nversion = '1.2.0'\n".to_vec()),
+        ),
+    ]);
+    let result = plan(
+        &snapshot,
+        Options {
+            write: true,
+            cargo_workspace: Some("shared.toml"),
+            ..Options::default()
+        },
+    );
+    assert!(
+        matches!(&result, Err(reason) if reason.contains("overlaps")),
+        "{:?}",
+        result.map(|plan| plan.edits)
+    );
+}
+
+#[test]
+fn inferred_authority_skips_outputs_workspaces_and_missing_inputs() -> Result<(), String> {
+    let manifest = b"[package]\nname = 'ripple'\nversion = '9.9.9'\n[workspace]\n".to_vec();
+    let mut snapshot = Snapshot::from([
+        (
+            "citesync.toml".into(),
+            Input::Present(b"[managed]\n'codemeta.json' = 'codemeta-3.0'\n".to_vec()),
+        ),
+        ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+        ("codemeta.json".into(), Input::Present(OLD.to_vec())),
+        ("Cargo.toml".into(), Input::Present(manifest)),
+        (
+            "tools/Cargo.toml".into(),
+            Input::Present(b"[workspace]\nmembers = []\n".to_vec()),
+        ),
+        ("package.json".into(), Input::Missing),
+    ]);
+    let options = Options {
+        cargo_workspace: Some("Cargo.toml"),
+        ..Options::default()
+    };
+    let result = plan(&snapshot, options)?;
+    assert_eq!(result.source, "CITATION.cff");
+    // The workspace manifest is a read-only fact, so its own version is not compared.
+    assert_eq!(result.authored, Vec::new());
+    assert_eq!(result.edits.len(), 1);
+
+    snapshot.remove("CITATION.cff");
+    assert_eq!(
+        plan(&snapshot, options).err().as_deref(),
+        Some("no eligible authority found, select one with --source or `source` in citesync.toml")
+    );
+    Ok(())
+}
+
+#[test]
+fn an_explicit_workspace_reaches_the_authority_and_a_root_cargo_peer() -> Result<(), String> {
+    let member = b"[package]\nname = 'ripple'\nversion.workspace = true\n".to_vec();
+    let workspace = b"[workspace]\n[workspace.package]\nversion = '1.2.0'\n".to_vec();
+    for (source, peer, shared) in [
+        ("member/Cargo.toml", "CITATION.cff", "Cargo.toml"),
+        ("CITATION.cff", "Cargo.toml", "shared.toml"),
+    ] {
+        let snapshot = Snapshot::from([
+            ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+            (
+                if source == "CITATION.cff" {
+                    peer
+                } else {
+                    source
+                }
+                .into(),
+                Input::Present(member.clone()),
+            ),
+            (shared.into(), Input::Present(workspace.clone())),
+        ]);
+        let result = plan(
+            &snapshot,
+            Options {
+                source: Some(source),
+                cargo_workspace: Some(shared),
+                ..Options::default()
+            },
+        )?;
+        assert!(
+            result
+                .authored
+                .iter()
+                .all(|finding| finding.rule.id() != "unreadable"
+                    && finding.term.as_deref() != Some("version")),
+            "{source}: {:?}",
+            result.authored
+        );
+    }
+    Ok(())
+}
+
+fn mismatches(files: &[(&str, &[u8])]) -> Result<Vec<String>, String> {
+    let snapshot: Snapshot = files
+        .iter()
+        .map(|(path, bytes)| ((*path).into(), Input::Present(bytes.to_vec())))
+        .collect();
+    let result = plan(
+        &snapshot,
+        Options {
+            source: Some(files[0].0),
+            ..Options::default()
+        },
+    )?;
+    Ok(result
+        .authored
+        .into_iter()
+        .map(|finding| finding.term.unwrap_or(finding.rule.id().into()))
+        .collect())
+}
+
+fn codemeta(fields: &str) -> Vec<u8> {
+    format!(r#"{{"@context":"https://w3id.org/codemeta/3.0","name":"Ripple counter",{fields}}}"#)
+        .into_bytes()
+}
+
+#[test]
+fn authors_compare_in_order_with_both_name_parts() -> Result<(), String> {
+    let person = |given: &str, family: &str| {
+        format!(r#"{{"@type":"Person","givenName":"{given}","familyName":"{family}"}}"#)
+    };
+    let ada = r#"{"@type":"Person","@id":"https://orcid.org/0000-0002-1825-0097","givenName":"Ada","familyName":"Example"}"#;
+    for (authors, expected) in [
+        (format!("{ada},{}", person("Robin", "Sample")), vec![]),
+        (
+            format!("{ada},{}", person("Robin", "Other")),
+            vec!["author"],
+        ),
+        (
+            format!("{},{ada}", person("Robin", "Sample")),
+            vec!["author"],
+        ),
+        (
+            format!("{},{}", person("Ada", "Sample"), person("Robin", "Sample")),
+            vec!["author"],
+        ),
+    ] {
+        let peer = codemeta(&format!(r#""author":[{authors}]"#));
+        assert_eq!(
+            mismatches(&[("CITATION.cff", CFF), ("codemeta.json", &peer)])?,
+            expected,
+            "{authors}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn explicit_person_kinds_must_agree() -> Result<(), String> {
+    let source = codemeta(r#""author":[{"@type":"Person","name":"Ada Example"}]"#);
+    for (kind, expected) in [("Person", vec![]), ("Organization", vec!["author"])] {
+        let peer = codemeta(&format!(
+            r#""author":[{{"@type":"{kind}","name":"Ada Example"}}]"#
+        ));
+        assert_eq!(
+            mismatches(&[("codemeta.json", &source), ("dataset.codemeta.json", &peer)])?,
+            expected,
+            "{kind}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn equivalent_versions_keyword_sets_and_qualified_swhids_agree() -> Result<(), String> {
+    let hash = "0123456789abcdef0123456789abcdef01234567";
+    let source = [
+        CFF,
+        format!(
+            "keywords: [lens, ripple]\nidentifiers:\n  - type: swh\n    value: 'swh:1:dir:{hash};origin=https://example.org/ripple'\n"
+        )
+        .as_bytes(),
+    ]
+    .concat();
+    for (fields, expected) in [
+        (
+            format!(r#""version":"1.2","keywords":"ripple, lens","identifier":"swh:1:dir:{hash}""#),
+            vec![],
+        ),
+        (r#""version":"1.3""#.into(), vec!["version"]),
+        (r#""keywords":["ripple","optics"]"#.into(), vec!["keywords"]),
+        (
+            format!(r#""identifier":"swh:1:dir:{}""#, "f".repeat(40)),
+            vec!["swhid"],
+        ),
+    ] {
+        let peer = codemeta(&fields);
+        assert_eq!(
+            mismatches(&[("CITATION.cff", &source), ("codemeta.json", &peer)])?,
+            expected,
+            "{fields}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn manifest_authors_skip_only_entries_their_format_allows() -> Result<(), String> {
+    for (path, peer, expected) in [
+        (
+            "package.json",
+            &br#"{"name":"ripple","author":null}"#[..],
+            vec![],
+        ),
+        (
+            "package.json",
+            br#"{"name":"ripple","author":"Robin Sample"}"#,
+            vec!["author"],
+        ),
+        (
+            "pyproject.toml",
+            b"[project]\nname = 'ripple'\nauthors = [{email = 'ada@example.org'}, {name = 'Ada Example'}, {name = 'Robin Sample'}]\n",
+            vec![],
+        ),
+    ] {
+        assert_eq!(
+            mismatches(&[("CITATION.cff", CFF), (path, peer)])?,
+            expected,
+            "{}",
+            String::from_utf8_lossy(peer)
+        );
+    }
+    Ok(())
+}

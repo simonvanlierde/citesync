@@ -50,8 +50,12 @@ struct RuleDoc {
 
 static RULES: LazyLock<IndexMap<&'static str, RuleDoc>> = LazyLock::new(|| {
     // The v1 registry preserves the published descriptions. Project diagnostics are separate.
-    include_str!("../../../docs/rules.md")
-        .split("\n## ")
+    // Sections under "Retired rules" only keep old report links working.
+    let docs = include_str!("../../../docs/rules.md");
+    let live = docs
+        .split_once("\n## Retired rules\n")
+        .map_or(docs, |(live, _)| live);
+    live.split("\n## ")
         .skip(1)
         .filter_map(|section| {
             let (rule, rest) = section.split_once("\n\n")?;
@@ -208,7 +212,20 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
         return match crate::metadata::read(name, input.as_bytes(), None, None) {
             Ok(metadata) => Report {
                 file,
-                findings: omitted_orcids(file, Ok(metadata)),
+                findings: matches!(name, "PKG-INFO" | "METADATA")
+                    .then(|| crate::core_metadata::omitted(input))
+                    .flatten()
+                    .map(|why| {
+                        finding(
+                            file,
+                            Some("license".into()),
+                            Rule::MetadataOmitted,
+                            why.into(),
+                        )
+                    })
+                    .into_iter()
+                    .chain(omitted_orcids(file, Ok(metadata)))
+                    .collect(),
             },
             Err(message) => unreadable(file, message),
         };

@@ -75,6 +75,31 @@ fn reports_unsupported_manifests_without_trying_to_parse_them_as_codemeta() {
 }
 
 #[test]
+fn distribution_metadata_reports_a_licence_the_import_leaves_out() {
+    let header = "Metadata-Version: 2.1\nName: lensgrind\nVersion: 1.0\n";
+    for (licence, omitted) in [
+        ("License: Free for academic use\n", true),
+        ("License-Expression: LicenseRef-Lab\n", true),
+        ("License: MIT\n", false),
+        ("License-Expression: MIT OR Apache-2.0\n", false),
+        ("", false),
+    ] {
+        for name in ["PKG-INFO", "METADATA"] {
+            let text = format!("{header}{licence}");
+            let report = hosted_lint_report(name, Some(name), text.as_bytes(), "0.11.0");
+            let findings = report["findings"].as_array().unwrap();
+            assert_eq!(findings.len(), usize::from(omitted), "{name}: {licence:?}");
+            if omitted {
+                assert_eq!(findings[0]["rule"], "metadata-omitted");
+                assert_eq!(findings[0]["term"], "license");
+                assert_eq!(findings[0]["severity"], "warning");
+                assert_eq!(report["summary"]["warnings"], 1);
+            }
+        }
+    }
+}
+
+#[test]
 fn every_rule_the_planner_or_lint_emits_is_published() {
     // Findings carry a `Rule`, so `Rule::ALL` is every id the CLI, Wasm and Worker can emit.
     let published = hosted_rules("");
@@ -183,4 +208,41 @@ fn lint_warns_about_an_orcid_that_check_does_not_read() {
         }
         assert_eq!(report["errors"], serde_json::json!([]), "{file} {text}");
     }
+}
+
+#[test]
+fn retired_rules_keep_an_anchor_but_are_not_listed() {
+    let docs = include_str!("../../../docs/rules.md");
+    let (_, retired) = docs.split_once("\n## Retired rules\n").unwrap();
+    let listed = hosted_rules("");
+    for id in [
+        "keywords-not-subset",
+        "dataset-type-mismatch",
+        "context-mismatch",
+        "version-behind-tag",
+        "zenodo-license-list",
+        "zenodo-drops-field",
+        "file-missing",
+        "required-field-missing",
+        "manifest-skipped",
+        "not-checked",
+    ] {
+        assert!(
+            retired.contains(&format!("\n### {id}\n")),
+            "{id} has no anchor"
+        );
+        assert!(hosted_explain(id).is_none(), "{id} is listed");
+        assert!(
+            !listed["rules"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|rule| rule["rule"] == id),
+            "{id} is listed"
+        );
+    }
+    assert_eq!(
+        listed["rules"].as_array().unwrap().len(),
+        citesync_core::Rule::ALL.len()
+    );
 }

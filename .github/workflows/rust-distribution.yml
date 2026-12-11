@@ -7,12 +7,15 @@ on:
     paths:
       - .github/workflows/rust-distribution.yml
       - .pre-commit-hooks.yaml
+      - setup.py
       - Cargo.lock
       - Cargo.toml
       - rust-toolchain.toml
       - crates/**
       - src/citesync/mapping-*.json
       - src/citesync/*-write-*.json
+      - src/citesync/NAMES_SOURCE
+      - src/citesync/shared-names.json
       - packaging/native/**
       - LICENSE
       - NOTICE
@@ -111,7 +114,7 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
           enable-cache: false
-      - name: Install offline and exercise the binary and both hooks
+      - name: Install the wheel and exercise the binary and both hooks
         shell: bash
         env:
           TARGET: ${{ matrix.target }}

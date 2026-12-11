@@ -1,0 +1,21 @@
+{
+  "files": [
+    "CITATION.cff",
+    "codemeta.json",
+    ".zenodo.json",
+    "citation.bib",
+    "citation.csl.json",
+    "citation.apa.txt",
+    "schema.jsonld",
+    "citation.datacite.xml",
+    "citation.ris",
+    "citation.enw"
+  ],
+  "review": [],
+  "notes": [],
+  "findings": [],
+  "templates": {},
+  "template_notes": [
+    "Package templates need a short title and structured names, licence, version and keywords."
+  ]
+}

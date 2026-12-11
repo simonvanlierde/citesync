@@ -540,4 +540,123 @@ mod tests {
         assert_eq!(fs::read(root.join("elsewhere/target"))?, b"untouched");
         Ok(())
     }
+
+    #[test]
+    fn unexpected_types_are_refused_and_missing_parents_are_missing() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::create_dir(dir.path().join("folder.json"))?;
+        fs::write(dir.path().join("plain"), b"file")?;
+        let mut observed = ReadSet::new(dir.path().to_path_buf());
+        for path in ["folder.json", "plain/child.json"] {
+            assert!(
+                matches!(observed.add(path), Input::Unreadable(reason) if reason.contains("unexpected file type")),
+                "{path}"
+            );
+        }
+        assert_eq!(observed.add("absent/child.json"), Input::Missing);
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn errors_other_than_not_found_are_not_read_as_missing() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let long = "x".repeat(300);
+        let mut observed = ReadSet::new(dir.path().to_path_buf());
+        for path in [long.clone(), format!("{long}/a.json")] {
+            assert!(
+                matches!(observed.add(&path), Input::Unreadable(_)),
+                "{path}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn inputs_over_the_limit_are_unreadable_not_truncated() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::write(dir.path().join("limit.json"), vec![b' '; MAX_BYTES])?;
+        fs::write(dir.path().join("over.json"), vec![b' '; MAX_BYTES + 1])?;
+        let mut observed = ReadSet::new(dir.path().to_path_buf());
+        assert!(
+            matches!(observed.add("limit.json"), Input::Present(data) if data.len() == MAX_BYTES)
+        );
+        assert!(
+            matches!(observed.add("over.json"), Input::Unreadable(reason) if reason.contains("exceeds"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_member_without_inherited_fields_does_not_read_ancestors() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::write(dir.path().join("Cargo.toml"), b"[[[not toml")?;
+        let member = dir.path().join("member");
+        fs::create_dir(&member)?;
+        fs::write(
+            member.join("Cargo.toml"),
+            b"[package]\nname = 'ripple'\nversion = '1.0.0'\n",
+        )?;
+        let mut observed = ReadSet::new(member);
+        observed.add("Cargo.toml");
+        assert!(observed.cargo_workspaces()?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn any_change_to_a_read_input_or_workspace_refuses_the_plan() -> io::Result<()> {
+        // Swapping in a new file with the same bytes changes only the file identity.
+        for (changed, same_bytes) in [
+            (None, false),
+            (Some("member/a.json"), false),
+            (Some("member/a.json"), true),
+            (Some("Cargo.toml"), false),
+            (Some("Cargo.toml"), true),
+        ] {
+            let dir = tempfile::tempdir()?;
+            let member = dir.path().join("member");
+            fs::create_dir(&member)?;
+            fs::write(
+                dir.path().join("Cargo.toml"),
+                b"[workspace]\n[workspace.package]\nversion = '1.0.0'\n",
+            )?;
+            fs::write(
+                member.join("Cargo.toml"),
+                b"[package]\nname = 'ripple'\nversion.workspace = true\n",
+            )?;
+            fs::write(member.join("a.json"), b"old")?;
+            let mut observed = ReadSet::new(member.clone());
+            observed.add("Cargo.toml");
+            observed.add("a.json");
+            assert_eq!(observed.cargo_workspaces()?.len(), 1);
+            if let Some(path) = changed {
+                let target = dir.path().join(path);
+                if same_bytes {
+                    let staged = dir.path().join("staged");
+                    fs::write(&staged, fs::read(&target)?)?;
+                    fs::rename(staged, target)?;
+                } else {
+                    // Writing in place keeps the file identity and changes only the bytes.
+                    fs::write(target, b"changed")?;
+                }
+            }
+            let report = observed.apply(&[edit("a.json", EditKind::Replace)]);
+            if changed.is_none() {
+                assert_eq!(report.applied, ["a.json"], "{:?}", report.error);
+                assert_eq!(fs::read(member.join("a.json"))?, b"new");
+            } else {
+                assert_eq!(report.applied, Vec::<String>::new(), "{changed:?}");
+                assert!(
+                    report
+                        .error
+                        .as_ref()
+                        .is_some_and(|e| e.contains("changed after planning")),
+                    "{changed:?} {same_bytes}: {:?}",
+                    report.error
+                );
+                assert_ne!(fs::read(member.join("a.json"))?, b"new");
+            }
+        }
+        Ok(())
+    }
 }

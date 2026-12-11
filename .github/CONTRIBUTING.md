@@ -47,12 +47,15 @@ The [architecture guide](../docs/architecture.md) shows where to start.
 
 ## Make a release
 
-The [native distribution workflow](workflows/rust-distribution.yml) builds and tests
-the Rust packages. Follow the [release handoff](../packaging/native/README.md#release-handoff)
-before publishing.
+Move the `[Unreleased]` entries into a dated version section and set the same
+version in `crates/cli/Cargo.toml`, `CITATION.cff` and `codemeta.json`. After the
+release review, run `just review-stamp`, merge it, then sign and push the tag from
+an up-to-date `main` with `.github/scripts/tag-release.sh X.Y.Z`. The
+[release handoff](../packaging/native/README.md#release-handoff) says what the
+release workflow then checks and publishes.
 
 To rebuild the last Python release, start from its tag. The tag contains the
-package source, lockfile and original [Python release workflow](workflows/python-release.yml).
+package source, lockfile and the Python release workflow.
 
 ```sh
 git worktree add --detach ../citesync-v0.10.0 v0.10.0

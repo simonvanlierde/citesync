@@ -17,17 +17,23 @@ citesync is experimental. The CLI and configuration can change without notice.
 
 ## Usage
 
-Build the Rust CLI from this checkout, then put the executable on your PATH.
+Install the native executable from PyPI, or download an archive from the
+[release page](https://github.com/simonvanlierde/citesync/releases).
 
 ```sh
-cargo build --locked --release --bin citesync
+uv tool install citesync==0.11.0   # or: pipx install citesync==0.11.0
+citesync --version
 ```
+
+Wheels and archives cover Linux (glibc 2.28 or newer), macOS 11 or newer and Windows,
+on x86-64 and ARM64. Keep the version pin: elsewhere, an unpinned install resolves the
+0.10.0 Python release. On other platforms, build from this checkout with
+`cargo build --locked --release --bin citesync` and put `target/release/citesync` on your PATH.
 
 From your repository, run `citesync check`. Use `citesync generate FILE` to generate
 citations from one file, or `citesync lint FILE` to check a file on its own.
 See the [native packages guide](packaging/native/README.md) for distribution builds
-and the [v0.10.0 release](https://github.com/simonvanlierde/citesync/releases/tag/v0.10.0)
-for the previous Python CLI.
+and the [changelog](CHANGELOG.md) for the upgrade steps from 0.10.0.
 
 - [Get started](https://simonvanlierde.com/citesync/docs/getting-started/) to check, preview and update your files.
 - [Find supported files](https://simonvanlierde.com/citesync/docs/formats/) to see what citesync can read and write.
@@ -42,12 +48,12 @@ identifier calls the API. The converter needs a network connection to load. See 
 
 ## Pre-commit hook
 
-Install the pinned Rust binary on PATH first. For [prek](https://prek.j178.dev) or [pre-commit](https://pre-commit.com), in `.pre-commit-config.yaml`:
+For [prek](https://prek.j178.dev) or [pre-commit](https://pre-commit.com), in `.pre-commit-config.yaml`:
 
 ```yaml
 repos:
   - repo: https://github.com/simonvanlierde/citesync
-    rev: <commit containing the Rust hook manifest>
+    rev: v0.11.0
     hooks:
       - id: citesync
       - id: citesync-write
@@ -62,9 +68,24 @@ blocks the commit. The `citesync-write` hook only runs on request.
 prek run citesync-write --hook-stage manual --all-files
 ```
 
-With pre-commit, replace `prek` with `pre-commit`. The hook revision selects the manifest, not the executable.
-If a configured dataset or export uses a name the hook's filter does not recognise,
+With pre-commit, replace `prek` with `pre-commit`. The hook installs the citesync wheel
+for its `rev` from PyPI into its own environment, so you need no citesync on PATH.
+The first run downloads it once. On a platform without a wheel, such as musl Linux,
+build citesync from source and run it from a `repo: local` hook with `language: system`.
+If a `[managed]` output uses a name the hook's filter does not recognise,
 set `always_run: true` on that hook.
+
+## Roll back to 0.10.0
+
+The [0.10.0 release](https://github.com/simonvanlierde/citesync/releases/tag/v0.10.0) is the
+last Python CLI and needs Python 3.13 or newer. Reinstall it by its exact version:
+
+```sh
+uv tool install citesync==0.10.0   # or: pipx install --force citesync==0.10.0
+```
+
+For the hooks, set `rev: v0.10.0`. Each hook revision installs its own citesync version. Restore the 0.10.0 project configuration from
+version control: 0.10.0 does not read `[managed]`.
 
 ## Development
 

@@ -4,9 +4,9 @@
 cff-version: 1.2.0
 message: If you use this software, please cite it as below.
 title: "citesync"
-version: "0.10.0"
-date-released: "2026-12-03"
-abstract: "citesync generates and checks citation metadata across CITATION.cff, CodeMeta, Zenodo and package files. Run the command line or pre-commit hook to keep repository metadata in sync, or lint individual files without a source or configuration. Use the browser playground or HTTP API to check metadata, preview repository changes and export citations. citesync can look up citations from a DOI, arXiv ID, GitHub repository or OpenAlex work, and checks dataset metadata separately from software metadata."
+version: "0.11.0"
+date-released: "2026-12-09"
+abstract: "citesync generates and checks citation metadata across CITATION.cff, CodeMeta, Zenodo and package files. Run the command line or pre-commit hook to keep repository metadata in sync, or lint individual files without a source or configuration. Use the browser playground or HTTP API to check metadata, preview repository changes and export citations. citesync can look up citations from a DOI, arXiv ID, GitHub repository or OpenAlex work."
 authors:
   - given-names: "Simon"
     family-names: "van Lierde"
@@ -21,4 +21,4 @@ keywords:
   - "zenodo"
   - "software-metadata"
   - "pre-commit"
-  - "python"
+  - "rust"

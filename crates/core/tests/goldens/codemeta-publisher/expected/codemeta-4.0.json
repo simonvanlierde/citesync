@@ -1,0 +1,38 @@
+{
+  "@context": "https://w3id.org/codemeta/4.0",
+  "@type": "SoftwareSourceCode",
+  "codeRepository": "https://example.org/microscopy-tools",
+  "datePublished": "2026-03-01",
+  "description": "Counts cells under the microscope.",
+  "identifier": "https://doi.org/10.5555/microscopy-tools",
+  "license": "MIT",
+  "name": "Example microscopy tools",
+  "version": "1.0.0",
+  "publisher": {
+    "name": "Example Lab"
+  },
+  "keywords": [
+    "microscopy",
+    "cell counting"
+  ],
+  "author": [
+    {
+      "@type": "Person",
+      "givenName": "Marie",
+      "familyName": "Skłodowska-Curie",
+      "@id": "https://orcid.org/0000-0002-1825-0097"
+    },
+    {
+      "@type": "Person",
+      "givenName": "Antonie",
+      "familyName": "van Leeuwenhoek"
+    }
+  ],
+  "contributor": [
+    {
+      "@type": "Person",
+      "givenName": "Luogeng",
+      "familyName": "Hua"
+    }
+  ]
+}

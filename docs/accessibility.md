@@ -27,19 +27,9 @@ Focus a wide table's scrollable region to scroll it with the arrow keys.
 
 ## Use the command line
 
-Text findings spell out the severity and rule, even when colour is off. Results go to stdout. Messages about a failed run and progress go to stderr, except that JSON reports include errors in the output.
-
-Use `--color never` on `check`, `lint` or `write` for plain text. An explicit `--color always` or `--color never` wins over all environment settings. With `--color auto` the first match wins:
-
-1. A non-empty `NO_COLOR` turns colour off.
-2. A non-empty `FORCE_COLOR` turns colour on, except `0` or `false` turns it off.
-3. A non-empty `CLICOLOR_FORCE` other than `0` turns colour on.
-4. `CLICOLOR=0` or `TERM=dumb` turns colour off.
-5. Otherwise colour is on only when stdout is a terminal.
-
-These settings affect text findings only. JSON, JSON Lines, GitHub annotations and SARIF do not use colour.
-
-Console output is UTF-8 with LF line endings on every platform, including Windows.
+Findings and reports are plain text with no colour, and each finding names its rule. Results
+go to stdout. Errors go to stderr, except with `--json`, where the
+[error report](output.md#errors) goes to stdout.
 
 ## Checks and limitations
 

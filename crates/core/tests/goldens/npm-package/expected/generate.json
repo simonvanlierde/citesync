@@ -1,0 +1,29 @@
+{
+  "files": [
+    "CITATION.cff",
+    "codemeta.json",
+    ".zenodo.json",
+    "citation.bib",
+    "citation.csl.json",
+    "citation.apa.txt",
+    "schema.jsonld",
+    "citation.ris",
+    "citation.enw"
+  ],
+  "review": [
+    {
+      "index": 0,
+      "original": "Antonie van Leeuwenhoek",
+      "given": "Antonie",
+      "family": "van Leeuwenhoek"
+    }
+  ],
+  "notes": [
+    "citation.datacite.xml not generated: no file gives a DOI: set `doi` in CITATION.cff or `identifier` in codemeta.json, which DataCite requires"
+  ],
+  "findings": [],
+  "templates": {},
+  "template_notes": [
+    "Package templates need a short title and structured names, licence, version and keywords."
+  ]
+}

@@ -56,8 +56,8 @@ test("the playground and docs share one website and retain native anchors", asyn
   await guides.getByRole("link", { name: "Configuration", exact: true }).click();
   await expect(page).toHaveURL(/\/docs\/config\/$/);
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.goto("docs/config/#require-values-in-selected-files");
-  await expect(page.locator("#require-values-in-selected-files")).toBeInViewport();
+  await page.goto("docs/check/#lint-many-files");
+  await expect(page.locator("#lint-many-files")).toBeInViewport();
 
   let delayedStylesheet = false;
   if (browserName === "chromium") {
@@ -68,13 +68,13 @@ test("the playground and docs share one website and retain native anchors", asyn
       await route.continue();
     });
   }
-  await page.locator("article").getByRole("link", { name: "required-field-missing", exact: true }).click();
-  await expect(page).toHaveURL(/\/docs\/rules\/#required-field-missing$/);
+  await page.locator("article").getByRole("link", { name: "lint output", exact: true }).click();
+  await expect(page).toHaveURL(/\/docs\/output\/#lint$/);
   await page.waitForLoadState("load");
   if (browserName === "chromium") expect(delayedStylesheet).toBe(true);
   try {
     await expect.poll(() => page.evaluate(() => document.fonts.status)).toBe("loaded");
-    await expect(page.locator("#required-field-missing")).toBeInViewport();
+    await expect(page.locator("#lint")).toBeInViewport();
   } catch (error) {
     try {
       const geometry = await page.evaluate(() => ({
@@ -82,7 +82,7 @@ test("the playground and docs share one website and retain native anchors", asyn
         scrollY,
         viewport: { width: innerWidth, height: innerHeight },
         documentHeight: document.documentElement.scrollHeight,
-        target: document.getElementById("required-field-missing")?.getBoundingClientRect().toJSON() ?? null,
+        target: document.getElementById("lint")?.getBoundingClientRect().toJSON() ?? null,
         fonts: document.fonts.status,
         readyState: document.readyState,
       }));
@@ -119,12 +119,12 @@ test("documentation search stays local and opens the matching section", async ({
   await page.goto("docs/");
   await page.getByRole("button", { name: /^Search(?: Ctrl|$)/ }).click();
   const search = page.getByRole("combobox", { name: "Search" });
-  await search.fill("required-field-missing");
-  const result = page.locator('dialog a[href*="#required-field-missing"]').first();
+  await search.fill("context-prefix-mismatch");
+  const result = page.locator('dialog a[href*="#context-prefix-mismatch"]').first();
   await expect(result).toBeVisible();
   await result.click();
-  await expect(page).toHaveURL(/\/docs\/rules\/#required-field-missing$/);
-  await expect(page.locator("#required-field-missing")).toBeInViewport();
+  await expect(page).toHaveURL(/\/docs\/rules\/#context-prefix-mismatch$/);
+  await expect(page.locator("#context-prefix-mismatch")).toBeInViewport();
   await page.getByRole("button", { name: /^Search(?: Ctrl|$)/ }).click();
   await search.fill("cargo build --locked");
   await expect(page.locator('dialog a[href*="getting-started"]').first()).toBeVisible();
@@ -218,7 +218,7 @@ test("installation commands copy exactly and report blocked clipboard access", a
   });
   await page.goto("docs/getting-started/");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Getting started");
-  await expect(page.locator("article pre").first()).toContainText("cargo build --locked --release --bin citesync");
+  await expect(page.locator("article pre").first()).toContainText("citesync --version");
   const copy = page.getByRole("button", { name: "Copy to clipboard", exact: true }).first();
   await copy.focus();
   await expect(copy).toBeFocused();

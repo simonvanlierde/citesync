@@ -1,78 +1,8 @@
-# Rust integration preview
+# Native runtime switch
 
-The native CLI, Wasm Playground and Rust Worker share the Rust planner.
-The last Python release remains available from its tag.
-
-```toml
-source = "CITATION.cff"
-
-[managed]
-"codemeta.json" = "codemeta-3.0"
-```
-
-Only files listed in `[managed]` can be regenerated. Adopting a file discards
-anything the renderer cannot derive from the authority. The preview supports
-CodeMeta, CFF, Zenodo, BibTeX, and RIS as managed outputs. Manifests stay
-read-only. Old `files`, `exports`, and `write-manifests` settings do not grant
-ownership. Replace them with explicit paths, then run `write --dry-run` before
-applying your first write. Create the parent directories for managed files
-before previewing or applying a write.
-
-A .zenodo.json from export, generate or a managed write gives each
-contributor the type `Other`, which Zenodo requires, as DataCite XML does.
-citesync does not derive a Zenodo type from contribution roles.
-
-```sh
-cargo build --locked --bin citesync
-target/debug/citesync write --root path/to/project --dry-run
-target/debug/citesync write --root path/to/project
-```
-
-The preview CLI also offers `lint`, `lint-url`, `rules`, `generate`,
-`export` and `cite`. Online citation and URL lint use the existing hosted
-API without following redirects. Replay reads a saved API, Playground or CLI
-capture and needs no network. The report keeps the captured response rows
-and uses the native mapping label for the verified mapping bytes. See the
-[citation guide](cite.md#replay-a-citation-offline) and the
-[native install proof](../packaging/native/README.md). The browser build
-uses the matching `wasm-bindgen` CLI.
-
-```sh
-pnpm install --frozen-lockfile
-just playground-build
-pnpm run test:browser:rust
-```
-
-The app build does not use Python. Run `just docs` separately to add the
-Zensical documentation.
-
-## Authority and exit status
-
-Without a configured source, `check` selects an authority only when the
-supplied files contain a single eligible candidate. Use `--source` to select
-one explicitly. The native CLI checks conventional metadata paths at the
-project root. For a nested authority, name its project-relative path in
-`citesync.toml` or with `--source`.
-
-Check skips manifests of packages nobody installs: a private package.json,
-a pyproject.toml without `[build-system]` or `[project]`, and a virtual
-Cargo workspace. It neither compares them nor picks one as the authority,
-unless you name it as the source.
-
-Cargo inheritance reads workspace metadata without making the workspace
-manifest a target. A dynamic PEP 621 field stays absent. A CodeMeta 4.0
-output needs the `codemeta-4.0` renderer or an explicit `--migrate-codemeta`
-to replace it with 3.0.
-
-| Status | Meaning |
-| --- | --- |
-| 0 | No findings |
-| 1 | Findings remain after the command. Managed writes may have succeeded. |
-| 2 | Invalid command-line arguments |
-| 3 | Operation failed. A write reports which files landed and which did not. |
-
-Each file replacement is separate. If a replacement fails after another
-file landed, the CLI does not roll back the file it already wrote.
+These maintainer notes cover moving the hosted API and the site to the Rust
+build, and how to roll back each part. To use the CLI, start with
+[Getting started](getting-started.md) and the [configuration guide](config.md).
 
 Use a filesystem that supports hard links. Close editors that write in place
 before running `write`. During a replacement, the old file moves out of the

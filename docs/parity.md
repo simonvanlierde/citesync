@@ -3,8 +3,7 @@
 The Rust CLI, Wasm Playground and Rust Worker share the metadata engine, but
 accept different inputs. The [current HTTP API guide](../api/README.md) lists
 the routes that the hosted Worker serves. Routes retired at the switch to Rust
-return 404. The [v0.10.0 guide](https://github.com/simonvanlierde/citesync/blob/v0.10.0/docs/parity.md)
-describes the previous Python interfaces.
+return 404.
 
 | Capability | CLI | Playground | HTTP API |
 | --- | --- | --- | --- |
@@ -39,5 +38,8 @@ contacting the API.
 - [Worker wire tests](../api/rust/wire.test.mjs) exercise HTTP requests with
   mocked providers. [Browser tests](../playground/rust-hosted.spec.mjs) check
   which requests leave the browser.
+- [Export goldens](../crates/core/tests/goldens.rs) compare every export format
+  and `generate` bundle with checked-in files. DataCite XML is validated against
+  the [4.7 schema](../crates/core/tests/datacite_schema.rs) with `xmllint`.
 - [CLI citation tests](../crates/cli/tests/cite.rs) verify offline replay against
   the saved response bytes.

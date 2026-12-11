@@ -1,0 +1,29 @@
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "lens-viewer",
+  "description": "Shows lens profiles in the browser.",
+  "version": "0.9.0",
+  "codeRepository": "https://example.org/lens-viewer",
+  "license": "https://spdx.org/licenses/MIT",
+  "keywords": [
+    "optics",
+    "viewer"
+  ],
+  "author": [
+    {
+      "@type": "Person",
+      "givenName": "Antonie",
+      "familyName": "van Leeuwenhoek",
+      "name": "Antonie van Leeuwenhoek"
+    }
+  ],
+  "contributor": [
+    {
+      "@type": "Person",
+      "givenName": "Marie",
+      "familyName": "Skłodowska-Curie",
+      "name": "Marie Skłodowska-Curie"
+    }
+  ]
+}

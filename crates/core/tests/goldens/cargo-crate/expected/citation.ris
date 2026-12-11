@@ -1,0 +1,10 @@
+TY  - COMP
+TI  - lensgrind
+ET  - 0.3.1
+AU  - Skłodowska-Curie, Marie
+AU  - Example Lab
+UR  - https://example.org/lensgrind
+AB  - Grinds lenses from the command line.
+KW  - optics
+KW  - cli
+ER  -

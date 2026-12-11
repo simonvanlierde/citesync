@@ -1,0 +1,36 @@
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "lensgrind: optics for hand-ground lenses",
+  "description": "Grinds \u003clenses> & polishes them by hand.",
+  "version": "1.4.0",
+  "codeRepository": "https://example.org/lensgrind",
+  "datePublished": "2026-10-31",
+  "identifier": "https://doi.org/10.5555/lensgrind",
+  "license": "https://spdx.org/licenses/Apache-2.0",
+  "keywords": [
+    "optics",
+    "microscopy"
+  ],
+  "author": [
+    {
+      "@type": "Person",
+      "@id": "https://orcid.org/0000-0002-1825-0097",
+      "givenName": "Marie",
+      "familyName": "Skłodowska-Curie",
+      "name": "Marie Skłodowska-Curie"
+    },
+    {
+      "@type": "Person",
+      "givenName": "Antonie",
+      "familyName": "van Leeuwenhoek",
+      "name": "Antonie van Leeuwenhoek"
+    },
+    {
+      "@type": "Person",
+      "givenName": "Luogeng",
+      "familyName": "Hua",
+      "name": "Luogeng Hua"
+    }
+  ]
+}

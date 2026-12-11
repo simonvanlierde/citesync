@@ -1,0 +1,1 @@
+Skłodowska-Curie, M., van Leeuwenhoek, A., & Hua, L. (2026). lensgrind: optics for hand-ground lenses (Version 1.4.0) [Computer software]. https://doi.org/10.5555/lensgrind
