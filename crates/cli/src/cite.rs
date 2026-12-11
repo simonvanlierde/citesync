@@ -150,7 +150,7 @@ impl Citation {
 
     fn replay(&self, path: &Path) -> Result<Value, String> {
         let held = Capture::load(path)?;
-        let request = citesync_core::CiteRequest::new(
+        let mut request = citesync_core::CiteRequest::new(
             &self.identifier_text(),
             &self.format,
             self.preferred,

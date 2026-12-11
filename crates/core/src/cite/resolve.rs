@@ -18,6 +18,8 @@ pub struct CiteRequest {
     format: String,
     preferred: bool,
     openalex: Option<String>,
+    // The work's report, once its responses are held: OpenAlex evidence steps reuse it.
+    rendered: Option<Value>,
 }
 
 /// The next response a lookup needs, or its report. `optional` marks a response the citation
@@ -81,6 +83,7 @@ impl CiteRequest {
             format: format.into(),
             preferred,
             openalex,
+            rendered: None,
         })
     }
 
@@ -92,7 +95,7 @@ impl CiteRequest {
     /// yet and `Some(None)` for one the provider has no record of. Calling again after each new
     /// response repeats the earlier steps, which only read held responses.
     pub fn step<'a>(
-        &self,
+        &mut self,
         version: &str,
         held: impl Fn(&str) -> Option<Option<&'a [u8]>>,
     ) -> Result<Step, String> {
@@ -104,24 +107,57 @@ impl CiteRequest {
     }
 
     fn run<'a>(
-        &self,
+        &mut self,
         version: &str,
         held: &impl Fn(&str) -> Option<Option<&'a [u8]>>,
     ) -> Result<Value, Halt> {
-        let get = |provider, url: String, optional| match held(&url) {
-            Some(bytes) => Ok(bytes),
-            None => Err(Halt::Need(Step::Fetch {
-                provider,
-                url,
-                optional,
-            })),
+        let report = match &self.rendered {
+            Some(report) => report,
+            None => {
+                let report = self.render(held)?;
+                self.rendered.insert(report)
+            }
         };
-        let work = |id: &str, suffix: &str| -> Result<&'a [u8], Halt> {
-            Ok(get("openalex", format!("{OPENALEX}{id}{suffix}"), false)?
-                .ok_or("no record at openalex")?)
-        };
+        let mut evidence = None;
+        if let Some(evidence_id) = &self.openalex {
+            let record = openalex::openalex_work(evidence_id, work(held, evidence_id, "")?)?;
+            let references = work(held, evidence_id, "/references")?;
+            let selected = if self.preferred {
+                &report["work"]["preferred"]
+            } else {
+                &report["work"]
+            };
+            evidence = Some(openalex::openalex_evidence(
+                evidence_id,
+                &record,
+                references,
+                selected,
+            )?);
+        }
+        let mut report = self.rendered.take().unwrap_or_default();
+        let mut envelope = json!({
+            "schema_version": 1,
+            "tool": {"name": "citesync", "version": version},
+            "input": self.input(),
+        });
+        if let (Some(envelope), Some(fields)) = (envelope.as_object_mut(), report.as_object_mut()) {
+            envelope.append(fields);
+            envelope.insert(
+                "selected".into(),
+                (if self.preferred { "preferred" } else { "main" }).into(),
+            );
+            if let Some(evidence) = evidence {
+                envelope.insert("openalex".into(), evidence);
+            }
+        }
+        Ok(envelope)
+    }
+
+    /// The work's own report, before the envelope and OpenAlex evidence.
+    fn render<'a>(&self, held: &impl Fn(&str) -> Option<Option<&'a [u8]>>) -> Result<Value, Halt> {
+        let get = |provider, url, optional| need(held, provider, url, optional);
         let (provider, id) = if self.provider == "openalex" {
-            let record = openalex::openalex_work(&self.value, work(&self.value, "")?)?;
+            let record = openalex::openalex_work(&self.value, work(held, &self.value, "")?)?;
             openalex::openalex_target(&record)?.ok_or_else(|| {
                 format!(
                     "OpenAlex {}: no DOI or arXiv identifier to resolve",
@@ -132,7 +168,7 @@ impl CiteRequest {
             (self.provider, self.value.clone())
         };
         let format = self.format.as_str();
-        let mut report = match provider {
+        Ok(match provider {
             "doi" => {
                 let query = quote(&id);
                 let crossref = format!("{CROSSREF}{query}");
@@ -158,39 +194,7 @@ impl CiteRequest {
                 cite_arxiv(&id, &source, atom, format, |_| names)?
             }
             _ => self.github(&id, &get)?,
-        };
-        let mut evidence = None;
-        if let Some(evidence_id) = &self.openalex {
-            let record = openalex::openalex_work(evidence_id, work(evidence_id, "")?)?;
-            let references = work(evidence_id, "/references")?;
-            let selected = if self.preferred {
-                &report["work"]["preferred"]
-            } else {
-                &report["work"]
-            };
-            evidence = Some(openalex::openalex_evidence(
-                evidence_id,
-                &record,
-                references,
-                selected,
-            )?);
-        }
-        let mut envelope = json!({
-            "schema_version": 1,
-            "tool": {"name": "citesync", "version": version},
-            "input": self.input(),
-        });
-        if let (Some(envelope), Some(fields)) = (envelope.as_object_mut(), report.as_object_mut()) {
-            envelope.append(fields);
-            envelope.insert(
-                "selected".into(),
-                (if self.preferred { "preferred" } else { "main" }).into(),
-            );
-            if let Some(evidence) = evidence {
-                envelope.insert("openalex".into(), evidence);
-            }
-        }
-        Ok(envelope)
+        })
     }
 
     fn github<'a>(
@@ -228,6 +232,35 @@ impl CiteRequest {
         }
         Err(format!("{repo} at {rev}: no root CITATION.cff or codemeta.json").into())
     }
+}
+
+/// A held response, or the step that fetches it.
+fn need<'a>(
+    held: &impl Fn(&str) -> Option<Option<&'a [u8]>>,
+    provider: &'static str,
+    url: String,
+    optional: bool,
+) -> Result<Option<&'a [u8]>, Halt> {
+    match held(&url) {
+        Some(bytes) => Ok(bytes),
+        None => Err(Halt::Need(Step::Fetch {
+            provider,
+            url,
+            optional,
+        })),
+    }
+}
+
+/// An OpenAlex work, or its references with `suffix` `/references`.
+fn work<'a>(
+    held: &impl Fn(&str) -> Option<Option<&'a [u8]>>,
+    id: &str,
+    suffix: &str,
+) -> Result<&'a [u8], Halt> {
+    Ok(
+        need(held, "openalex", format!("{OPENALEX}{id}{suffix}"), false)?
+            .ok_or("no record at openalex")?,
+    )
 }
 
 /// Percent-encode all but the URL-unreserved characters, as one path or query segment.

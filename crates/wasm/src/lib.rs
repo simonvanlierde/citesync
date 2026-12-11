@@ -162,7 +162,7 @@ impl Citation {
     }
 
     /// `{"fetch": {provider, url, optional}}` or `{"report": …}`.
-    pub fn step(&self, version: &str) -> Result<String, JsError> {
+    pub fn step(&mut self, version: &str) -> Result<String, JsError> {
         let step = self
             .request
             .step(version, |url| {
