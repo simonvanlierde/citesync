@@ -2,7 +2,7 @@ use crate::{Finding, Rule, crosswalk, project::text};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
-use yaml_edit::{AnchorRegistry, YamlFile, YamlNode};
+use yaml_edit::{AnchorRegistry, Document, YamlFile, YamlNode};
 
 pub(super) const CFF: &str = "cff-1.2.0";
 pub(super) const CM3: &str = "https://w3id.org/codemeta/3.0";
@@ -174,7 +174,16 @@ fn cff(raw: &str) -> Result<Value, String> {
     if docs.next().is_some() {
         return Err("expected one CFF document".into());
     }
-    let anchors = AnchorRegistry::from_document(&document);
+    cff_value(&document)
+}
+
+/// Read a CFF record from a document the caller already parsed and checked, as lint does.
+pub(super) fn cff_record(document: &Document) -> Result<Metadata, String> {
+    record(&cff_value(document)?, CFF)
+}
+
+fn cff_value(document: &Document) -> Result<Value, String> {
+    let anchors = AnchorRegistry::from_document(document);
     let mapping = document.as_mapping().ok_or("expected a CFF mapping")?;
     let value = yaml_value(YamlNode::Mapping(mapping), &anchors, &mut 80_000, 0)?;
     if value.get("cff-version").and_then(Value::as_str) != Some("1.2.0") {

@@ -45,6 +45,8 @@ They live in `xtask/` and run as `cargo xtask <command>`. `just` lists the other
 arguments reach Playwright: `just playground-check --project=chromium` runs one engine.
 Set `CHROME_PATH` to use a different Chromium. Screenshots and retained traces go to
 `test-results/`.
+`just bench` times lint, generate and citation replay in the Rust core; compare runs on the same
+machine only.
 
 To test the shipped Fetch and Cite forms against the hosted API, run `just playground-build`,
 then `CITESYNC_LIVE_API=1 pnpm run test:browser:rust -- rust-hosted.spec.mjs --workers=1`.

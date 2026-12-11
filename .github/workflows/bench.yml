@@ -1,0 +1,41 @@
+name: bench
+
+# Weekly timings of the Rust core, written to the job summary. It reports and never gates:
+# shared runners are too noisy for a pass mark. Compare a run only with runs on the same runner image.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: [".github/workflows/bench.yml"]
+  schedule:
+    - cron: "41 5 * * 1" # Mondays, 05:41 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  bench:
+    name: "bench: Rust core"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the benches
+        run: |-
+          set -o pipefail
+          cargo bench --locked -p citesync-core --bench core | tee "$RUNNER_TEMP/bench.txt"
+          {
+            echo '### Rust core benches'
+            echo
+            echo "Commit ${GITHUB_SHA::7}, $(rustc --version)."
+            echo
+            echo '```text'
+            cat "$RUNNER_TEMP/bench.txt"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
