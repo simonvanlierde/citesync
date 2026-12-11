@@ -213,9 +213,9 @@ The slot shows one workspace state at a time: a shape, a word and one line of
 detail. The states are example, checked, edited, checking or loading, notes,
 warnings, errors and not loaded. Its size never changes, so a state change moves
 nothing on the page. Warnings and errors name the lines to fix ("Fix line 7 and it
-clears."). A failed converter shows **Retry** in the slot. Each shape keeps a border
-so it survives forced colours: filled square (checked, warnings), hollow square
-(edited), circle (note), diamond (error), ring (busy).
+clears."). A failed converter shows **Retry** in the slot. Each state has its own
+shape, in forced colours too: filled square (checked), triangle (warnings), hollow
+square (edited), circle (note), diamond (error), open ring (busy).
 
 The page has one polite live region. The slot and short confirmations elsewhere
 (copied, moved to line, fetch results) reach it after a short pause, so a check
