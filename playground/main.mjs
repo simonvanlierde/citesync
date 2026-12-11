@@ -148,13 +148,29 @@ function workspaceStatus() {
   }
   return ["note", "Empty", "Paste or open metadata to see your citation files."];
 }
-function syncStatus() {
-  const [tone, word, detail] = workspaceStatus();
+// While another tool is open the slot mirrors that tool's own status line, not the converter's.
+function toolStatus(panel) {
+  const error = panel.querySelector(".workflow-error")?.textContent;
+  const text = error || panel.querySelector(".workflow-status, #lookup-status")?.textContent;
+  if (error) return ["error", "Error", error];
+  if (text === "Working…") return ["busy", "Working", ""];
+  return text ? ["ok", "Done", text] : ["note", "Ready", "Nothing to show yet."];
+}
+function syncStatus(mirroring = false) {
+  const panel = $(".tool-panel:not([hidden])");
+  const [tone, word, detail] = panel ? toolStatus(panel) : workspaceStatus();
   const slot = $("#status-slot");
   slot.dataset.tone = tone;
   $("#status-word").textContent = word;
   $("#status-detail").textContent = detail;
-  $("#retry").hidden = !blocked;
+  $("#message").hidden = Boolean(panel);
+  // A tool's own run can clear `blocked` without a converter state change; Retry waits for the next one.
+  if (!mirroring) $("#retry").hidden = !blocked;
+  if (panel) {
+    // The tool's own status line already reaches the live region; the slot only mirrors it.
+    slot.title = `${word}. ${detail}`;
+    return;
+  }
   const line = `${word}. ${$("#message").textContent || detail}`;
   slot.title = line;
   // Edited, loading and checking are steps on the way to a result; only the result is read out.
@@ -645,8 +661,13 @@ function showTool(tab) {
     panel.open = active;
     panel.dispatchEvent(new Event("toggle"));
   }
+  syncStatus();
 }
 for (const tab of toolTabs) tab.addEventListener("click", () => showTool(tab));
+const mirror = new MutationObserver(() => syncStatus(true));
+for (const panel of document.querySelectorAll(".tool-panel")) {
+  mirror.observe(panel, { childList: true, characterData: true, subtree: true });
+}
 installWorkflows((operation, payload) => {
   if (blocked) blocked = false;
   return transferRequest({ ...payload, version: $("#version-label").textContent }, operation);

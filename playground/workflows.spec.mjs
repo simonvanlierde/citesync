@@ -336,3 +336,68 @@ test("citation checkboxes and long repository paths fit on mobile", async ({ pag
   const button = await repository.section.getByRole("button", { name: "Download output" }).boundingBox();
   expect(button.y + button.height).toBeLessThanOrEqual((await repository.preview.boundingBox()).y);
 });
+
+test("the status slot mirrors the open tool's status and Convert restores its own", async ({ page }) => {
+  await page.route("**/api/v1/cite", (route) =>
+    route.fulfill({ status: 503, contentType: "text/plain", body: "down" }),
+  );
+  await page.goto("/");
+  const word = page.locator("#status-word");
+  const detail = page.locator("#status-detail");
+  await expect(word).toHaveText("Example");
+  const converter = await detail.textContent();
+  const announcer = page.locator("#announcer");
+  await expect(announcer).toContainText("Example.");
+  await announcer.evaluate((element) => {
+    element.dataset.count = "0";
+    new MutationObserver(() => {
+      element.dataset.count = String(Number(element.dataset.count) + 1);
+    }).observe(element, { childList: true, characterData: true, subtree: true });
+  });
+  const mirrors = async (id, tone, expectedWord) => {
+    const panel = page.locator(`#${id}`);
+    await openTool(panel);
+    const own = panel.locator(".workflow-error:not(:empty), .workflow-status:not(:empty), #lookup-status:not(:empty)");
+    await expect(own).toHaveCount(1);
+    await expect(page.locator("#status-slot")).toHaveAttribute("data-tone", tone);
+    await expect(word).toHaveText(expectedWord);
+    await expect(detail).toHaveText((await own.textContent()).trim());
+  };
+  const empty = async (id) => {
+    await openTool(page.locator(`#${id}`));
+    await expect(word).toHaveText("Ready");
+    await expect(detail).toHaveText("Nothing to show yet.");
+  };
+
+  await empty("validate-workflow");
+  await page.locator("#validate-workflow").getByRole("button", { name: "Validate local files" }).click();
+  await mirrors("validate-workflow", "error", "Error");
+
+  await empty("repository-workflow");
+  await page.locator("#repository-workflow").getByRole("button", { name: "Run repository operation" }).click();
+  await mirrors("repository-workflow", "error", "Error");
+
+  await openTool(page.locator("#cite-workflow"));
+  await page.locator("#cite-identifier").fill(identifier);
+  await page.locator("#cite-workflow form button[type=submit]").click();
+  await mirrors("cite-workflow", "error", "Error");
+
+  await openTool(page.locator("#field-lookup"));
+  await page.getByRole("searchbox", { name: "Find a field" }).fill("title");
+  await mirrors("field-lookup", "ok", "Done");
+
+  await openTool(page.locator("#rules-workflow"));
+  await page.locator("#list-rules").click();
+  await mirrors("rules-workflow", "ok", "Done");
+
+  const convert = page.locator('[role="tab"][aria-controls="panel-convert"]');
+  await convert.press("Enter");
+  await expect(word).toHaveText("Example");
+  await expect(detail).toHaveText(converter);
+  // Switching tabs and mirroring never reach the live region; only the tools' own messages do.
+  const tools = Number(await announcer.getAttribute("data-count"));
+  await openTool(page.locator("#validate-workflow"));
+  await convert.press("Enter");
+  await expect(word).toHaveText("Example");
+  expect(Number(await announcer.getAttribute("data-count"))).toBe(tools);
+});
