@@ -317,3 +317,36 @@ fn every_report_format_carries_the_same_findings() {
         Err("format must be json, jsonl or sarif".into())
     );
 }
+
+/// A Role target names a person by ORCID iD, read as check reads one: an iD spelled with a
+/// dotless i in orcid.org, or wrapped in information separators, names nobody.
+#[test]
+fn role_targets_read_orcid_ids_as_check_does() {
+    let valid = "https://orcid.org/0000-0002-1825-0097";
+    for (person, dangling) in [
+        (valid, false),
+        ("https://orcıd.org/0000-0002-1825-0097", true),
+        ("\u{1c}0000-0002-1825-0097", true),
+    ] {
+        let codemeta = serde_json::json!({
+            "@context": "https://w3id.org/codemeta/3.0",
+            "name": "Ripple",
+            "author": [
+                {"@type": "Person", "@id": person, "givenName": "Marie", "familyName": "Curie"},
+                {"@type": "Role", "schema:author": valid, "roleName": "Software"},
+            ],
+        })
+        .to_string();
+        let report = validate(
+            [("codemeta.json", Some("codemeta.json"), codemeta.as_bytes())],
+            ReportFormat::Json,
+            "",
+        );
+        let found = report["findings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|finding| finding["rule"] == "role-dangling");
+        assert_eq!(found, dangling, "{person:?}: {report}");
+    }
+}
