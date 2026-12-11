@@ -50,7 +50,7 @@ A successful operation returns 200 even if its findings include errors. HTTP req
 | 415 | The body has an unsupported media type or charset. Use UTF-8. |
 | 429 | Over 20 operations a minute from one IPv4 address or IPv6 /64. `Retry-After` says when to retry. |
 | 500 | The operation failed unexpectedly. |
-| 502 | Lint could not use the fetched record, or a citation provider failed, rate-limited the service, or returned too much data. |
+| 502 | Lint could not use the fetched record, for example one over 100 kB or a CITATION.cff over 20 kB, or a citation provider failed, rate-limited the service, or returned too much data. |
 | 504 | The lint fetch or citation lookup exceeded its 10-second network deadline. |
 
 ## Citations

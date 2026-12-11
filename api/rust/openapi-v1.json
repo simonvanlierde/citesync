@@ -70,16 +70,6 @@
               }
             }
           },
-          "413": {
-            "description": "The fetched record is a CITATION.cff larger than 20 kB. Lint it with the CLI or the Playground.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
           "429": {
             "description": "Over 20 operation requests a minute from one client.",
             "content": {
@@ -106,7 +96,7 @@
             }
           },
           "502": {
-            "description": "The record URL failed, had an unsupported media type, or was larger than 100 kB.",
+            "description": "The record URL failed, had an unsupported media type, or was larger than 100 kB, or 20 kB for a CITATION.cff. Lint larger files with the CLI or the Playground.",
             "content": {
               "application/problem+json": {
                 "schema": {

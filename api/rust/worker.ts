@@ -75,11 +75,12 @@ const LINT_NAMES = new Set(openapi.components.schemas.LintFilename.enum);
 // Linting a larger CITATION.cff can pass the 10 ms CPU limit of Workers Free. The CLI and Playground have no cap.
 const CFF_LIMIT = 20_000;
 
-function capCff(name: string | undefined, bytes: Uint8Array) {
+// A fetched CFF over the cap answers 502, like any other fetched record the Worker can't use.
+function capCff(name: string | undefined, bytes: Uint8Array, status = 413) {
   const base = name?.split(/[/\\]/).at(-1);
   if ((base === "CITATION.cff" || base === "citation.cff") && bytes.length > CFF_LIMIT) {
     throw new Problem(
-      413,
+      status,
       "the CITATION.cff is larger than 20 kB, the hosted limit: run `citesync lint` on it locally or open it in the Playground at https://simonvanlierde.com/citesync/",
     );
   }
@@ -317,7 +318,7 @@ export function createWorker(engine: Engine, { version, mapping, upstream = fetc
       });
     }
     const hint = explicit ?? (inferred === "codemeta.json" ? undefined : inferred);
-    capCff(hint, bytes);
+    capCff(hint, bytes, 502);
     return jsonReply(engine.lintReport(target, hint, bytes, version), NO_STORE, tag);
   }
 
