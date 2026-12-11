@@ -119,28 +119,71 @@ pub fn hosted_lint_report(
     bytes: &[u8],
     version: &str,
 ) -> Value {
-    hosted_validate([(label, filename, bytes)], version)
+    hosted_validate([(label, filename, bytes)], ReportFormat::Json, version)
 }
 
+/// The shapes of a lint report: the v1 JSON envelope, one `{file, findings}` line per file,
+/// or SARIF 2.1.0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReportFormat {
+    Json,
+    Jsonl,
+    Sarif,
+}
+
+impl std::str::FromStr for ReportFormat {
+    type Err = String;
+
+    fn from_str(format: &str) -> Result<Self, String> {
+        match format {
+            "json" => Ok(Self::Json),
+            "jsonl" => Ok(Self::Jsonl),
+            "sarif" => Ok(Self::Sarif),
+            _ => Err("format must be json, jsonl or sarif".into()),
+        }
+    }
+}
+
+/// Lint each `(label, filename hint, bytes)` file. Findings are sorted by file, rule and term,
+/// and a repeat of the same file, rule and term is dropped. JSON Lines comes back as
+/// `{"jsonl": text}`, with the files in the order given.
 pub fn hosted_validate<'a>(
     files: impl IntoIterator<Item = (&'a str, Option<&'a str>, &'a [u8])>,
+    format: ReportFormat,
     version: &str,
 ) -> Value {
-    let mut count = 0;
-    let mut findings = Vec::new();
-    for (label, filename, bytes) in files {
-        count += 1;
-        let mut report = lint_file(
-            label,
-            filename.unwrap_or("codemeta.json"),
-            bytes,
-            filename.is_some(),
-        );
-        debug_assert_eq!(report.file, label);
-        findings.append(&mut report.findings);
+    let reports: Vec<_> = files
+        .into_iter()
+        .map(|(label, filename, bytes)| {
+            let mut report = lint_file(
+                label,
+                filename.unwrap_or("codemeta.json"),
+                bytes,
+                filename.is_some(),
+            );
+            debug_assert_eq!(report.file, label);
+            sort(&mut report.findings);
+            report
+        })
+        .collect();
+    let count = reports.len();
+    if format == ReportFormat::Jsonl {
+        let lines: String = reports
+            .iter()
+            .map(|report| {
+                json!({"file": report.file, "findings": report.findings}).to_string() + "\n"
+            })
+            .collect();
+        return json!({ "jsonl": lines });
     }
-    findings.sort_by(|a, b| (&a.file, a.rule.id(), &a.term).cmp(&(&b.file, b.rule.id(), &b.term)));
-    findings.dedup_by(|a, b| (a.file, a.rule, &a.term) == (b.file, b.rule, &b.term));
+    let mut findings: Vec<_> = reports
+        .into_iter()
+        .flat_map(|report| report.findings)
+        .collect();
+    sort(&mut findings);
+    if format == ReportFormat::Sarif {
+        return sarif(&findings, version);
+    }
     let total = |severity| {
         findings
             .iter()
@@ -154,6 +197,94 @@ pub fn hosted_validate<'a>(
         "findings": findings,
         "errors": []
     })
+}
+
+fn sort(findings: &mut Vec<Finding<'_>>) {
+    findings.sort_by(|a, b| (&a.file, a.rule.id(), &a.term).cmp(&(&b.file, b.rule.id(), &b.term)));
+    findings.dedup_by(|a, b| (a.file, a.rule, &a.term) == (b.file, b.rule, &b.term));
+}
+
+fn sarif(findings: &[Finding<'_>], version: &str) -> Value {
+    let level = |severity: &str| if severity == "info" { "note" } else { severity }.to_owned();
+    let results: Vec<_> = findings
+        .iter()
+        .filter(|finding| !finding.file.is_empty())
+        .map(|finding| {
+            let path = sarif_path(finding.file);
+            let uri = if path.starts_with('/') {
+                format!("file://{path}")
+            } else {
+                path
+            };
+            let mut location = json!({"artifactLocation": {"uri": uri}});
+            if let Some(line) = finding.line.filter(|line| *line > 0) {
+                location["region"] =
+                    json!({"startLine": line, "startColumn": finding.column.unwrap_or(1)});
+            }
+            let text = match &finding.term {
+                Some(term) if !term.is_empty() => format!("{term}: {}", finding.message),
+                _ => finding.message.clone(),
+            };
+            json!({
+                "ruleId": finding.rule,
+                "level": level(finding.severity),
+                "message": {"text": text},
+                "locations": [{"physicalLocation": location}],
+            })
+        })
+        .collect();
+    let mut ids: Vec<_> = findings
+        .iter()
+        .filter(|finding| !finding.file.is_empty())
+        .map(|finding| finding.rule)
+        .collect();
+    ids.sort_by_key(|rule| rule.id());
+    ids.dedup();
+    let rules: Vec<_> = ids
+        .into_iter()
+        .map(|rule| {
+            let doc = RULES.get(rule.id());
+            let help = findings
+                .iter()
+                .find(|finding| finding.rule == rule)
+                .map_or("", |finding| finding.help);
+            json!({
+                "id": rule,
+                "shortDescription": {"text": doc.map_or(rule.id(), |doc| doc.summary)},
+                "helpUri": doc.map(|doc| &doc.url),
+                "help": {"text": help},
+                "defaultConfiguration": {"level": level(doc.map_or("warning", |doc| doc.severity))},
+            })
+        })
+        .collect();
+    json!({
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {"driver": {
+                "name": "citesync",
+                "version": version,
+                "informationUri": "https://github.com/simonvanlierde/citesync",
+                "rules": rules,
+            }},
+            "columnKind": "unicodeCodePoints",
+            "results": results,
+        }],
+    })
+}
+
+/// A SARIF artifact URI: each path segment percent-encoded as JavaScript's `encodeURIComponent`
+/// does, so `#` and spaces in a pasted filename stay part of the path.
+fn sarif_path(path: &str) -> String {
+    let mut uri = String::with_capacity(path.len());
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.!~*'()/".contains(&byte) {
+            uri.push(char::from(byte));
+        } else {
+            uri.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    uri
 }
 
 pub fn hosted_rules(version: &str) -> Value {

@@ -1,4 +1,6 @@
-use citesync_core::{hosted_explain, hosted_lint_report, hosted_rules, hosted_validate};
+use citesync_core::{
+    ReportFormat, hosted_explain, hosted_lint_report, hosted_rules, hosted_validate,
+};
 
 #[test]
 fn raw_and_named_wire_lint_preserve_the_filename_and_line_modes() {
@@ -30,6 +32,7 @@ fn batch_lint_uses_the_same_code_for_cff_and_codemeta() {
             ("CITATION.cff", Some("CITATION.cff"), cff.as_slice()),
             ("dir/CITATION.cff", Some("CITATION.cff"), bad_cff.as_slice()),
         ],
+        ReportFormat::Json,
         "0.11.0-alpha.1",
     );
     assert_eq!(
@@ -244,5 +247,60 @@ fn retired_rules_keep_an_anchor_but_are_not_listed() {
     assert_eq!(
         listed["rules"].as_array().unwrap().len(),
         citesync_core::Rule::ALL.len()
+    );
+}
+
+#[test]
+fn every_report_format_carries_the_same_findings() {
+    let bad = br#"{"@context":"https://w3id.org/codemeta/3.0","madeUpProperty":1}"#;
+    let files = [
+        (
+            "draft#2/codemeta.json",
+            Some("codemeta.json"),
+            bad.as_slice(),
+        ),
+        (
+            "/tmp/a b/codemeta.json",
+            Some("codemeta.json"),
+            bad.as_slice(),
+        ),
+    ];
+    let report = hosted_validate(files, ReportFormat::Json, "1.0.0");
+    assert_eq!(report["summary"]["errors"], 2);
+    let jsonl = hosted_validate(files, ReportFormat::Jsonl, "1.0.0");
+    let lines: Vec<serde_json::Value> = jsonl["jsonl"]
+        .as_str()
+        .unwrap_or_default()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect();
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["file"], "draft#2/codemeta.json");
+    assert_eq!(lines[0]["findings"][0]["rule"], "unknown-term");
+    let sarif = hosted_validate(files, ReportFormat::Sarif, "1.0.0");
+    let run = &sarif["runs"][0];
+    assert_eq!(run["tool"]["driver"]["version"], "1.0.0");
+    assert_eq!(run["tool"]["driver"]["rules"][0]["id"], "unknown-term");
+    assert_eq!(
+        run["tool"]["driver"]["rules"][0]["defaultConfiguration"]["level"],
+        "error"
+    );
+    let uris: Vec<_> = run["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|result| result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"].clone())
+        .collect();
+    assert_eq!(
+        uris,
+        ["file:///tmp/a%20b/codemeta.json", "draft%232/codemeta.json"]
+    );
+    assert_eq!(
+        run["results"][0]["message"]["text"],
+        "madeUpProperty: not a CodeMeta 3.0 term"
+    );
+    assert_eq!(
+        "yaml".parse::<ReportFormat>(),
+        Err("format must be json, jsonl or sarif".into())
     );
 }

@@ -4,7 +4,7 @@ import {
   citation,
   citation_identifier,
   initSync,
-  lint_report,
+  Lint,
   openalex_evidence,
   openalex_id,
   openalex_target,
@@ -15,7 +15,15 @@ import module from "./generated/citesync_wasm_bg.wasm";
 initSync({ module });
 
 export const engine = {
-  lintReport: lint_report,
+  lint(files: [string, string | undefined, Uint8Array][], format: string, version: string) {
+    const lint = new Lint();
+    try {
+      for (const [label, filename, bytes] of files) lint.add(label, filename, bytes);
+      return lint.report(format, version);
+    } finally {
+      lint.free();
+    }
+  },
   rules,
   cite: citation,
   arxivLookupId: arxiv_lookup_id,

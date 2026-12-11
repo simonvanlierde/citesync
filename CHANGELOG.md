@@ -5,6 +5,10 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- `citesync lint --format jsonl` and `--format sarif` print the JSON Lines and SARIF 2.1.0 reports that the HTTP API's `POST /validate` returns, for code scanning in CI ([lint many files](docs/check.md#lint-many-files)).
+
 ### Changed
 
 - The [HTTP API guide](docs/api.md) and the [pre-commit hook guide](docs/pre-commit.md) are on the docs site. The site no longer has a `repository/` page, which repeated the README, or the `rust-preview/` maintainer notes. Write recovery steps moved to [How write works](docs/write.md#safety).

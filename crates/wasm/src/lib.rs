@@ -51,19 +51,38 @@ pub fn lint(path: &str, bytes: &[u8]) -> Result<String, JsError> {
     json(&report["findings"])
 }
 
+/// Files to lint together, in one report. A filename hint selects the parser; the label is
+/// what findings name.
 #[wasm_bindgen]
-pub fn lint_report(
-    label: &str,
-    filename: Option<String>,
-    bytes: &[u8],
-    version: &str,
-) -> Result<String, JsError> {
-    json(&citesync_core::hosted_lint_report(
-        label,
-        filename.as_deref(),
-        bytes,
-        version,
-    ))
+#[derive(Default)]
+pub struct Lint {
+    files: Vec<(String, Option<String>, Vec<u8>)>,
+}
+
+#[wasm_bindgen]
+impl Lint {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn add(&mut self, label: String, filename: Option<String>, bytes: Vec<u8>) {
+        self.files.push((label, filename, bytes));
+    }
+
+    /// The report as `json`, `jsonl` or `sarif`.
+    pub fn report(&self, format: &str, version: &str) -> Result<String, JsError> {
+        let format = format
+            .parse()
+            .map_err(|error: String| JsError::new(&error))?;
+        json(&citesync_core::hosted_validate(
+            self.files.iter().map(|(label, filename, bytes)| {
+                (label.as_str(), filename.as_deref(), bytes.as_slice())
+            }),
+            format,
+            version,
+        ))
+    }
 }
 
 fn name_corrections(names: Option<String>) -> Result<Vec<citesync_core::NameCorrection>, JsError> {
