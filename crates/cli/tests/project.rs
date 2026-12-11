@@ -314,3 +314,20 @@ fn root_through_a_symlinked_directory_resolves_like_cd() {
     assert_eq!(fs::read(&outside).unwrap(), b"untouched");
     assert!(real.join("codemeta.json").is_symlink());
 }
+
+#[test]
+fn a_missing_root_is_named_in_the_error() {
+    let directory = tempfile::tempdir().unwrap();
+    let missing = directory.path().join("missing");
+    let output = Command::new(env!("CARGO_BIN_EXE_citesync"))
+        .args(["check", "--root"])
+        .arg(&missing)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("--root") && stderr.contains("missing"),
+        "{stderr}"
+    );
+}

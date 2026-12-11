@@ -133,7 +133,9 @@ fn show(out: &mut impl Write, findings: &[citesync_core::Finding]) -> Result<(),
 fn project_root(project: &Project) -> io::Result<PathBuf> {
     if let Some(root) = &project.root {
         // Resolve symlinks in --root like `cd` does; fs::root still refuses them inside the project.
-        return fs::root(&std::fs::canonicalize(root)?);
+        let root = std::fs::canonicalize(root)
+            .map_err(|e| io::Error::new(e.kind(), format!("--root {}: {e}", root.display())))?;
+        return fs::root(&root);
     }
     let cwd = std::env::current_dir()?;
     for path in cwd.ancestors() {
