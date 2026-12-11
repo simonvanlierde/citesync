@@ -1241,8 +1241,11 @@ footer a {
   background: var(--accent);
 }
 [data-tone="warn"] .mark {
+  width: 12px;
+  height: 12px;
   border-color: var(--note);
   background: var(--note);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
 }
 [data-tone="note"] .mark {
   border-color: var(--muted);
@@ -1530,7 +1533,6 @@ footer a {
 @media (prefers-reduced-motion: reduce) {
   [data-tone="busy"] .mark {
     animation: none;
-    border-right-color: var(--muted);
   }
 }
 @media (max-width: 900px) {
@@ -1676,9 +1678,14 @@ footer a {
   }
 }
 @media (forced-colors: active) {
-  .mark,
+  /* Forced colours would drop the fills, and solid and hollow marks would look the same. */
   [data-tone] .mark {
+    forced-color-adjust: none;
     border-color: CanvasText;
+    background: CanvasText;
+  }
+  :is([data-tone="note"], [data-tone="stale"], [data-tone="busy"]) .mark {
+    background: transparent;
   }
   [data-tone="busy"] .mark {
     border-right-color: transparent;

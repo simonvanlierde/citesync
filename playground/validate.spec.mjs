@@ -99,6 +99,32 @@ test("the editable example opens in one workspace, and findings select their sou
   }
 });
 
+test("each status tone has its own mark shape, also in forced colours and with reduced motion", async ({ page }) => {
+  await page.goto("/");
+  for (const forcedColors of ["none", "active"]) {
+    await page.emulateMedia({ forcedColors, reducedMotion: "reduce" });
+    const shapes = await page.locator("#status-slot").evaluate((slot) => {
+      const tone = slot.dataset.tone;
+      const shapes = {};
+      for (const name of ["ok", "warn", "note", "stale", "error", "busy"]) {
+        slot.dataset.tone = name;
+        const css = getComputedStyle(slot.querySelector(".mark"));
+        const sides = [css.borderTopColor, css.borderRightColor, css.borderBottomColor, css.borderLeftColor];
+        shapes[name] = [
+          css.backgroundColor === css.borderTopColor ? "solid" : "hollow",
+          sides.includes("rgba(0, 0, 0, 0)") ? "open" : "closed",
+          css.borderRadius,
+          css.transform,
+          css.clipPath,
+        ].join(" ");
+      }
+      slot.dataset.tone = tone;
+      return shapes;
+    });
+    expect(new Set(Object.values(shapes)).size, `${forcedColors}: ${JSON.stringify(shapes)}`).toBe(6);
+  }
+});
+
 test("one edit invalidates both downloads and refreshes both results without moving focus", async ({ page }) => {
   await page.goto("/");
   const input = page.locator("#input");
