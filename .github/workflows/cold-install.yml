@@ -27,7 +27,7 @@ jobs:
     # doesn't read workflow images, so with Dependabot it moves on `copier update`.
     container: buildpack-deps:trixie@sha256:880a5e3d451b50a7b1acd06093a980771a40c2fac2bce29a2145e0f4825266f4
     env:
-      # As in python.yml: uv checks every package against OSV's malware advisories before
+      # uv checks every package against OSV's malware advisories before
       # its code runs. The preview flag only silences the "experimental" warning.
       UV_MALWARE_CHECK: "1"
       UV_PREVIEW_FEATURES: malware-check

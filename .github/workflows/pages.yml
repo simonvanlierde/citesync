@@ -5,6 +5,7 @@ name: playground
 # on another branch only uploads the preview.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "**.md"
       - "crates/**"
@@ -44,7 +45,10 @@ concurrency:
 
 jobs:
   build:
-    if: inputs.rollback_run == ''
+    # Drafts skip the 3-browser build; marking the pull request ready runs it.
+    if: >-
+      inputs.rollback_run == ''
+      && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -58,12 +62,18 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: Read the Wasm binding version from Cargo.lock
+        id: binder
+        run: |
+          awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print "version=" $3; found = 1 } END { exit !found }' Cargo.lock >>"$GITHUB_OUTPUT"
+      # A prebuilt, checksummed binary: building it from source took about 80 s.
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: wasm-bindgen@${{ steps.binder.outputs.version }}
       - name: Build the Playground without Python
         run: |
           set -euo pipefail
           rustup show active-toolchain
-          binder=$(node -p 'require("node:fs").readFileSync("Cargo.lock", "utf8").match(/^name = "wasm-bindgen"\nversion = "([^"]+)"/m)[1]')
-          cargo install wasm-bindgen-cli --version "=$binder" --locked
           tools="$RUNNER_TEMP/rust-app-tools"
           mkdir -p "$tools"
           for name in cc as ld ar node wasm-bindgen; do
@@ -77,12 +87,28 @@ jobs:
             cargo build --locked --release --target wasm32-unknown-unknown -p citesync-wasm
             node playground/build-app.mjs
           )
+      - name: Check the Playground's page weight
+        env:
+          # Every file the Playground can fetch, gzip -9 per file, og.png left out. An upper
+          # bound: browsers fetch the non-Latin font subsets only for text that needs them.
+          # 1,704,119 on 2026-12-10 (the Wasm module is 1,384,253 of it) plus 10%. Raise it
+          # on purpose.
+          BUDGET: "1875000"
+        run: |
+          set -euo pipefail
+          weight=$(find site -type f ! -name og.png -print0 | xargs -0 gzip -9c | wc -c)
+          echo "Playground weight: $weight of $BUDGET bytes (gzip)" >>"$GITHUB_STEP_SUMMARY"
+          if [ "$weight" -gt "$BUDGET" ]; then
+            echo "::error::The Playground weighs $weight bytes gzipped, over its $BUDGET byte budget."
+            exit 1
+          fi
       - run: pnpm run test:browser:rust
         env:
           PLAYWRIGHT_OUTPUT_DIR: test-results/offline
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          save-cache: false
+          # No other job saves a cache under this key, so there is nothing to restore.
+          enable-cache: false
           version: "0.13.9"
           python-version: "3.14"
       - name: Add Zensical documentation
@@ -121,13 +147,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Built before the token is in the environment, so no dependency build script can read it.
+      - run: cargo build --locked --quiet --package xtask
       - name: Verify the previous Pages deployment
         id: previous
         env:
           GH_TOKEN: ${{ github.token }}
           ROLLBACK_RUN: ${{ inputs.rollback_run }}
         run: |
-          artifact=$(cargo xtask pages-rollback select "$ROLLBACK_RUN")
+          artifact=$(target/debug/xtask pages-rollback select "$ROLLBACK_RUN")
           echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -136,7 +164,7 @@ jobs:
           github-token: ${{ github.token }}
           digest-mismatch: error
           path: ${{ runner.temp }}/previous
-      - run: cargo xtask pages-rollback unpack "$RUNNER_TEMP/previous/artifact.tar" site
+      - run: target/debug/xtask pages-rollback unpack "$RUNNER_TEMP/previous/artifact.tar" site
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
