@@ -45,12 +45,6 @@ fn json(value: &serde_json::Value) -> Result<String, JsError> {
     serde_json::to_string(value).map_err(|error| JsError::new(&error.to_string()))
 }
 
-#[wasm_bindgen]
-pub fn lint(path: &str, bytes: &[u8]) -> Result<String, JsError> {
-    let report = citesync_core::hosted_lint_report(path, Some(path), bytes, "");
-    json(&report["findings"])
-}
-
 /// Files to lint together, in one report. A filename hint selects the parser; the label is
 /// what findings name.
 #[wasm_bindgen]

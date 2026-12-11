@@ -34,6 +34,7 @@ Releases before 1.0 may include breaking changes.
 - Linting a `CITATION.cff` reads the YAML once instead of twice. A 400-author file takes about 10% less CPU time.
 - On Windows, a folder where citesync expects a metadata file reads as unreadable with the reason `unexpected file type`, as on Linux and macOS, not `Access is denied`.
 - `cite --save-responses DIR` stops before the lookup when the parent of `DIR` is missing, or on Windows is a file. It used to look the citation up and only then fail to save it.
+- The Playground's Validate a batch gives the same JSON, JSON Lines and SARIF reports as the HTTP API's `POST /validate` and `citesync lint`. Its SARIF lacked rule summaries, default levels, the `file://` form of an absolute path and the key in each message, and its JSON report lacked `tool` and `errors` and kept the files in upload order.
 - The Playground loads faster: its converter download is about 18% smaller (1.15 MB instead of 1.41 MB gzipped), and on a slow 4G connection the converter is ready in 8.0 s instead of 9.5 s. The native executable is 7.2 MB instead of 12 MB.
 - The Playground previews the first 256 kB of a large output, such as a citation capture, and offers Show all. Filling the preview with a 4 MB capture froze the page for about 200 ms. Download output still saves the whole file.
 

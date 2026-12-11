@@ -124,7 +124,7 @@ test("local batch validation, repository previews, and rules do not call the API
   expect((await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations).toEqual([]);
 });
 
-test("SARIF encodes pasted paths as file locations", async ({ page }) => {
+test("SARIF encodes pasted paths and matches the API report", async ({ page }) => {
   await page.goto("/");
   await openDisclosure(page.locator("#additional-workflows"));
   const validate = workflow(page, "validate");
@@ -135,6 +135,9 @@ test("SARIF encodes pasted paths as file locations", async ({ page }) => {
   await validate.section.getByLabel("Report format").selectOption("sarif");
   await validate.section.getByRole("button", { name: "Validate local files" }).click();
   await expect(validate.preview).toContainText('"uri": "draft%232/codemeta.json"');
+  await expect(validate.preview).toContainText('"columnKind": "unicodeCodePoints"');
+  await expect(validate.preview).toContainText('"defaultConfiguration": {');
+  await expect(validate.preview).toContainText('"shortDescription": {');
 });
 
 test("only explicit public inputs go to the corresponding API endpoints", async ({ page }) => {
