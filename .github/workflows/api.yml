@@ -53,11 +53,14 @@ jobs:
           runtime: node@26
           install: false
       - run: pnpm --dir api install --frozen-lockfile
-      - name: Install the matching Wasm binding CLI
+      - name: Read the Wasm binding version from Cargo.lock
+        id: binder
         run: |
-          version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3 }' Cargo.lock)
-          test -n "$version"
-          cargo install wasm-bindgen-cli --version "=$version" --locked
+          awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print "version=" $3; found = 1 } END { exit !found }' Cargo.lock >>"$GITHUB_OUTPUT"
+      # A prebuilt, checksummed binary: building it from source took about 80 s.
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: wasm-bindgen@${{ steps.binder.outputs.version }}
       - run: node api/rust/build.mjs
       - run: node --test api/rust/wire.test.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

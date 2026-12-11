@@ -45,10 +45,10 @@ one author, so citesync compares it with the first author of the source.
 
 ## Findings and exit codes
 
-Each text finding names the file, the rule and the problem:
+Each text finding names the file, the rule and the problem. A field rule's message gives the source's value, then the file's:
 
 ```text
-"pyproject.toml": version-mismatch: "version differs from CITATION.cff"
+"pyproject.toml": version-mismatch: "version differs from CITATION.cff: expected '1.2.0', found '1.1.0'"
 ```
 
 | Rule | Meaning |
@@ -100,14 +100,12 @@ report.
 
 ### Lint over HTTP
 
-To lint a published record without installing citesync, send its URL to the lint
-API. It answers with the same report as `citesync lint --json`:
+To lint a published record, pass its URL to `citesync lint-url`. citesync sends
+it to the [HTTP API](api.md), which answers with the same report as
+`citesync lint --json`:
 
 ```sh
-curl -sG https://simonvanlierde.com/citesync/api/v1/lint \
-  --data-urlencode 'url=https://hssi.hsdcloud.org/api/view/software/geospacelab/?view=jsonld'
+citesync lint-url 'https://hssi.hsdcloud.org/api/view/software/geospacelab/?view=jsonld'
 ```
 
-`citesync lint-url URL` sends the same request from the terminal. Use
-`--filename` to pick the format when the URL has no supported filename. The
-[API guide](../api/README.md) lists the endpoints, limits and errors.
+Use `--filename` to pick the format when the URL has no supported filename.

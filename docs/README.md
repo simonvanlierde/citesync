@@ -7,27 +7,26 @@ Playground for local previews and validation, or the HTTP API for integrations.
 ## Start here
 
 - [Install citesync and check your repository](getting-started.md).
-- [Open the playground](https://simonvanlierde.com/citesync/) to paste a file or enter project details. [Playground guide](../playground/README.md)
-- [Set up the pre-commit hook](../README.md#pre-commit-hook) to check metadata before committing.
+- [Use the playground](../playground/README.md) to paste a file or enter project details in the browser.
+- [Set up the pre-commit hook](pre-commit.md) to check metadata before committing.
 
-## Work with a repository
+## Use citesync
 
-- [Create a CITATION.cff](getting-started.md#create-your-citation-file) if you don't have one.
-- [Check for differences and preview edits before applying them](getting-started.md#review-and-fix-differences).
+- [Check metadata](check.md) for differences, and [regenerate managed files](write.md).
 - [Check a Python release](release-metadata.md) against both the wheel and source distribution.
 - [Export a citation](export.md) or [cite software by DOI, arXiv ID or GitHub URL](cite.md).
+- [Use citesync with Pandoc and Quarto](pandoc.md).
 
 ## Reference
 
-- [HTTP API guide](../api/README.md) for integrations and the [OpenAPI description](https://simonvanlierde.com/citesync/api/v1/openapi.json) for request and response schemas.
-- [What runs where](parity.md) across the CLI, Playground and HTTP API.
 - [Configuration](config.md), [supported files](formats.md) and [JSON output](output.md).
 - [Rule IDs and fixes](rules.md).
+- [HTTP API](api.md) for integrations and the [OpenAPI description](https://simonvanlierde.com/citesync/api/v1/openapi.json) for request and response schemas.
+- [What runs where](parity.md) across the CLI, Playground and HTTP API.
 - [How people carry over](contributions.md).
 
-## About the project
+## Project
 
+- [Security and download verification](assurance.md) and [accessibility](accessibility.md).
 - [Release notes](../CHANGELOG.md) and the [roadmap](roadmap.md).
-- [Contributing](../.github/CONTRIBUTING.md) and [architecture](architecture.md).
-- [Security and download verification](assurance.md).
-- [Accessibility](accessibility.md).
+- [Contributing](../.github/CONTRIBUTING.md), [architecture](architecture.md) and [design decisions](decisions/index.md).

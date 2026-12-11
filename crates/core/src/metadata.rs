@@ -696,6 +696,20 @@ pub(super) fn record(doc: &Value, format: &'static str) -> Result<Metadata, Stri
 }
 
 impl Person {
+    fn label(&self) -> String {
+        let name = match (&self.name, &self.given, &self.family) {
+            (Some(name), _, _) => name.clone(),
+            (None, Some(given), Some(family)) => format!("{given} {family}"),
+            (None, Some(part), None) | (None, None, Some(part)) => part.clone(),
+            (None, None, None) => return self.orcid.clone().unwrap_or_else(|| "unnamed".into()),
+        };
+        // agrees() compares ORCIDs, so a mismatch can differ in the ORCID alone.
+        match &self.orcid {
+            Some(orcid) => format!("{name} ({orcid})"),
+            None => name,
+        }
+    }
+
     fn names(&self) -> Vec<String> {
         if let Some(name) = &self.name {
             return vec![
@@ -737,15 +751,24 @@ impl Person {
     }
 }
 
+fn quoted(value: &str) -> String {
+    format!("'{value}'")
+}
+
+fn listed(values: &[String]) -> String {
+    let items: Vec<_> = values.iter().map(|value| quoted(value)).collect();
+    format!("[{}]", items.join(", "))
+}
+
 impl Metadata {
     pub(super) fn compare(&self, source: &str, target: &str, peer: &Self) -> Vec<Finding> {
         let mut findings = Vec::new();
-        let mismatch = |term, rule| {
+        let mismatch = |term, rule, expected: String, found: String| {
             Finding::new(
                 target,
                 rule,
                 Some(term),
-                format!("{term} differs from {source}"),
+                format!("{term} differs from {source}: expected {expected}, found {found}"),
             )
         };
         let manifest = |format| matches!(format, "cargo" | "pep621" | "npm" | "pkg-info");
@@ -773,13 +796,18 @@ impl Metadata {
                     _ => left == right,
                 }
             {
-                findings.push(mismatch(term, rule));
+                findings.push(mismatch(term, rule, quoted(left), quoted(right)));
             }
         }
         if let (Some(left), Some(right)) = (&self.keywords, &peer.keywords)
             && left.iter().collect::<BTreeSet<_>>() != right.iter().collect::<BTreeSet<_>>()
         {
-            findings.push(mismatch("keywords", Rule::KeywordsMismatch));
+            findings.push(mismatch(
+                "keywords",
+                Rule::KeywordsMismatch,
+                listed(left),
+                listed(right),
+            ));
         }
         for &(role, rule) in ROLES {
             if let (Some(left), Some(right)) = (self.people.get(role), peer.people.get(role)) {
@@ -790,7 +818,10 @@ impl Metadata {
                         (left.as_slice(), right.as_slice())
                     };
                 if left.len() != right.len() || !left.iter().zip(right).all(|(a, b)| a.agrees(b)) {
-                    findings.push(mismatch(role, rule));
+                    let names = |people: &[Person]| {
+                        listed(&people.iter().map(Person::label).collect::<Vec<_>>())
+                    };
+                    findings.push(mismatch(role, rule, names(left), names(right)));
                 }
             }
         }
@@ -799,3 +830,79 @@ impl Metadata {
 }
 
 pub(super) use crate::render::Renderer;
+
+#[cfg(test)]
+mod tests {
+    use super::read;
+
+    #[test]
+    fn mismatch_messages_show_the_expected_and_found_values() -> Result<(), String> {
+        let cff = |version: &str, keywords: &str, family: &str| {
+            format!(
+                "cff-version: 1.2.0\nmessage: Cite it.\ntitle: lensgrind\nversion: {version}\n\
+                 keywords: [{keywords}]\nauthors:\n  - given-names: Marie\n    family-names: {family}\n"
+            )
+        };
+        let source = read(
+            "CITATION.cff",
+            cff("1.2.0", "optics, cli", "Curie").as_bytes(),
+            None,
+            None,
+        )?;
+        let peer = read(
+            "CITATION.cff",
+            cff("1.1.0", "optics", "Hua").as_bytes(),
+            None,
+            None,
+        )?;
+        let messages: Vec<_> = source
+            .compare("CITATION.cff", ".zenodo.json", &peer)
+            .into_iter()
+            .map(|finding| finding.message)
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                "version differs from CITATION.cff: expected '1.2.0', found '1.1.0'",
+                "keywords differs from CITATION.cff: expected ['optics', 'cli'], found ['optics']",
+                "author differs from CITATION.cff: expected ['Marie Curie'], found ['Marie Hua']",
+            ]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn person_mismatch_messages_show_a_differing_orcid() -> Result<(), String> {
+        let cff = |orcid: &str| {
+            format!(
+                "cff-version: 1.2.0\nmessage: Cite it.\ntitle: lensgrind\nauthors:\n  - given-names: Marie\n    \
+                 family-names: Curie\n    orcid: https://orcid.org/{orcid}\n"
+            )
+        };
+        let source = read(
+            "CITATION.cff",
+            cff("0000-0002-1825-0097").as_bytes(),
+            None,
+            None,
+        )?;
+        let peer = read(
+            "CITATION.cff",
+            cff("0000-0001-5109-3700").as_bytes(),
+            None,
+            None,
+        )?;
+        let messages: Vec<_> = source
+            .compare("CITATION.cff", ".zenodo.json", &peer)
+            .into_iter()
+            .map(|finding| finding.message)
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                "author differs from CITATION.cff: expected ['Marie Curie (0000-0002-1825-0097)'], \
+                 found ['Marie Curie (0000-0001-5109-3700)']"
+            ]
+        );
+        Ok(())
+    }
+}

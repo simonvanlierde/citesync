@@ -1,54 +1,16 @@
-# Tooling only. The CLI version and package metadata live in crates/cli/Cargo.toml.
-[dependency-groups]
-dev = [
-  "markdown-it-py>=4.2.0",
-  "pytest>=9.2.0",
-  "ruff>=0.17.3",
-  "ty>=0.0.93",
-]
+# The package that pre-commit and prek install for the hooks in .pre-commit-hooks.yaml.
+# It holds no code: it requires the citesync wheel built from the same commit, so the hook
+# revision selects the executable. Keep the version equal to crates/cli/Cargo.toml's, as a
+# Python version (0.11.0-alpha.1 is 0.11.0a1); `cargo test -p xtask` checks it.
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
 
-[tool.uv]
-required-version = ">=0.13.9"
-exclude-newer = "1 week"
+[project]
+name = "citesync-pre-commit-hooks"
+version = "0.0.0"
+dependencies = ["citesync==0.11.0"]
 
-[tool.ruff]
-target-version = "py314"
-line-length = 120
-
-[tool.ruff.format]
-docstring-code-format = true
-
-[tool.ruff.lint]
-select = ["ALL"]
-# Text I/O without encoding= reads cp1252 on Windows; the rule is preview-only, so opt into it alone.
-preview = true
-explicit-preview-rules = true
-extend-select = ["PLW1514"]
-ignore = [
-  "ANN204",  # missing-return-type-special-method
-  "COM812",  # trailing-comma-missing: conflicts with the formatter
-  "CPY001",  # missing copyright notice
-  "D105",  # undocumented-magic-method
-  "D107",  # undocumented-public-init
-  "TD002",  # missing-todo-author: a plain `# TODO:` is enough
-  "TD003",  # missing-todo-link
-]
-
-# Tests assert, use literal expectations, and need no docstrings, return
-# annotations, or package __init__.py.
-[tool.ruff.lint.per-file-ignores]
-"**/tests/**" = ["S101", "D1", "INP001", "PLR2004", "ANN201"]
-[tool.ruff.lint.pydocstyle]
-convention = "google"
-
-[tool.ruff.lint.pylint]
-# Format ids, terms and finding codes are the vocabulary, not magic values.
-allow-magic-value-types = ["int", "str"]
-max-args = 10
-
-[tool.pytest]
-minversion = "9.0"
-addopts = ["-ra", "--import-mode=importlib"]
-testpaths = ["tests"]
-strict = true
-filterwarnings = ["error"]
+[tool.setuptools]
+packages = []
+py-modules = []
