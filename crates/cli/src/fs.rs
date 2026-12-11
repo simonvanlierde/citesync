@@ -610,12 +610,39 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn junction_inputs_and_ancestors_are_refused_as_reparse_points() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        fs::create_dir(dir.path().join("elsewhere"))?;
+        fs::write(dir.path().join("elsewhere/target.json"), b"untouched")?;
+        // Junctions need no privilege, unlike symlinks.
+        for link in ["folder.json", "parent"] {
+            let status = std::process::Command::new("cmd")
+                .arg("/C")
+                .arg("mklink")
+                .arg("/J")
+                .arg(dir.path().join(link))
+                .arg(dir.path().join("elsewhere"))
+                .status()?;
+            assert!(status.success(), "mklink /J {link}");
+        }
+        let mut observed = ReadSet::new(dir.path().canonicalize()?);
+        for path in ["folder.json", "parent/target.json"] {
+            assert!(
+                matches!(observed.add(path), Input::Unreadable(reason) if reason.contains("reparse point")),
+                "{path}"
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn unexpected_types_are_refused_and_missing_parents_are_missing() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         fs::create_dir(dir.path().join("folder.json"))?;
         fs::write(dir.path().join("plain"), b"file")?;
-        let mut observed = ReadSet::new(dir.path().to_path_buf());
+        let mut observed = ReadSet::new(dir.path().canonicalize()?);
         for path in ["folder.json", "plain/child.json"] {
             assert!(
                 matches!(observed.add(path), Input::Unreadable(reason) if reason.contains("unexpected file type")),
@@ -631,7 +658,9 @@ mod tests {
     fn errors_other_than_not_found_are_not_read_as_missing() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         let long = "x".repeat(300);
-        let mut observed = ReadSet::new(dir.path().to_path_buf());
+        fs::write(dir.path().join("a.json"), b"{}")?;
+        let mut observed = ReadSet::new(dir.path().canonicalize()?);
+        assert_eq!(observed.add("a.json"), Input::Present(b"{}".to_vec()));
         for path in [long.clone(), format!("{long}/a.json")] {
             assert!(
                 matches!(observed.add(&path), Input::Unreadable(_)),
@@ -646,7 +675,7 @@ mod tests {
         let dir = tempfile::tempdir()?;
         fs::write(dir.path().join("limit.json"), vec![b' '; MAX_BYTES])?;
         fs::write(dir.path().join("over.json"), vec![b' '; MAX_BYTES + 1])?;
-        let mut observed = ReadSet::new(dir.path().to_path_buf());
+        let mut observed = ReadSet::new(dir.path().canonicalize()?);
         assert!(
             matches!(observed.add("limit.json"), Input::Present(data) if data.len() == MAX_BYTES)
         );
@@ -666,8 +695,8 @@ mod tests {
             member.join("Cargo.toml"),
             b"[package]\nname = 'ripple'\nversion = '1.0.0'\n",
         )?;
-        let mut observed = ReadSet::new(member);
-        observed.add("Cargo.toml");
+        let mut observed = ReadSet::new(member.canonicalize()?);
+        assert!(matches!(observed.add("Cargo.toml"), Input::Present(_)));
         assert!(observed.cargo_workspaces()?.is_empty());
         Ok(())
     }
@@ -694,7 +723,7 @@ mod tests {
                 b"[package]\nname = 'ripple'\nversion.workspace = true\n",
             )?;
             fs::write(member.join("a.json"), b"old")?;
-            let mut observed = ReadSet::new(member.clone());
+            let mut observed = ReadSet::new(member.canonicalize()?);
             observed.add("Cargo.toml");
             observed.add("a.json");
             assert_eq!(observed.cargo_workspaces()?.len(), 1);
