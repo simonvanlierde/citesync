@@ -15,6 +15,7 @@ Releases before 1.0 may include breaking changes.
 
 ### Fixed
 
+- Without a configured source, `check` and `write` use `CITATION.cff` when the project has one, as the [config guide](docs/config.md#source) and ADR 0001 say. A project with a CITATION.cff and a released pyproject.toml, package.json or Cargo.toml exited 3 with "multiple eligible authorities". The error stays for several candidates without a CITATION.cff.
 - A bug that stops citesync exits 3 with `error: internal error` and a link to report it, as documented for errors. It exited 134 (abort) on Linux and macOS and 0xC0000409 on Windows.
 - `--root` follows a symlink in its path, as `cd` does, so `--root /tmp/project` works on macOS, where `/tmp` is a symlink. It exited 3 with "refuse symlink". Symlinks inside the project are still refused.
 - A file that `citesync write` creates, and a `--save-responses` directory, get the permissions your umask allows, as other new files do. They were readable only by you (mode 600 and 700).

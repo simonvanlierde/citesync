@@ -26,11 +26,12 @@ and use `/` separators.
 `source` names the file that holds the correct values, the authority. Every other
 file is compared with it. `--source` overrides the setting for one run.
 
-Without a source, citesync uses the only supported file it finds. If it finds more
-than one, it stops with exit 3 and names them:
+Without a source, citesync uses `CITATION.cff` if the project has one, or else the
+only supported file it finds. If it finds more than one and none is
+`CITATION.cff`, it stops with exit 3 and names them:
 
 ```text
-error: multiple eligible authorities (CITATION.cff, pyproject.toml), select one with --source or `source` in citesync.toml
+error: multiple eligible authorities (package.json, pyproject.toml), select one with --source or `source` in citesync.toml
 ```
 
 ## Which files it reads
