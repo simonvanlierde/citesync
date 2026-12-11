@@ -181,12 +181,9 @@ pub fn managed_paths(input: &Input) -> Result<Vec<String>, String> {
         .collect())
 }
 
-pub fn plan(snapshot: &Snapshot, options: Options<'_>) -> Result<Plan, String> {
-    plan_with_workspaces(snapshot, options, &BTreeMap::new())
-}
-
-/// Supply native Cargo workspace facts by member path. The manifest is read-only.
-pub fn plan_with_workspaces(
+/// Plan a check or write. `workspaces` holds native Cargo workspace manifests by member path;
+/// they are read-only.
+pub fn plan(
     snapshot: &Snapshot,
     options: Options<'_>,
     workspaces: &BTreeMap<String, Vec<u8>>,

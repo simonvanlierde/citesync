@@ -21,5 +21,9 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let name = NAMES[usize::from(pick) % NAMES.len()];
-    citesync_core::hosted_lint_report("upload", name, bytes, "0.0.0");
+    citesync_core::validate(
+        [("upload", name, bytes)],
+        citesync_core::ReportFormat::Json,
+        "0.0.0",
+    );
 });

@@ -33,5 +33,5 @@ fuzz_target!(|data: &[u8]| {
         ),
         _ => "https://api.crossref.org/works/".into(),
     };
-    let _ = citesync_core::hosted_cite(provider, identifier, &source, body, format);
+    let _ = citesync_core::cite(provider, identifier, &source, body, format);
 });

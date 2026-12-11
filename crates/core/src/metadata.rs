@@ -162,7 +162,7 @@ fn json_doc(raw: &str) -> Result<Value, String> {
 
 pub(super) fn cm_format(doc: &Value) -> Result<&'static str, String> {
     let context = doc.get("@context").ok_or("missing CodeMeta context")?;
-    match crate::hosted_lint::codemeta_versions(context).next() {
+    match crate::lint::codemeta_versions(context).next() {
         Some("2.0") => Ok("codemeta-2"),
         Some("3.0" | "3.1") => Ok("codemeta"),
         Some("4.0") => Ok("codemeta-4"),
@@ -172,7 +172,7 @@ pub(super) fn cm_format(doc: &Value) -> Result<&'static str, String> {
 
 pub(super) fn has_codemeta4(doc: &Value) -> bool {
     doc.get("@context").is_some_and(|context| {
-        crate::hosted_lint::codemeta_versions(context).any(|version| version == "4.0")
+        crate::lint::codemeta_versions(context).any(|version| version == "4.0")
     })
 }
 

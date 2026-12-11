@@ -31,7 +31,7 @@ fn shared_cases_keep_their_parts_from_cff_and_zenodo() -> Result<(), Box<dyn std
         }
         for (path, text) in sources {
             let codemeta: Value =
-                serde_json::from_str(&export(path, text.as_bytes(), "codemeta")?)?;
+                serde_json::from_str(&export(path, text.as_bytes(), "codemeta", None)?)?;
             let author = &codemeta["author"][0];
             let found = [&author["givenName"], &author["familyName"]].map(nfc);
             if found != expected {
@@ -56,14 +56,14 @@ repository = "https://github.com/example/lensgrind"
 authors = ["Simon van Lierde <simon@example.org>", "Marie Skłodowska-Curie", "Example Lab"]
 "#
     .as_bytes();
-    let bib = export("Cargo.toml", cargo, "bibtex")?;
+    let bib = export("Cargo.toml", cargo, "bibtex", None)?;
     assert!(
         bib.contains(
             "author = {{van Lierde}, {Simon} and {Sk\u{142}odowska-Curie}, {Marie} and {Example Lab}}"
         ),
         "{bib}"
     );
-    let ris = export("Cargo.toml", cargo, "ris")?;
+    let ris = export("Cargo.toml", cargo, "ris", None)?;
     assert!(ris.contains("AU  - van Lierde, Simon\n"), "{ris}");
     assert!(ris.contains("AU  - Example Lab\n"), "{ris}");
     Ok(())
@@ -87,6 +87,7 @@ fn codemeta_name_completes_its_one_part() -> Result<(), Box<dyn std::error::Erro
             "codemeta.json",
             codemeta.to_string().as_bytes(),
             "codemeta",
+            None,
         )?)?;
         let keys = ["name", "givenName", "familyName"];
         let found = keys.map(|key| nfc(&written["author"][0][key]));
@@ -117,7 +118,7 @@ fn citations_read_a_family_first_name_around_its_given_name() -> Result<(), Stri
         "given": "Luogeng""#,
         ),
     ] {
-        let text = export("codemeta.json", codemeta, format)?;
+        let text = export("codemeta.json", codemeta, format, None)?;
         assert!(text.contains(expected), "{format}: {text}");
     }
     Ok(())
@@ -175,7 +176,7 @@ fn files_without_a_name_slot_get_parts_or_the_whole_name() {
         .to_string();
         let zenodo = format!("\"name\": \"{zenodo}\"");
         for (format, expected) in [("cff", cff), ("zenodo", zenodo.as_str())] {
-            match export("codemeta.json", codemeta.as_bytes(), format) {
+            match export("codemeta.json", codemeta.as_bytes(), format, None) {
                 Ok(text) if text.contains(expected) => {}
                 found => wrong.push(format!("{person} to {format}: {found:?}")),
             }
@@ -190,7 +191,7 @@ fn a_preferred_citation_entity_keeps_its_name() -> Result<(), String> {
     let cff = "cff-version: 1.2.0\nmessage: Test metadata\ntitle: Example Lab\ntype: software\n\
         authors:\n  - given-names: Ada\n    family-names: Lovelace\n\
         preferred-citation:\n  type: article\n  title: Ripple notes\n  authors:\n    - name: Example Optics Lab\n";
-    let text = export("CITATION.cff", cff.as_bytes(), "cff")?;
+    let text = export("CITATION.cff", cff.as_bytes(), "cff", None)?;
     assert!(
         text.ends_with("  authors:\n    -\n      name: \"Example Optics Lab\"\n"),
         "{text}"
@@ -212,7 +213,7 @@ fn templates_and_review_keep_a_group_name_whole() -> Result<(), String> {
         "author": [{"@type": "Person", "name": "The Lensgrind Project Developers"}],
     })
     .to_string();
-    let bundle = citesync_core::generate("codemeta.json", codemeta.as_bytes(), false)?;
+    let bundle = citesync_core::generate("codemeta.json", codemeta.as_bytes(), false, &[])?;
     let text = bundle.to_string();
     assert!(!text.contains("The Lensgrind Project\\\""), "{text}");
     assert!(!text.contains("given-names = \\\"\\\""), "{text}");

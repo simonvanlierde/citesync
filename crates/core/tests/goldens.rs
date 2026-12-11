@@ -146,13 +146,13 @@ fn every_case_matches_its_golden_for_every_format() {
         let (file, bytes) = source(&case);
         let dir = case.join("expected");
         for (format, golden) in FORMATS {
-            let result = export(&file, &bytes, format);
+            let result = export(&file, &bytes, format, None);
             failures.extend(check_result(&name, &dir, golden, &result));
         }
         // `codemeta` is an alias of `codemeta-3.0`.
         assert_eq!(
-            export(&file, &bytes, "codemeta"),
-            export(&file, &bytes, "codemeta-3.0"),
+            export(&file, &bytes, "codemeta", None),
+            export(&file, &bytes, "codemeta-3.0", None),
             "{name}"
         );
     }
@@ -181,7 +181,7 @@ fn generate_bundles_the_export_goldens() {
         let name = case.file_name().unwrap().to_string_lossy().into_owned();
         let (file, bytes) = source(&case);
         let dir = case.join("expected");
-        let result = generate(&file, &bytes, false).map(|mut bundle| {
+        let result = generate(&file, &bytes, false, &[]).map(|mut bundle| {
             let files = bundle["files"].as_object().cloned().unwrap_or_default();
             for (bundled, text) in &files {
                 let golden = BUNDLED

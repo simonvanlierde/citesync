@@ -85,17 +85,6 @@ fn finding<'a>(file: &'a str, term: Option<String>, rule: Rule, message: String)
     }
 }
 
-/// Return the v1 JSON lint envelope. A filename hint selects file parsing while
-/// the caller's label is retained in findings.
-pub fn hosted_lint_report(
-    label: &str,
-    filename: Option<&str>,
-    bytes: &[u8],
-    version: &str,
-) -> Value {
-    hosted_validate([(label, filename, bytes)], ReportFormat::Json, version)
-}
-
 /// The shapes of a lint report: the v1 JSON envelope, one `{file, findings}` line per file,
 /// or SARIF 2.1.0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,11 +107,12 @@ impl std::str::FromStr for ReportFormat {
     }
 }
 
-/// Lint each `(label, filename hint, bytes)` file. Findings are sorted by file, rule and term,
+/// Lint each `(label, filename hint, bytes)` file. The hint selects the parser and defaults to
+/// codemeta.json; the label is what findings name. Findings are sorted by file, rule and term,
 /// and a repeat of the same file, rule and term is dropped. JSON Lines comes back as
 /// `{"jsonl": text}`, with the files in the order given.
-pub fn hosted_validate<'a>(
-    files: impl IntoIterator<Item = (&'a str, Option<&'a str>, &'a [u8])>,
+pub fn validate<'a, B: AsRef<[u8]>>(
+    files: impl IntoIterator<Item = (&'a str, Option<&'a str>, B)>,
     format: ReportFormat,
     version: &str,
 ) -> Value {
@@ -132,7 +122,7 @@ pub fn hosted_validate<'a>(
             let mut report = lint_file(
                 label,
                 filename.unwrap_or("codemeta.json"),
-                bytes,
+                bytes.as_ref(),
                 filename.is_some(),
             );
             debug_assert_eq!(report.file, label);
@@ -261,7 +251,7 @@ fn sarif_path(path: &str) -> String {
     uri
 }
 
-pub fn hosted_rules(version: &str) -> Value {
+pub fn rules(version: &str) -> Value {
     let rules: Vec<_> = RULES.values().map(|rule| json!({
         "rule": rule.rule, "severity": rule.severity, "summary": rule.summary, "url": rule.url,
     })).collect();
@@ -271,12 +261,6 @@ pub fn hosted_rules(version: &str) -> Value {
         "rules": rules,
         "errors": []
     })
-}
-
-pub fn hosted_explain(rule: &str) -> Option<Value> {
-    RULES
-        .get(rule)
-        .and_then(|rule| serde_json::to_value(rule).ok())
 }
 
 fn unreadable(file: &str, message: impl Into<String>) -> Report<'_> {

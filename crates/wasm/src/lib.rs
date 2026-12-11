@@ -36,7 +36,8 @@ impl Repository {
             migrate_codemeta,
             cargo_workspace: cargo_workspace.as_deref(),
         };
-        let report = plan(&self.files, options).map_err(|e| JsError::new(&e))?;
+        let report =
+            plan(&self.files, options, &Default::default()).map_err(|e| JsError::new(&e))?;
         serde_json::to_string(&report).map_err(|e| JsError::new(&e.to_string()))
     }
 }
@@ -69,7 +70,7 @@ impl Lint {
         let format = format
             .parse()
             .map_err(|error: String| JsError::new(&error))?;
-        json(&citesync_core::hosted_validate(
+        json(&citesync_core::validate(
             self.files.iter().map(|(label, filename, bytes)| {
                 (label.as_str(), filename.as_deref(), bytes.as_slice())
             }),
@@ -94,7 +95,7 @@ pub fn generate(
     names: Option<String>,
 ) -> Result<String, JsError> {
     json(
-        &citesync_core::generate_with_names(path, bytes, archive, &name_corrections(names)?)
+        &citesync_core::generate(path, bytes, archive, &name_corrections(names)?)
             .map_err(|error| JsError::new(&error))?,
     )
 }
@@ -102,7 +103,7 @@ pub fn generate(
 #[wasm_bindgen]
 pub fn details(path: &str, bytes: &[u8], names: Option<String>) -> Result<String, JsError> {
     json(
-        &citesync_core::details_with_names(path, bytes, &name_corrections(names)?)
+        &citesync_core::details(path, bytes, &name_corrections(names)?)
             .map_err(|error| JsError::new(&error))?,
     )
 }
@@ -121,13 +122,13 @@ pub fn render_export(
     format: &str,
     workspace: Option<Vec<u8>>,
 ) -> Result<String, JsError> {
-    citesync_core::export_with_workspace(path, bytes, format, workspace.as_deref())
+    citesync_core::export(path, bytes, format, workspace.as_deref())
         .map_err(|error| JsError::new(&error))
 }
 
 #[wasm_bindgen]
 pub fn rules(version: &str) -> Result<String, JsError> {
-    json(&citesync_core::hosted_rules(version))
+    json(&citesync_core::rules(version))
 }
 
 /// One citation lookup. `step` names the next provider response to `feed`, or gives the report.

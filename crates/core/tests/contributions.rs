@@ -6,7 +6,7 @@
 //! authority instead (docs/write.md: a managed file loses anything the renderer cannot
 //! derive), so these tests assert that.
 
-use citesync_core::{Input, Options, Snapshot, export, hosted_lint_report, plan};
+use citesync_core::{Input, Options, Snapshot, export, plan};
 use serde_json::{Value, json};
 
 const ORCID: &str = "https://orcid.org/0000-0002-1825-0097";
@@ -63,6 +63,7 @@ fn a_person_matched_by_orcid_is_compared_and_rewritten_from_the_authority() -> R
         plan(
             &snapshot("source = 'codemeta.json'\n", cff(marie)),
             Options::default(),
+            &Default::default(),
         )
     };
     assert!(check("Marie")?.authored.is_empty());
@@ -84,6 +85,7 @@ fn a_person_matched_by_orcid_is_compared_and_rewritten_from_the_authority() -> R
             write: true,
             ..Options::default()
         },
+        &Default::default(),
     )?;
     let [edit] = write.edits.as_slice() else {
         panic!("expected one edit: {:?}", write.edits);
@@ -114,8 +116,8 @@ fn id_and_type_aliases_export_like_the_at_keywords() -> Result<(), String> {
         "zenodo",
     ] {
         assert_eq!(
-            export("codemeta.json", aliased.as_bytes(), format)?,
-            export("codemeta.json", &bytes(&authority()), format)?,
+            export("codemeta.json", aliased.as_bytes(), format, None)?,
+            export("codemeta.json", &bytes(&authority()), format, None)?,
             "{format}"
         );
     }
@@ -127,7 +129,7 @@ fn id_and_type_aliases_export_like_the_at_keywords() -> Result<(), String> {
 #[test]
 fn roles_never_become_people_or_reach_other_formats() -> Result<(), String> {
     let source = bytes(&authority());
-    let zenodo: Value = serde_json::from_str(&export("codemeta.json", &source, "zenodo")?)
+    let zenodo: Value = serde_json::from_str(&export("codemeta.json", &source, "zenodo", None)?)
         .map_err(|e| e.to_string())?;
     assert_eq!(
         zenodo["creators"].as_array().map(Vec::len),
@@ -139,7 +141,7 @@ fn roles_never_become_people_or_reach_other_formats() -> Result<(), String> {
         Some(1),
         "{zenodo}"
     );
-    let jsonld: Value = serde_json::from_str(&export("codemeta.json", &source, "jsonld")?)
+    let jsonld: Value = serde_json::from_str(&export("codemeta.json", &source, "jsonld", None)?)
         .map_err(|e| e.to_string())?;
     assert_eq!(
         jsonld["author"].as_array().map(Vec::len),
@@ -162,7 +164,7 @@ fn roles_never_become_people_or_reach_other_formats() -> Result<(), String> {
         "ris",
         "zenodo",
     ] {
-        let text = export("codemeta.json", &source, format)?;
+        let text = export("codemeta.json", &source, format, None)?;
         assert!(
             !text.contains("Role") && !text.contains("credit.niso.org"),
             "{format}: {text}"
@@ -174,9 +176,13 @@ fn roles_never_become_people_or_reach_other_formats() -> Result<(), String> {
 /// Zenodo's contributor type is the author's choice: a CRediT role never supplies it.
 #[test]
 fn a_credit_role_never_chooses_a_zenodo_contributor_type() -> Result<(), String> {
-    let zenodo: Value =
-        serde_json::from_str(&export("codemeta.json", &bytes(&authority()), "zenodo")?)
-            .map_err(|e| e.to_string())?;
+    let zenodo: Value = serde_json::from_str(&export(
+        "codemeta.json",
+        &bytes(&authority()),
+        "zenodo",
+        None,
+    )?)
+    .map_err(|e| e.to_string())?;
     let kinds: Vec<_> = zenodo["contributors"]
         .as_array()
         .into_iter()
@@ -198,8 +204,11 @@ fn a_credit_role_never_chooses_a_zenodo_contributor_type() -> Result<(), String>
 #[test]
 fn a_role_whose_person_has_no_orcid_is_dangling() {
     let dangling = |data: &Value| -> Vec<(String, String)> {
-        let report =
-            hosted_lint_report("codemeta.json", Some("codemeta.json"), &bytes(data), "test");
+        let report = citesync_core::validate(
+            [("codemeta.json", Some("codemeta.json"), &bytes(data))],
+            citesync_core::ReportFormat::Json,
+            "test",
+        );
         report["findings"]
             .as_array()
             .into_iter()
@@ -228,5 +237,5 @@ fn a_role_whose_person_has_no_orcid_is_dangling() {
         ]
     );
     // A dangling role is a warning only: exports still succeed and drop the role.
-    assert!(export("codemeta.json", &bytes(&unlinked), "cff").is_ok());
+    assert!(export("codemeta.json", &bytes(&unlinked), "cff", None).is_ok());
 }

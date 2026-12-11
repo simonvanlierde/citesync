@@ -1,7 +1,7 @@
 //! Which provider responses a citation needs, and the report they make, without network access.
 //! The CLI replays a capture and the Worker fetches: each answers [`Step::Fetch`] in its own way.
 
-use super::{arxiv_record_id, hosted_cite, hosted_cite_arxiv, openalex};
+use super::{arxiv_record_id, cite, cite_arxiv, openalex};
 use crate::ids::{arxiv_parts, citation_identifier, openalex_id};
 use serde_json::{Value, json};
 
@@ -137,12 +137,12 @@ impl CiteRequest {
                 let query = quote(&id);
                 let crossref = format!("{CROSSREF}{query}");
                 if let Some(bytes) = get("crossref", crossref.clone(), false)? {
-                    hosted_cite("crossref", &id, &crossref, bytes, format)?
+                    cite("crossref", &id, &crossref, bytes, format)?
                 } else {
                     let datacite = format!("{DATACITE}{query}");
                     let bytes = get("datacite", datacite.clone(), false)?
                         .ok_or_else(|| format!("DOI '{id}': no record at Crossref or DataCite"))?;
-                    hosted_cite("datacite", &id, &datacite, bytes, format)?
+                    cite("datacite", &id, &datacite, bytes, format)?
                 }
             }
             "arxiv" => {
@@ -155,7 +155,7 @@ impl CiteRequest {
                     quote(&format!("10.48550/arXiv.{unversioned}"))
                 );
                 let names = get("datacite", names, true)?;
-                hosted_cite_arxiv(&id, &source, atom, format, |_| names)?
+                cite_arxiv(&id, &source, atom, format, |_| names)?
             }
             _ => self.github(&id, &get)?,
         };
@@ -223,7 +223,7 @@ impl CiteRequest {
         for file in ["CITATION.cff", "codemeta.json"] {
             let source = format!("https://raw.githubusercontent.com/{id}/{rev}/{file}");
             if let Some(bytes) = get("github", source.clone(), false)? {
-                return Ok(hosted_cite(provider, id, &source, bytes, &self.format)?);
+                return Ok(cite(provider, id, &source, bytes, &self.format)?);
             }
         }
         Err(format!("{repo} at {rev}: no root CITATION.cff or codemeta.json").into())

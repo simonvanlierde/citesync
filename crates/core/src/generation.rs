@@ -18,11 +18,7 @@ const FORM_FIELDS: &[(&str, &str)] = &[
     ("repository", "codeRepository"),
 ];
 
-pub fn export(path: &str, bytes: &[u8], format: &str) -> Result<String, String> {
-    export_with_workspace(path, bytes, format, None)
-}
-
-pub fn export_with_workspace(
+pub fn export(
     path: &str,
     bytes: &[u8],
     format: &str,
@@ -38,11 +34,7 @@ pub fn export_with_workspace(
     Ok(result)
 }
 
-pub fn generate(path: &str, bytes: &[u8], archive: bool) -> Result<Value, String> {
-    generate_with_names(path, bytes, archive, &[])
-}
-
-pub fn generate_with_names(
+pub fn generate(
     path: &str,
     bytes: &[u8],
     archive: bool,
@@ -299,15 +291,7 @@ fn string(bytes: Vec<u8>) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|e| e.to_string())
 }
 
-pub fn details(file: &str, bytes: &[u8]) -> Result<Value, String> {
-    details_with_names(file, bytes, &[])
-}
-
-pub fn details_with_names(
-    file: &str,
-    bytes: &[u8],
-    names: &[NameCorrection],
-) -> Result<Value, String> {
+pub fn details(file: &str, bytes: &[u8], names: &[NameCorrection]) -> Result<Value, String> {
     let (raw, record, _) = reviewed_document(file, bytes, names)?;
     let format = record.format;
     let (document, format) = if format.starts_with("codemeta") {

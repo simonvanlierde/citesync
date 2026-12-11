@@ -21,6 +21,7 @@ fn regenerates_only_adopted_output() -> Result<(), String> {
                 write: true,
                 ..Options::default()
             },
+            &Default::default(),
         )?;
         assert_eq!(outcome.edits.len(), 1);
         assert_eq!(outcome.edits[0].path, "codemeta.json");
@@ -39,6 +40,7 @@ fn regenerates_only_adopted_output() -> Result<(), String> {
                 write: true,
                 ..Options::default()
             },
+            &Default::default(),
         )?;
         assert!(second.edits.is_empty());
         assert_eq!(second.authored, outcome.authored);
@@ -77,7 +79,8 @@ fn legacy_paths_and_aliases_do_not_grant_ownership() {
                 Options {
                     write: true,
                     ..Options::default()
-                }
+                },
+                &Default::default()
             )
             .is_err(),
             "{config}"
@@ -97,20 +100,23 @@ fn existing_codemeta_four_requires_explicit_adoption_or_migration() -> Result<()
         write: true,
         ..Options::default()
     };
-    assert!(matches!(plan(&snapshot, opts), Err(error) if error.contains("explicitly migrate")));
+    assert!(
+        matches!(plan(&snapshot, opts, &Default::default()), Err(error) if error.contains("explicitly migrate"))
+    );
     let migrated = plan(
         &snapshot,
         Options {
             migrate_codemeta: true,
             ..opts
         },
+        &Default::default(),
     )?;
     let doc: serde_json::Value =
         serde_json::from_slice(&migrated.edits[0].bytes).map_err(|e| e.to_string())?;
     assert_eq!(doc["@context"], "https://w3id.org/codemeta/3.0");
     let adopted = String::from_utf8_lossy(CONFIG).replace("codemeta-3.0", "codemeta-4.0");
     snapshot.insert("citesync.toml".into(), Input::Present(adopted.into_bytes()));
-    let updated = plan(&snapshot, opts)?;
+    let updated = plan(&snapshot, opts, &Default::default())?;
     let doc: serde_json::Value =
         serde_json::from_slice(&updated.edits[0].bytes).map_err(|e| e.to_string())?;
     assert_eq!(doc["@context"], "https://w3id.org/codemeta/4.0");
@@ -118,7 +124,7 @@ fn existing_codemeta_four_requires_explicit_adoption_or_migration() -> Result<()
         "codemeta.json".into(),
         Input::Present(updated.edits[0].bytes.clone()),
     );
-    assert!(plan(&snapshot, opts)?.edits.is_empty());
+    assert!(plan(&snapshot, opts, &Default::default())?.edits.is_empty());
     Ok(())
 }
 
@@ -142,7 +148,7 @@ fn every_codemeta_four_context_requires_versioned_adoption() {
                 ("adopted.json".into(), Input::Present(current)),
             ]);
             assert!(
-                matches!(plan(&snapshot, Options { write: true, ..Options::default() }), Err(reason) if reason.contains("explicitly migrate")),
+                matches!(plan(&snapshot, Options { write: true, ..Options::default() }, &Default::default()), Err(reason) if reason.contains("explicitly migrate")),
                 "{context}: {renderer}"
             );
         }
@@ -174,7 +180,8 @@ fn unsupported_manifest_names_still_cannot_be_adopted() {
                 Options {
                     write: true,
                     ..Options::default()
-                }
+                },
+                &Default::default()
             )
             .is_err(),
             "{path}"
@@ -191,7 +198,7 @@ fn zenodo_does_not_render_a_license_expression_as_a_single_id() {
         ("CITATION.cff".into(), Input::Present(source)),
     ]);
     assert!(
-        matches!(plan(&snapshot, Options { write: true, ..Options::default() }), Err(reason) if reason.contains("one licence"))
+        matches!(plan(&snapshot, Options { write: true, ..Options::default() }, &Default::default()), Err(reason) if reason.contains("one licence"))
     );
 }
 
@@ -209,6 +216,7 @@ fn manifest_names_and_singular_author_slots_use_comparable_fields() -> Result<()
                 source: Some(source),
                 ..Options::default()
             },
+            &Default::default(),
         )?;
         assert!(result.authored.is_empty(), "{:?}", result.authored);
     }
@@ -240,8 +248,7 @@ fn a_peer_without_people_does_not_mismatch_them() -> Result<(), String> {
             Options {
                 source: Some("CITATION.cff"),
                 ..Options::default()
-            },
-        )?;
+            }, &Default::default())?;
         assert!(result.authored.is_empty(), "{path}: {:?}", result.authored);
     }
     Ok(())
@@ -269,7 +276,7 @@ fn unreleased_manifests_are_compared_only_as_an_explicit_source() -> Result<(), 
             ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
             (path.into(), Input::Present(manifest.to_vec())),
         ]);
-        let result = plan(&snapshot, Options::default())?;
+        let result = plan(&snapshot, Options::default(), &Default::default())?;
         assert_eq!(result.source, "CITATION.cff", "{path}");
         assert!(result.authored.is_empty(), "{path}: {:?}", result.authored);
     }
@@ -289,13 +296,13 @@ fn unreleased_manifests_are_compared_only_as_an_explicit_source() -> Result<(), 
             source: Some("CITATION.cff"),
             ..Options::default()
         };
-        let released = plan(&snapshot, options)?;
+        let released = plan(&snapshot, options, &Default::default())?;
         assert_eq!(released.authored.len(), 1, "{path}: {:?}", released.authored);
     }
     let private = br#"{"name": "ripple-counter", "version": "9.0.0", "private": true}"#;
     let alone = Snapshot::from([("package.json".into(), Input::Present(private.to_vec()))]);
     assert!(
-        matches!(plan(&alone, Options::default()), Err(reason) if reason.starts_with("no eligible authority")),
+        matches!(plan(&alone, Options::default(), &Default::default()), Err(reason) if reason.starts_with("no eligible authority")),
     );
     let snapshot = Snapshot::from([
         ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
@@ -307,6 +314,7 @@ fn unreleased_manifests_are_compared_only_as_an_explicit_source() -> Result<(), 
             source: Some("package.json"),
             ..Options::default()
         },
+        &Default::default(),
     )?;
     assert_eq!(explicit.authored[0].term.as_deref(), Some("version"));
     Ok(())
@@ -322,7 +330,7 @@ fn toml_errors_are_one_line() {
             ("citesync.toml".into(), Input::Present(config.to_vec())),
         ]);
         messages.push(
-            plan(&snapshot, Options::default())
+            plan(&snapshot, Options::default(), &Default::default())
                 .err()
                 .unwrap_or_default(),
         );
@@ -338,14 +346,14 @@ fn toml_errors_are_one_line() {
             source: Some("CITATION.cff"),
             ..Options::default()
         },
+        &Default::default(),
     ) {
         Ok(result) => messages.extend(result.authored.into_iter().map(|finding| finding.message)),
         Err(error) => messages.push(error),
     }
-    let lint = citesync_core::hosted_lint_report(
-        "pyproject.toml",
-        Some("pyproject.toml"),
-        broken,
+    let lint = citesync_core::validate(
+        [("pyproject.toml", Some("pyproject.toml"), broken)],
+        citesync_core::ReportFormat::Json,
         "0.11.0-alpha.1",
     );
     messages.push(
@@ -447,7 +455,7 @@ fn authority_input_at_the_byte_limit_is_read_and_one_byte_over_is_refused() {
         source.resize(size - 1, b'x');
         source.push(b'\n');
         let snapshot = Snapshot::from([("CITATION.cff".into(), Input::Present(source))]);
-        let result = plan(&snapshot, Options::default());
+        let result = plan(&snapshot, Options::default(), &Default::default());
         assert_eq!(result.is_ok(), accepted, "{size}: {:?}", result.err());
     }
 }
@@ -474,6 +482,7 @@ fn a_cargo_workspace_manifest_cannot_be_a_managed_output() {
             cargo_workspace: Some("shared.toml"),
             ..Options::default()
         },
+        &Default::default(),
     );
     assert!(
         matches!(&result, Err(reason) if reason.contains("overlaps")),
@@ -503,7 +512,7 @@ fn inferred_authority_skips_outputs_workspaces_and_missing_inputs() -> Result<()
         cargo_workspace: Some("Cargo.toml"),
         ..Options::default()
     };
-    let result = plan(&snapshot, options)?;
+    let result = plan(&snapshot, options, &Default::default())?;
     assert_eq!(result.source, "CITATION.cff");
     // The workspace manifest is a read-only fact, so its own version is not compared.
     assert_eq!(result.authored, Vec::new());
@@ -511,7 +520,9 @@ fn inferred_authority_skips_outputs_workspaces_and_missing_inputs() -> Result<()
 
     snapshot.remove("CITATION.cff");
     assert_eq!(
-        plan(&snapshot, options).err().as_deref(),
+        plan(&snapshot, options, &Default::default())
+            .err()
+            .as_deref(),
         Some("no eligible authority found, select one with --source or `source` in citesync.toml")
     );
     Ok(())
@@ -545,6 +556,7 @@ fn an_explicit_workspace_reaches_the_authority_and_a_root_cargo_peer() -> Result
                 cargo_workspace: Some(shared),
                 ..Options::default()
             },
+            &Default::default(),
         )?;
         assert!(
             result
@@ -570,6 +582,7 @@ fn mismatches(files: &[(&str, &[u8])]) -> Result<Vec<String>, String> {
             source: Some(files[0].0),
             ..Options::default()
         },
+        &Default::default(),
     )?;
     Ok(result
         .authored

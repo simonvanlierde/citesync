@@ -1,13 +1,15 @@
-use citesync_core::{
-    ReportFormat, hosted_explain, hosted_lint_report, hosted_rules, hosted_validate,
-};
+use citesync_core::{ReportFormat, rules, validate};
 
 #[test]
 fn raw_and_named_wire_lint_preserve_the_filename_and_line_modes() {
     let label = "https://example.test/codemeta.json";
     let malformed = b"{\r  \"@context\": \"https://w3id.org/codemeta/3.0\",\r  \"name\": @\r}";
     for (name, line) in [(None, 1), (Some("codemeta.json"), 3)] {
-        let report = hosted_lint_report(label, name, malformed, "0.11.0-alpha.1");
+        let report = citesync_core::validate(
+            [(label, name, malformed)],
+            citesync_core::ReportFormat::Json,
+            "0.11.0-alpha.1",
+        );
         assert_eq!(report["tool"]["version"], "0.11.0-alpha.1");
         assert_eq!(report["schema_version"], 1);
         assert_eq!(report["summary"]["errors"], 1);
@@ -26,7 +28,7 @@ fn batch_lint_uses_the_same_code_for_cff_and_codemeta() {
     let json = br#"{"@context":"https://w3id.org/codemeta/3.0","notARealTerm":"example"}"#;
     let cff = b"# comment\ncff-version: 1.2.0\ntitle: Ripple counter\n";
     let bad_cff = b"cff-version: 2.0.0\ntitle: Ripple counter\n";
-    let report = hosted_validate(
+    let report = validate(
         [
             ("codemeta.json", Some("codemeta.json"), json.as_slice()),
             ("CITATION.cff", Some("CITATION.cff"), cff.as_slice()),
@@ -41,7 +43,7 @@ fn batch_lint_uses_the_same_code_for_cff_and_codemeta() {
     );
     assert_eq!(report["findings"][0]["term"], "notARealTerm");
     assert_eq!(report["findings"][1]["file"], "dir/CITATION.cff");
-    let rules = hosted_rules("0.11.0-alpha.1");
+    let rules = rules("0.11.0-alpha.1");
     let listed = rules["rules"]
         .as_array()
         .unwrap()
@@ -50,22 +52,26 @@ fn batch_lint_uses_the_same_code_for_cff_and_codemeta() {
         .unwrap();
     assert!(listed.get("help").is_none());
     assert_eq!(listed["severity"], "error");
-    assert_eq!(
-        hosted_explain("unreadable").unwrap()["help"],
-        report["findings"][1]["help"]
-    );
 }
 
 #[test]
 fn reports_invalid_utf8_as_a_finding() {
-    let report = hosted_lint_report("codemeta.json", None, b"{\xff}", "0.11.0-alpha.1");
+    let report = citesync_core::validate(
+        [("codemeta.json", None, b"{\xff}")],
+        citesync_core::ReportFormat::Json,
+        "0.11.0-alpha.1",
+    );
     assert_eq!(report["findings"][0]["message"], "not UTF-8 at byte 1");
 }
 
 #[test]
 fn reports_unsupported_manifests_without_trying_to_parse_them_as_codemeta() {
     let maven = b"<project><modelVersion>4.0.0</modelVersion></project>";
-    let report = hosted_lint_report("project/pom.xml", Some("pom.xml"), maven, "0.11.0-alpha.1");
+    let report = citesync_core::validate(
+        [("project/pom.xml", Some("pom.xml"), maven)],
+        citesync_core::ReportFormat::Json,
+        "0.11.0-alpha.1",
+    );
     assert_eq!(
         report["findings"][0]["message"],
         "unsupported metadata format"
@@ -89,7 +95,11 @@ fn distribution_metadata_reports_a_licence_the_import_leaves_out() {
     ] {
         for name in ["PKG-INFO", "METADATA"] {
             let text = format!("{header}{licence}");
-            let report = hosted_lint_report(name, Some(name), text.as_bytes(), "0.11.0");
+            let report = citesync_core::validate(
+                [(name, Some(name), text.as_bytes())],
+                citesync_core::ReportFormat::Json,
+                "0.11.0",
+            );
             let findings = report["findings"].as_array().unwrap();
             assert_eq!(findings.len(), usize::from(omitted), "{name}: {licence:?}");
             if omitted {
@@ -105,7 +115,7 @@ fn distribution_metadata_reports_a_licence_the_import_leaves_out() {
 #[test]
 fn every_rule_the_planner_or_lint_emits_is_published() {
     // Findings carry a `Rule`, so `Rule::ALL` is every id the CLI, Wasm and Worker can emit.
-    let published = hosted_rules("");
+    let published = rules("");
     let published: Vec<_> = published["rules"]
         .as_array()
         .into_iter()
@@ -188,7 +198,11 @@ fn lint_warns_about_an_orcid_that_check_does_not_read() {
         ),
     ];
     for (file, text, role) in cases {
-        let report = hosted_lint_report(file, Some(file), text.as_bytes(), "");
+        let report = citesync_core::validate(
+            [(file, Some(file), text.as_bytes())],
+            citesync_core::ReportFormat::Json,
+            "",
+        );
         let warned: Vec<_> = report["findings"]
             .as_array()
             .into_iter()
@@ -217,7 +231,7 @@ fn lint_warns_about_an_orcid_that_check_does_not_read() {
 fn retired_rules_keep_an_anchor_but_are_not_listed() {
     let docs = include_str!("../../../docs/rules.md");
     let (_, retired) = docs.split_once("\n## Retired rules\n").unwrap();
-    let listed = hosted_rules("");
+    let listed = rules("");
     for id in [
         "keywords-not-subset",
         "dataset-type-mismatch",
@@ -234,7 +248,6 @@ fn retired_rules_keep_an_anchor_but_are_not_listed() {
             retired.contains(&format!("\n### {id}\n")),
             "{id} has no anchor"
         );
-        assert!(hosted_explain(id).is_none(), "{id} is listed");
         assert!(
             !listed["rules"]
                 .as_array()
@@ -265,9 +278,9 @@ fn every_report_format_carries_the_same_findings() {
             bad.as_slice(),
         ),
     ];
-    let report = hosted_validate(files, ReportFormat::Json, "1.0.0");
+    let report = validate(files, ReportFormat::Json, "1.0.0");
     assert_eq!(report["summary"]["errors"], 2);
-    let jsonl = hosted_validate(files, ReportFormat::Jsonl, "1.0.0");
+    let jsonl = validate(files, ReportFormat::Jsonl, "1.0.0");
     let lines: Vec<serde_json::Value> = jsonl["jsonl"]
         .as_str()
         .unwrap_or_default()
@@ -277,7 +290,7 @@ fn every_report_format_carries_the_same_findings() {
     assert_eq!(lines.len(), 2);
     assert_eq!(lines[0]["file"], "draft#2/codemeta.json");
     assert_eq!(lines[0]["findings"][0]["rule"], "unknown-term");
-    let sarif = hosted_validate(files, ReportFormat::Sarif, "1.0.0");
+    let sarif = validate(files, ReportFormat::Sarif, "1.0.0");
     let run = &sarif["runs"][0];
     assert_eq!(run["tool"]["driver"]["version"], "1.0.0");
     assert_eq!(run["tool"]["driver"]["rules"][0]["id"], "unknown-term");

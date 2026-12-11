@@ -3,10 +3,7 @@ mod cite;
 mod fs;
 mod hosted;
 
-use citesync_core::{
-    CONFIG_PATH, Options, ReportFormat, discover_paths, hosted_rules, hosted_validate,
-    plan_with_workspaces,
-};
+use citesync_core::{CONFIG_PATH, Options, ReportFormat, discover_paths, plan, rules, validate};
 use clap::{Args, Parser, Subcommand};
 use serde::Serialize;
 use serde_json::json;
@@ -174,7 +171,7 @@ fn run_project(
             .map_err(|error| error.to_string())?
     };
     let snapshot = observed.snapshot();
-    let plan = plan_with_workspaces(&snapshot, options, &workspaces)?;
+    let plan = plan(&snapshot, options, &workspaces)?;
     observed
         .verify_targets(
             citesync_core::managed_paths(&config)?
@@ -252,7 +249,7 @@ fn run_lint(
         })
         .collect::<Result<Vec<_>, String>>()?;
     let format: ReportFormat = format.unwrap_or("json").parse()?;
-    let report = hosted_validate(
+    let report = validate(
         inputs
             .iter()
             .map(|(path, bytes)| (path.as_str(), Some(path.as_str()), bytes.as_slice())),
@@ -296,7 +293,7 @@ fn run_lint(
 }
 
 fn run_rules(out: &mut impl Write, json: bool) -> Result<u8, String> {
-    let report = hosted_rules(env!("CARGO_PKG_VERSION"));
+    let report = rules(env!("CARGO_PKG_VERSION"));
     if json {
         emit(out, &report)?;
     } else {
@@ -341,7 +338,7 @@ fn run_generation(
         (file.to_string_lossy(), bytes)
     };
     if let Some(format) = format {
-        let text = citesync_core::export(&label, &bytes, format)?;
+        let text = citesync_core::export(&label, &bytes, format, None)?;
         if json {
             emit(
                 out,
@@ -352,7 +349,7 @@ fn run_generation(
                 .map_err(|error| error.to_string())?;
         }
     } else {
-        let mut output = citesync_core::generate(&label, &bytes, archive)?;
+        let mut output = citesync_core::generate(&label, &bytes, archive, &[])?;
         output["schema_version"] = 1.into();
         emit(out, &output)?;
     }

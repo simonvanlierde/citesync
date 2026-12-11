@@ -5,8 +5,13 @@
 mod fixtures;
 
 fn lint_allocations(text: &str, filename: &str) -> u64 {
-    let lint =
-        || citesync_core::hosted_lint_report(filename, Some(filename), text.as_bytes(), "test");
+    let lint = || {
+        citesync_core::validate(
+            [(filename, Some(filename), text.as_bytes())],
+            citesync_core::ReportFormat::Json,
+            "test",
+        )
+    };
     // The first call loads the embedded mappings once per process.
     let first = lint();
     assert_eq!(first["summary"]["errors"], 0, "{first}");
