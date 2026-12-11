@@ -1,4 +1,4 @@
-# The hooks install the citesync wheel named in setup.py from PyPI.
+# The hooks install the citesync wheel that pyproject.toml pins, from PyPI.
 # CiteSync reads the project, so neither hook takes file names.
 - id: citesync
   name: citesync

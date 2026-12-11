@@ -49,6 +49,14 @@ with exit 3. Replace them with `source` and `[managed]`. The
 - Each file is replaced on its own. If one replacement fails, the files already
   written stay. Write names the files it didn't write and exits 3.
 - citesync refuses symlinks and paths outside the project root.
+- Use a filesystem that supports hard links, and close editors that write in
+  place. During a replacement, the old file moves aside before the new file
+  appears.
+
+If write is interrupted or can't restore the old file, look for a
+`.citesync-write-*` directory beside the output. Its `destination` file names
+the original path. Recover the file named `previous` from it, without
+overwriting a newer file at that path.
 
 Before running write on a repository you received from someone else, review
 `citesync write --dry-run`.

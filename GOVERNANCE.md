@@ -18,7 +18,7 @@ recorded in the changelog as breaking changes.
 ## Releases
 
 The maintainer signs the release tag and approves the PyPI publish.
-See the [release steps](.github/CONTRIBUTING.md#make-a-release).
+See the [release steps](DEVELOPMENT.md#make-a-release).
 
 ## Adding a maintainer
 

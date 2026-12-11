@@ -100,14 +100,12 @@ report.
 
 ### Lint over HTTP
 
-To lint a published record without installing citesync, send its URL to the lint
-API. It answers with the same report as `citesync lint --json`:
+To lint a published record, pass its URL to `citesync lint-url`. citesync sends
+it to the [HTTP API](api.md), which answers with the same report as
+`citesync lint --json`:
 
 ```sh
-curl -sG https://simonvanlierde.com/citesync/api/v1/lint \
-  --data-urlencode 'url=https://hssi.hsdcloud.org/api/view/software/geospacelab/?view=jsonld'
+citesync lint-url 'https://hssi.hsdcloud.org/api/view/software/geospacelab/?view=jsonld'
 ```
 
-`citesync lint-url URL` sends the same request from the terminal. Use
-`--filename` to pick the format when the URL has no supported filename. The
-[API guide](../api/README.md) lists the endpoints, limits and errors.
+Use `--filename` to pick the format when the URL has no supported filename.
