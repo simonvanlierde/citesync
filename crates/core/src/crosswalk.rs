@@ -51,6 +51,22 @@ pub(super) fn path(format: &str, term: &str) -> Result<&'static str, String> {
     slot(format, term)?.ok_or_else(|| format!("{format} has no mapped slot for {term}"))
 }
 
+/// The slot of a person's `suffix` term (`givenName`, `@id`), relative to an entry of the
+/// `role` list.
+pub(super) fn person_slot(
+    format: &str,
+    role: &str,
+    suffix: &str,
+) -> Result<Option<&'static str>, String> {
+    let Some(leaf) = slot(format, &format!("{role}.{suffix}"))? else {
+        return Ok(None);
+    };
+    let list = path(format, role)?;
+    Ok(leaf
+        .strip_prefix(list)
+        .and_then(|rest| rest.strip_prefix('.')))
+}
+
 pub(super) fn slot(format: &str, term: &str) -> Result<Option<&'static str>, String> {
     let (paths, format) = if format == "codemeta-4" {
         (&PATHS_4, "codemeta")

@@ -450,16 +450,14 @@ fn author_slots(format: &str) -> Result<(&'static str, AuthorSlots), String> {
     };
     let role = path(format, "author")?;
     let leaf = |suffix| {
-        path(format, suffix)?
-            .strip_prefix(role)
-            .and_then(|path| path.strip_prefix('.'))
-            .ok_or_else(|| "invalid author slot".to_owned())
+        crate::crosswalk::person_slot(format, "author", suffix)?
+            .ok_or_else(|| format!("{format} has no mapped slot for author.{suffix}"))
     };
     let slots = AuthorSlots {
-        given: leaf("author.givenName")?,
-        family: leaf("author.familyName")?,
-        name: leaf("author.name")?,
-        kind: leaf("author.resourceType")?,
+        given: leaf("givenName")?,
+        family: leaf("familyName")?,
+        name: leaf("name")?,
+        kind: leaf("resourceType")?,
     };
     Ok((
         role.strip_suffix("[]").ok_or("invalid author list slot")?,

@@ -349,23 +349,13 @@ fn identifier(value: &Value, term: &str) -> Option<String> {
     }
 }
 
-fn person_slot(format: &str, role: &str, suffix: &str) -> Result<Option<&'static str>, String> {
-    let Some(path) = crosswalk::slot(format, &format!("{role}.{suffix}"))? else {
-        return Ok(None);
-    };
-    let list = crosswalk::path(format, role)?;
-    Ok(path
-        .strip_prefix(list)
-        .and_then(|rest| rest.strip_prefix('.')))
-}
-
 fn person_value(
     person: &Value,
     format: &str,
     role: &str,
     suffix: &str,
 ) -> Result<Option<String>, String> {
-    let Some(leaf) = person_slot(format, role, suffix)? else {
+    let Some(leaf) = crosswalk::person_slot(format, role, suffix)? else {
         return Ok(None);
     };
     let value = if format.starts_with("codemeta") {
@@ -414,7 +404,7 @@ pub(super) fn provider_orcid(
     format: &str,
     role: &str,
 ) -> Result<Option<String>, String> {
-    let Some(leaf) = person_slot(format, role, "@id")? else {
+    let Some(leaf) = crosswalk::person_slot(format, role, "@id")? else {
         return Ok(None);
     };
     Ok(crosswalk::resolve(person, leaf)?
