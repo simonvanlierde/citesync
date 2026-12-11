@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { openDisclosure } from "./disclosure-test.mjs";
+import { openTool } from "./disclosure-test.mjs";
 
 const pinned = JSON.parse(fs.readFileSync(new URL("../src/citesync/mapping-local.json", import.meta.url)));
 const source = fs.readFileSync(new URL("../src/citesync/MAPPING_SOURCE", import.meta.url), "utf8");
@@ -10,11 +10,10 @@ test("field lookup uses the pinned mapping without waiting for Wasm", async ({ p
   await page.route("**/*.wasm", (route) => route.abort());
   await page.goto("/");
   await expect(page.locator("#download")).toHaveCSS("transition-property", "transform");
-  const disclosure = page.locator("#field-lookup > summary");
-  await expect(disclosure).toContainText("Find a field in another format");
-  await expect(disclosure).toContainText("it’s called name");
-  await disclosure.focus();
-  await page.keyboard.press("Enter");
+  const panel = page.locator("#field-lookup");
+  await openTool(panel);
+  await expect(panel.getByRole("heading", { level: 2 })).toHaveText("Find a field in another format");
+  await expect(panel).toContainText("it’s called name");
   const results = page.locator("#lookup-results");
   const table = results.getByRole("table", { name: "name", exact: true });
   const search = page.getByRole("searchbox", { name: "Find a field" });
@@ -96,27 +95,33 @@ test("field lookup uses the pinned mapping without waiting for Wasm", async ({ p
   }
 });
 
-test("lookup expands beside repository setup on desktop and stacks above it on phones", async ({ page }) => {
+test("tools share one workbench and the tool row fits a phone without scrolling", async ({ page }) => {
   await page.route("**/*.wasm", (route) => route.abort());
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   const lookup = page.locator("#field-lookup");
   const heading = page.getByRole("heading", { name: "Use citesync in your repository" });
-  const resultTitle = page.locator("#result-title");
-  const before = await heading.boundingBox();
-  expect(before.x).toBeCloseTo((await resultTitle.boundingBox()).x, 0);
-  await openDisclosure(lookup);
+  await openTool(lookup);
+  await expect(page.locator("#panel-convert")).toBeHidden();
   await page.getByRole("searchbox", { name: "Find a field" }).fill("author");
   await expect(lookup.getByRole("table")).toHaveCount(1);
-  const position = await heading.evaluate((node) => node.getBoundingClientRect().top + window.scrollY);
-  expect(position).toBeCloseTo(before.y, 0);
+  await expect(heading).toBeVisible();
+  await page.getByRole("tab", { name: "Convert and check" }).click();
+  await expect(lookup).toBeHidden();
+  await expect(page.locator("#panel-convert")).toBeVisible();
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  const left = await lookup.boundingBox();
-  const repo = await heading.boundingBox();
-  expect(repo.x).toBeCloseTo(left.x, 0);
-  expect(repo.y).toBeGreaterThan(left.y + left.height);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  for (const width of [390, 360, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const tools = page.getByRole("tablist", { name: "Tools" });
+    expect(await tools.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+    for (const tab of await tools.getByRole("tab").all()) {
+      const box = await tab.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width + 0.5);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
 });
 
 test("field lookup retains a typed search when loading fails and retries", async ({ page }) => {
@@ -127,7 +132,7 @@ test("field lookup retains a typed search when loading fails and retries", async
     return attempts === 1 ? route.fulfill({ status: 503, body: "unavailable" }) : route.continue();
   });
   await page.goto("/");
-  await openDisclosure(page.locator("#field-lookup"));
+  await openTool(page.locator("#field-lookup"));
   await page.getByRole("searchbox", { name: "Find a field" }).fill("license");
   await expect(page.locator("#lookup-status")).toContainText("could not load");
   await page.getByRole("button", { name: "Retry field lookup" }).click();

@@ -44,7 +44,7 @@ test("the playground and docs share one website and retain native anchors", asyn
     if (request.url().startsWith("https://")) remote.push(request.url());
   });
   await page.goto("/");
-  await page.locator(".site-nav").getByRole("link", { name: "Documentation", exact: true }).click();
+  await page.locator(".site-nav").getByRole("link", { name: "Docs", exact: true }).click();
   await expect(page).toHaveURL(/\/docs\/$/);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Documentation");
 

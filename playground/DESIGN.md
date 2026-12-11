@@ -37,7 +37,7 @@ typography:
     letterSpacing: -0.015em
   headline:
     fontFamily: '"Newsreader", Georgia, serif'
-    fontSize: 30px
+    fontSize: 34px
     fontWeight: 400
     lineHeight: 1.25
     letterSpacing: -0.015em
@@ -107,6 +107,15 @@ components:
     textColor: '{colors.muted}'
     rounded: '{rounded.control}'
     padding: 8px 10px
+  tool-tab-selected:
+    backgroundColor: '{colors.paper}'
+    textColor: '{colors.ink}'
+    padding: 0px 12px
+  status-slot:
+    backgroundColor: '{colors.wash}'
+    textColor: '{colors.muted}'
+    typography: '{typography.label}'
+    height: 56px
   entry-tab-selected:
     backgroundColor: '{colors.wash}'
     textColor: '{colors.primary}'
@@ -141,16 +150,17 @@ components:
 ## Overview
 
 **Creative North Star: "Proof Sheet"**
-The playground pairs an editable metadata file with its citation preview. Findings
-sit under the source, with line numbers and severity marks linking them to the
-editor. The files move beneath the findings on narrow screens.
+The playground pairs an editable metadata file with its citation. A slug line over
+the two sheets names the tools and holds one status slot. Findings sit under the
+source, with line numbers and severity marks linking them to the editor. The
+citation moves beneath the findings on narrow screens.
 
-The playground and documentation share a wordmark, type families and colophon. The
-playground uses Proof Sheet colors. The documentation keeps its own reading palette.
+The playground and documentation share one palette, a masthead, type families and
+the colophon.
 
 **Key Characteristics:**
 
-- A wide source editor beside a narrower citation preview.
+- A source editor beside a slightly wider citation, under one slug line.
 - Warm paper, green-black type and teal actions in light mode.
 - Rules and square file sheets rather than shadows or raised cards.
 
@@ -180,8 +190,8 @@ rule, term or line marker to help readers find it.
 
 ## Typography
 
-- **Display.** Newsreader for the wordmark and for the source and citation headings.
-  Set both headings at 30px on desktop and 24px on narrow screens.
+- **Display.** Newsreader for the wordmark, the page title (34px, 26px on phones)
+  and the sheet and tool headings (28px, 24px on phones).
 - **Body.** IBM Plex Sans for prose, labels, actions and finding descriptions.
 - **Code.** IBM Plex Mono for source, output, filenames, field names, line references
   and rule identifiers. Source text and gutter numbers share the same size and line
@@ -189,17 +199,37 @@ rule, term or line marker to help readers find it.
 
 ## Layout
 
-Use a centered workbench (1280px max) with one toolbar for source actions.
-Above 850px, put the source and citation files in columns at about 62:38.
-Use a vertical rule, not separate cards. At 850px and below, stack the source,
-findings and citation files. Put a link to the files at the top on narrow screens.
-Place the compact findings disclosure directly under the source at every width.
+Use a centered workbench (1320px max) under a 2px ink rule. Its first row is the
+slug line: the tool tabs on the left and the status slot (470px) on the right.
+Above 900px, put the source and citation in columns at 46:54, divided by a vertical
+rule, not separate cards. At 900px and below, the tools become a 3 x 2 grid that
+never scrolls sideways, the status slot sits below it at a fixed 76px, and the
+source, findings and citation stack in that order. The other tools replace the two
+sheets in the same place; repository setup follows the workbench.
+
+### Status slot
+
+The slot shows one workspace state at a time: a shape, a word and one line of
+detail. The states are example, checked, edited, checking or loading, notes,
+warnings, errors and not loaded. Its size never changes, so a state change moves
+nothing on the page. Warnings and errors name the lines to fix ("Fix line 7 and it
+clears."). A failed converter shows **Retry** in the slot. Each shape keeps a border
+so it survives forced colours: filled square (checked, warnings), hollow square
+(edited), circle (note), diamond (error), ring (busy).
+
+The page has one polite live region. The slot and short confirmations elsewhere
+(copied, moved to line, fetch results) reach it after a short pause, so a check
+reads out once.
 
 ### Documentation
 
 Keep navigation usable without JavaScript. Preserve heading links and label
-horizontally scrollable tables. Limit prose to 75ch and wrap commands. The
-documentation palette is defined in [its stylesheet](../docs/assets/docs-tokens.css).
+horizontally scrollable tables. Limit prose to 75ch and wrap commands. The docs use
+the playground's palette through [their token file](../docs/assets/docs-tokens.css);
+a unit test keeps the two in step. The docs header is the playground masthead
+(paper band, accent rule, Newsreader wordmark, Playground and GitHub links). The
+sidebar is an index rail: small capital section labels, 40px rows and the current
+page on a wash.
 
 ## Elevation & Depth
 
@@ -223,7 +253,9 @@ action, bordered paper for secondary actions and unfilled teal text for link
 buttons. Keep field labels and hints visible. Put version and licence help in
 disclosures. File pickers support name and group filtering and keyboard selection.
 
-Underline the current site link. Use a washed fill for the selected entry tab.
+Underline the current site link. The tool tabs are one tablist: the selected tab
+sits on paper with a 3px accent underline. The entry tabs (Use a file, Enter
+details) are a segmented control with a washed fill on the selected half.
 Activate entry tabs with Enter or Space. Preserve focus and the cursor during refresh.
 Announce loading, errors and completed actions without announcing each keystroke.
 
@@ -234,15 +266,17 @@ that strip. The source sheet pairs a native
 editor with a numbered gutter. The output sheet uses the same code face without
 a gutter. Its format picker identifies the file. Keep whitespace-sensitive files horizontally scrollable.
 
-Place **Copy file** and **Download file** before the preview. Offer the citation ZIP
-separately. Label package templates as incomplete and keep copy icons labelled.
+Place **Download**, **Copy** and **All files (ZIP)** in the citation heading row.
+One format picker in the sheet strip chooses the file; a stamp at the strip's end
+says when the file is out of date, updating or copied. Wrap long lines in the
+citation instead of clipping them. Label package templates as incomplete and keep copy icons labelled.
 Follow the [draft and export rules](../PRODUCT.md#playground). Keep optional name
 correction separate from export eligibility.
 
 ### Findings and source jump
 
-Show the count and first finding in a collapsed disclosure. Inside, group findings
-under named severity headings with counts. Separate rows with a
+Show the findings list open under the source, with the count beside its heading.
+Group findings under named severity headings with counts. Separate rows with a
 fine rule, set field terms in monospace and keep rule links distinct from line
 controls. Rule links open in a new tab and carry an inline external-link icon.
 
@@ -250,25 +284,26 @@ controls. Rule links open in a new tab and carry an inline external-link icon.
 the editable file. It moves focus to the native editor, selects that line and
 scrolls it into view. The gutter marks errors and warnings on their source lines.
 When no location is known, omit the line control. When an edit makes findings
-stale, show an explicit notice and disable the old line controls and findings
+stale, mark them **Out of date** beside the heading, grey them, and disable the old line controls and findings
 exports until a new check completes. Findings refresh automatically after a short
 pause in editing.
 
 ### First visit
 
-Name the two outcomes above the workbench. Use the editable example to show how
-the citation changes when the source changes. Keep paste and drop instructions
+Name the two outcomes above the workbench. Ship the example, its citation and its
+clean findings in the HTML, so the first paint is the loaded page and nothing
+reflows. The first example has no findings; **Load the example with problems** shows
+warnings on purpose and labels them so. Use the editable example to show how the
+citation changes when the source changes. Keep paste and drop instructions
 visible. Put format explanations in disclosures at the point of use, not in a
 walkthrough.
 
 ### Field lookup and repository setup
 
-Use one supporting row below the workbench. On desktop, align lookup under the
-editor and repository setup under citation files. On phones, stack lookup then
-setup. Use rules to separate the supporting content from the workbench.
+Field lookup is a tool tab like the others. Repository setup follows the workbench,
+under the citation column on desktop.
 
-Name lookup by its purpose and show a real field-name example in the closed
-summary. Show one table of filenames and paths. Open a single
+Name lookup by its purpose and show a real field-name example under its heading. Show one table of filenames and paths. Open a single
 match directly and offer a term selector when there are several matches. Wrap long
 paths and credit the pinned mapping below the table. Lookup runs without the converter.
 
@@ -295,5 +330,6 @@ project links in their own group. Stack the two groups on narrow screens.
 
 ### Don't
 
-- **Don't** give the two desktop columns equal weight or let the findings push exports down.
+- **Don't** put a status line in the page flow, where its arrival moves what is below it.
+- **Don't** let the findings push the citation exports down.
 - **Don't** make a severity or stale result depend on color alone.

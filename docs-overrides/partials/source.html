@@ -1,4 +1,7 @@
+{# The playground theme control also serves the docs. #}
+{# The same site links as the playground masthead: Playground, then the repository. #}
 {# A plain link avoids mounting the theme's remote repository-statistics component. #}
+<a href="https://simonvanlierde.com/citesync/" class="md-source citesync-playground-link">Playground</a>
 <a href="{{ config.repo_url }}" title="{{ lang.t('source') }}" class="md-source">
   <div class="md-source__icon md-icon">
     {% set icon = config.theme.icon.repo or "fontawesome/brands/git-alt" %}
