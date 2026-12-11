@@ -314,7 +314,7 @@ fn evaluate(
         if path == source
             || options.cargo_workspace == Some(path.as_str())
             || unreleased(path, entry)
-            || !crate::format::id(path).is_some()
+            || crate::format::id(path).is_none()
             || managed.is_some_and(|m| m.contains_key(path))
         {
             continue;

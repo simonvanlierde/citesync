@@ -13,13 +13,11 @@ use std::sync::LazyLock;
 
 use crate::crosswalk::{Vocabulary, vocabulary};
 
-#[derive(Serialize)]
 struct RuleDoc {
     rule: &'static str,
     severity: &'static str,
     summary: &'static str,
     help: &'static str,
-    details: &'static str,
     url: String,
 }
 
@@ -36,7 +34,7 @@ static RULES: LazyLock<IndexMap<&'static str, RuleDoc>> = LazyLock::new(|| {
             let (rule, rest) = section.split_once("\n\n")?;
             let (summary, rest) = rest.split_once(" Severity: ")?;
             let (severity, rest) = rest.split_once(".\n\n")?;
-            let (details, help) = rest.rsplit_once("\n\nTo fix: ")?;
+            let (_, help) = rest.rsplit_once("\n\nTo fix: ")?;
             Some((
                 rule,
                 RuleDoc {
@@ -44,7 +42,6 @@ static RULES: LazyLock<IndexMap<&'static str, RuleDoc>> = LazyLock::new(|| {
                     severity,
                     summary,
                     help: help.trim_end(),
-                    details,
                     url: format!("https://simonvanlierde.com/citesync/docs/rules/#{rule}"),
                 },
             ))
