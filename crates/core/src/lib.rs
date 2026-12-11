@@ -2,6 +2,7 @@ mod archive;
 mod citation_export;
 mod core_metadata;
 mod crosswalk;
+mod format;
 mod generation;
 mod generation_templates;
 mod hosted_cite;

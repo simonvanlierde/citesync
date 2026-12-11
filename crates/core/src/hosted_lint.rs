@@ -189,8 +189,9 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
         Ok(input) => input,
         Err(err) => return unreadable(file, format!("not UTF-8 at byte {}", err.valid_up_to())),
     };
-    let name = filename.rsplit(['/', '\\']).next().unwrap_or(filename);
-    if matches!(name, "CITATION.cff" | "citation.cff") {
+    let name = crate::format::basename(filename);
+    let format = crate::format::id(name);
+    if format == Some(crate::format::CFF) {
         return match cff_lint::lint(file, input, &["1.2.0"], true) {
             Ok(doc) => Report {
                 file,
@@ -199,7 +200,7 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
             Err(report) => report,
         };
     }
-    if matches!(name, "Cargo.toml" | "pyproject.toml") {
+    if matches!(format, Some("cargo" | "pep621")) {
         return match toml::from_str::<toml::Table>(input.trim_start_matches('\u{feff}')) {
             Ok(_) => Report {
                 file,
@@ -208,11 +209,11 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
             Err(error) => unreadable(file, crate::project::toml_error(&error)),
         };
     }
-    if crate::metadata::is_supported(name) && name != "codemeta.json" {
+    if format.is_some() && name != "codemeta.json" {
         return match crate::metadata::read(name, input.as_bytes(), None, None) {
             Ok(metadata) => Report {
                 file,
-                findings: matches!(name, "PKG-INFO" | "METADATA")
+                findings: (format == Some("pkg-info"))
                     .then(|| crate::core_metadata::omitted(input))
                     .flatten()
                     .map(|why| {
@@ -230,7 +231,7 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
             Err(message) => unreadable(file, message),
         };
     }
-    if crate::metadata::read_only_path(name) {
+    if crate::format::read_only(name) {
         return Report {
             file,
             findings: vec![Finding {

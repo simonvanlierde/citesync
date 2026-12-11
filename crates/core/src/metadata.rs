@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
 use yaml_edit::{AnchorRegistry, Document, YamlFile, YamlNode};
 
-pub(super) const CFF: &str = "cff-1.2.0";
+pub(super) use crate::format::CFF;
 pub(super) const CM3: &str = "https://w3id.org/codemeta/3.0";
 pub(super) const CM4: &str = "https://w3id.org/codemeta/4.0";
 const SCALARS: &[(&str, Rule)] = &[
@@ -71,48 +71,8 @@ fn words(value: &Value) -> Result<Option<String>, String> {
     Ok((!result.is_empty()).then_some(result))
 }
 
-/// Native CLI paths reach here unchanged, so a Windows path names its file after a backslash.
-fn basename(path: &str) -> &str {
-    path.rsplit(['/', '\\']).next().unwrap_or(path)
-}
-
 fn format(path: &str) -> Option<&'static str> {
-    match basename(path) {
-        "CITATION.cff" | "citation.cff" => Some(CFF),
-        "codemeta.json" | "dataset.codemeta.json" => Some("codemeta"),
-        "arxiv.json" => Some("arxiv"),
-        "PKG-INFO" | "METADATA" => Some("pkg-info"),
-        ".zenodo.json" => Some("zenodo"),
-        "Cargo.toml" => Some("cargo"),
-        "pyproject.toml" => Some("pep621"),
-        "package.json" => Some("npm"),
-        _ => None,
-    }
-}
-
-pub(super) fn is_supported(path: &str) -> bool {
-    format(path).is_some()
-}
-
-pub(super) fn read_only_path(path: &str) -> bool {
-    matches!(
-        basename(path).to_ascii_lowercase().as_str(),
-        "cargo.toml"
-            | "pyproject.toml"
-            | "package.json"
-            | "project.toml"
-            | "juliaproject.toml"
-            | "description"
-            | "pom.xml"
-            | "pkg-info"
-            | "metadata"
-            | "typst.toml"
-            | "_extension.yml"
-            | "_extension.yaml"
-            | "composer.json"
-            | "ro-crate-metadata.json"
-            | "croissant.json"
-    )
+    crate::format::id(path)
 }
 
 fn yaml_value(
@@ -826,7 +786,7 @@ impl Metadata {
                 format!("{term} differs from {source}: expected {expected}, found {found}"),
             )
         };
-        let manifest = |format| matches!(format, "cargo" | "pep621" | "npm" | "pkg-info");
+        let manifest = crate::format::is_manifest;
         for &(term, rule) in SCALARS {
             if matches!(term, "name" | "description")
                 && (manifest(self.format) || manifest(peer.format))
