@@ -2,7 +2,7 @@
 
 citesync is for people who maintain or publish software and datasets. They use the CLI
 or a Git hook to check a repository, or the [browser playground](https://simonvanlierde.com/citesync/)
-to generate citation files without installing Python.
+to generate citation files without installing anything.
 
 ## What it does
 
