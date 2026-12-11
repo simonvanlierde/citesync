@@ -1,12 +1,38 @@
 use serde::Deserialize;
 use serde_json::Value;
-use std::collections::HashMap;
-use std::sync::LazyLock;
+use serde_json::value::RawValue;
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, OnceLock};
 
+// The vocabulary stays raw JSON until lint asks for it: only CodeMeta lint reads it.
 #[derive(Deserialize)]
-struct Mapping {
+struct Mapping<'a> {
     schema_version: String,
     rows: Vec<Row>,
+    #[serde(borrow)]
+    context_terms: &'a RawValue,
+    #[serde(borrow)]
+    context_types: &'a RawValue,
+    #[serde(borrow)]
+    class_parents: &'a RawValue,
+    #[serde(borrow)]
+    term_ranges: &'a RawValue,
+}
+
+/// The CodeMeta terms, types and ranges that lint checks a document against.
+#[cfg_attr(test, derive(Debug, PartialEq))]
+pub(crate) struct Vocabulary<'a> {
+    pub(crate) context_terms: HashSet<&'a str>,
+    pub(crate) context_types: HashSet<&'a str>,
+    pub(crate) class_parents: HashMap<&'a str, Vec<&'a str>>,
+    pub(crate) term_ranges: HashMap<&'a str, Vec<&'a str>>,
+}
+
+/// One pinned mapping, parsed once: its rows by format and term, and its vocabulary on first use.
+struct Pin {
+    paths: Paths,
+    raw: Mapping<'static>,
+    vocabulary: OnceLock<Result<Vocabulary<'static>, String>>,
 }
 
 #[derive(Deserialize)]
@@ -22,11 +48,11 @@ type Paths = HashMap<String, HashMap<String, Option<String>>>;
 pub(crate) const MAPPING_3: &str = include_str!(concat!(env!("OUT_DIR"), "/mapping-local.json"));
 pub(crate) const MAPPING_4: &str = include_str!(concat!(env!("OUT_DIR"), "/mapping-4.0.json"));
 
-static PATHS: LazyLock<Result<Paths, String>> = LazyLock::new(|| load(MAPPING_3));
-static PATHS_4: LazyLock<Result<Paths, String>> = LazyLock::new(|| load(MAPPING_4));
+static PIN: LazyLock<Result<Pin, String>> = LazyLock::new(|| load(MAPPING_3));
+static PIN_4: LazyLock<Result<Pin, String>> = LazyLock::new(|| load(MAPPING_4));
 
-fn load(source: &str) -> Result<Paths, String> {
-    let mapping: Mapping = serde_json::from_str(source).map_err(|error| error.to_string())?;
+fn load(source: &'static str) -> Result<Pin, String> {
+    let mut mapping: Mapping = serde_json::from_str(source).map_err(|error| error.to_string())?;
     if mapping.schema_version.split('.').next() != Some("1") {
         return Err(format!(
             "unsupported mapping schema {}",
@@ -34,7 +60,7 @@ fn load(source: &str) -> Result<Paths, String> {
         ));
     }
     let mut paths: Paths = HashMap::new();
-    for row in mapping.rows {
+    for row in std::mem::take(&mut mapping.rows) {
         if paths
             .entry(row.format)
             .or_default()
@@ -44,7 +70,35 @@ fn load(source: &str) -> Result<Paths, String> {
             return Err("duplicate row in the pinned mapping".into());
         }
     }
-    Ok(paths)
+    Ok(Pin {
+        paths,
+        raw: mapping,
+        vocabulary: OnceLock::new(),
+    })
+}
+
+fn read_vocabulary(raw: &Mapping<'static>) -> Result<Vocabulary<'static>, String> {
+    fn read<T: Deserialize<'static>>(raw: &'static RawValue) -> Result<T, String> {
+        serde_json::from_str(raw.get()).map_err(|error| error.to_string())
+    }
+    Ok(Vocabulary {
+        context_terms: read(raw.context_terms)?,
+        context_types: read(raw.context_types)?,
+        class_parents: read(raw.class_parents)?,
+        term_ranges: read(raw.term_ranges)?,
+    })
+}
+
+/// The vocabulary of the CodeMeta 3 or the CodeMeta 4 pin.
+pub(crate) fn vocabulary(codemeta_4: bool) -> &'static Vocabulary<'static> {
+    let pin = if codemeta_4 { &PIN_4 } else { &PIN };
+    #[allow(clippy::expect_used)]
+    let pin = pin.as_ref().expect("vendored lint vocabulary");
+    #[allow(clippy::expect_used)]
+    pin.vocabulary
+        .get_or_init(|| read_vocabulary(&pin.raw))
+        .as_ref()
+        .expect("vendored lint vocabulary")
 }
 
 pub(super) fn path(format: &str, term: &str) -> Result<&'static str, String> {
@@ -68,14 +122,15 @@ pub(super) fn person_slot(
 }
 
 pub(super) fn slot(format: &str, term: &str) -> Result<Option<&'static str>, String> {
-    let (paths, format) = if format == "codemeta-4" {
-        (&PATHS_4, "codemeta")
+    let (pin, format) = if format == "codemeta-4" {
+        (&PIN_4, "codemeta")
     } else {
-        (&PATHS, format)
+        (&PIN, format)
     };
-    Ok(paths
+    Ok(pin
         .as_ref()
         .map_err(Clone::clone)?
+        .paths
         .get(format)
         .and_then(|terms| terms.get(term))
         .and_then(Option::as_deref))
@@ -240,7 +295,12 @@ mod tests {
                 include_str!("../../../src/citesync/mapping-4.0.json"),
             ),
         ] {
-            assert_eq!(load(reduced), load(full));
+            let (reduced, full) = (load(reduced), load(full));
+            let (Ok(reduced), Ok(full)) = (&reduced, &full) else {
+                panic!("{:?} {:?}", reduced.as_ref().err(), full.as_ref().err());
+            };
+            assert_eq!(reduced.paths, full.paths);
+            assert_eq!(read_vocabulary(&reduced.raw), read_vocabulary(&full.raw));
         }
     }
 
