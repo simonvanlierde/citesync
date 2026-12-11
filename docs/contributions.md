@@ -1,5 +1,8 @@
 # Carry contribution records through citation files
 
+This page describes the v0.10.0 Python CLI. For the Rust CLI, see
+[Getting started](getting-started.md) and [what runs where](parity.md).
+
 citesync compares the people in citation files and keeps existing Role entries in CodeMeta. It never uses a CRediT role to choose a Zenodo contributor type.
 
 ## The record each tool supplies
@@ -12,13 +15,11 @@ For a new Zenodo contributor, supply the type yourself or set the [`zenodo-contr
 
 ## Run the checked example
 
-From a development checkout, run:
-
-```sh
-just contribution-example
-```
-
-The example copies the [test fixture](../tests/contracts/contributions/README.md) to a temporary directory, runs check and write, and shows whether a second write changes anything. The fixture notes record the Matrix inputs and link to the pinned mapping.
+Run `just contribution-example` from a checkout of
+[v0.10.0](https://github.com/simonvanlierde/citesync/tree/v0.10.0).
+This Python-release example copies the [test fixture](../tests/contracts/contributions/README.md)
+to a temporary directory, runs check and write, and verifies that the second write
+changes nothing.
 
 ## Worked example: one record, every output
 

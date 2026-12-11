@@ -5,13 +5,14 @@ Notes for coding agents working on citesync. The `justfile` holds every command;
 
 ## Check
 
-Run `just check` before you call a change done. It runs the local stack checks and
-`local-check` from `just/local.just` if present. CI may run extra checks.
+Run `just check` before you call a change done. It runs the Rust, frontend and docs
+tooling checks. CI may run extra checks.
 `just fmt` fixes what it can first.
 
 ## Test
 
-- Python: `just py-test`. Extra arguments reach the test runner.
+- Rust: `cargo test --locked --workspace NAME`.
+- Docs builder and release helpers: `just docs-check`.
 
 ## Docs
 

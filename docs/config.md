@@ -1,5 +1,8 @@
 # Configuration
 
+This page describes the v0.10.0 Python CLI. For the Rust CLI, see
+[Getting started](getting-started.md) and [what runs where](parity.md).
+
 citesync reads the first config it finds. It does not merge them.
 
 1. `citesync.toml`

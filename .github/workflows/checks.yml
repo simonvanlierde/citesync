@@ -55,7 +55,7 @@ jobs:
           # scanning covers the server side (free on public repos; a private repo needs
           # GitHub Advanced Security).
           # zizmor runs in the next step, the only one given a token.
-          SKIP: ruff-check,ruff-format,ty,citesync,biome,betterleaks,zizmor
+          SKIP: ruff-check,ruff-format,ty,betterleaks,zizmor
 
       # zizmor's online audits (impostor commits, known-vulnerable actions) need a token.
       # It is read-only, and only this hook sees it, not every third-party hook above.

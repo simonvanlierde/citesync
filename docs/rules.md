@@ -1,7 +1,5 @@
 # Rules
 
-<!-- Generated from src/citesync/rules.py by `uv run python -m citesync.rules > docs/rules.md`. Edit that file, not this one. -->
-
 `citesync rules` lists these rules, and `citesync explain <id>` prints one section.
 
 The eleven rules from `name-mismatch` to `date-mismatch` compare a field with the source. When the source doesn't hold the field (pyproject.toml has no DOI), the other files that hold it must agree with each other.

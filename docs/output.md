@@ -1,5 +1,8 @@
 # Output formats
 
+This page describes the v0.10.0 Python CLI. For the Rust CLI, see
+[Getting started](getting-started.md) and [what runs where](parity.md).
+
 `check`, `lint` and `write` print text by default. Choose a format with
 `--format`. Format changes do not change [exit codes](check.md#findings-and-exit-codes).
 
@@ -75,7 +78,7 @@ the enclosing table or object when possible.
 term, it is the key path, such as `author.nick`. It can be null for whole-file
 findings. `-q` and `-v` do not filter JSON findings.
 
-The installed package includes the [JSON Schema](https://github.com/simonvanlierde/citesync/blob/main/src/citesync/output.schema.json)
+The installed package includes the [JSON Schema](https://github.com/simonvanlierde/citesync/blob/v0.10.0/src/citesync/output.schema.json)
 as `citesync/output.schema.json`; read it with `importlib.resources.files("citesync") / "output.schema.json"`.
 Accept unknown rule IDs and optional fields. Removing or retyping a field
 increments `schema_version`.

@@ -5,16 +5,20 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
-### Added
-
-- The [Rust integration preview](docs/rust-preview.md) checks authored files and regenerates only explicitly managed citation files. Native archives and wheels contain the same executable. Both hooks use a pinned binary on PATH. The write hook still runs only when requested.
-- The Rust preview CLI replays saved [citation captures](docs/cite.md#replay-a-citation-offline) without a connection. Online citation and URL lint use the existing hosted API.
+To upgrade from 0.10.0, use the [Rust CLI](docs/rust-preview.md) and list
+writable outputs in `[managed]`. Run `citesync write --dry-run` before applying
+changes. Install the pinned Rust executable on PATH before using the hooks.
 
 ### Changed
 
-- **Breaking:** The [hosted API](api/README.md) no longer serves the Python-only endpoints. Generate and export citation files locally in the CLI or Playground.
-- The Rust Playground still downloads citation captures. Replay now runs offline in the CLI rather than in the browser.
+- **Breaking:** The [hosted API](api/README.md) no longer serves the Python-only endpoints. Generate and export citation files locally in the [CLI or Playground](docs/parity.md).
+- The CLI, Wasm Playground and HTTP Worker use the Rust metadata engine. Native archives and wheels contain the same executable.
+- The Rust Playground still downloads citation captures. The CLI replays saved [citation captures](docs/cite.md#replay-a-citation-offline) without a connection. Online citation and URL lint use the hosted API.
 - Pages rollback accepts artifacts from successful main deployments and the pinned backup from before the Rust switch. An open tab may need a reload when a deployment replaces its old hashed assets.
+
+### Removed
+
+- Removed the Python CLI, Python Worker and Pyodide Playground from the development branch. The Python release remains rebuildable from `v0.10.0`.
 
 ### Fixed
 

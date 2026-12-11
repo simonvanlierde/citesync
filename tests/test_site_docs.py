@@ -3,9 +3,12 @@
 import importlib
 import re
 from pathlib import Path
-from types import ModuleType
+from typing import TYPE_CHECKING
 
 import pytest
+
+if TYPE_CHECKING:
+    from types import ModuleType
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -70,12 +73,14 @@ def test_policy_pins_inline_scripts_and_preserves_canonical_links(docs: ModuleTy
     site.mkdir(parents=True)
     (tmp_path / "playground").mkdir()
     (tmp_path / "playground/footer.html").write_text("citesync {version}", encoding="utf-8")
-    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "0.7.0"\n', encoding="utf-8")
+    (tmp_path / "crates/cli").mkdir(parents=True)
+    (tmp_path / "crates/cli/Cargo.toml").write_text('[package]\nversion = "0.7.0"\n', encoding="utf-8")
     html = (
-        '<meta charset="utf-8">'
+        '<body><meta charset="utf-8">'
         '<link rel="canonical" href="https://simonvanlierde.com/citesync/docs/config/">'
         '<a href="https://simonvanlierde.com/citesync/">Playground</a>'
         '<SCRIPT>first()</SCRIPT><script src="bundle.js"></script><script type="application/json">{}</script>'
+        "CITESYNC_COLOPHON</body>"
     )
     page = site / "index.html"
     page.write_text(html, encoding="utf-8")
@@ -93,6 +98,7 @@ def test_policy_pins_inline_scripts_and_preserves_canonical_links(docs: ModuleTy
     assert output.index("Content-Security-Policy") < output.index("<SCRIPT>")
     assert 'href="https://simonvanlierde.com/citesync/docs/config/"' in output
     assert '<a href="../../">Playground</a>' in output
+    assert "citesync 0.7.0" in output
     assert "unsafe-inline" not in output
 
 
@@ -102,7 +108,8 @@ def test_policy_keeps_old_roadmap_heading_anchors(docs: ModuleType, tmp_path: Pa
     (tmp_path / "playground").mkdir()
     (tmp_path / "playground/footer.html").write_text("citesync {version}", encoding="utf-8")
     (tmp_path / "playground/docs-script-hashes.txt").write_text("", encoding="utf-8")
-    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "0.7.0"\n', encoding="utf-8")
+    (tmp_path / "crates/cli").mkdir(parents=True)
+    (tmp_path / "crates/cli/Cargo.toml").write_text('[package]\nversion = "0.7.0"\n', encoding="utf-8")
     page = roadmap / "index.html"
     page.write_text(
         '<meta charset="utf-8"><h2 id="current-release">Current release</h2>'
@@ -122,7 +129,8 @@ def test_policy_keeps_the_published_changelog_anchor(docs: ModuleType, tmp_path:
     (tmp_path / "playground").mkdir()
     (tmp_path / "playground/footer.html").write_text("citesync {version}", encoding="utf-8")
     (tmp_path / "playground/docs-script-hashes.txt").write_text("", encoding="utf-8")
-    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "0.7.0"\n', encoding="utf-8")
+    (tmp_path / "crates/cli").mkdir(parents=True)
+    (tmp_path / "crates/cli/Cargo.toml").write_text('[package]\nversion = "0.7.0"\n', encoding="utf-8")
     page = changelog / "index.html"
     page.write_text('<meta charset="utf-8"><h2 id="070---2026-11-30">[0.7.0] - 2026-11-30</h2>', encoding="utf-8")
     docs.secure_docs(changelog.parent, tmp_path)

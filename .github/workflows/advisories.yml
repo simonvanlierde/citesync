@@ -33,25 +33,11 @@ jobs:
           cache: false
         env:
           GH_TOKEN: ${{ github.token }}
-  python:
-    name: "python: uv audit"
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          save-cache: ${{ github.ref == 'refs/heads/main' }}
-          version: "0.13.9"
-      - run: uv audit --locked --preview-features audit-command
-
   notify:
     # Scheduled runs only. Opens one issue, or comments on the open one, when an audit fails.
     # The only job that may write issues.
     name: "advisories: report failure"
-    needs: ['actions', 'python']
+    needs: ['actions']
     # A job that runs past timeout-minutes ends cancelled, not failed.
     if: always() && github.event_name == 'schedule' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     permissions:

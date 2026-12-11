@@ -1,4 +1,4 @@
-# Vendored from simonvanlierde/codemeta-drift; tests/test_mapping.py checks the sha256 lines.
+# Vendored from simonvanlierde/codemeta-drift; the Rust core workflow checks the sha256 lines.
 # The tag field is the git describe label when the source has not been released.
 tag v0.11.0-22-g9db2e1a
 commit 9db2e1ae22f42843cad5b3fbbe3e3e2b66e759e1

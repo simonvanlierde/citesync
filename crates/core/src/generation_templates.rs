@@ -687,7 +687,7 @@ mod tests {
         );
     }
 
-    // Recorded from citesync.playground_exports.package_templates.
+    // Recorded from the v0.10.0 Python package templates.
     const FIXTURES: &str = r###"
 [
   {

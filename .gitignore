@@ -47,17 +47,7 @@ coverage/
 # Rust
 target/
 
-# mutmut working copy
-mutants/
-
-# Profiles (just profile)
-profile/
-
 # Browser build and test artifacts
-playground/wheels/
-playground/runtime.json
-playground/lookup.json
-playground/example-preview.json
 playwright-report/
 test-results/
 
@@ -67,8 +57,6 @@ test-results/
 # Staged Zensical docs sources
 /_docs-source/
 
-# Real names fetched by tests/contracts/shared-names/fetch_real_names.py
-tests/contracts/shared-names/.cache/
 /.cache/
 
 # Cargo build outputs

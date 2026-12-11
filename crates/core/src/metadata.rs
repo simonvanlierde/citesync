@@ -71,8 +71,9 @@ fn words(value: &Value) -> Result<Option<String>, String> {
     Ok((!result.is_empty()).then_some(result))
 }
 
+/// Native CLI paths reach here unchanged, so a Windows path names its file after a backslash.
 fn basename(path: &str) -> &str {
-    path.rsplit('/').next().unwrap_or(path)
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
 fn format(path: &str) -> Option<&'static str> {

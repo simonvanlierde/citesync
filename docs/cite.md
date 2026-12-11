@@ -59,10 +59,9 @@ citesync cite 10.7717/peerj.4375 --replay citation-capture
 ```
 
 To replay a capture downloaded from the Playground or returned by the API,
-pass the capture JSON file to `--replay`. To take a CLI capture into the
-Playground on the Python build, save the `capture` object from the JSON
-report. The Rust Playground can download captures. Use the CLI to replay
-them offline.
+pass the capture JSON file to `--replay`. To save a CLI capture, keep the
+`capture` object from the JSON report. The Playground can download captures
+but not replay them. Use the CLI to replay them offline.
 
 ```sh
 citesync cite 10.7717/peerj.4375 --json --capture | jq .capture > citation-capture.json

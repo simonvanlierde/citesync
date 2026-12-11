@@ -1,8 +1,7 @@
 # citesync
 
-[![python](https://github.com/simonvanlierde/citesync/actions/workflows/python.yml/badge.svg)](https://github.com/simonvanlierde/citesync/actions/workflows/python.yml)
+[![Rust core](https://github.com/simonvanlierde/citesync/actions/workflows/rust-core.yml/badge.svg)](https://github.com/simonvanlierde/citesync/actions/workflows/rust-core.yml)
 [![PyPI](https://img.shields.io/pypi/v/citesync)](https://pypi.org/project/citesync/)
-[![Python versions](https://img.shields.io/pypi/pyversions/citesync)](https://pypi.org/project/citesync/)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/simonvanlierde/citesync/badge)](https://scorecard.dev/viewer/?uri=github.com/simonvanlierde/citesync)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16151/badge)](https://www.bestpractices.dev/projects/16151)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/simonvanlierde/citesync/blob/main/LICENSE)
@@ -12,25 +11,23 @@ Generate a `CITATION.cff` from package metadata, then check that it agrees with
 `codemeta.json`, `.zenodo.json` and your package manifests. Use the CLI or pre-commit
 hook to catch differences before a release. The
 [browser playground](https://simonvanlierde.com/citesync/) generates citation files
-without a local Python installation. The same operations are also available through
-the [HTTP API](api/README.md).
+locally with WebAssembly. The [HTTP API](api/README.md) handles hosted lint and citation lookup.
 
 citesync is experimental. The CLI and configuration can change without notice.
-The Python modules are internal.
 
 ## Usage
 
-Install with [uv](https://docs.astral.sh/uv/). citesync needs Python 3.13 or newer.
+Build the Rust CLI from this checkout, then put the executable on your PATH.
 
 ```sh
-uv tool install citesync
-citesync --version
+cargo build --locked --release --bin citesync
 ```
 
-From your repository, run `citesync check`. If you don't have a `CITATION.cff` yet,
-`citesync init` can create one from the metadata you already have.
-Use [`citesync lint`](https://simonvanlierde.com/citesync/docs/check/#lint-many-files)
-to check metadata files on their own, without a source file.
+From your repository, run `citesync check`. Use `citesync generate FILE` to generate
+citations from one file, or `citesync lint FILE` to check a file on its own.
+See the [native packages guide](packaging/native/README.md) for distribution builds
+and the [v0.10.0 release](https://github.com/simonvanlierde/citesync/releases/tag/v0.10.0)
+for the previous Python CLI.
 
 - [Get started](https://simonvanlierde.com/citesync/docs/getting-started/) to check, preview and update your files.
 - [Find supported files](https://simonvanlierde.com/citesync/docs/formats/) to see what citesync can read and write.
@@ -45,12 +42,12 @@ identifier calls the API. The converter needs a network connection to load. See 
 
 ## Pre-commit hook
 
-For [prek](https://prek.j178.dev) or [pre-commit](https://pre-commit.com), in `.pre-commit-config.yaml`:
+Install the pinned Rust binary on PATH first. For [prek](https://prek.j178.dev) or [pre-commit](https://pre-commit.com), in `.pre-commit-config.yaml`:
 
 ```yaml
 repos:
   - repo: https://github.com/simonvanlierde/citesync
-    rev: v0.10.0
+    rev: <commit containing the Rust hook manifest>
     hooks:
       - id: citesync
       - id: citesync-write
@@ -65,7 +62,7 @@ blocks the commit. The `citesync-write` hook only runs on request.
 prek run citesync-write --hook-stage manual --all-files
 ```
 
-With pre-commit, replace `prek` with `pre-commit`. Both hooks need Python 3.13 or newer.
+With pre-commit, replace `prek` with `pre-commit`. The hook revision selects the manifest, not the executable.
 If a configured dataset or export uses a name the hook's filter does not recognise,
 set `always_run: true` on that hook.
 

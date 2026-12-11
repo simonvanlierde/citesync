@@ -26,16 +26,10 @@ env:
 
 jobs:
   check:
-    name: "python: lint, types, tests"
+    name: "docs tooling: lint, types, tests"
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Every version from requires-python up: a library runs on interpreters its
-    # author doesn't use.
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.13", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,60 +41,9 @@ jobs:
           enable-cache: true
           save-cache: ${{ github.ref == 'refs/heads/main' }}
           version: "0.13.9"
-          python-version: ${{ matrix.python }}
+          python-version: "3.14"
 
-      - run: uv sync --locked
-      # Checks every locked dependency, dev group included, against the OSV database
-      # for known vulnerabilities and deprecated or quarantined projects. Still
-      # experimental in uv, hence the preview flag. It reads the whole lockfile, the same on
-      # every leg, so it runs on one. So does the license check: no shipped dependency has a
-      # Python-version marker, so both legs install the same packages.
-      - if: matrix.python == '3.14'
-        run: uv audit --locked --preview-features audit-command
-      # Lists the license of each locked package that ships (every extra and workspace
-      # member, no dependency groups) on Linux, macOS and Windows, and fails on
-      # one Apache-2.0 cannot take. The allow-list is in scripts/check_licenses.py.
-      - if: matrix.python == '3.14'
-        run: uv run --locked --isolated --no-default-groups --all-extras --all-packages python scripts/check_licenses.py
-
-      - run: uv run ruff check --output-format=github
-      - run: uv run ruff format --check
-      - run: uv run ty check
-      # The fixture holds where each real name is, not the name; the real-name test needs the
-      # names, which the script fetches from PubMed Central and checks against their hashes.
-      - name: Restore the real names off main
-        if: github.ref != 'refs/heads/main'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: tests/contracts/shared-names/.cache
-          key: ${{ runner.os }}-real-names-${{ hashFiles('tests/contracts/shared-names/real-names-v2.json', 'tests/contracts/shared-names/fetch_real_names.py') }}
-      - name: Cache the real names on main
-        if: github.ref == 'refs/heads/main'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: tests/contracts/shared-names/.cache
-          key: ${{ runner.os }}-real-names-${{ hashFiles('tests/contracts/shared-names/real-names-v2.json', 'tests/contracts/shared-names/fetch_real_names.py') }}
-      - run: uv run --script tests/contracts/shared-names/fetch_real_names.py
-      - name: Test and require 80% Python statement coverage
-        env:
-          REQUIRE_REAL_NAMES: "1"
-        run: |
-          uv run pytest --cov --cov-report=term --cov-report=json:"$RUNNER_TEMP/coverage.json"
-          jq -e '.totals.percent_statements_covered >= 80' "$RUNNER_TEMP/coverage.json"
-      # citesync on its own citation files, as the citesync git hook does.
-      - run: uv run citesync check --format github
-      - name: Benchmark the CLI and lint API
-        if: matrix.python == '3.14'
-        env:
-          PYTHONPATH: api/src
-        run: |
-          uv run --locked python scripts/bench_api.py > "$RUNNER_TEMP/api-benchmark.jsonl"
-          uv run --locked python scripts/bench_cli.py > "$RUNNER_TEMP/cli-benchmark.jsonl"
-          cat "$RUNNER_TEMP/"*-benchmark.jsonl
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: matrix.python == '3.14'
-        with:
-          name: benchmarks-${{ matrix.python }}
-          path: |-
-            ${{ runner.temp }}/api-benchmark.jsonl
-            ${{ runner.temp }}/cli-benchmark.jsonl
+      - run: uv run --locked ruff check --output-format=github
+      - run: uv run --locked ruff format --check
+      - run: uv run --locked ty check
+      - run: uv run --locked pytest

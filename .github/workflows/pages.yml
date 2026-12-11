@@ -76,10 +76,6 @@ jobs:
             cargo build --locked --release --target wasm32-unknown-unknown -p citesync-wasm
             node playground/build-app.mjs
           )
-          if find site -type f \( -name '*.whl' -o -name 'runtime.json' \) -print -quit | grep -q .; then
-            echo "The Rust Playground must not ship Python runtime assets." >&2
-            exit 1
-          fi
       - run: pnpm run test:browser:rust
         env:
           PLAYWRIGHT_OUTPUT_DIR: test-results/offline

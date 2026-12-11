@@ -16,6 +16,7 @@ Run the checks before submitting a change.
 just check
 ```
 
-`just ci` adds the real-name test, the coverage gate and the browser tests that CI runs.
+`just ci` also builds the Playground and Zensical docs and runs the browser tests.
+See the [Playground setup](playground/README.md#run-locally) for the extra build tools.
 `just` lists the other tasks.
 See [Contributing](.github/CONTRIBUTING.md) and [release verification](https://simonvanlierde.com/citesync/docs/getting-started/#verify-a-release-download).

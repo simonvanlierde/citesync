@@ -25,7 +25,8 @@ name: python release
 # publishing nor the environment checks which ref it publishes.
 on:
   push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+    # The tagged v0.10.0 tree contains the last Python package and its build lock.
+    tags: ["v0.10.0"]
 
 permissions:
   contents: read
@@ -37,7 +38,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # As in python.yml: uv checks every package against OSV's malware advisories before
+  # uv checks every package against OSV's malware advisories before
   # its code runs. The preview flag only silences the "experimental" warning.
   UV_MALWARE_CHECK: "1"
   UV_PREVIEW_FEATURES: malware-check,sbom-export

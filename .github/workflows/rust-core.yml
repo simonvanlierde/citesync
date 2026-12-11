@@ -1,15 +1,10 @@
 name: Rust core
 
 on:
+  push:
+    branches: [main]
   pull_request:
-    paths:
-      - "crates/**"
-      - "Cargo.*"
-      - "rust-toolchain.toml"
-      - "src/citesync/*mapping*"
-      - "src/citesync/*write-*.json"
-      - "src/citesync/MAPPING_SOURCE"
-      - ".github/workflows/rust-core.yml"
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -21,6 +16,7 @@ concurrency:
 
 jobs:
   build:
+    name: Rust workspace
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

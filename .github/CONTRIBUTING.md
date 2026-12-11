@@ -15,44 +15,26 @@ Open an issue before starting a feature or another large change. Send small fixe
 
 ## Set up and check
 
-Follow the [development setup](../DEVELOPMENT.md). Run `just py-test -k NAME` for focused
-Python tests, `just check` for the local suite, or `just ci` for everything CI runs. For site work, see the
-[playground build and browser tests](../playground/README.md#run-locally).
-The [architecture guide](../docs/architecture.md) shows where to start in the code.
+Follow the [development setup](../DEVELOPMENT.md). Run `just check` for the
+local suite, `cargo test --locked --workspace NAME` for focused Rust tests, or
+`just docs-check` for the docs builder and release helper tests.
+See the [Playground guide](../playground/README.md#run-locally) for browser tests
+and the [Worker guide](../api/rust/README.md) for the API wire tests.
 
 Add tests for new behavior. For a fix, run the regression test before and after the change.
-Fix lint and type warnings, or explain why a suppression is needed.
-
-uv resolves releases at least a week old. For a newer security fix, pin an exact source commit
-until the registry release passes the cutoff.
-[Dependency policy](https://github.com/simonvanlierde/project-templates/blob/main/docs/tooling.md#dependencies)
 
 ## Profile
 
-Run `just bench-suite` to print CLI wall time and API CPU time as JSON Lines.
-Use `just bench-cli` or `just bench-api` to select one. The CLI suite starts a new process for each
-sample after warming the file cache. It covers help, version, check, write preview, and lint at
-one, 100 and 1,000 files. `just bench-lint` still runs the 10,000-file corpus benchmark.
-
-Save the outputs before and after a change. Use the same Python minor version, machine and workload,
-and run the two revisions back to back. Compare the median and p95 for each case. The Python 3.14 CI
-job uploads both JSON Lines files in `benchmarks-3.14` without enforcing time limits on shared runners.
-
-`just profile` writes CLI import traces, CPU profiles and Memray captures under `profile/`.
-Open the HTML files to see where time goes. For an API case, use
-`just profile-api cff-100` or see the [API measurement guide](../api/README.md#measure-performance).
+See the [API measurement guide](../api/README.md#measure-performance) for Worker timings.
+The [v0.10.0 guide](https://github.com/simonvanlierde/citesync/blob/v0.10.0/.github/CONTRIBUTING.md#profile)
+covers the former Python benchmarks and profilers.
 
 ## When you change a compared field
 
-1. Update its comparison and message in `src/citesync/rules.py`.
-2. If its location changes, update codemeta-drift first and pin the new mapping here.
-   Value conversions stay in citesync.
-3. Review the [fixture expectations](../tests/fixtures/README.md).
-   Use `uv run pytest --update-expected` to refresh them, then review the diff.
-4. Update the [configuration reference](../docs/config.md).
-5. Run `just mutation-diff`. Use `just mutation` for the full check against
-   `tests/mutation-baseline.txt`. Add a survivor to the baseline only if it cannot affect
-   behavior, and give the reason. Remove entries the tests now catch.
+If a field's location changes, update codemeta-drift first and pin the new mapping
+here. Value conversions stay in citesync. Update the Rust fixtures and the relevant
+[rule](../docs/rules.md) or [configuration guide](../docs/config.md).
+The [architecture guide](../docs/architecture.md) shows where to start.
 
 ## Write commits and pull requests
 
@@ -65,12 +47,18 @@ Open the HTML files to see where time goes. For an API case, use
 
 ## Make a release
 
-1. Update the version in `pyproject.toml`, the release details in `CITATION.cff`, and the pins in
-   `README.md`, `docs/output.md` and `docs/getting-started.md`. Run `uv lock` and `just citation`.
-2. Run `just release X.Y.Z` to cut the changelog section if it doesn't exist.
-3. Review the release, run `just review-stamp` and merge the release changes to `main`.
-4. Run `just release X.Y.Z` on up-to-date `main` to sign and push the tag.
-   The [release workflow](workflows/python-release.yml) tests and publishes the artifacts.
+The [native distribution workflow](workflows/rust-distribution.yml) builds and tests
+the Rust packages. Follow the [release handoff](../packaging/native/README.md#release-handoff)
+before publishing.
+
+To rebuild the last Python release, start from its tag. The tag contains the
+package source, lockfile and original [Python release workflow](workflows/python-release.yml).
+
+```sh
+git worktree add --detach ../citesync-v0.10.0 v0.10.0
+cd ../citesync-v0.10.0
+uv build
+```
 
 ## Sign off your commits
 

@@ -1,5 +1,8 @@
 # How `citesync write` works
 
+This page describes the v0.10.0 Python CLI. For the Rust CLI, see
+[Getting started](getting-started.md) and [what runs where](parity.md).
+
 Preview changes before editing files:
 
 ```sh

@@ -1,7 +1,7 @@
 # Rust integration preview
 
-This branch builds a native CLI and a Wasm module from the same Rust planner.
-The existing Python release and hosted API are separate from this preview.
+The native CLI, Wasm Playground and Rust Worker share the Rust planner.
+The last Python release remains available from its tag.
 
 ```toml
 source = "CITATION.cff"
@@ -108,8 +108,9 @@ mocked upstreams.
 
 ## Release and rollback gates
 
-Keep the CLI, Pages, and Worker release decisions separate. The Worker
-switch does not publish the CLI or deploy Pages.
+Keep the CLI, Pages and Worker release decisions separate. The Worker
+switch does not publish the CLI or deploy Pages. Merge the Python runtime
+removal only after the Worker and Pages switches and their rollback window.
 
 1. **CLI.** Run the [native distribution matrix](../packaging/native/README.md)
    on the release commit. Check the Cargo version and the hashes of the
@@ -142,5 +143,5 @@ switch does not publish the CLI or deploy Pages.
    A rollback between the Python and Rust builds was rehearsed on the
    preview Worker in both directions.
 
-Remove the Python Worker after the switch once the rollback window closes.
-Keep Zensical as a separate docs-build dependency.
+The [v0.10.0 tag](https://github.com/simonvanlierde/citesync/tree/v0.10.0) retains the
+old Python source and release build. Zensical remains a separate docs dependency.
