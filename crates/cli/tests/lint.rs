@@ -95,4 +95,21 @@ fn a_panic_exits_3_with_a_report_request() {
     assert_eq!(output.status.code(), Some(3), "{stderr}");
     assert!(stderr.starts_with("error: internal error"), "{stderr}");
     assert!(stderr.contains("citesync/issues"), "{stderr}");
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_citesync"))
+        .args(["rules", "--json"])
+        .env("CITESYNC_PANIC_FOR_TEST", "1")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3));
+    assert!(
+        output.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let error = report["error"].as_str().unwrap();
+    assert!(error.starts_with("internal error: "), "{error}");
+    let help = report["errors"][0]["help"].as_str().unwrap();
+    assert!(help.contains("citesync/issues"), "{help}");
 }
