@@ -151,30 +151,3 @@ repos:
         additional_dependencies: [lychee-bin==0.24.2]
         types_or: [markdown, html]
         require_serial: true
-
-  - repo: local
-    hooks:
-      # Runs from the project's venv, not the ruff-pre-commit mirror, so it uses the
-      # same ruff as CI. --force-exclude keeps ruff's excludes when the hook passes
-      # explicit filenames. A local hook running from the project's venv (`uv run ...`)
-      # must join the SKIP list in .github/workflows/checks.yml, whose hooks job has no uv.
-      - id: ruff-check
-        name: ruff check
-        entry: uv run --frozen ruff check --fix --force-exclude
-        language: system
-        types_or: [python, pyi, jupyter]
-        require_serial: true
-
-      - id: ruff-format
-        name: ruff format
-        entry: uv run --frozen ruff format --force-exclude
-        language: system
-        types_or: [python, pyi, jupyter]
-        require_serial: true
-
-      - id: ty
-        name: ty check
-        entry: uv run --frozen ty check
-        language: system
-        pass_filenames: false
-        types: [python]

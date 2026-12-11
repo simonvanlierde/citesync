@@ -14,8 +14,26 @@
   "review": [],
   "notes": [],
   "findings": [],
-  "templates": {},
+  "templates": {
+    "pyproject.toml": "# Incomplete metadata template: review build settings, sources and dependencies.\n[project]\ndescription = \"Counts cells under the microscope.\"\nlicense = \"MIT\"\nversion = \"1.0.0\"\n\n[[project.authors]]\nname = \"Marie Skłodowska-Curie\"\n\n[[project.authors]]\nname = \"Antonie van Leeuwenhoek\"\n\n[project.urls]\nRepository = \"https://example.org/microscopy-tools\"\n",
+    "Cargo.toml": "# Incomplete metadata template: review build settings, sources and dependencies.\n[package]\ndescription = \"Counts cells under the microscope.\"\nlicense = \"MIT\"\nversion = \"1.0.0\"\nrepository = \"https://example.org/microscopy-tools\"\nauthors = [\"Marie Skłodowska-Curie\", \"Antonie van Leeuwenhoek\"]\n",
+    "package.json": "{\n  \"description\": \"Counts cells under the microscope.\",\n  \"license\": \"MIT\",\n  \"version\": \"1.0.0\",\n  \"repository\": \"https://example.org/microscopy-tools\",\n  \"private\": true,\n  \"author\": {\n    \"name\": \"Marie Skłodowska-Curie\"\n  }\n}\n",
+    "Project.toml": "# Incomplete metadata template: review dependencies and compat bounds.\nversion = \"1.0.0\"\n\n[[authors]]\ngiven-names = \"Marie\"\nfamily-names = \"Skłodowska-Curie\"\norcid = \"https://orcid.org/0000-0002-1825-0097\"\n\n[[authors]]\ngiven-names = \"Antonie\"\nfamily-names = \"van Leeuwenhoek\"\n",
+    "typst.toml": "# Incomplete metadata template: review entrypoint, compiler and exclude.\n[package]\nversion = \"1.0.0\"\nauthors = [\"Marie Skłodowska-Curie\", \"Antonie van Leeuwenhoek\"]\nlicense = \"MIT\"\ndescription = \"Counts cells under the microscope.\"\nrepository = \"https://example.org/microscopy-tools\"\nkeywords = [\"microscopy\", \"cell counting\"]\n",
+    "_extension.yml": "# Incomplete metadata template: review quarto-required and contributes.\ntitle: Example microscopy tools\nversion: 1.0.0\nauthor: Marie Skłodowska-Curie\n"
+  },
   "template_notes": [
-    "Package templates need a short title and structured names, licence, version and keywords."
+    "pyproject.toml: name omitted; choose an identifier that meets the package naming rules.",
+    "Cargo.toml: name omitted; choose an identifier that meets the package naming rules.",
+    "package.json: name omitted; choose an identifier that meets the package naming rules.",
+    "package.json: only the first author is carried over; npm has one author slot.",
+    "DESCRIPTION: omitted; it has no mapped field for the repository URL.",
+    "Project.toml: name omitted; a Julia package name is an identifier, such as Lensgrind.",
+    "Project.toml: add the uuid Pkg generates for a new package.",
+    "typst.toml: name omitted; use lower-case letters, numbers and hyphens, such as lensgrind.",
+    "typst.toml: add the entrypoint and compiler version.",
+    "typst.toml: add a handle or email to each author.",
+    "_extension.yml: only the first author is carried over; Quarto has one author string.",
+    "_extension.yml: add quarto-required and contributes under _extensions/<name>/."
   ]
 }

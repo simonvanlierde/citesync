@@ -198,6 +198,17 @@ pub(super) fn document(
             }
         } else {
             set_simple(&mut body, key, value)?;
+            if format == "zenodo" && term == "swhid" {
+                // The SWHID archives this record's own source code; Zenodo requires a relation.
+                let (list, _) = key.split_once('[').ok_or("expected a mapped list filter")?;
+                if let Some(Value::Object(entry)) = body
+                    .get_mut(list)
+                    .and_then(Value::as_array_mut)
+                    .and_then(|items| items.last_mut())
+                {
+                    entry.insert("relation".into(), "isIdenticalTo".into());
+                }
+            }
         }
     }
     for term in ["publisher", "url", "containerTitle", "volume", "issue"] {
