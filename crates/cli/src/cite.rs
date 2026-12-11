@@ -9,36 +9,11 @@ use std::collections::HashSet;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-#[derive(Clone)]
-pub(super) enum Query {
-    Doi(String),
-    Arxiv(String),
-    Github(String),
-    OpenAlex(String),
-}
-
-impl Query {
-    fn parse(value: &str) -> Result<Self, String> {
-        match citesync_core::citation_identifier(value) {
-            Some(("doi", id)) => Ok(Self::Doi(id)),
-            Some(("arxiv", id)) => Ok(Self::Arxiv(id)),
-            Some(("github", id)) => Ok(Self::Github(id)),
-            Some(("openalex", id)) => Ok(Self::OpenAlex(id)),
-            _ => Err(
-                "use a DOI, arXiv ID or URL, public GitHub repository URL, or OpenAlex work ID"
-                    .into(),
-            ),
-        }
-    }
-
-    fn fields(&self) -> (&'static str, &str) {
-        match self {
-            Self::Doi(id) => ("doi", id),
-            Self::Arxiv(id) => ("arxiv", id),
-            Self::Github(id) => ("github", id),
-            Self::OpenAlex(id) => ("openalex", id),
-        }
-    }
+/// The provider and the normalized identifier.
+fn identifier(value: &str) -> Result<(&'static str, String), String> {
+    citesync_core::citation_identifier(value).ok_or_else(|| {
+        "use a DOI, arXiv ID or URL, public GitHub repository URL, or OpenAlex work ID".into()
+    })
 }
 
 fn evidence_id(value: &str) -> Result<String, String> {
@@ -51,9 +26,9 @@ fn evidence_id(value: &str) -> Result<String, String> {
 #[command(after_help = "Example: citesync cite 10.7717/peerj.4375 --replay capture.json --json")]
 pub(super) struct Citation {
     /// DOI, arXiv ID, public GitHub repository URL, or OpenAlex work ID.
-    #[arg(value_parser = Query::parse)]
-    identifier: Query,
-    #[arg(long, default_value = "bibtex", value_parser = ["bibtex", "ris", "csl-json", "cff", "codemeta"])]
+    #[arg(value_parser = identifier)]
+    identifier: (&'static str, String),
+    #[arg(long, default_value = "bibtex", value_parser = clap::builder::PossibleValuesParser::new(citesync_core::CITE_FORMATS))]
     format: String,
     /// Cite the repository's preferred citation instead of the repository itself.
     #[arg(long)]
@@ -80,7 +55,7 @@ impl Citation {
         if self.openalex.is_some() && !json {
             return Err("--openalex requires --json to include its evidence".into());
         }
-        if self.preferred && !matches!(self.identifier, Query::Github(_)) {
+        if self.preferred && self.identifier.0 != "github" {
             return Err("--preferred requires a GitHub repository URL".into());
         }
         if let Some(path) = &self.replay
@@ -122,8 +97,8 @@ impl Citation {
     /// The identifier as the API and the citation request take it.
     fn identifier_text(&self) -> String {
         match &self.identifier {
-            Query::Github(id) => format!("https://github.com/{id}"),
-            query => query.fields().1.to_owned(),
+            ("github", id) => format!("https://github.com/{id}"),
+            (_, id) => id.clone(),
         }
     }
 
