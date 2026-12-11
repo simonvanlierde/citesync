@@ -157,7 +157,8 @@ function syncStatus() {
   $("#retry").hidden = !blocked;
   const line = `${word}. ${$("#message").textContent || detail}`;
   slot.title = line;
-  if (line !== announced && tone !== "stale") {
+  // Edited, loading and checking are steps on the way to a result; only the result is read out.
+  if (line !== announced && tone !== "stale" && tone !== "busy") {
     announced = line;
     say(line);
   }

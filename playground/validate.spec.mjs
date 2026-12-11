@@ -99,6 +99,28 @@ test("the editable example opens in one workspace, and findings select their sou
   }
 });
 
+test("a check reads out its result once, not its loading or checking steps", async ({ page }) => {
+  // A slow converter keeps the workspace busy well past the live region's settle time.
+  await page.route("**/*.wasm", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    await route.continue();
+  });
+  await page.addInitScript(() => {
+    window.said = [];
+    document.addEventListener("DOMContentLoaded", () => {
+      const announcer = document.querySelector("#announcer");
+      new MutationObserver(() => window.said.push(announcer.textContent)).observe(announcer, { childList: true });
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Load the example with problems" }).click();
+  await expect(page.locator("#status-word")).toHaveText("2 warnings", { timeout: 90000 });
+  await expect(page.locator("#announcer")).toHaveText(/^2 warnings\. Fix lines/);
+  const said = await page.evaluate(() => window.said);
+  expect(said.filter((text) => /^(Loading|Checking)\./.test(text))).toEqual([]);
+  expect(said.filter((text) => text.startsWith("2 warnings"))).toHaveLength(1);
+});
+
 test("each status tone has its own mark shape, also in forced colours and with reduced motion", async ({ page }) => {
   await page.goto("/");
   for (const forcedColors of ["none", "active"]) {

@@ -10,8 +10,8 @@ Use Tab to move between controls. In a file selector, type to filter names. Use 
 arrow keys to move through options, Enter to select one or Escape to close the list.
 In the tool tabs, the arrow keys switch tools. In the entry tabs, use arrow keys to
 move focus and Enter or Space to switch views.
-While you edit, focus stays where it is. After a check, the playground announces
-the status line once, such as "2 warnings. Fix lines 16 and 17 and they clear." The
+While you edit, focus stays where it is. When a check changes the status line, the
+playground announces the new line once, such as "2 warnings. Fix lines 16 and 17 and they clear." The
 findings list under the editor groups findings under headings that name the severity.
 If a finding shows a **Line** button, select it to focus that line in the editor.
 Press Ctrl/⌘ + Enter to check without waiting for the automatic refresh.
