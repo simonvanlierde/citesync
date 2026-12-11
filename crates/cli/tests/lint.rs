@@ -85,7 +85,7 @@ fn closed_stdout_exits_without_an_error_message() {
 }
 
 #[test]
-fn sarif_and_json_lines_reports_set_the_exit_code() {
+fn every_report_format_prints_its_report_and_sets_the_exit_code() {
     let directory = tempfile::tempdir().unwrap();
     let record = directory.path().join("codemeta.json");
     fs::write(
@@ -117,4 +117,8 @@ fn sarif_and_json_lines_reports_set_the_exit_code() {
     let line: serde_json::Value = serde_json::from_slice(&jsonl.stdout).unwrap();
     assert_eq!(line["findings"][0]["term"], "bad");
     assert_eq!(run("jsonl", &clean).status.code(), Some(0));
+    let json = run("json", &record);
+    assert_eq!(json.status.code(), Some(1));
+    let report: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(report["findings"][0]["term"], "bad");
 }

@@ -248,6 +248,8 @@ fn run_lint(
             Ok((path.to_string_lossy().into_owned(), bytes))
         })
         .collect::<Result<Vec<_>, String>>()?;
+    // Naming any --format asks for that report, as --json does for the JSON one.
+    let json = json || format.is_some();
     let format: ReportFormat = format.unwrap_or("json").parse()?;
     let report = validate(
         inputs

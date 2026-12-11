@@ -97,7 +97,7 @@ A text finding names the file, the rule, the key when there is one, and the prob
 Name each file: lint doesn't search directories. It exits 1 if any file has a
 finding, including a warning, and 3 if a file can't be opened. See the
 [rules](rules.md) for each finding and [lint output](output.md#lint) for the JSON
-report. `--format jsonl` prints one `{"file", "findings"}` line per file, and
+report, which `--format json` also prints. `--format jsonl` prints one `{"file", "findings"}` line per file, and
 `--format sarif` prints SARIF 2.1.0 for code scanning, as the HTTP API's
 `POST /validate` does.
 
