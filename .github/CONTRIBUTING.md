@@ -17,7 +17,7 @@ Open an issue before starting a feature or another large change. Send small fixe
 
 Follow the [development setup](../DEVELOPMENT.md). Run `just check` for the
 local suite, `cargo test --locked --workspace NAME` for focused Rust tests, or
-`just docs-check` for the docs builder and release helper tests.
+`cargo test --locked -p xtask` for the docs builder, packaging and release helper tests.
 See the [Playground guide](../playground/README.md#run-locally) for browser tests
 and the [Worker guide](../api/rust/README.md) for the API wire tests.
 
@@ -48,7 +48,8 @@ The [architecture guide](../docs/architecture.md) shows where to start.
 ## Make a release
 
 Move the `[Unreleased]` entries into a dated version section and set the same
-version in `crates/cli/Cargo.toml`, `CITATION.cff` and `codemeta.json`. After the
+version in `crates/cli/Cargo.toml`, `CITATION.cff`, `codemeta.json` and the hook
+package's dependency in `pyproject.toml`. After the
 release review, run `just review-stamp`, merge it, then sign and push the tag from
 an up-to-date `main` with `.github/scripts/tag-release.sh X.Y.Z`. The
 [release handoff](../packaging/native/README.md#release-handoff) says what the

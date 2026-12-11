@@ -5,13 +5,14 @@ Notes for coding agents working on citesync. The `justfile` holds every command;
 
 ## Check
 
-Run `just check` before you call a change done. It runs the Rust, frontend and docs
-tooling checks that CI runs. `just fmt` fixes what it can first.
+Run `just check` before you call a change done. It runs the Rust and frontend checks
+that CI runs. `just fmt` fixes what it can first.
 
 ## Test
 
 - Rust: `cargo test --locked --workspace NAME` (part of `just check`).
-- Docs builder and release helpers: `just docs-check`.
+- Docs builder, packaging and release helpers: `cargo test --locked -p xtask`. They live in
+  `xtask/`, run as `cargo xtask <command>`.
 - Browser: `just playground-check`. Extra arguments reach Playwright.
 
 ## Docs

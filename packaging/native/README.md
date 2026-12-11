@@ -21,14 +21,14 @@ Check the native target and the release checksum before unpacking an archive.
 ## Verify the Linux package locally
 
 Run from the root of the repository. This proof assumes an x86-64 glibc host
-with Git, Rust, uv and prek. The resulting wheel has a local Linux tag and is
-not for publication.
+with Git, Rust, uv, a uv-managed or system Python and prek. The resulting wheel has a
+local Linux tag and is not for publication.
 
 ```sh
 cp LICENSE NOTICE packaging/native/
 (cd packaging/native && uv run --no-project --with maturin==1.16.0 maturin build --release --compatibility linux --out ../../target/local-dist)
-uv run --script packaging/native/artifacts.py pack target/local-dist x86_64-unknown-linux-gnu --local-linux
-uv run --script packaging/native/artifacts.py smoke target/local-dist x86_64-unknown-linux-gnu --local-linux
+cargo xtask dist pack target/local-dist x86_64-unknown-linux-gnu --local-linux
+cargo xtask dist smoke target/local-dist x86_64-unknown-linux-gnu --local-linux
 ```
 
 The smoke test checks the archive and replays a saved citation with no
@@ -42,9 +42,9 @@ artifact on each target.
 ## Use the hooks
 
 The hooks use `language: python`. prek and pre-commit install the
-repository's [setup.py](../../setup.py), a placeholder that requires
+repository's [pyproject.toml](../../pyproject.toml), a package with no code that requires
 `citesync==` the version in the CLI crate, so each hook revision installs
-the wheel released from that commit. Installing a hook never builds Rust,
+the wheel released from that commit. A test in `xtask` fails when the two versions differ. Installing a hook never builds Rust,
 and a platform without a wheel cannot install it. Both hooks pass no filenames. The default hook
 checks the project without editing it. The manual hook regenerates only
 outputs named in `[managed]`.

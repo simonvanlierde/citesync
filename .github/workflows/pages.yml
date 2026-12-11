@@ -15,8 +15,8 @@ on:
       - "docs/**"
       - "docs-overrides/**"
       - "zensical.toml"
-      - "uv.lock"
-      - "pyproject.toml"
+      - "xtask/**"
+      - ".cargo/config.toml"
       - "src/citesync/mapping*"
       - "src/citesync/*-write-*.json"
       - "src/citesync/MAPPING_SOURCE"
@@ -57,7 +57,6 @@ jobs:
           install: false
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
-      - run: python3 -m unittest discover -s playground -p pages_rollback_test.py
       - run: pnpm exec playwright install --with-deps chromium firefox webkit
       - name: Build the Playground without Python
         run: |
@@ -87,7 +86,7 @@ jobs:
           version: "0.13.9"
           python-version: "3.14"
       - name: Add Zensical documentation
-        run: uv run --locked playground/build_docs.py
+        run: cargo xtask docs
         env:
           UV_MALWARE_CHECK: "1"
           UV_PREVIEW_FEATURES: malware-check
@@ -128,7 +127,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ROLLBACK_RUN: ${{ inputs.rollback_run }}
         run: |
-          artifact=$(python3 playground/pages_rollback.py select "$ROLLBACK_RUN")
+          artifact=$(cargo xtask pages-rollback select "$ROLLBACK_RUN")
           echo "artifact=$artifact" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -137,7 +136,7 @@ jobs:
           github-token: ${{ github.token }}
           digest-mismatch: error
           path: ${{ runner.temp }}/previous
-      - run: python3 playground/pages_rollback.py unpack "$RUNNER_TEMP/previous/artifact.tar" site
+      - run: cargo xtask pages-rollback unpack "$RUNNER_TEMP/previous/artifact.tar" site
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
