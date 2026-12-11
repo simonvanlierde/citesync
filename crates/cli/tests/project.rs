@@ -300,4 +300,17 @@ fn root_through_a_symlinked_directory_resolves_like_cd() {
             String::from_utf8_lossy(&output.stdout)
         );
     }
+    // Only the root is resolved: a managed output that links outside it is still refused.
+    let outside = directory.path().join("outside.json");
+    fs::write(&outside, b"untouched").unwrap();
+    std::os::unix::fs::symlink(&outside, real.join("codemeta.json")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_citesync"))
+        .args(["write", "--json", "--root"])
+        .arg(&link)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("symlink"));
+    assert_eq!(fs::read(&outside).unwrap(), b"untouched");
+    assert!(real.join("codemeta.json").is_symlink());
 }
