@@ -16,8 +16,8 @@ fmt:
     cargo fmt --all
     pnpm exec biome check --write playground/*.mjs playground/*.mts playwright.config.mjs playwright.rust.config.mjs
 
-# The checks workflow skips the hooks in its SKIP list, which the stack workflows run
-# instead. Here they all run, so this can fail where the checks workflow passes.
+# The checks workflow skips the hooks in its SKIP list: betterleaks scans only staged changes,
+# and zizmor runs in its own step. Here they all run, so this can fail where the checks workflow passes.
 
 # Run every git hook over the whole repo, not just staged files. The fixers rewrite files in place.
 hooks:
