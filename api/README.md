@@ -21,6 +21,17 @@ The workflow installs Wrangler from `pnpm-lock.yaml` before any secret is in the
 - `CLOUDFLARE_ACCOUNT_ID`: the account that holds the `simonvanlierde.com` zone.
 - `CLOUDFLARE_API_TOKEN`: a custom token with **Account › Workers Scripts › Edit** on that account, and **Zone › Workers Routes › Edit** and **Zone › Zone › Read** on `simonvanlierde.com`, and nothing else. Wrangler looks up the route's `zone_name` with the List Zones API, which needs Zone Read.
 
+### GitHub token for citation lookup
+
+Without a token, GitHub allows 60 API requests an hour from the Worker's shared addresses, so hosted cite of a GitHub repository can fail with HTTP 403. The Worker reads an optional `GITHUB_TOKEN` secret and sends it as a bearer token on its `api.github.com` requests only. It does not send it to `raw.githubusercontent.com`, does not follow redirects, and does not log or return it. Use a fine-grained token with read access to public repositories only: a token that can read private repositories would let any caller cite one, and get its CITATION.cff back. Environments don't inherit secrets, so set it on the production Worker and on the preflight Worker, from `api/`:
+
+```sh
+pnpm exec wrangler secret put GITHUB_TOKEN -c rust/wrangler.jsonc
+pnpm exec wrangler secret put GITHUB_TOKEN -c rust/wrangler.jsonc --env preflight
+```
+
+A secret persists across deploys. Remove it with `pnpm exec wrangler secret delete GITHUB_TOKEN -c rust/wrangler.jsonc`, adding `--env preflight` for the preflight Worker.
+
 ### Restore the previous version
 
 Before switching, the workflow saves the active production version and its restore command in the run summary. If the deploy, version check or smoke test fails, check the active deployment before retrying. Restore the recorded version for a Worker regression or repeated CPU-limit errors. A provider outage alone does not call for a rollback.

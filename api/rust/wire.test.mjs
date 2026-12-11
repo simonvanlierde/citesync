@@ -353,6 +353,23 @@ test("cite pins GitHub metadata to a commit and renders CFF preference or a Code
   assert.match(data.work.source, /codemeta\.json$/);
 });
 
+test("cite sends the GitHub token to api.github.com only and never returns it", async () => {
+  const token = "github-test-token-river";
+  const limited = { identifier: "https://github.com/river-lab/limited", capture: true };
+  const cited = await request("/cite", json(limited));
+  assert.equal(cited.status, 200);
+  const body = await cited.text();
+  assert.ok(!body.includes(token));
+  assert.match(JSON.parse(body).work.source, /raw\.githubusercontent\.com\/river-lab\/limited\//);
+  const anonymous = await request("/cite", {
+    ...json(limited),
+    headers: { "content-type": "application/json", "x-test-no-github-token": "1" },
+  });
+  await problem(anonymous, 502, /github unavailable \(HTTP 403\)/);
+  const moved = await request("/cite", json({ identifier: "https://github.com/river-lab/moved" }));
+  await problem(moved, 502, /github unavailable \(HTTP 302\)/);
+});
+
 test("mixed named batches, rules, and the candidate OpenAPI return their documented shapes", async () => {
   const files = { "CITATION.cff": "cff-version: 1.2.0\n", "codemeta.json": "{}" };
   const validation = await request("/validate", json({ files }));
@@ -441,7 +458,10 @@ test("mixed validation uses the deployed v1 wire contract", async () => {
 
 test("SARIF escapes URI delimiters without escaping path separators", async () => {
   const name = "draft#2/codemeta.json";
-  const response = await request("/validate", json({ files: { [name]: mixedFiles["codemeta.json"] }, format: "sarif" }));
+  const response = await request(
+    "/validate",
+    json({ files: { [name]: mixedFiles["codemeta.json"] }, format: "sarif" }),
+  );
   assert.equal(response.status, 200);
   const { runs } = await response.json();
   assert.equal(runs[0].results[0].locations[0].physicalLocation.artifactLocation.uri, "draft%232/codemeta.json");
@@ -473,4 +493,10 @@ test("arXiv enrichment looks up the canonical Atom identifier, not the user spel
   assert.equal(work.revision, "hep-th/9901001v1");
   assert.equal(work.record.author[0].family, "van Example");
   assert.equal(provenance.responses[1].url, "https://api.datacite.org/dois/10.48550%2FarXiv.hep-th%2F9901001");
+});
+
+// Runs last, after every provider test: no request off api.github.com carried the token.
+test("no provider other than api.github.com received the GitHub token", async () => {
+  const leaks = await request(`/source?${target("/leaks")}`);
+  assert.equal((await leaks.json()).text, "0");
 });

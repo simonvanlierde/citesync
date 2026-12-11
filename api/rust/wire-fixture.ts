@@ -4,6 +4,8 @@ import { createWorker } from "./worker";
 
 let canceled = 0;
 let fetched = 0;
+let leaked = 0;
+const GITHUB_TOKEN = "github-test-token-river";
 const record = '{"@context":"https://w3id.org/codemeta/3.0","name":"River notebook","madeUpProperty":"example"}';
 const cff = "# keep this comment\r\ncff-version: 1.2.0\r\ntitle: River notebook\r\n";
 const reference = {
@@ -70,6 +72,8 @@ preferred-citation:
 const upstream: FetchOne = async (target, init) => {
   const url = new URL(target);
   if (init.redirect !== "manual" || !init.signal) throw new Error("expected bounded manual fetch");
+  const authorization = new Headers(init.headers).get("authorization");
+  if (authorization && (url.protocol !== "https:" || url.hostname !== "api.github.com")) leaked += 1;
   if (url.hostname === "api.crossref.org") {
     switch (decodeURIComponent(url.pathname)) {
       case "/works/10.1234/estuary":
@@ -163,6 +167,13 @@ const upstream: FetchOne = async (target, init) => {
         : atom;
     return new Response(body, { headers: { "content-type": "application/atom+xml" } });
   }
+  if (url.hostname === "api.github.com" && url.pathname === "/repos/river-lab/limited/commits") {
+    if (authorization !== `Bearer ${GITHUB_TOKEN}`) return new Response(null, { status: 403 });
+    return Response.json([{ sha: revision }]);
+  }
+  if (url.hostname === "api.github.com" && url.pathname === "/repos/river-lab/moved/commits") {
+    return new Response(null, { status: 302, headers: { location: "https://example.test/codemeta.json" } });
+  }
   if (
     url.hostname === "api.github.com" &&
     url.pathname.startsWith("/repos/river-lab/") &&
@@ -171,6 +182,7 @@ const upstream: FetchOne = async (target, init) => {
     return Response.json([{ sha: revision }]);
   }
   if (url.hostname === "raw.githubusercontent.com") {
+    if (url.pathname === `/river-lab/limited/${revision}/CITATION.cff`) return new Response(repoCitation);
     if (url.pathname === `/river-lab/notebook/${revision}/CITATION.cff`) return new Response(repoCitation);
     if (url.pathname === `/river-lab/data/${revision}/CITATION.cff`) return new Response(null, { status: 404 });
     if (url.pathname === `/river-lab/data/${revision}/codemeta.json`)
@@ -231,6 +243,8 @@ const upstream: FetchOne = async (target, init) => {
         return new Response(String(fetched), { headers });
       case "/cancellations":
         return new Response(String(canceled), { headers });
+      case "/leaks":
+        return new Response(String(leaked), { headers });
     }
   }
   throw new Error("unexpected local fixture request");
@@ -247,6 +261,8 @@ const worker = createWorker(engine, { ...options, upstream, timeoutMs: 125 });
 export default {
   fetch(request: Request) {
     return worker.fetch(request, {
+      // A test opts out of the secret to show the Worker runs without it.
+      ...(request.headers.has("x-test-no-github-token") ? {} : { GITHUB_TOKEN }),
       LINT_LIMITER: {
         async limit({ key }) {
           return { success: key !== "203.0.113.1" && key !== "2001:db8:0:1::/64" };
