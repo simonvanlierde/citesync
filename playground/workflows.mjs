@@ -40,7 +40,7 @@ async function citeOnline(payload) {
     throw new Error(`${reason} Check your connection and try again.`, { cause: error });
   }
   if (!data) {
-    throw new Error("The CiteSync API is unavailable. Try again later.");
+    throw new Error("The citesync API is unavailable. Try again later.");
   }
   if (!response.ok) throw new Error(data.detail || `The citesync API returned ${response.status}.`);
   return data;
