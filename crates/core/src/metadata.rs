@@ -291,6 +291,12 @@ fn scalar(doc: &Value, format: &str, term: &str) -> Result<Option<String>, Strin
                 "datePublished" | "volume" | "issue" if value.is_number() => {
                     Some(value.to_string())
                 }
+                // The renderer escapes plain text for Zenodo's HTML description.
+                "description" if format == "zenodo" => words(value)?.map(|text| {
+                    text.replace("&lt;", "<")
+                        .replace("&gt;", ">")
+                        .replace("&amp;", "&")
+                }),
                 "codeRepository" => words(value.get("url").unwrap_or(value))?
                     .map(|value| crate::normalization::repository_decode(&value, format)),
                 _ => words(value).map_err(|error| format!("{term}: {error}"))?,
@@ -587,7 +593,7 @@ pub(super) fn document(
         "pkg-info" => crate::core_metadata::parse(raw)?,
         "cargo" => cargo(toml_doc(raw)?, workspace)?,
         "pep621" => {
-            let doc = toml_doc(raw)?;
+            let mut doc = toml_doc(raw)?;
             let project = doc
                 .get("project")
                 .and_then(Value::as_object)
@@ -603,6 +609,7 @@ pub(super) fn document(
                     }
                 }
             }
+            pep621_urls(&mut doc)?;
             doc
         }
         _ => json_doc(raw)?,
@@ -611,6 +618,45 @@ pub(super) fn document(
         format = cm_format(&doc)?;
     }
     Ok((doc, format))
+}
+
+/// Copy `[project.urls]` entries to the labels the pep621 rows name, comparing labels as
+/// https://packaging.python.org/en/latest/specifications/well-known-project-urls/ does:
+/// lower case without punctuation or whitespace. Aliases such as `sourcecode` and `github`
+/// match once the row lists them, as the pkg-info row does.
+fn pep621_urls(doc: &mut Value) -> Result<(), String> {
+    let Some(urls) = doc
+        .pointer_mut("/project/urls")
+        .and_then(Value::as_object_mut)
+    else {
+        return Ok(());
+    };
+    let label = |text: &str| {
+        text.chars()
+            .filter(|ch| ch.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    };
+    let mut found = Vec::new();
+    if let Some(path) = crosswalk::slot("pep621", "codeRepository")? {
+        for slot in path
+            .split(" | ")
+            .filter_map(|path| path.strip_prefix("project.urls."))
+            .filter(|slot| !urls.contains_key(*slot))
+        {
+            if let Some(url) = urls
+                .iter()
+                .find(|(key, _)| label(key) == label(slot))
+                .map(|(_, url)| url.clone())
+            {
+                found.push((slot, url));
+            }
+        }
+    }
+    for (slot, url) in found {
+        urls.insert(slot.into(), url);
+    }
+    Ok(())
 }
 
 pub(super) fn read(
@@ -788,6 +834,14 @@ impl Metadata {
                                 .is_some_and(|(a, b)| a == b)
                     }
                     "identifier" => left.eq_ignore_ascii_case(right),
+                    // A datetime agrees with its date, which is all CFF and Zenodo keep.
+                    "datePublished" => match (
+                        crate::citation_export::date_parts(left),
+                        crate::citation_export::date_parts(right),
+                    ) {
+                        (Some(a), Some(b)) => a == b,
+                        _ => left == right,
+                    },
                     "swhid" => left
                         .split(';')
                         .next()

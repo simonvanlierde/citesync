@@ -3,7 +3,10 @@
   "@type": "SoftwareSourceCode",
   "codeRepository": "https://example.org/lensgrind",
   "description": "Grinds lenses from the command line.",
-  "license": "MIT OR Apache-2.0",
+  "license": [
+    "https://spdx.org/licenses/MIT",
+    "https://spdx.org/licenses/Apache-2.0"
+  ],
   "name": "lensgrind",
   "version": "0.3.1",
   "keywords": [

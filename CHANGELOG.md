@@ -7,6 +7,16 @@ Releases before 1.0 may include breaking changes.
 
 ### Fixed
 
+- A command whose output goes to a reader that stops early, such as `citesync generate pyproject.toml | head`, exits with code 3 and no "Broken pipe" error.
+- CITATION.cff output writes only valid CFF dates. A datetime such as `2026-03-01T10:00:00Z` becomes `2026-03-01`, a preferred citation published in `2026` gets `year: 2026`, and a year or year-month release date is left out, which `generate` notes. cffconvert rejected the `"2026"` it wrote before. `check` treats a datetime and its date as the same release date.
+- `.zenodo.json` output writes `publication_date` as `YYYY-MM-DD`, the format Zenodo documents. A datetime keeps its date, and a year or year-month is left out, which `generate` notes; Zenodo then uses the publication date.
+- `.zenodo.json` output escapes `&`, `<` and `>` in the description, which Zenodo reads as HTML. A plain-text `<lenses>` was stripped as an unknown tag. Reading a `.zenodo.json` turns the escapes back into text.
+- CodeMeta output writes `license` as an SPDX URL, such as `https://spdx.org/licenses/MIT`, with one URL per alternative of an OR expression. CodeMeta types `license` as an IRI, so a bare `MIT` read as a relative link. The `jsonld` export already wrote URLs.
+- CSL-JSON output gives a preprint, such as an arXiv paper, the type `article`, which CSL 1.0.2 names for preprints, instead of `manuscript`.
+- A DOI whose registrant has subdivisions, such as `10.1000.10/abc`, is read and exported. It was dropped from every export.
+- BibTeX, RIS and CSL-JSON exports, `generate` and a managed `.bib` or `.ris` work again for a CFF whose `preferred-citation` has a type such as `software`, `book`, `report`, `thesis` or `generic`. They cite the main record, as 0.10.0 did, and `generate` notes it. A preferred citation of type `data` is cited as a dataset. These failed with "unsupported preferred citation type".
+- pyproject.toml `[project.urls]` labels are compared as the packaging spec says: case, punctuation and spaces do not count, so `SOURCE` and `Home Page` match `Source` and `Homepage`. A repository under such a label was ignored, though the same URL in the built `PKG-INFO` was found.
+- CodeMeta output from a CFF keeps its `preferred-citation` as `referencePublication`, with the title, authors, DOI and date, and a type such as `ScholarlyArticle`. It was dropped.
 - A file that `citesync write` creates, and a `--save-responses` directory, get the permissions your umask allows, as other new files do. They were readable only by you (mode 600 and 700).
 - `citesync.toml` can no longer manage a file inside `.git` through another name for it, such as the Windows short name `GIT~1` or `.git` with an invisible Unicode character in it on macOS HFS+. Such a `[managed]` path is refused like `.git` ([managed outputs](docs/config.md#managed-outputs)).
 
