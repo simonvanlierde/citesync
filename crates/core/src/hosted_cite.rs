@@ -1,8 +1,9 @@
 //! Convert a public citation provider response without network, filesystem, or clock access.
 
 use crate::{
-    citation_export::{arxiv_id, arxiv_parts, doi, render_hosted},
+    citation_export::render_hosted,
     crosswalk::{path, resolve, slot},
+    ids::{arxiv_id, arxiv_parts, doi},
     metadata::{Metadata, Person, document, provider_orcid, record},
     render::{Renderer, set_simple},
 };
@@ -10,12 +11,9 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use unicode_normalization::UnicodeNormalization;
 
-mod identifier;
 mod openalex;
 
-pub use identifier::citation_identifier;
-
-pub use openalex::{openalex_evidence, openalex_id, openalex_target, openalex_work};
+pub use openalex::{openalex_evidence, openalex_target, openalex_work};
 
 fn mapped<'a>(data: &'a Value, provider: &str, term: &str) -> Result<Vec<&'a Value>, String> {
     slot(provider, term)?.map_or_else(|| Ok(Vec::new()), |slot| resolve(data, slot))

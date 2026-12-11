@@ -343,9 +343,9 @@ fn identifier(value: &Value, term: &str) -> Option<String> {
         .as_str()
         .or_else(|| value.get("value").and_then(Value::as_str))?;
     if term == "swhid" {
-        crate::citation_export::swhid(raw)
+        crate::ids::swhid(raw)
     } else {
-        crate::citation_export::doi(raw)
+        crate::ids::doi(raw)
     }
 }
 
@@ -374,31 +374,6 @@ pub(super) fn jsonld_keyword<'a>(object: &'a Value, key: &str) -> Option<&'a Val
     })
 }
 
-fn orcid(raw: &str) -> Option<String> {
-    let raw = raw.to_ascii_lowercase();
-    let raw = raw
-        .strip_prefix("https://")
-        .or_else(|| raw.strip_prefix("http://"))
-        .unwrap_or(&raw);
-    let raw = raw.strip_prefix("www.").unwrap_or(raw);
-    let id = raw
-        .strip_prefix("orcid.org/")
-        .unwrap_or(raw)
-        .trim_end_matches('/')
-        .to_ascii_uppercase();
-    if id.len() == 19
-        && id.bytes().enumerate().all(|(i, b)| match i {
-            4 | 9 | 14 => b == b'-',
-            18 => b.is_ascii_digit() || b == b'X',
-            _ => b.is_ascii_digit(),
-        })
-    {
-        Some(id)
-    } else {
-        None
-    }
-}
-
 pub(super) fn provider_orcid(
     person: &Value,
     format: &str,
@@ -410,15 +385,8 @@ pub(super) fn provider_orcid(
     Ok(crosswalk::resolve(person, leaf)?
         .into_iter()
         .filter_map(Value::as_str)
-        .filter_map(|raw| orcid(raw.trim()))
-        .find(|id| {
-            let total = id
-                .bytes()
-                .filter(u8::is_ascii_digit)
-                .take(15)
-                .fold(0, |total, digit| (total + usize::from(digit - b'0')) * 2);
-            id.as_bytes().last() == b"0123456789X".get((12 - total % 11) % 11)
-        }))
+        .filter_map(crate::ids::orcid)
+        .find(|id| crate::ids::orcid_checksum(id)))
 }
 
 fn read_people(
@@ -466,7 +434,7 @@ fn read_people(
                 // keeps another IRI as the node identifier; a local one (`#marie`, `_:b0`)
                 // names nothing outside its document.
                 value("@id")?.and_then(|id| {
-                    orcid(&id).or_else(|| {
+                    crate::ids::orcid(&id).or_else(|| {
                         // Only an orcid.org IRI is meant as an ORCID in CodeMeta's node `@id`.
                         if !format.starts_with("codemeta")
                             || id.to_ascii_lowercase().contains("orcid.org/")

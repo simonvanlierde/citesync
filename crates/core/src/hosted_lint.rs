@@ -559,41 +559,8 @@ fn ld<'a>(node: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
     node.get(&format!("@{key}")).or_else(|| node.get(key))
 }
 
-fn strip_orcid_prefix<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
-    let mut chars = text.chars();
-    for expected in prefix.chars() {
-        // Python's Unicode regex treats these characters as ASCII I and S in case-insensitive matches.
-        let actual = match chars.next()? {
-            '\u{0130}' | '\u{0131}' => 'i',
-            '\u{017f}' => 's',
-            ch => ch.to_ascii_lowercase(),
-        };
-        if actual != expected {
-            return None;
-        }
-    }
-    Some(chars.as_str())
-}
-
 fn orcid(value: &Value) -> Option<String> {
-    // Python strip and regex whitespace also include the four information separators.
-    let space = |ch: char| ch.is_whitespace() || matches!(ch, '\u{001c}'..='\u{001f}');
-    let text = value.as_str()?.trim_matches(space);
-    let domain = strip_orcid_prefix(text, "https://")
-        .or_else(|| strip_orcid_prefix(text, "http://"))
-        .unwrap_or(text);
-    let domain = strip_orcid_prefix(domain, "www.").unwrap_or(domain);
-    let suffix = strip_orcid_prefix(domain, "orcid.org/").unwrap_or(text);
-    let id = suffix
-        .trim_matches(|ch| ch == '/' || space(ch))
-        .to_ascii_uppercase();
-    (id.len() == 19
-        && id.bytes().enumerate().all(|(i, b)| match i {
-            4 | 9 | 14 => b == b'-',
-            18 => b.is_ascii_digit() || b == b'X',
-            _ => b.is_ascii_digit(),
-        }))
-    .then_some(id)
+    value.as_str().and_then(crate::ids::orcid)
 }
 
 fn roles<'a>(file: &'a str, data: &Map<String, Value>) -> Vec<Finding<'a>> {

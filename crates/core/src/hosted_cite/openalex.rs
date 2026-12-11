@@ -1,12 +1,5 @@
-use crate::{arxiv_id, arxiv_parts, doi};
+use crate::ids::{arxiv_id, arxiv_parts, doi, openalex_id};
 use serde_json::{Map, Value, json};
-
-pub fn openalex_id(value: &str) -> Option<&str> {
-    let bare = value.strip_prefix("https://openalex.org/").unwrap_or(value);
-    let digits = bare.strip_prefix('W')?;
-    ((1..=20).contains(&digits.len()) && digits.bytes().all(|byte| byte.is_ascii_digit()))
-        .then_some(bare)
-}
 
 fn response(bytes: &[u8]) -> Result<Value, String> {
     if bytes.len() > 4_000_000 {
