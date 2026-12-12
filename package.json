@@ -9,8 +9,8 @@
     "test:browser:rust": "playwright test --config playwright.rust.config.mjs"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.14.0",
-    "@biomejs/biome": "2.6.8",
+    "@axe-core/playwright": "4.14.1",
+    "@biomejs/biome": "2.6.10",
     "@playwright/test": "1.64.1",
     "typescript": "7.0.2"
   }
