@@ -136,23 +136,30 @@ test("live citation captures the Crossref test DOI and replays its exact report"
   assert.deepEqual(JSON.parse(offline.body), expected);
 });
 
-test("representative 55 kB CFF returns its lint report three times", { skip: !release }, async () => {
-  const body =
+test("a CFF just under the 20 kB hosted cap returns its lint report three times; 55 kB gets 413", {
+  skip: !release,
+}, async () => {
+  const people = (count) =>
     "cff-version: 1.2.0\nmessage: Cite this.\ntitle: River notebook\nauthors:\n" +
     Array.from(
-      { length: 400 },
+      { length: count },
       (_, i) =>
         `  - given-names: Riley\n    family-names: River ${i}\n    affiliation: Centre for Longitudinal Measurements, Catchment Studies and Samples\n`,
     ).join("");
-  assert.ok(Buffer.byteLength(body) >= 54_000 && Buffer.byteLength(body) <= 56_000);
+  const post = (body, expected) =>
+    request(
+      "/lint?filename=CITATION.cff",
+      { method: "POST", headers: { "content-type": "application/yaml; charset=utf-8" }, body },
+      expected,
+    );
+  const body = people(145);
+  assert.ok(Buffer.byteLength(body) >= 19_000 && Buffer.byteLength(body) <= 20_000);
   for (let attempt = 0; attempt < 3; attempt++) {
-    const reply = await request("/lint?filename=CITATION.cff", {
-      method: "POST",
-      headers: { "content-type": "application/yaml; charset=utf-8" },
-      body,
-    });
-    const report = JSON.parse(reply.body);
+    const report = JSON.parse((await post(body)).body);
     assert.equal(report.summary.errors, 0);
     assert.equal(report.summary.files, 1);
   }
+  const large = people(400);
+  assert.ok(Buffer.byteLength(large) >= 54_000 && Buffer.byteLength(large) <= 56_000);
+  assert.match((await post(large, 413)).body, /20 kB/);
 });
