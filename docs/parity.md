@@ -1,9 +1,8 @@
 # What runs where
 
 The Rust CLI, Wasm Playground and Rust Worker share the metadata engine, but
-accept different inputs. The [current HTTP API guide](../api/README.md) lists
-the routes that the hosted Worker serves. Routes retired at the switch to Rust
-return 404.
+accept different inputs. The [HTTP API guide](api.md) lists the routes that the
+hosted Worker serves.
 
 | Capability | CLI | Playground | HTTP API |
 | --- | --- | --- | --- |
@@ -22,7 +21,7 @@ Use the same filenames and metadata bytes when comparing results. For a project
 check, supply the authority, peer files and `citesync.toml` if present. The CLI
 finds conventional metadata files in the checkout. The browser only sees files
 you select. See the [Playground guide](../playground/README.md) for its supported
-formats and the [API guide](../api/README.md) for request limits. The
+formats and the [HTTP API guide](api.md) for request limits. The
 [OpenAPI description](https://simonvanlierde.com/citesync/api/v1/openapi.json) defines the HTTP requests and responses.
 
 Local browser operations do not upload files. Fetch and online Cite send a

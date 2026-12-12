@@ -3,8 +3,8 @@
 //!
 //! The v0.10.0 Python CLI merged a corrected name into the matched person and kept
 //! fields such as an affiliation. The Rust planner regenerates a managed file from the
-//! authority instead (docs/rust-preview.md: adopting a file discards anything the
-//! renderer cannot derive), so these tests assert that.
+//! authority instead (docs/write.md: a managed file loses anything the renderer cannot
+//! derive), so these tests assert that.
 
 use citesync_core::{Input, Options, Snapshot, export, hosted_lint_report, plan};
 use serde_json::{Value, json};

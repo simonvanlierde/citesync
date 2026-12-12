@@ -24,6 +24,59 @@ Worker runs the Wasm engine for hosted lint and citation requests, with an HTTP
 adapter for fetching public records, validating requests and setting response
 headers. It does not write to repositories.
 
+## Layers
+
+The adapters do I/O and call the core. The CLI links `citesync-core` directly.
+The Playground worker and the Cloudflare Worker call it through the Wasm
+bindings in `crates/wasm`. Inside the core, an arrow points from a module to one
+it uses. Some modules use each other, so the core has no strict layering yet.
+The docs site shows the diagram's source;
+[GitHub renders it](https://github.com/simonvanlierde/citesync/blob/main/docs/architecture.md#layers).
+
+```mermaid
+flowchart TD
+  subgraph adapters
+    CLI["crates/cli: main, cite, capture, hosted, fs"]
+    WASM["crates/wasm: Wasm bindings"]
+    PGW["playground/worker.mts: batch, SARIF, explain"]
+    APIW["api/rust: worker.ts, cite.ts"]
+  end
+  CLI --> CORE
+  WASM --> CORE
+  PGW --> WASM
+  APIW --> WASM
+  CLI -. "cite replay repeats the Worker's lookup steps" .-> APIW
+  subgraph CORE[crates/core]
+    project --> metadata
+    metadata --> project
+    metadata --> render
+    render --> metadata
+    metadata --> citation_export
+    citation_export --> metadata
+    metadata --> hosted_lint
+    hosted_lint --> metadata
+    hosted_lint --> core_metadata
+    metadata --> core_metadata
+    generation --> render
+    generation --> citation_export
+    generation --> generation_templates
+    hosted_cite --> metadata
+    hosted_cite --> render
+    hosted_cite --> citation_export
+    render --> normalization
+    citation_export --> normalization
+    metadata --> crosswalk
+    render --> crosswalk
+    hosted_lint --> DATA
+    crosswalk --> DATA["src/citesync/*.json (vendored)"]
+  end
+```
+
+Citation lookup exists twice: in Rust for `citesync cite --replay` and in
+TypeScript for the Worker. The batch lint report exists in the core and again in
+each TypeScript worker. SARIF output exists only in the two TypeScript workers.
+Change every copy together.
+
 ## Modules
 
 | Task | Start with |
@@ -43,4 +96,4 @@ a separate vendored write profile.
 
 - [What runs where](parity.md)
 - [Design decisions](decisions/index.md)
-- [Browser build and tests](../playground/README.md#run-locally)
+- [Build and test locally](../DEVELOPMENT.md#run-locally)

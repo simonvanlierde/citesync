@@ -1,6 +1,6 @@
 # 0003. `write` changes manifests only for fields you list
 
-- Status: accepted
+- Status: superseded by [0009](0009-one-rust-core.md)
 - Date: 2026-10-28
 
 ## Context

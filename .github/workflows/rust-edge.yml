@@ -40,10 +40,38 @@ jobs:
           runtime: node@26
           install: false
       - run: pnpm --dir api install --frozen-lockfile
-      - name: Install the matching Wasm binding CLI
+      - name: Read the Wasm binding version from Cargo.lock
+        id: binder
         run: |
-          version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print $3 }' Cargo.lock)
-          test -n "$version"
-          cargo install wasm-bindgen-cli --version "=$version" --locked
+          awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print "version=" $3; found = 1 } END { exit !found }' Cargo.lock >>"$GITHUB_OUTPUT"
+      # A prebuilt, checksummed binary: building it from source took about 80 s.
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: wasm-bindgen@${{ steps.binder.outputs.version }}
       - run: node api/rust/build.mjs
       - run: node --test api/rust/wire.test.mjs
+
+  openapi:
+    # The v1 spec is the Worker's public contract: a breaking change needs a new version, not an edit.
+    name: OpenAPI v1 breaking changes
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The pull request's merge commit and its first parent, the base branch it merges into.
+          fetch-depth: 2
+      - name: Take api/rust/openapi-v1.json from the base branch
+        id: base
+        run: |
+          if git show HEAD^1:api/rust/openapi-v1.json >base-openapi-v1.json; then
+            echo "found=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "::notice::The base branch has no api/rust/openapi-v1.json to compare with."
+          fi
+      - if: steps.base.outputs.found == 'true'
+        uses: docker://tufin/oasdiff:v1.41.0@sha256:cb7cd2acde680a724c9d08c27bc687c83628c02c5869ead033b857935fb4e9f4
+        with:
+          args: breaking base-openapi-v1.json api/rust/openapi-v1.json --fail-on ERR

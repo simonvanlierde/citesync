@@ -402,6 +402,42 @@ fn project_paths_refuse_reserved_and_non_portable_parts() {
     }
 }
 
+/// Every name Git itself refuses as an alias of `.git` (`is_ntfs_dotgit`, `is_hfs_dotgit`).
+#[test]
+fn project_paths_refuse_every_git_dir_alias() {
+    for path in [
+        ".git",
+        ".GIT",
+        "sub/.Git/x",
+        ".git.",
+        ".git ",
+        ".git. .",
+        ".git::$INDEX_ALLOCATION/x",
+        "git~1",
+        "GIT~1/hooks/post-checkout",
+        "Git~2/config",
+        "git~10",
+        "git~1.",
+        "git~1::$INDEX_ALLOCATION",
+        ".g\u{200c}it/hooks/x",
+        "\u{feff}.git",
+        ".gi\u{206f}T/config",
+    ] {
+        assert!(citesync_core::project_path(path).is_err(), "{path:?}");
+    }
+    for path in [
+        ".gitignore",
+        ".github/x",
+        "git",
+        "git~",
+        "git~a",
+        "gitx~1",
+        "a.git",
+    ] {
+        assert_eq!(citesync_core::project_path(path), Ok(()), "{path:?}");
+    }
+}
+
 #[test]
 fn authority_input_at_the_byte_limit_is_read_and_one_byte_over_is_refused() {
     let limit = citesync_core::MAX_BYTES;

@@ -5,7 +5,7 @@
   "datePublished": "2026-03-01",
   "description": "Counts cells under the microscope.",
   "identifier": "https://doi.org/10.5555/microscopy-tools",
-  "license": "MIT",
+  "license": "https://spdx.org/licenses/MIT",
   "name": "Example microscopy tools",
   "version": "1.0.0",
   "publisher": {
