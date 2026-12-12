@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 struct Vocabulary<'a> {
     #[serde(borrow)]
     context_terms: HashSet<&'a str>,
@@ -29,8 +30,8 @@ struct Catalog {
 }
 
 static CATALOG: LazyLock<Catalog> = LazyLock::new(|| Catalog {
-    vocab_3: vocabulary(include_str!("../../../src/citesync/mapping-local.json")),
-    vocab_4: vocabulary(include_str!("../../../src/citesync/mapping-4.0.json")),
+    vocab_3: vocabulary(crate::crosswalk::MAPPING_3),
+    vocab_4: vocabulary(crate::crosswalk::MAPPING_4),
 });
 
 fn vocabulary(source: &'static str) -> Vocabulary<'static> {
@@ -511,4 +512,25 @@ fn roles<'a>(file: &'a str, data: &Map<String, Value>) -> Vec<Finding<'a>> {
             })
         })
         .collect()
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reduced_vocabularies_read_like_the_full_files() {
+        for (reduced, full) in [
+            (
+                crate::crosswalk::MAPPING_3,
+                include_str!("../../../src/citesync/mapping-local.json"),
+            ),
+            (
+                crate::crosswalk::MAPPING_4,
+                include_str!("../../../src/citesync/mapping-4.0.json"),
+            ),
+        ] {
+            assert_eq!(vocabulary(reduced), vocabulary(full));
+        }
+    }
 }
