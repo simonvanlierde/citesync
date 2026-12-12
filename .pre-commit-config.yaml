@@ -100,14 +100,14 @@ repos:
   # and shellcheck over every `run:` when shellcheck is on PATH. jactionlint is a
   # maintained fork of actionlint that adds release, cache and concurrency checks.
   - repo: https://github.com/jdx/jactionlint
-    rev: 72c00452809bcca05b8bc12acdcf15dd7a9c1c5e # frozen: v2.6.0
+    rev: 1342457921f4894b882889c5beaa42ff39d417e4 # frozen: v2.7.0
     hooks:
       - id: jactionlint
 
   # CITATION.cff against the official schema. GitHub's "Cite this repository"
   # silently drops a file that fails it.
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: a76b92851fc9eede9f9bc4073eb55202f34eb0df # frozen: 0.39.0
+    rev: 5cd68003238a7d47422b94d96a5fa492667cc92c # frozen: 0.40.0
     hooks:
       - id: check-citation-file-format
 
@@ -118,7 +118,7 @@ repos:
         exclude: ^(data|tests/fixtures)/
 
   - repo: https://github.com/rvben/rumdl-pre-commit
-    rev: 539ea2e1c5a0eb8adeb5fe0b1e2eb66fa5827042 # frozen: v0.3.5
+    rev: bbae6c7d03f733058116f922c835a7fd500ce30a # frozen: v0.3.10
     hooks:
       - id: rumdl
         args: [--fix]
@@ -127,7 +127,7 @@ repos:
   # fix, because its fixes changed place names, URLs, data and short flag bundles.
   # Fix the word, or list one it must leave alone in _typos.toml.
   - repo: https://github.com/crate-ci/typos
-    rev: 276087d9a4f06398b3e04825487805e2d7375888 # frozen: v1.52.2
+    rev: 530a344fe896d73d3051f14d9985d10463c95fba # frozen: v1.53.0
     hooks:
       - id: typos
         args: [--force-exclude]
