@@ -714,13 +714,18 @@ fn citation_cff_is_the_default_source_among_several() -> Result<(), String> {
         ("pyproject.toml".into(), Input::Present(pyproject.to_vec())),
         ("package.json".into(), Input::Present(package.to_vec())),
     ]);
-    assert_eq!(plan(&snapshot, Options::default())?.source, "CITATION.cff");
+    assert_eq!(
+        plan(&snapshot, Options::default(), &Default::default())?.source,
+        "CITATION.cff"
+    );
     let without = Snapshot::from([
         ("pyproject.toml".into(), Input::Present(pyproject.to_vec())),
         ("package.json".into(), Input::Present(package.to_vec())),
     ]);
     assert_eq!(
-        plan(&without, Options::default()).err().as_deref(),
+        plan(&without, Options::default(), &Default::default())
+            .err()
+            .as_deref(),
         Some(
             "multiple eligible authorities (package.json, pyproject.toml), select one with --source or `source` in citesync.toml"
         )
