@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   verify-tag:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
       notes: ${{ steps.notes.outputs.sha256 }}
@@ -71,7 +71,7 @@ jobs:
 
   publish:
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment: pypi
     # Job-level permissions replace the workflow-level grant, so restate contents.
@@ -153,7 +153,7 @@ jobs:
   # draft left by an earlier attempt; a published immutable release needs a new version.
   release:
     needs: [verify-tag, publish]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write
