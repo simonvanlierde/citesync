@@ -342,10 +342,11 @@ mod tests {
             .lines()
             .find_map(|line| line.strip_prefix("sha256 "))
             .and_then(|line| line.split(' ').next());
-        assert_eq!(
-            pinned,
-            Some(format!("{:x}", Sha256::digest(CORPUS)).as_str())
-        );
+        let digest: String = Sha256::digest(CORPUS)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        assert_eq!(pinned, Some(digest.as_str()));
     }
 
     fn csl_split(case: &Value) -> (String, String) {
