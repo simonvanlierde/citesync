@@ -12,3 +12,6 @@ exclude_re = [
     # Every rendered person has a name part, or a CodeMeta @type when incomplete, so it is never empty.
     'render\.rs:353:8: delete ! in render_person',
 ]
+
+# Repository tasks, not shipped code: keep them out of `cargo mutants --workspace`.
+exclude_globs = ["xtask/**"]

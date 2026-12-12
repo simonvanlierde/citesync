@@ -204,6 +204,10 @@ const upstream: FetchOne = async (target, init) => {
         return new Response(record, { headers });
       case "/CITATION%2Ecff":
         return new Response(cff, { headers: { "content-type": "application/octet-stream" } });
+      case "/big/CITATION.cff":
+        return new Response(`cff-version: 1.2.0\nabstract: "${"a".repeat(20_000)}"\n`, {
+          headers: { "content-type": "application/yaml" },
+        });
       case "/bad.json":
         return new Response(new Uint8Array([0x61, 0xff]), { headers });
       case "/pom.xml":

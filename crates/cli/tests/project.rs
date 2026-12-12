@@ -277,3 +277,57 @@ fn rejects_managed_citation_that_would_exceed_the_read_limit() {
         assert_eq!(fs::read(&target).unwrap(), b"previous citation");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn root_through_a_symlinked_directory_resolves_like_cd() {
+    let directory = tempfile::tempdir().unwrap();
+    let real = directory.path().join("real");
+    fs::create_dir(&real).unwrap();
+    fixture(&real);
+    let link = directory.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    for root in [link.clone(), link.join("..").join("link")] {
+        let output = Command::new(env!("CARGO_BIN_EXE_citesync"))
+            .args(["check", "--json", "--root"])
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    }
+    // Only the root is resolved: a managed output that links outside it is still refused.
+    let outside = directory.path().join("outside.json");
+    fs::write(&outside, b"untouched").unwrap();
+    std::os::unix::fs::symlink(&outside, real.join("codemeta.json")).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_citesync"))
+        .args(["write", "--json", "--root"])
+        .arg(&link)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("symlink"));
+    assert_eq!(fs::read(&outside).unwrap(), b"untouched");
+    assert!(real.join("codemeta.json").is_symlink());
+}
+
+#[test]
+fn a_missing_root_is_named_in_the_error() {
+    let directory = tempfile::tempdir().unwrap();
+    let missing = directory.path().join("missing");
+    let output = Command::new(env!("CARGO_BIN_EXE_citesync"))
+        .args(["check", "--root"])
+        .arg(&missing)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("--root") && stderr.contains("missing"),
+        "{stderr}"
+    );
+}

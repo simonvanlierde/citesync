@@ -63,6 +63,19 @@ const JSON_TYPE = "application/json";
 const NO_STORE = "no-store";
 const STATIC = "public, max-age=3600";
 const LINT_NAMES = new Set(openapi.components.schemas.LintFilename.enum);
+// Linting a larger CITATION.cff can pass the 10 ms CPU limit of Workers Free. The CLI and Playground have no cap.
+const CFF_LIMIT = 20_000;
+
+// A fetched CFF over the cap answers 502, like any other fetched record the Worker can't use.
+function capCff(name: string | undefined, bytes: Uint8Array, status = 413) {
+  const base = name?.split(/[/\\]/).at(-1);
+  if ((base === "CITATION.cff" || base === "citation.cff") && bytes.length > CFF_LIMIT) {
+    throw new Problem(
+      status,
+      "the CITATION.cff is larger than 20 kB, the hosted limit: run `citesync lint` on it locally or open it in the Playground at https://simonvanlierde.com/citesync/",
+    );
+  }
+}
 
 function reply(body: string | null, status: number, headers: HeadersInit = {}): Response {
   const values = new Headers(headers);
@@ -112,7 +125,11 @@ function batch(payload: Record<string, unknown>, engine: Engine, version: string
     throw new Problem(400, "format must be json, jsonl or sarif");
   const encoder = new TextEncoder();
   return engine.lint(
-    entries.map(([name, text]) => [name, name, encoder.encode(text as string)]),
+    entries.map(([name, text]) => {
+      const bytes = encoder.encode(text as string);
+      capCff(name, bytes);
+      return [name, name, bytes];
+    }),
     format,
     version,
   );
@@ -194,6 +211,7 @@ export function createWorker(engine: Engine, { version, mapping, upstream = fetc
       if (!utf8(type)) throw new Problem(415, "send the record as UTF-8, with charset=utf-8 or no charset");
       const bytes = await boundedBody(request, LIMIT, request.signal);
       if (!bytes) throw new Problem(413, TOO_BIG);
+      capCff(explicit, bytes);
       return jsonReply(engine.lint([[explicit ?? "codemeta.json", explicit, bytes]], "json", version), NO_STORE);
     }
 
@@ -227,6 +245,7 @@ export function createWorker(engine: Engine, { version, mapping, upstream = fetc
       });
     }
     const hint = explicit ?? (inferred === "codemeta.json" ? undefined : inferred);
+    capCff(hint, bytes, 502);
     return jsonReply(engine.lint([[target, hint, bytes]], "json", version), NO_STORE, tag);
   }
 

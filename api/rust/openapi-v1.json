@@ -96,7 +96,7 @@
             }
           },
           "502": {
-            "description": "The record URL failed, had an unsupported media type, or was larger than 100 kB.",
+            "description": "The record URL failed, had an unsupported media type, or was larger than 100 kB, or 20 kB for a CITATION.cff. Lint larger files with the CLI or the Playground.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -118,7 +118,7 @@
         }
       },
       "post": {
-        "summary": "Lint the record in the body (at most 100 kB)",
+        "summary": "Lint the record in the body (at most 100 kB, or 20 kB for a CITATION.cff)",
         "parameters": [
           {
             "name": "filename",
@@ -224,7 +224,7 @@
             }
           },
           "413": {
-            "description": "The body is larger than the operation allows.",
+            "description": "The body is larger than 100 kB, or a CITATION.cff is larger than 20 kB. Lint larger files with the CLI or the Playground.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -509,7 +509,7 @@
             }
           },
           "413": {
-            "description": "The request exceeds 100,000 bytes.",
+            "description": "The request exceeds 100,000 bytes, or a CITATION.cff in it exceeds 20,000 bytes. Lint larger files with the CLI or the Playground.",
             "content": {
               "application/problem+json": {
                 "schema": {

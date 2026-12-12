@@ -704,3 +704,26 @@ fn manifest_authors_skip_only_entries_their_format_allows() -> Result<(), String
     }
     Ok(())
 }
+
+#[test]
+fn citation_cff_is_the_default_source_among_several() -> Result<(), String> {
+    let pyproject = b"[build-system]\nrequires = []\n\n[project]\nname = \"ripple-counter\"\nversion = \"1.2.0\"\n";
+    let package = br#"{"name": "ripple-counter", "version": "1.2.0"}"#;
+    let snapshot = Snapshot::from([
+        ("CITATION.cff".into(), Input::Present(CFF.to_vec())),
+        ("pyproject.toml".into(), Input::Present(pyproject.to_vec())),
+        ("package.json".into(), Input::Present(package.to_vec())),
+    ]);
+    assert_eq!(plan(&snapshot, Options::default())?.source, "CITATION.cff");
+    let without = Snapshot::from([
+        ("pyproject.toml".into(), Input::Present(pyproject.to_vec())),
+        ("package.json".into(), Input::Present(package.to_vec())),
+    ]);
+    assert_eq!(
+        plan(&without, Options::default()).err().as_deref(),
+        Some(
+            "multiple eligible authorities (package.json, pyproject.toml), select one with --source or `source` in citesync.toml"
+        )
+    );
+    Ok(())
+}
