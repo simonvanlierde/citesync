@@ -13,6 +13,8 @@ Releases before 1.0 may include breaking changes.
 - A field finding from `check` or `write` gives the source's value and the file's, such as `version differs from CITATION.cff: expected '1.2.0', found '1.1.0'`.
 - A `.zenodo.json` from `export`, `generate` or a managed write gives the SWHID entry in `related_identifiers` the relation `isIdenticalTo`, which Zenodo requires on each entry.
 - The [hosted API](api/README.md#github-token-for-citation-lookup) sends an optional `GITHUB_TOKEN` secret to the GitHub API, so citing a GitHub repository is less likely to hit GitHub's anonymous rate limit (HTTP 403).
+- The Playground loads faster: its converter download is about 18% smaller (1.15 MB instead of 1.41 MB gzipped), and on a slow 4G connection the converter is ready in 8.0 s instead of 9.5 s. The native executable is 7.2 MB instead of 12 MB.
+- Linting a `CITATION.cff` reads the YAML once instead of twice. A 400-author file takes about 10% less CPU time.
 
 ### Fixed
 
@@ -21,6 +23,9 @@ Releases before 1.0 may include breaking changes.
 - `--root` follows a symlink in its path, as `cd` does, so `--root /tmp/project` works on macOS, where `/tmp` is a symlink. It exited 3 with "refuse symlink". Symlinks inside the project are still refused.
 - A file that `citesync write` creates, and a `--save-responses` directory, get the permissions your umask allows, as other new files do. They were readable only by you (mode 600 and 700).
 - `citesync.toml` can no longer manage a file inside `.git` through another name for it, such as the Windows short name `GIT~1` or `.git` with an invisible Unicode character in it on macOS HFS+. Such a `[managed]` path is refused like `.git` ([managed outputs](docs/config.md#managed-outputs)).
+- The Playground previews the first 256 kB of a large output, such as a citation capture, and offers Show all. Filling the preview with a 4 MB capture froze the page for about 200 ms. Download output still saves the whole file.
+- On Windows, a folder where citesync expects a metadata file reads as unreadable with the reason `unexpected file type`, as on Linux and macOS, not `Access is denied`.
+- `cite --save-responses DIR` stops before the lookup when the parent of `DIR` is missing, or on Windows is a file. It used to look the citation up and only then fail to save it.
 - A command whose output goes to a reader that stops early, such as `citesync generate pyproject.toml | head`, exits with code 3 and no "Broken pipe" error.
 - CITATION.cff output writes only valid CFF dates. A datetime such as `2026-03-01T10:00:00Z` becomes `2026-03-01`, a preferred citation published in `2026` gets `year: 2026`, and a year or year-month release date is left out, which `generate` notes. cffconvert rejected the `"2026"` it wrote before. `check` treats a datetime and its date as the same release date.
 - `.zenodo.json` output writes `publication_date` as `YYYY-MM-DD`, the format Zenodo documents. A datetime keeps its date, and a year or year-month is left out, which `generate` notes; Zenodo then uses the publication date.
@@ -32,10 +37,7 @@ Releases before 1.0 may include breaking changes.
 - pyproject.toml `[project.urls]` labels are compared as the packaging spec says: case, punctuation and spaces do not count, so `SOURCE` and `Home Page` match `Source` and `Homepage`. A repository under such a label was ignored, though the same URL in the built `PKG-INFO` was found.
 - CodeMeta output from a CFF keeps its `preferred-citation` as `referencePublication`, with the title, authors, DOI and date, and a type such as `ScholarlyArticle`. It was dropped.
 - Linting a `CITATION.cff` reads the YAML once instead of twice. A 400-author file takes about 10% less CPU time.
-- On Windows, a folder where citesync expects a metadata file reads as unreadable with the reason `unexpected file type`, as on Linux and macOS, not `Access is denied`.
-- `cite --save-responses DIR` stops before the lookup when the parent of `DIR` is missing, or on Windows is a file. It used to look the citation up and only then fail to save it.
 - The Playground loads faster: its converter download is about 18% smaller (1.15 MB instead of 1.41 MB gzipped), and on a slow 4G connection the converter is ready in 8.0 s instead of 9.5 s. The native executable is 7.2 MB instead of 12 MB.
-- The Playground previews the first 256 kB of a large output, such as a citation capture, and offers Show all. Filling the preview with a 4 MB capture froze the page for about 200 ms. Download output still saves the whole file.
 
 ## [0.11.0] - 2026-12-09
 
