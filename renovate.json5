@@ -67,10 +67,10 @@
     },
     // The hook package's pin is the CLI's own version; a release moves it with Cargo.toml.
     { matchManagers: ['pep621'], matchPackageNames: ['citesync'], enabled: false },
-    // Firefox in Playwright 1.65.0 crashes during the accessibility journeys.
+    // Playwright 1.65.x bundles the Firefox build that crashes during accessibility tests.
     {
       matchPackageNames: ['@playwright/test', 'mcr.microsoft.com/playwright'],
-      allowedVersions: '!/^v?1\\.65\\.0(-noble)?$/',
+      allowedVersions: '!/^v?1\\.65\\./',
     },
     // Microsoft Container Registry has no release timestamps in Renovate.
     // The matching npm release still has to clear the seven-day wait.
