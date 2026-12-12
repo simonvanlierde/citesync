@@ -38,14 +38,13 @@ flowchart TD
   subgraph adapters
     CLI["crates/cli: main, cite, capture, hosted, fs"]
     WASM["crates/wasm: Wasm bindings"]
-    PGW["playground/worker.mts: batch, SARIF, explain"]
-    APIW["api/rust: worker.ts, cite.ts"]
+    PGW["playground/worker.mts: message dispatch"]
+    APIW["api/rust: routing, limits, fetch"]
   end
   CLI --> CORE
   WASM --> CORE
   PGW --> WASM
   APIW --> WASM
-  CLI -. "cite replay repeats the Worker's lookup steps" .-> APIW
   subgraph CORE[crates/core]
     project --> metadata
     metadata --> project
@@ -53,29 +52,35 @@ flowchart TD
     render --> metadata
     metadata --> citation_export
     citation_export --> metadata
-    metadata --> hosted_lint
-    hosted_lint --> metadata
-    hosted_lint --> core_metadata
+    metadata --> lint
+    lint --> metadata
+    lint --> core_metadata
     metadata --> core_metadata
     generation --> render
     generation --> citation_export
     generation --> generation_templates
-    hosted_cite --> metadata
-    hosted_cite --> render
-    hosted_cite --> citation_export
+    cite --> metadata
+    cite --> render
+    cite --> citation_export
+    cite --> ids
+    metadata --> ids
+    metadata --> format
     render --> normalization
     citation_export --> normalization
     metadata --> crosswalk
     render --> crosswalk
-    hosted_lint --> DATA
+    lint --> crosswalk
     crosswalk --> DATA["src/citesync/*.json (vendored)"]
   end
 ```
 
-Citation lookup exists twice: in Rust for `citesync cite --replay` and in
-TypeScript for the Worker. The batch lint report exists in the core and again in
-each TypeScript worker. SARIF output exists only in the two TypeScript workers.
-Change every copy together.
+`cite` resolves a citation without network access: it names each provider
+response it needs, and `citesync cite --replay` answers from a saved capture
+while the Worker fetches. `lint` builds every lint report, SARIF included. The
+capture checks are still written twice, in `crates/cli/src/capture.rs` and
+`api/rust/cite.ts`: change both together. `format` lists the metadata filenames
+the Worker, the OpenAPI document and the Playground also name, and its tests
+compare those lists.
 
 ## Modules
 
@@ -83,7 +88,7 @@ Change every copy together.
 | --- | --- |
 | Read or map a field | [Rust core](../crates/core/Cargo.toml). `metadata` reads records and `crosswalk` finds field locations. |
 | Check or update a project | `project` selects an authority and plans edits. `render` creates replacements, and the [CLI](../crates/cli/Cargo.toml) checks paths before writing. |
-| Lint input or render a citation | `hosted_lint` checks standalone files, `citation_export` renders citations, and `hosted_cite` resolves responses into records. |
+| Lint input or render a citation | `lint` checks standalone files, `citation_export` renders citations, `cite` resolves provider responses into records, and `ids` parses identifiers. |
 | Change a browser or API operation | [Wasm bindings](../crates/wasm/Cargo.toml), the [browser worker](../playground/worker.mts), and the [Cloudflare Worker](../api/rust/README.md). |
 
 [`MAPPING_SOURCE`](../src/citesync/MAPPING_SOURCE) records the source version,

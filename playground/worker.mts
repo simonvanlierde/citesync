@@ -1,5 +1,3 @@
-import { encodeSarifPath } from "./sarif.mjs";
-
 type Source = { filename?: string; text?: string };
 type RequestPayload = Source & {
   archive?: boolean;
@@ -16,18 +14,6 @@ type RequestPayload = Source & {
   version?: string;
 };
 type WorkerRequest = { id?: number; type?: "warmup"; operation?: string; payload?: RequestPayload };
-type Finding = {
-  file?: string;
-  severity?: "error" | "warning" | "info";
-  rule: string;
-  term?: string | null;
-  message: string;
-  help?: string;
-  url?: string;
-  line?: number | null;
-  column?: number | null;
-};
-type Line = { file: string; findings: Finding[] };
 type Plan = { source: string; edits: { path: string; bytes: number[] }[] };
 
 type Wasm = typeof import("./citesync_wasm.js");
@@ -49,58 +35,14 @@ function textBytes(text: string): Uint8Array {
   return encoder.encode(text);
 }
 
-function lint(wasm: Wasm, file: string, bytes: Uint8Array): Line {
-  return { file, findings: JSON.parse(wasm.lint(file, bytes)) };
-}
-
-function batch(wasm: Wasm, files: Record<string, Uint8Array>, format = "json") {
-  const reports = Object.entries(files).map(([path, bytes]) => lint(wasm, path, bytes));
-  if (format === "jsonl") return { jsonl: `${reports.map((report) => JSON.stringify(report)).join("\n")}\n` };
-  const findings = reports.flatMap((report) => report.findings);
-  if (format === "sarif") return sarif(findings);
-  if (format !== "json") throw new Error("Choose JSON, JSON Lines or SARIF.");
-  const count = (severity: string) => findings.filter((finding) => finding.severity === severity).length;
-  return {
-    schema_version: 1,
-    summary: { files: reports.length, errors: count("error"), warnings: count("warning"), info: count("info") },
-    findings,
-  };
-}
-
-function sarif(findings: Finding[]) {
-  const descriptors = new Map(
-    findings.map(({ rule, help, url }) => [
-      rule,
-      { id: rule, ...(help && { help: { text: help } }), ...(url && { helpUri: url }) },
-    ]),
-  );
-  return {
-    $schema: "https://json.schemastore.org/sarif-2.1.0.json",
-    version: "2.1.0",
-    runs: [
-      {
-        tool: { driver: { name: "citesync", rules: [...descriptors.values()] } },
-        results: findings.map((finding) => ({
-          ruleId: finding.rule,
-          level: finding.severity === "info" ? "note" : finding.severity,
-          message: { text: finding.message },
-          locations: [
-            {
-              physicalLocation: {
-                artifactLocation: { uri: encodeSarifPath(finding.file ?? "") },
-                ...(finding.line && {
-                  region: {
-                    startLine: finding.line,
-                    ...(finding.column && { startColumn: finding.column }),
-                  },
-                }),
-              },
-            },
-          ],
-        })),
-      },
-    ],
-  };
+function lint(wasm: Wasm, files: Record<string, Uint8Array>, format: string, version = "") {
+  const lint = new wasm.Lint();
+  try {
+    for (const [path, bytes] of Object.entries(files)) lint.add(path, path, bytes);
+    return JSON.parse(lint.report(format, version));
+  } finally {
+    lint.free();
+  }
 }
 
 function repository(wasm: Wasm, operation: string, payload: RequestPayload) {
@@ -153,10 +95,12 @@ function respond(wasm: Wasm, operation: string, payload: RequestPayload) {
   switch (operation) {
     case "generate":
       return generate(wasm, payload);
-    case "lint":
-      return lint(wasm, payload.filename ?? "codemeta.json", textBytes(payload.text ?? ""));
+    case "lint": {
+      const file = payload.filename ?? "codemeta.json";
+      return { file, findings: lint(wasm, { [file]: textBytes(payload.text ?? "") }, "json").findings };
+    }
     case "validate":
-      return batch(wasm, payload.files ?? {}, payload.format);
+      return lint(wasm, payload.files ?? {}, payload.format ?? "json", payload.version);
     case "check":
     case "write":
     case "init":

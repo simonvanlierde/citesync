@@ -21,13 +21,6 @@ fn root_slot(format: &str, term: &str) -> Result<Option<&'static str>, String> {
     Ok(slot(format, term)?.and_then(|path| path.split(" | ").next()))
 }
 
-fn person_path(format: &str, role: &str, suffix: &str) -> Result<Option<&'static str>, String> {
-    let list = path(format, role)?;
-    Ok(slot(format, &format!("{role}.{suffix}"))?
-        .and_then(|leaf| leaf.strip_prefix(list))
-        .and_then(|leaf| leaf.strip_prefix('.')))
-}
-
 /// The `YYYY-MM-DD` date of a full date or a datetime, the one shape CFF and Zenodo take.
 pub(super) fn full_date(text: &str) -> Option<&str> {
     citation_export::date_parts(text)
@@ -294,7 +287,7 @@ fn render_person(
 ) -> Result<Value, String> {
     let mut value = Map::new();
     let mut put = |suffix: &str, text: &str| -> Result<bool, String> {
-        if let Some(key) = person_path(format, role, suffix)? {
+        if let Some(key) = crate::crosswalk::person_slot(format, role, suffix)? {
             set_simple(&mut value, key, text.into())?;
             Ok(true)
         } else {
@@ -308,6 +301,7 @@ fn render_person(
             person.given.as_deref(),
             person.family.as_deref(),
             person.name.as_deref(),
+            organization,
         )
     };
     if format == "zenodo" {
@@ -323,8 +317,8 @@ fn render_person(
         put("familyName", &name)?;
     } else {
         put("resourceType", person.kind.as_deref().unwrap_or("Person"))?;
-        let no_name_slot =
-            matches!(format, CFF | "cff-preferred") && person_path(format, role, "name")?.is_none();
+        let no_name_slot = matches!(format, CFF | "cff-preferred")
+            && crate::crosswalk::person_slot(format, role, "name")?.is_none();
         let (given, family) = if no_name_slot && !organization {
             writable()
         } else {

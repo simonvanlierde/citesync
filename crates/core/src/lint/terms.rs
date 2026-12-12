@@ -1,4 +1,4 @@
-use super::{CATALOG, Finding, Map, Value, Vocabulary, finding, items, ld};
+use super::{Finding, Map, Value, Vocabulary, finding, items, ld};
 use crate::Rule;
 use indexmap::IndexMap;
 use std::collections::{BTreeSet, HashSet};
@@ -91,8 +91,9 @@ impl Walk<'_, '_> {
                         format!("{message}; from another context"),
                     )
                 } else {
-                    let hint = [("3.1", &CATALOG.vocab_3), ("4.0", &CATALOG.vocab_4)]
+                    let hint = [("3.1", false), ("4.0", true)]
                         .into_iter()
+                        .map(|(version, four)| (version, crate::crosswalk::vocabulary(four)))
                         .find(|(_, vocabulary)| vocabulary.context_terms.contains(term))
                         .map_or_else(
                             || {

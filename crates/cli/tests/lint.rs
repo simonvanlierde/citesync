@@ -83,3 +83,72 @@ fn closed_stdout_exits_without_an_error_message() {
         assert_eq!(output.status.code(), Some(3), "{args:?}");
     }
 }
+
+#[test]
+fn every_report_format_prints_its_report_and_sets_the_exit_code() {
+    let directory = tempfile::tempdir().unwrap();
+    let record = directory.path().join("codemeta.json");
+    fs::write(
+        &record,
+        r#"{"@context":"https://w3id.org/codemeta/3.0","bad":1}"#,
+    )
+    .unwrap();
+    let clean = directory.path().join("clean").join("codemeta.json");
+    fs::create_dir(clean.parent().unwrap()).unwrap();
+    fs::write(
+        &clean,
+        r#"{"@context":"https://w3id.org/codemeta/3.0","name":"x"}"#,
+    )
+    .unwrap();
+    let run = |format: &str, path: &std::path::Path| {
+        Command::new(env!("CARGO_BIN_EXE_citesync"))
+            .args(["lint", "--format", format])
+            .arg(path)
+            .output()
+            .unwrap()
+    };
+    let sarif = run("sarif", &record);
+    assert_eq!(sarif.status.code(), Some(1));
+    let report: serde_json::Value = serde_json::from_slice(&sarif.stdout).unwrap();
+    assert_eq!(report["runs"][0]["results"][0]["ruleId"], "unknown-term");
+    assert_eq!(run("sarif", &clean).status.code(), Some(0));
+    let jsonl = run("jsonl", &record);
+    assert_eq!(jsonl.status.code(), Some(1));
+    let line: serde_json::Value = serde_json::from_slice(&jsonl.stdout).unwrap();
+    assert_eq!(line["findings"][0]["term"], "bad");
+    assert_eq!(run("jsonl", &clean).status.code(), Some(0));
+    let json = run("json", &record);
+    assert_eq!(json.status.code(), Some(1));
+    let report: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(report["findings"][0]["term"], "bad");
+}
+
+#[test]
+fn a_panic_exits_3_with_a_report_request() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_citesync"))
+        .arg("rules")
+        .env("CITESYNC_PANIC_FOR_TEST", "1")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(3), "{stderr}");
+    assert!(stderr.starts_with("error: internal error"), "{stderr}");
+    assert!(stderr.contains("citesync/issues"), "{stderr}");
+
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_citesync"))
+        .args(["rules", "--json"])
+        .env("CITESYNC_PANIC_FOR_TEST", "1")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3));
+    assert!(
+        output.stderr.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let error = report["error"].as_str().unwrap();
+    assert!(error.starts_with("internal error: "), "{error}");
+    let help = report["errors"][0]["help"].as_str().unwrap();
+    assert!(help.contains("citesync/issues"), "{help}");
+}

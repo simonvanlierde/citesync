@@ -273,6 +273,17 @@ fn replays_datacite_only_after_a_recorded_crossref_miss() {
         failed["errors"][0]["message"],
         "citation capture lacks a response for crossref"
     );
+    // The Worker gives the same message for a DOI neither provider knows.
+    fs::write(
+        &path,
+        capture_with(&[("crossref", URL, 404, ""), ("datacite", source, 404, "")]).to_string(),
+    )
+    .unwrap();
+    let failed = parse(&run(&path, &["--json"]), 3);
+    assert_eq!(
+        failed["errors"][0]["message"],
+        "DOI '10.12345/Example': no record at Crossref or DataCite"
+    );
 }
 
 #[test]
@@ -641,7 +652,8 @@ fn github_replay_requires_a_full_lowercase_commit_id() {
             3,
         );
         assert_eq!(
-            failed["errors"][0]["message"], "GitHub did not return a commit for the default branch",
+            failed["errors"][0]["message"],
+            "https://github.com/example/lens: GitHub did not return a commit for the default branch",
             "{sha}"
         );
     }

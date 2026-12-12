@@ -18,11 +18,7 @@ const FORM_FIELDS: &[(&str, &str)] = &[
     ("repository", "codeRepository"),
 ];
 
-pub fn export(path: &str, bytes: &[u8], format: &str) -> Result<String, String> {
-    export_with_workspace(path, bytes, format, None)
-}
-
-pub fn export_with_workspace(
+pub fn export(
     path: &str,
     bytes: &[u8],
     format: &str,
@@ -38,11 +34,7 @@ pub fn export_with_workspace(
     Ok(result)
 }
 
-pub fn generate(path: &str, bytes: &[u8], archive: bool) -> Result<Value, String> {
-    generate_with_names(path, bytes, archive, &[])
-}
-
-pub fn generate_with_names(
+pub fn generate(
     path: &str,
     bytes: &[u8],
     archive: bool,
@@ -167,13 +159,14 @@ fn reviewed_document(
         .iter()
         .enumerate()
         .filter_map(|(index, person)| {
-            if person.kind.as_deref() == Some("Organization") {
-                return None;
-            }
             let original = person
                 .name
                 .as_deref()
                 .filter(|_| person.given.is_none() && person.family.is_none())?;
+            let organization = person.kind.as_deref() == Some("Organization");
+            if crate::normalization::keeps_whole(original, organization) {
+                return None;
+            }
             let (given, family) = crate::normalization::split_name(original);
             Some(ReviewName {
                 index,
@@ -264,7 +257,14 @@ fn package_templates(source: &Metadata) -> (Map<String, Value>, Vec<String>) {
                             author.family.clone().unwrap_or_default(),
                         )
                     },
-                    crate::normalization::split_name,
+                    |name| {
+                        let organization = author.kind.as_deref() == Some("Organization");
+                        if crate::normalization::keeps_whole(name, organization) {
+                            (String::new(), name.to_owned())
+                        } else {
+                            crate::normalization::split_name(name)
+                        }
+                    },
                 )
         })
         .collect();
@@ -291,15 +291,7 @@ fn string(bytes: Vec<u8>) -> Result<String, String> {
     String::from_utf8(bytes).map_err(|e| e.to_string())
 }
 
-pub fn details(file: &str, bytes: &[u8]) -> Result<Value, String> {
-    details_with_names(file, bytes, &[])
-}
-
-pub fn details_with_names(
-    file: &str,
-    bytes: &[u8],
-    names: &[NameCorrection],
-) -> Result<Value, String> {
+pub fn details(file: &str, bytes: &[u8], names: &[NameCorrection]) -> Result<Value, String> {
     let (raw, record, _) = reviewed_document(file, bytes, names)?;
     let format = record.format;
     let (document, format) = if format.starts_with("codemeta") {
@@ -442,16 +434,14 @@ fn author_slots(format: &str) -> Result<(&'static str, AuthorSlots), String> {
     };
     let role = path(format, "author")?;
     let leaf = |suffix| {
-        path(format, suffix)?
-            .strip_prefix(role)
-            .and_then(|path| path.strip_prefix('.'))
-            .ok_or_else(|| "invalid author slot".to_owned())
+        crate::crosswalk::person_slot(format, "author", suffix)?
+            .ok_or_else(|| format!("{format} has no mapped slot for author.{suffix}"))
     };
     let slots = AuthorSlots {
-        given: leaf("author.givenName")?,
-        family: leaf("author.familyName")?,
-        name: leaf("author.name")?,
-        kind: leaf("author.resourceType")?,
+        given: leaf("givenName")?,
+        family: leaf("familyName")?,
+        name: leaf("name")?,
+        kind: leaf("resourceType")?,
     };
     Ok((
         role.strip_suffix("[]").ok_or("invalid author list slot")?,

@@ -70,7 +70,8 @@ paths not written in `pending`, and the failure in `error`, or `null`:
 }
 ```
 
-The HTTP API's lint endpoints return the same report. `line` and `column` are
+The HTTP API's lint endpoints return the same report. `citesync lint --format
+jsonl` prints one line per file instead, and `--format sarif` a SARIF 2.1.0 log. `line` and `column` are
 one-based, or `null` when citesync has no location.
 
 ## Other commands

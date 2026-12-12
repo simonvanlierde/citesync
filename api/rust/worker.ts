@@ -1,4 +1,3 @@
-import { encodeSarifPath } from "../../shared/sarif.mjs";
 import { type CiteEngine, cite } from "./cite";
 import openapi from "./openapi-v1.json";
 import {
@@ -24,21 +23,13 @@ type Limiter = { limit(options: { key: string }): Promise<{ success: boolean }> 
 // GITHUB_TOKEN is an optional secret that lifts the GitHub API rate limit for hosted cite.
 export type Env = { LINT_LIMITER: Limiter; GITHUB_TOKEN?: string };
 export type Engine = {
-  lintReport(label: string, filename: string | undefined, bytes: Uint8Array, version: string): string;
+  lint(
+    files: [label: string, filename: string | undefined, bytes: Uint8Array][],
+    format: string,
+    version: string,
+  ): string;
   rules(version: string): string;
 } & CiteEngine;
-
-type Finding = {
-  file: string;
-  term: string | null;
-  rule: string;
-  severity: string;
-  message: string;
-  help: string;
-  url: string;
-  line?: number;
-  column?: number;
-};
 
 const CORS = {
   "access-control-allow-origin": "*",
@@ -72,6 +63,19 @@ const JSON_TYPE = "application/json";
 const NO_STORE = "no-store";
 const STATIC = "public, max-age=3600";
 const LINT_NAMES = new Set(openapi.components.schemas.LintFilename.enum);
+// Linting a larger CITATION.cff can pass the 10 ms CPU limit of Workers Free. The CLI and Playground have no cap.
+const CFF_LIMIT = 20_000;
+
+// A fetched CFF over the cap answers 502, like any other fetched record the Worker can't use.
+function capCff(name: string | undefined, bytes: Uint8Array, status = 413) {
+  const base = name?.split(/[/\\]/).at(-1);
+  if ((base === "CITATION.cff" || base === "citation.cff") && bytes.length > CFF_LIMIT) {
+    throw new Problem(
+      status,
+      "the CITATION.cff is larger than 20 kB, the hosted limit: run `citesync lint` on it locally or open it in the Playground at https://simonvanlierde.com/citesync/",
+    );
+  }
+}
 
 function reply(body: string | null, status: number, headers: HeadersInit = {}): Response {
   const values = new Headers(headers);
@@ -100,53 +104,7 @@ async function bodyJson(request: Request, limit: number): Promise<Record<string,
   }
 }
 
-function sarif(findings: Finding[], engine: Engine, version: string) {
-  const level = (severity: string) => (severity === "info" ? "note" : severity);
-  const report: { rules: { rule: string; summary: string; severity: string; url: string }[] } = JSON.parse(
-    engine.rules(version),
-  );
-  const map = new Map(report.rules.map((rule) => [rule.rule, rule]));
-  const results = findings
-    .filter((finding) => finding.file)
-    .map((finding) => {
-      const path = encodeSarifPath(finding.file);
-      const physicalLocation = {
-        artifactLocation: { uri: path.startsWith("/") ? `file://${path}` : path },
-        ...(finding.line && { region: { startLine: finding.line, startColumn: finding.column ?? 1 } }),
-      };
-      return {
-        ruleId: finding.rule,
-        level: level(finding.severity),
-        message: { text: `${finding.term ? `${finding.term}: ` : ""}${finding.message}` },
-        locations: [{ physicalLocation }],
-      };
-    });
-  const rules = [...new Set(results.map((result) => result.ruleId))].sort().map((id) => {
-    const rule = map.get(id);
-    return {
-      id,
-      shortDescription: { text: rule?.summary ?? id },
-      helpUri: rule?.url,
-      help: { text: findings.find((finding) => finding.rule === id)?.help ?? "" },
-      defaultConfiguration: { level: level(rule?.severity ?? "warning") },
-    };
-  });
-  return {
-    $schema: "https://json.schemastore.org/sarif-2.1.0.json",
-    version: "2.1.0",
-    runs: [
-      {
-        tool: {
-          driver: { name: "citesync", version, informationUri: "https://github.com/simonvanlierde/citesync", rules },
-        },
-        columnKind: "unicodeCodePoints",
-        results,
-      },
-    ],
-  };
-}
-
-function batch(payload: Record<string, unknown>, engine: Engine, version: string): unknown {
+function batch(payload: Record<string, unknown>, engine: Engine, version: string): string {
   const files = payload.files;
   if (typeof files !== "object" || !files || Array.isArray(files)) {
     throw new Problem(400, "give files as an object of filenames and UTF-8 text");
@@ -165,30 +123,16 @@ function batch(payload: Record<string, unknown>, engine: Engine, version: string
   const format = Object.hasOwn(payload, "format") ? payload.format : "json";
   if (format !== "json" && format !== "jsonl" && format !== "sarif")
     throw new Problem(400, "format must be json, jsonl or sarif");
-  const perFile = entries.map(([name, text]) => {
-    const encoded = new TextEncoder().encode(text as string);
-    const report: { findings: Finding[] } = JSON.parse(engine.lintReport(name, name, encoded, version));
-    return { file: name, findings: report.findings };
-  });
-  if (format === "jsonl") return { jsonl: perFile.map((row) => `${JSON.stringify(row)}\n`).join("") };
-  const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-  const findings = perFile
-    .flatMap((row) => row.findings)
-    .sort((a, b) => order(a.file, b.file) || order(a.rule, b.rule) || order(a.term ?? "", b.term ?? ""));
-  if (format === "sarif") return sarif(findings, engine, version);
-  const count = (severity: string) => findings.filter((item) => item.severity === severity).length;
-  return {
-    schema_version: 1,
-    tool: { name: "citesync", version },
-    summary: {
-      files: entries.length,
-      errors: count("error"),
-      warnings: count("warning"),
-      info: count("info"),
-    },
-    findings,
-    errors: [],
-  };
+  const encoder = new TextEncoder();
+  return engine.lint(
+    entries.map(([name, text]) => {
+      const bytes = encoder.encode(text as string);
+      capCff(name, bytes);
+      return [name, name, bytes];
+    }),
+    format,
+    version,
+  );
 }
 
 type Options = {
@@ -237,7 +181,7 @@ export function createWorker(engine: Engine, { version, mapping, upstream = fetc
       );
 
     if (path === "/validate") {
-      return jsonReply(JSON.stringify(batch(await bodyJson(request, LIMIT), engine, version)), NO_STORE);
+      return jsonReply(batch(await bodyJson(request, LIMIT), engine, version), NO_STORE);
     }
     if (path === "/cite") {
       const payload = await bodyJson(request, 6_000_000);
@@ -267,7 +211,8 @@ export function createWorker(engine: Engine, { version, mapping, upstream = fetc
       if (!utf8(type)) throw new Problem(415, "send the record as UTF-8, with charset=utf-8 or no charset");
       const bytes = await boundedBody(request, LIMIT, request.signal);
       if (!bytes) throw new Problem(413, TOO_BIG);
-      return jsonReply(engine.lintReport(explicit ?? "codemeta.json", explicit, bytes, version), NO_STORE);
+      capCff(explicit, bytes);
+      return jsonReply(engine.lint([[explicit ?? "codemeta.json", explicit, bytes]], "json", version), NO_STORE);
     }
 
     if ([...query.keys()].some((key) => key !== "url" && key !== "filename")) {
@@ -300,7 +245,8 @@ export function createWorker(engine: Engine, { version, mapping, upstream = fetc
       });
     }
     const hint = explicit ?? (inferred === "codemeta.json" ? undefined : inferred);
-    return jsonReply(engine.lintReport(target, hint, bytes, version), NO_STORE, tag);
+    capCff(hint, bytes, 502);
+    return jsonReply(engine.lint([[target, hint, bytes]], "json", version), NO_STORE, tag);
   }
 
   return {

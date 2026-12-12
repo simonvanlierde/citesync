@@ -13,13 +13,13 @@ source or config.
 | Option | Use |
 | --- | --- |
 | `--source PATH` | Compare against this project-relative file instead of the configured source. |
-| `--root DIR` | Use this directory as the project root. |
+| `--root DIR` | Use this directory as the project root. A symlink in `DIR` is followed. |
 | `--cargo-workspace PATH` | Read inherited Cargo fields from this workspace manifest. |
 | `--migrate-codemeta` | Allow a managed CodeMeta 4.0 file to be planned as 3.0. |
 | `--json` | Print a [JSON report](output.md#check-and-write). |
 
 The [configuration guide](config.md) explains how citesync finds the root, picks the
-source and decides which files to read.
+source (`CITATION.cff` when there is one) and decides which files to read.
 
 ## How values compare
 
@@ -65,7 +65,7 @@ fix `export-stale`.
 | 0 | No findings. |
 | 1 | At least one finding. |
 | 2 | Invalid command-line arguments. |
-| 3 | citesync couldn't run, for example because of a bad config, a missing or unreadable source, more than one possible source, or a failed write. |
+| 3 | citesync couldn't run, for example because of a bad config, a missing or unreadable source, more than one possible source and no CITATION.cff, or a failed write. A bug in citesync also exits 3, with `error: internal error` and a request to report it. |
 
 For exit 2 or 3, text mode prints the error on stderr. With `--json`, the
 [error report](output.md#errors) goes to stdout. When the reader of stdout stops
@@ -97,7 +97,9 @@ A text finding names the file, the rule, the key when there is one, and the prob
 Name each file: lint doesn't search directories. It exits 1 if any file has a
 finding, including a warning, and 3 if a file can't be opened. See the
 [rules](rules.md) for each finding and [lint output](output.md#lint) for the JSON
-report.
+report, which `--format json` also prints. `--format jsonl` prints one `{"file", "findings"}` line per file, and
+`--format sarif` prints SARIF 2.1.0 for code scanning, as the HTTP API's
+`POST /validate` does.
 
 ### Lint over HTTP
 

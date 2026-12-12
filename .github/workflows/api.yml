@@ -14,7 +14,6 @@ on:
       - "api/pnpm-workspace.yaml"
       - "api/public-wire.test.mjs"
       - "api/wire-cases.mjs"
-      - "shared/sarif.mjs"
       - "crates/**"
       - "!crates/cli/**"
       - "crates/cli/tests/fixtures/citation-capture.json"

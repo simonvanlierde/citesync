@@ -106,7 +106,7 @@ fn datacite_exports_validate_against_the_4_7_schema() {
                "author": [{"@type": "Person", "familyName": "Plato"}]"#,
         ),
     ] {
-        let xml = export("codemeta.json", &codemeta(fields), "datacite")
+        let xml = export("codemeta.json", &codemeta(fields), "datacite", None)
             .unwrap_or_else(|error| panic!("{label}: {error}"));
         documents.push((label.into(), xml));
     }
@@ -128,6 +128,7 @@ fn the_schema_rejects_a_record_without_a_creator() {
                "author": [{"@type": "Person", "givenName": "Marie", "familyName": "Curie"}]"#,
         ),
         "datacite",
+        None,
     )
     .expect("DataCite export");
     let start = xml.find("<creators>").expect("creators");
@@ -148,6 +149,7 @@ fn datacite_subjects_skip_blank_and_repeated_keywords() {
                "keywords": ["optics", "\u0000", "optics\n ", "lens  grind", "lens\u0001 grind"]"#,
         ),
         "datacite",
+        None,
     )
     .expect("DataCite export");
     let subjects: Vec<_> = xml

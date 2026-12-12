@@ -48,7 +48,9 @@ with exit 3. Replace them with `source` and `[managed]`. The
   plan and the write, write stops with `changed after planning`.
 - Each file is replaced on its own. If one replacement fails, the files already
   written stay. Write names the files it didn't write and exits 3.
-- citesync refuses symlinks and paths outside the project root.
+- citesync refuses symlinks and paths outside the project root. The root
+  itself may sit behind a symlink, such as `/tmp` on macOS: `--root` follows
+  it, as `cd` does.
 - Use a filesystem that supports hard links, and close editors that write in
   place. During a replacement, the old file moves aside before the new file
   appears.

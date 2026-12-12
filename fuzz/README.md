@@ -6,9 +6,9 @@ these functions, so a panic, a sanitizer error or an input that takes a second i
 
 | Target | Entry point |
 | --- | --- |
-| `hosted_lint_report` | `hosted_lint_report` with each filename hint |
-| `hosted_cite` | `hosted_cite` for Crossref, DataCite and GitHub responses |
-| `hosted_cite_arxiv` | `hosted_cite_arxiv` and `arxiv_record_id` on Atom, with DataCite names |
+| `hosted_lint_report` | `validate` with each filename hint |
+| `hosted_cite` | `cite` for Crossref, DataCite and GitHub responses |
+| `hosted_cite_arxiv` | `cite_arxiv` and `arxiv_record_id` on Atom, with DataCite names |
 | `identifiers` | `citation_identifier`, `doi`, `arxiv_id`, `arxiv_parts`, `openalex_id` |
 | `openalex` | `openalex_work`, `openalex_target`, `openalex_evidence` |
 | `export` | `export`: every reader (CFF, CodeMeta, Zenodo, Cargo, PEP 621, package.json, PKG-INFO) to every format |
