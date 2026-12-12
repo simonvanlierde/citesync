@@ -1,0 +1,19 @@
+{
+  "manifest": {
+    "schema_version": 1,
+    "mapping_sha256": "MAPPING_SHA256",
+    "responses": [
+      {
+        "provider": "crossref",
+        "url": "https://api.crossref.org/works/10.12345%2FExample",
+        "status": 200,
+        "retrieved_at": "2026-01-02T03:04:05+00:00",
+        "sha256": "c9d54139187ab1e480c4a34c8da8712e72eab8a2526dd10fbfcde3d265356139",
+        "file": "response-1.bin"
+      }
+    ]
+  },
+  "files": {
+    "response-1.bin": "eyJtZXNzYWdlIjp7IkRPSSI6IjEwLjEyMzQ1L0V4YW1wbGUiLCJ0aXRsZSI6WyJMZW5zIENhbGlicmF0aW9uIl0sInR5cGUiOiJqb3VybmFsLWFydGljbGUifX0="
+  }
+}

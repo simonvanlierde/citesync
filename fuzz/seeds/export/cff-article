@@ -1,0 +1,22 @@
+("cff-version: 1.2.0
+message: Please cite the article that describes this software.
+title: Ripple counter
+version: 1.2.0
+authors:
+  - given-names: Marie
+    family-names: Skłodowska-Curie
+    orcid: https://orcid.org/0000-0002-1825-0097
+repository-code: https://example.org/ripple
+preferred-citation:
+  type: article
+  title: The ripple counter
+  authors:
+    - given-names: Marie
+      family-names: Skłodowska-Curie
+  journal: Ripple Studies
+  volume: 9
+  issue: 2
+  start: S12
+  end: S19
+  year: 2026
+  doi: 10.5555/ripple-article

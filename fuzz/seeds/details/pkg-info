@@ -1,0 +1,7 @@
+&Metadata-Version: 2.4
+Name: lens-toolkit
+Version: 1.2.0
+Summary: Calibrate lenses.
+Author-email: Ada Example <ada@example.org>
+License-Expression: MIT
+Project-URL: Source, https://github.com/example/lens

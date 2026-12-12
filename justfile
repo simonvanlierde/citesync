@@ -8,12 +8,15 @@ default:
 check:
     cargo fmt --all --check
     cargo clippy --locked --workspace --all-targets -- -D warnings
+    cargo fmt --check --manifest-path fuzz/Cargo.toml
+    cargo clippy --locked --manifest-path fuzz/Cargo.toml -- -D warnings
     cargo test --locked --workspace
     pnpm run check
 
 # Format the Rust workspace and frontend.
 fmt:
     cargo fmt --all
+    cargo fmt --manifest-path fuzz/Cargo.toml
     pnpm exec biome check --write playground/*.mjs playground/*.mts playwright.config.mjs playwright.rust.config.mjs
 
 # The checks workflow skips the hooks in its SKIP list: betterleaks scans only staged changes,
