@@ -3,9 +3,7 @@ mod cite;
 mod fs;
 mod hosted;
 
-use citesync_core::{
-    CONFIG_PATH, Options, discover_paths, hosted_rules, hosted_validate, plan_with_workspaces,
-};
+use citesync_core::{CONFIG_PATH, Options, ReportFormat, discover_paths, plan, rules, validate};
 use clap::{Args, Parser, Subcommand};
 use serde::Serialize;
 use serde_json::json;
@@ -33,6 +31,9 @@ enum Command {
     Lint {
         #[arg(required = true)]
         files: Vec<PathBuf>,
+        /// Report format: the v1 JSON envelope, one JSON line per file, or SARIF 2.1.0.
+        #[arg(long, value_parser = ["json", "jsonl", "sarif"])]
+        format: Option<String>,
     },
     /// Ask the public CiteSync API to fetch and lint an HTTPS URL.
     #[command(after_help = "Example: citesync lint-url https://example.org/codemeta.json")]
@@ -173,7 +174,7 @@ fn run_project(
             .map_err(|error| error.to_string())?
     };
     let snapshot = observed.snapshot();
-    let plan = plan_with_workspaces(&snapshot, options, &workspaces)?;
+    let plan = plan(&snapshot, options, &workspaces)?;
     observed
         .verify_targets(
             citesync_core::managed_paths(&config)?
@@ -236,7 +237,12 @@ fn run_project(
     Ok(status)
 }
 
-fn run_lint(out: &mut impl Write, paths: Vec<PathBuf>, json: bool) -> Result<u8, String> {
+fn run_lint(
+    out: &mut impl Write,
+    paths: Vec<PathBuf>,
+    format: Option<&str>,
+    json: bool,
+) -> Result<u8, String> {
     let inputs = paths
         .into_iter()
         .map(|path| {
@@ -245,12 +251,30 @@ fn run_lint(out: &mut impl Write, paths: Vec<PathBuf>, json: bool) -> Result<u8,
             Ok((path.to_string_lossy().into_owned(), bytes))
         })
         .collect::<Result<Vec<_>, String>>()?;
-    let report = hosted_validate(
+    // Naming any --format asks for that report, as --json does for the JSON one.
+    let json = json || format.is_some();
+    let format: ReportFormat = format.unwrap_or("json").parse()?;
+    let report = validate(
         inputs
             .iter()
             .map(|(path, bytes)| (path.as_str(), Some(path.as_str()), bytes.as_slice())),
+        format,
         env!("CARGO_PKG_VERSION"),
     );
+    if format == ReportFormat::Jsonl {
+        let lines = report["jsonl"].as_str().ok_or("invalid lint report")?;
+        out.write_all(lines.as_bytes()).map_err(|e| e.to_string())?;
+        let found = lines.lines().any(|line| {
+            serde_json::from_str::<serde_json::Value>(line)
+                .is_ok_and(|row| row["findings"].as_array().is_some_and(|f| !f.is_empty()))
+        });
+        return Ok(u8::from(found));
+    }
+    if format == ReportFormat::Sarif {
+        emit(out, &report)?;
+        let results = report["runs"][0]["results"].as_array();
+        return Ok(u8::from(results.is_some_and(|r| !r.is_empty())));
+    }
     let findings = report["findings"].as_array().ok_or("invalid lint report")?;
     if json {
         emit(out, &report)?;
@@ -274,7 +298,7 @@ fn run_lint(out: &mut impl Write, paths: Vec<PathBuf>, json: bool) -> Result<u8,
 }
 
 fn run_rules(out: &mut impl Write, json: bool) -> Result<u8, String> {
-    let report = hosted_rules(env!("CARGO_PKG_VERSION"));
+    let report = rules(env!("CARGO_PKG_VERSION"));
     if json {
         emit(out, &report)?;
     } else {
@@ -319,7 +343,7 @@ fn run_generation(
         (file.to_string_lossy(), bytes)
     };
     if let Some(format) = format {
-        let text = citesync_core::export(&label, &bytes, format)?;
+        let text = citesync_core::export(&label, &bytes, format, None)?;
         if json {
             emit(
                 out,
@@ -330,7 +354,7 @@ fn run_generation(
                 .map_err(|error| error.to_string())?;
         }
     } else {
-        let mut output = citesync_core::generate(&label, &bytes, archive)?;
+        let mut output = citesync_core::generate(&label, &bytes, archive, &[])?;
         output["schema_version"] = 1.into();
         emit(out, &output)?;
     }
@@ -452,7 +476,7 @@ fn main() -> ExitCode {
         return report_error(&mut out, &error, None, json, 2);
     }
     let result = match command {
-        Command::Lint { files } => run_lint(&mut out, files, json),
+        Command::Lint { files, format } => run_lint(&mut out, files, format.as_deref(), json),
         Command::LintUrl { url, filename } => hosted::lint_url(&url, filename.as_deref())
             .and_then(|(report, code)| emit(&mut out, &report).map(|()| code)),
         Command::Cite(citation) => citation.run(&mut out, json),

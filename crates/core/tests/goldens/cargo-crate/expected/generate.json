@@ -15,12 +15,6 @@
       "original": "Marie Skłodowska-Curie",
       "given": "Marie",
       "family": "Skłodowska-Curie"
-    },
-    {
-      "index": 1,
-      "original": "Example Lab",
-      "given": "Example",
-      "family": "Lab"
     }
   ],
   "notes": [
@@ -32,7 +26,7 @@
     "pyproject.toml": "# Incomplete metadata template: review build settings, sources and dependencies.\n[project]\nname = \"lensgrind\"\ndescription = \"Grinds lenses from the command line.\"\nlicense = \"MIT OR Apache-2.0\"\nversion = \"0.3.1\"\n\n[[project.authors]]\nname = \"Marie Skłodowska-Curie\"\n\n[[project.authors]]\nname = \"Example Lab\"\n\n[project.urls]\nRepository = \"https://example.org/lensgrind\"\n",
     "Cargo.toml": "# Incomplete metadata template: review build settings, sources and dependencies.\n[package]\nname = \"lensgrind\"\ndescription = \"Grinds lenses from the command line.\"\nlicense = \"MIT OR Apache-2.0\"\nversion = \"0.3.1\"\nrepository = \"https://example.org/lensgrind\"\nauthors = [\"Marie Skłodowska-Curie\", \"Example Lab\"]\n",
     "package.json": "{\n  \"name\": \"lensgrind\",\n  \"description\": \"Grinds lenses from the command line.\",\n  \"license\": \"MIT OR Apache-2.0\",\n  \"version\": \"0.3.1\",\n  \"repository\": \"https://example.org/lensgrind\",\n  \"private\": true,\n  \"author\": {\n    \"name\": \"Marie Skłodowska-Curie\"\n  }\n}\n",
-    "Project.toml": "# Incomplete metadata template: review dependencies and compat bounds.\nname = \"lensgrind\"\nversion = \"0.3.1\"\n\n[[authors]]\ngiven-names = \"Marie\"\nfamily-names = \"Skłodowska-Curie\"\n\n[[authors]]\ngiven-names = \"Example\"\nfamily-names = \"Lab\"\n",
+    "Project.toml": "# Incomplete metadata template: review dependencies and compat bounds.\nname = \"lensgrind\"\nversion = \"0.3.1\"\n\n[[authors]]\ngiven-names = \"Marie\"\nfamily-names = \"Skłodowska-Curie\"\n\n[[authors]]\nfamily-names = \"Example Lab\"\n",
     "typst.toml": "# Incomplete metadata template: review entrypoint, compiler and exclude.\n[package]\nname = \"lensgrind\"\nversion = \"0.3.1\"\nauthors = [\"Marie Skłodowska-Curie\", \"Example Lab\"]\nlicense = \"MIT OR Apache-2.0\"\ndescription = \"Grinds lenses from the command line.\"\nrepository = \"https://example.org/lensgrind\"\nkeywords = [\"optics\", \"cli\"]\n",
     "_extension.yml": "# Incomplete metadata template: review quarto-required and contributes.\ntitle: lensgrind\nversion: 0.3.1\nauthor: Marie Skłodowska-Curie\n"
   },

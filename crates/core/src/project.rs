@@ -3,16 +3,6 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const CONFIG_PATH: &str = "citesync.toml";
-const STANDARD: &[&str] = &[
-    "CITATION.cff",
-    "codemeta.json",
-    ".zenodo.json",
-    "Cargo.toml",
-    "pyproject.toml",
-    "package.json",
-    "PKG-INFO",
-    "METADATA",
-];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Input {
@@ -150,7 +140,7 @@ pub fn discover_paths(
     options: Options<'_>,
 ) -> Result<BTreeSet<String>, String> {
     let cfg = config(config_input)?;
-    let mut paths: BTreeSet<String> = STANDARD.iter().map(|name| (*name).into()).collect();
+    let mut paths: BTreeSet<String> = crate::format::readable().map(str::to_owned).collect();
     paths.extend(cfg.managed.unwrap_or_default().into_keys());
     paths.extend(options.source.or(cfg.source.as_deref()).map(str::to_owned));
     paths.extend(options.cargo_workspace.map(str::to_owned));
@@ -191,12 +181,9 @@ pub fn managed_paths(input: &Input) -> Result<Vec<String>, String> {
         .collect())
 }
 
-pub fn plan(snapshot: &Snapshot, options: Options<'_>) -> Result<Plan, String> {
-    plan_with_workspaces(snapshot, options, &BTreeMap::new())
-}
-
-/// Supply native Cargo workspace facts by member path. The manifest is read-only.
-pub fn plan_with_workspaces(
+/// Plan a check or write. `workspaces` holds native Cargo workspace manifests by member path;
+/// they are read-only.
+pub fn plan(
     snapshot: &Snapshot,
     options: Options<'_>,
     workspaces: &BTreeMap<String, Vec<u8>>,
@@ -243,7 +230,7 @@ fn evaluate(
         for (path, renderer) in paths {
             project_path(path)?;
             if !reserved.insert(path.to_lowercase())
-                || metadata::read_only_path(path)
+                || crate::format::read_only(path)
                 || options
                     .source
                     .or(cfg.source.as_deref())
@@ -267,7 +254,7 @@ fn evaluate(
         let candidates: Vec<_> = snapshot
             .iter()
             .filter(|(path, value)| {
-                metadata::is_supported(path)
+                crate::format::id(path).is_some()
                     && !managed.is_some_and(|m| m.contains_key(*path))
                     && options.cargo_workspace != Some(path.as_str())
                     && !unreleased(path, value)
@@ -329,7 +316,7 @@ fn evaluate(
         if path == source
             || options.cargo_workspace == Some(path.as_str())
             || unreleased(path, entry)
-            || !metadata::is_supported(path)
+            || crate::format::id(path).is_none()
             || managed.is_some_and(|m| m.contains_key(path))
         {
             continue;

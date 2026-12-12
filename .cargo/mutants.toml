@@ -7,10 +7,10 @@ exclude_re = [
     # O_NONBLOCK and O_NOFOLLOW share no bits, so ^ gives the same flags as |.
     'replace \| with \^ in read',
     # A second evaluation of the same authority renders the same bytes, so the stable-plan check cannot fail.
-    'delete ! in plan_with_workspaces',
-    'replace \|\| with && in plan_with_workspaces',
+    'project\.rs:.*: delete ! in plan$',
+    'project\.rs:.*: replace \|\| with && in plan$',
     # Every rendered person has a name part, or a CodeMeta @type when incomplete, so it is never empty.
-    'render\.rs:296:8: delete ! in render_person',
+    'render\.rs:353:8: delete ! in render_person',
 ]
 
 # Repository tasks, not shipped code: keep them out of `cargo mutants --workspace`.

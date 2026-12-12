@@ -77,6 +77,7 @@ const upstream: FetchOne = async (target, init) => {
   if (url.hostname === "api.crossref.org") {
     switch (decodeURIComponent(url.pathname)) {
       case "/works/10.1234/estuary":
+      case "/works/10.1234/nowhere":
         return new Response(null, { status: 404 });
       case "/works/10.1234/moved":
         return new Response(null, { status: 308, headers: { location: "https://example.test/unexpected" } });
@@ -94,6 +95,8 @@ const upstream: FetchOne = async (target, init) => {
         break;
     }
   }
+  if (url.hostname === "api.datacite.org" && decodeURIComponent(url.pathname) === "/dois/10.1234/nowhere")
+    return new Response(null, { status: 404 });
   if (url.hostname === "api.datacite.org" && decodeURIComponent(url.pathname) === "/dois/10.1234/estuary") {
     const id = (nameIdentifier: string) => [{ nameIdentifierScheme: "ORCID", nameIdentifier }];
     const response = structuredClone(dataset);

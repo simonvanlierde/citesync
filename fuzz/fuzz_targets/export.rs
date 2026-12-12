@@ -33,5 +33,5 @@ fuzz_target!(|data: &[u8]| {
     };
     let name = NAMES[usize::from(*name) % NAMES.len()];
     let format = FORMATS[usize::from(*format) % FORMATS.len()];
-    let _ = citesync_core::export(name, bytes, format);
+    let _ = citesync_core::export(name, bytes, format, None);
 });

@@ -5,6 +5,10 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- `citesync lint --format jsonl` and `--format sarif` print the JSON Lines and SARIF 2.1.0 reports that the HTTP API's `POST /validate` returns, for code scanning in CI ([lint many files](docs/check.md#lint-many-files)).
+
 ### Changed
 
 - The [hosted API](docs/api.md#status-codes) answers a CITATION.cff larger than 20 kB, sent to `/lint` or `/validate`, with 413 (502 when `GET /lint?url=` fetched it, as for any fetched record it can't use) and a pointer to `citesync lint` and the Playground, which have no such limit. Linting a larger CFF can exceed the 10 ms CPU limit of the Workers Free plan. Other formats keep the 100 kB limit.
@@ -37,6 +41,10 @@ Releases before 1.0 may include breaking changes.
 - pyproject.toml `[project.urls]` labels are compared as the packaging spec says: case, punctuation and spaces do not count, so `SOURCE` and `Home Page` match `Source` and `Homepage`. A repository under such a label was ignored, though the same URL in the built `PKG-INFO` was found.
 - CodeMeta output from a CFF keeps its `preferred-citation` as `referencePublication`, with the title, authors, DOI and date, and a type such as `ScholarlyArticle`. It was dropped.
 - Linting a `CITATION.cff` reads the YAML once instead of twice. A 400-author file takes about 10% less CPU time.
+- The Playground's Validate a batch gives the same JSON, JSON Lines and SARIF reports as the HTTP API's `POST /validate` and `citesync lint`. Its SARIF lacked rule summaries, default levels, the `file://` form of an absolute path and the key in each message, and its JSON report lacked `tool` and `errors` and kept the files in upload order.
+- An author kept as one string that reads as a group, such as "The Lensgrind Project Developers" or "Example Lab", stays whole in CITATION.cff, `.zenodo.json` and the Julia `Project.toml` template, as BibTeX, RIS and CSL-JSON already kept it, and the Playground no longer asks to review its name. CITATION.cff split it into `given-names: "The Lensgrind Project"` and `family-names: "Developers"`. The package templates keep an organization's name whole too, and the `Project.toml` template leaves out an empty `given-names`.
+- `citesync cite --replay` and the HTTP API's `POST /cite` resolve a citation with the same code, so they fail with the same messages. A DOI that neither Crossref nor DataCite knows gives `DOI '10.1234/example': no record at Crossref or DataCite`, and a GitHub error names the repository and commit, where replay gave a shorter message. The replay report lists its fields in the API's order.
+- `citesync lint` and the HTTP API read the ORCID iDs of a CodeMeta Role and its people as `check` reads them. An iD spelled with a dotless `ı` or a long `ſ` in `orcid.org`, or wrapped in the control characters U+001C to U+001F, is not an ORCID iD, so a Role that points at that person gets a `role-dangling` warning.
 - The Playground loads faster: its converter download is about 18% smaller (1.15 MB instead of 1.41 MB gzipped), and on a slow 4G connection the converter is ready in 8.0 s instead of 9.5 s. The native executable is 7.2 MB instead of 12 MB.
 
 ## [0.11.0] - 2026-12-09

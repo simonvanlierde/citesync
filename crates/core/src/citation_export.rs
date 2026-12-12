@@ -2,8 +2,9 @@
 
 use crate::{
     crosswalk::path,
+    ids::{arxiv_id, unsafe_character},
     metadata::Metadata,
-    normalization::{family_before, is_group_name, split_name},
+    normalization::{family_before, keeps_whole, split_name},
 };
 use indexmap::{IndexMap, IndexSet};
 use serde::Serialize;
@@ -59,15 +60,13 @@ impl Record {
                 .map(|author| {
                     let organization = author.kind.as_deref() == Some("Organization");
                     let (given, family) = match (&author.given, &author.family, &author.name) {
-                        (None, None, Some(name))
-                            if split && !organization && !is_group_name(name) =>
-                        {
+                        (None, None, Some(name)) if split && !keeps_whole(name, organization) => {
                             split_name(name)
                         }
                         // Family first ("Hua Luogeng" with given name "Luogeng"): the record keeps
                         // no family name, but a citation needs one, as `init` guesses for CFF.
                         (Some(given), None, Some(name))
-                            if split && !organization && !is_group_name(name) =>
+                            if split && !keeps_whole(name, organization) =>
                         {
                             (
                                 given.clone(),
@@ -216,84 +215,11 @@ fn citation_kind(source: &Metadata) -> Option<CitationKind> {
     })
 }
 
-fn unsafe_character(ch: char) -> bool {
-    ch.is_control() || matches!(ch, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-}
-
 fn clean(text: &str) -> String {
     text.split(|c: char| c.is_whitespace() || unsafe_character(c))
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-/// Normalize a DOI without decoding percent escapes in a bare identifier.
-pub fn doi(input: &str) -> Option<String> {
-    let input = input.trim();
-    let bare = if let Some(tail) = prefix(input, "doi:") {
-        decode_url(tail.trim())?
-    } else {
-        let host = strip_prefixes(input, &["https://", "http://"]);
-        let host = strip_prefixes(host, &["www."]);
-        let host = strip_prefixes(host, &["dx."]);
-        if let Some(tail) = prefix(host, "doi.org/") {
-            decode_url(before_query(tail))?
-        } else {
-            input.into()
-        }
-    };
-    let bare = bare.trim();
-    let (registrant, suffix) = bare.strip_prefix("10.")?.split_once('/')?;
-    // The registrant may have dot-separated subdivisions, such as 10.1000.10 (DOI Handbook 2.2.2).
-    (registrant
-        .split('.')
-        .next()
-        .is_some_and(|code| (4..=9).contains(&code.len()))
-        && registrant
-            .split('.')
-            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
-        && (1..=300).contains(&suffix.chars().count())
-        && !suffix
-            .chars()
-            .any(|ch| ch.is_whitespace() || unsafe_character(ch)))
-    .then(|| bare.into())
-}
-
-fn decode_url(input: &str) -> Option<String> {
-    let mut bytes = input.bytes();
-    let mut result = Vec::new();
-    while let Some(byte) = bytes.next() {
-        let mut look = bytes.clone();
-        let digit = |byte: u8| char::from(byte).to_digit(16).map(|d| d as u8);
-        if byte == b'%'
-            && let Some(a) = look.next().and_then(digit)
-            && let Some(b) = look.next().and_then(digit)
-        {
-            bytes = look;
-            result.push(a * 16 + b);
-        } else {
-            result.push(byte);
-        }
-    }
-    String::from_utf8(result).ok()
-}
-
-pub(super) fn swhid(value: &str) -> Option<String> {
-    let value = value.trim();
-    let mut bits = value.strip_prefix("swh:1:")?.splitn(2, ':');
-    let kind = bits.next()?;
-    let mut parts = bits.next()?.split(';');
-    let hash = parts.next()?;
-    (matches!(kind, "cnt" | "dir" | "rev" | "rel" | "snp")
-        && hash.len() == 40
-        && hash.bytes().all(|c| c.is_ascii_hexdigit())
-        && parts.all(|part| {
-            !part.is_empty()
-                && !part
-                    .chars()
-                    .any(|c| c.is_whitespace() || unsafe_character(c))
-        }))
-    .then(|| value.into())
 }
 
 pub(super) fn date_parts(text: &str) -> Option<Vec<u32>> {
@@ -894,62 +820,4 @@ fn apa(record: &Record, dataset: bool) -> Result<String, String> {
     }
     // One line of plain text: drop controls and bidi overrides as the tagged formats do.
     Ok(clean(&text) + "\n")
-}
-
-fn before_query(text: &str) -> &str {
-    text.split(['?', '#']).next().unwrap_or(text)
-}
-fn prefix<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
-    let head = text.get(..prefix.len())?;
-    head.eq_ignore_ascii_case(prefix)
-        .then(|| &text[prefix.len()..])
-}
-fn strip_prefixes<'a>(text: &'a str, prefixes: &[&str]) -> &'a str {
-    prefixes
-        .iter()
-        .find_map(|value| prefix(text, value))
-        .unwrap_or(text)
-}
-
-pub fn arxiv_id(text: &str) -> Option<String> {
-    let text = text.trim();
-    let value = if let Some(tail) = prefix(text, "arxiv:") {
-        tail.trim_start()
-    } else if let Some(tail) = prefix(text, "https://").or_else(|| prefix(text, "http://")) {
-        let host = strip_prefixes(tail, &["www."]);
-        prefix(host, "arxiv.org/abs/").or_else(|| prefix(host, "arxiv.org/pdf/"))?
-    } else {
-        text
-    };
-    let value = before_query(value);
-    let value = value.strip_suffix(".pdf").unwrap_or(value);
-    if value.len() > 100 {
-        return None;
-    }
-    let (id, _) = arxiv_parts(value);
-    let digits = |part: &str, len| part.len() == len && part.bytes().all(|ch| ch.is_ascii_digit());
-    let valid = if let Some((subject, number)) = id.split_once('/') {
-        subject.starts_with(|ch: char| ch.is_ascii_alphabetic())
-            && subject
-                .bytes()
-                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, b'.' | b'-'))
-            && digits(number, 7)
-    } else {
-        id.split_once('.').is_some_and(|(month, number)| {
-            digits(month, 4) && (digits(number, 4) || digits(number, 5))
-        })
-    };
-    valid.then(|| value.into())
-}
-
-pub fn arxiv_parts(id: &str) -> (&str, &str) {
-    id.rmatch_indices(['v', 'V'])
-        .next()
-        .and_then(|(index, _)| {
-            let suffix = id.get(index + 1..)?;
-            (suffix.starts_with(|ch| ('1'..='9').contains(&ch))
-                && suffix.bytes().all(|ch| ch.is_ascii_digit()))
-            .then(|| id.split_at(index))
-        })
-        .unwrap_or((id, ""))
 }

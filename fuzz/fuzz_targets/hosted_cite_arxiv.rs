@@ -24,7 +24,7 @@ fuzz_target!(|data: &[u8]| {
     };
     let format = FORMATS[usize::from(pick) % FORMATS.len()];
     let _ = citesync_core::arxiv_record_id(identifier, atom);
-    let _ = citesync_core::hosted_cite_arxiv(
+    let _ = citesync_core::cite_arxiv(
         identifier,
         "https://export.arxiv.org/api/query",
         atom,

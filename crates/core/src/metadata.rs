@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
 use yaml_edit::{AnchorRegistry, Document, YamlFile, YamlNode};
 
-pub(super) const CFF: &str = "cff-1.2.0";
+pub(super) use crate::format::CFF;
 pub(super) const CM3: &str = "https://w3id.org/codemeta/3.0";
 pub(super) const CM4: &str = "https://w3id.org/codemeta/4.0";
 const SCALARS: &[(&str, Rule)] = &[
@@ -71,48 +71,8 @@ fn words(value: &Value) -> Result<Option<String>, String> {
     Ok((!result.is_empty()).then_some(result))
 }
 
-/// Native CLI paths reach here unchanged, so a Windows path names its file after a backslash.
-fn basename(path: &str) -> &str {
-    path.rsplit(['/', '\\']).next().unwrap_or(path)
-}
-
 fn format(path: &str) -> Option<&'static str> {
-    match basename(path) {
-        "CITATION.cff" | "citation.cff" => Some(CFF),
-        "codemeta.json" | "dataset.codemeta.json" => Some("codemeta"),
-        "arxiv.json" => Some("arxiv"),
-        "PKG-INFO" | "METADATA" => Some("pkg-info"),
-        ".zenodo.json" => Some("zenodo"),
-        "Cargo.toml" => Some("cargo"),
-        "pyproject.toml" => Some("pep621"),
-        "package.json" => Some("npm"),
-        _ => None,
-    }
-}
-
-pub(super) fn is_supported(path: &str) -> bool {
-    format(path).is_some()
-}
-
-pub(super) fn read_only_path(path: &str) -> bool {
-    matches!(
-        basename(path).to_ascii_lowercase().as_str(),
-        "cargo.toml"
-            | "pyproject.toml"
-            | "package.json"
-            | "project.toml"
-            | "juliaproject.toml"
-            | "description"
-            | "pom.xml"
-            | "pkg-info"
-            | "metadata"
-            | "typst.toml"
-            | "_extension.yml"
-            | "_extension.yaml"
-            | "composer.json"
-            | "ro-crate-metadata.json"
-            | "croissant.json"
-    )
+    crate::format::id(path)
 }
 
 fn yaml_value(
@@ -202,7 +162,7 @@ fn json_doc(raw: &str) -> Result<Value, String> {
 
 pub(super) fn cm_format(doc: &Value) -> Result<&'static str, String> {
     let context = doc.get("@context").ok_or("missing CodeMeta context")?;
-    match crate::hosted_lint::codemeta_versions(context).next() {
+    match crate::lint::codemeta_versions(context).next() {
         Some("2.0") => Ok("codemeta-2"),
         Some("3.0" | "3.1") => Ok("codemeta"),
         Some("4.0") => Ok("codemeta-4"),
@@ -212,7 +172,7 @@ pub(super) fn cm_format(doc: &Value) -> Result<&'static str, String> {
 
 pub(super) fn has_codemeta4(doc: &Value) -> bool {
     doc.get("@context").is_some_and(|context| {
-        crate::hosted_lint::codemeta_versions(context).any(|version| version == "4.0")
+        crate::lint::codemeta_versions(context).any(|version| version == "4.0")
     })
 }
 
@@ -383,20 +343,10 @@ fn identifier(value: &Value, term: &str) -> Option<String> {
         .as_str()
         .or_else(|| value.get("value").and_then(Value::as_str))?;
     if term == "swhid" {
-        crate::citation_export::swhid(raw)
+        crate::ids::swhid(raw)
     } else {
-        crate::citation_export::doi(raw)
+        crate::ids::doi(raw)
     }
-}
-
-fn person_slot(format: &str, role: &str, suffix: &str) -> Result<Option<&'static str>, String> {
-    let Some(path) = crosswalk::slot(format, &format!("{role}.{suffix}"))? else {
-        return Ok(None);
-    };
-    let list = crosswalk::path(format, role)?;
-    Ok(path
-        .strip_prefix(list)
-        .and_then(|rest| rest.strip_prefix('.')))
 }
 
 fn person_value(
@@ -405,7 +355,7 @@ fn person_value(
     role: &str,
     suffix: &str,
 ) -> Result<Option<String>, String> {
-    let Some(leaf) = person_slot(format, role, suffix)? else {
+    let Some(leaf) = crosswalk::person_slot(format, role, suffix)? else {
         return Ok(None);
     };
     let value = if format.starts_with("codemeta") {
@@ -424,51 +374,19 @@ pub(super) fn jsonld_keyword<'a>(object: &'a Value, key: &str) -> Option<&'a Val
     })
 }
 
-fn orcid(raw: &str) -> Option<String> {
-    let raw = raw.to_ascii_lowercase();
-    let raw = raw
-        .strip_prefix("https://")
-        .or_else(|| raw.strip_prefix("http://"))
-        .unwrap_or(&raw);
-    let raw = raw.strip_prefix("www.").unwrap_or(raw);
-    let id = raw
-        .strip_prefix("orcid.org/")
-        .unwrap_or(raw)
-        .trim_end_matches('/')
-        .to_ascii_uppercase();
-    if id.len() == 19
-        && id.bytes().enumerate().all(|(i, b)| match i {
-            4 | 9 | 14 => b == b'-',
-            18 => b.is_ascii_digit() || b == b'X',
-            _ => b.is_ascii_digit(),
-        })
-    {
-        Some(id)
-    } else {
-        None
-    }
-}
-
 pub(super) fn provider_orcid(
     person: &Value,
     format: &str,
     role: &str,
 ) -> Result<Option<String>, String> {
-    let Some(leaf) = person_slot(format, role, "@id")? else {
+    let Some(leaf) = crosswalk::person_slot(format, role, "@id")? else {
         return Ok(None);
     };
     Ok(crosswalk::resolve(person, leaf)?
         .into_iter()
         .filter_map(Value::as_str)
-        .filter_map(|raw| orcid(raw.trim()))
-        .find(|id| {
-            let total = id
-                .bytes()
-                .filter(u8::is_ascii_digit)
-                .take(15)
-                .fold(0, |total, digit| (total + usize::from(digit - b'0')) * 2);
-            id.as_bytes().last() == b"0123456789X".get((12 - total % 11) % 11)
-        }))
+        .filter_map(crate::ids::orcid)
+        .find(|id| crate::ids::orcid_checksum(id)))
 }
 
 fn read_people(
@@ -516,7 +434,7 @@ fn read_people(
                 // keeps another IRI as the node identifier; a local one (`#marie`, `_:b0`)
                 // names nothing outside its document.
                 value("@id")?.and_then(|id| {
-                    orcid(&id).or_else(|| {
+                    crate::ids::orcid(&id).or_else(|| {
                         // Only an orcid.org IRI is meant as an ORCID in CodeMeta's node `@id`.
                         if !format.starts_with("codemeta")
                             || id.to_ascii_lowercase().contains("orcid.org/")
@@ -826,7 +744,7 @@ impl Metadata {
                 format!("{term} differs from {source}: expected {expected}, found {found}"),
             )
         };
-        let manifest = |format| matches!(format, "cargo" | "pep621" | "npm" | "pkg-info");
+        let manifest = crate::format::is_manifest;
         for &(term, rule) in SCALARS {
             if matches!(term, "name" | "description")
                 && (manifest(self.format) || manifest(peer.format))

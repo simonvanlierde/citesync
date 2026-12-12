@@ -13,10 +13,13 @@ fn main() {
 fn lint_cff(bencher: divan::Bencher, authors: usize) {
     let text = fixtures::cff(authors);
     bencher.bench(|| {
-        citesync_core::hosted_lint_report(
-            "CITATION.cff",
-            Some("CITATION.cff"),
-            black_box(text.as_bytes()),
+        citesync_core::validate(
+            [(
+                "CITATION.cff",
+                Some("CITATION.cff"),
+                black_box(text.as_bytes()),
+            )],
+            citesync_core::ReportFormat::Json,
             "bench",
         )
     });
@@ -26,10 +29,13 @@ fn lint_cff(bencher: divan::Bencher, authors: usize) {
 fn lint_codemeta(bencher: divan::Bencher, authors: usize) {
     let text = fixtures::codemeta(authors);
     bencher.bench(|| {
-        citesync_core::hosted_lint_report(
-            "codemeta.json",
-            Some("codemeta.json"),
-            black_box(text.as_bytes()),
+        citesync_core::validate(
+            [(
+                "codemeta.json",
+                Some("codemeta.json"),
+                black_box(text.as_bytes()),
+            )],
+            citesync_core::ReportFormat::Json,
             "bench",
         )
     });
@@ -38,13 +44,17 @@ fn lint_codemeta(bencher: divan::Bencher, authors: usize) {
 #[divan::bench(args = [(40, false), (400, false), (400, true)])]
 fn generate_from_cff(bencher: divan::Bencher, (authors, archive): (usize, bool)) {
     let text = fixtures::cff(authors);
-    bencher.bench(|| citesync_core::generate("CITATION.cff", black_box(text.as_bytes()), archive));
+    bencher.bench(|| {
+        citesync_core::generate("CITATION.cff", black_box(text.as_bytes()), archive, &[])
+    });
 }
 
 #[divan::bench(args = [(40, false), (400, false), (400, true)])]
 fn generate_from_codemeta(bencher: divan::Bencher, (authors, archive): (usize, bool)) {
     let text = fixtures::codemeta(authors);
-    bencher.bench(|| citesync_core::generate("codemeta.json", black_box(text.as_bytes()), archive));
+    bencher.bench(|| {
+        citesync_core::generate("codemeta.json", black_box(text.as_bytes()), archive, &[])
+    });
 }
 
 /// Renders the Crossref response saved in the CLI's replay fixture, as `cite --replay` does.
@@ -63,10 +73,10 @@ fn cite_replay(bencher: divan::Bencher) {
     let source = capture["manifest"]["responses"][0]["url"]
         .as_str()
         .expect("a response URL");
-    citesync_core::hosted_cite("crossref", "10.12345/Example", source, &bytes, "bibtex")
+    citesync_core::cite("crossref", "10.12345/Example", source, &bytes, "bibtex")
         .expect("the saved response renders");
     bencher.bench(|| {
-        citesync_core::hosted_cite(
+        citesync_core::cite(
             "crossref",
             "10.12345/Example",
             source,

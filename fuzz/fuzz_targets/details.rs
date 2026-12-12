@@ -20,8 +20,8 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let name = NAMES[usize::from(pick) % NAMES.len()];
-    if let Ok(details) = citesync_core::details(name, bytes) {
+    if let Ok(details) = citesync_core::details(name, bytes, &[]) {
         let _ = citesync_core::draft(&details);
     }
-    let _ = citesync_core::generate(name, bytes, pick >= 128);
+    let _ = citesync_core::generate(name, bytes, pick >= 128, &[]);
 });

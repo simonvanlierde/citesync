@@ -1,8 +1,9 @@
 //! Convert a public citation provider response without network, filesystem, or clock access.
 
 use crate::{
-    citation_export::{arxiv_id, arxiv_parts, doi, render_hosted},
+    citation_export::render_hosted,
     crosswalk::{path, resolve, slot},
+    ids::{arxiv_id, arxiv_parts, doi},
     metadata::{Metadata, Person, document, provider_orcid, record},
     render::{Renderer, set_simple},
 };
@@ -10,12 +11,11 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use unicode_normalization::UnicodeNormalization;
 
-mod identifier;
 mod openalex;
+mod resolve;
 
-pub use identifier::citation_identifier;
-
-pub use openalex::{openalex_evidence, openalex_id, openalex_target, openalex_work};
+pub use openalex::{openalex_evidence, openalex_target, openalex_work};
+pub use resolve::{CITE_FORMATS, CiteRequest, Step as CiteStep};
 
 fn mapped<'a>(data: &'a Value, provider: &str, term: &str) -> Result<Vec<&'a Value>, String> {
     slot(provider, term)?.map_or_else(|| Ok(Vec::new()), |slot| resolve(data, slot))
@@ -116,30 +116,20 @@ fn datacite_people(people: &mut BTreeMap<&str, Vec<Person>>) {
     }
 }
 
-pub fn hosted_cite(
+/// Render one provider response. An arXiv record goes through [`cite_arxiv`] without
+/// DataCite name boundaries.
+pub fn cite(
     provider: &str,
     identifier: &str,
     source: &str,
     bytes: &[u8],
     format: &str,
-) -> Result<Value, String> {
-    hosted_cite_enriched(provider, identifier, source, bytes, format, None)
-}
-
-/// Render with optional DataCite name boundaries for an arXiv record.
-pub fn hosted_cite_enriched(
-    provider: &str,
-    identifier: &str,
-    source: &str,
-    bytes: &[u8],
-    format: &str,
-    datacite: Option<&[u8]>,
 ) -> Result<Value, String> {
     if bytes.len() > 4_000_000 {
         return Err("citation metadata response exceeds 4 MB".into());
     }
     match provider {
-        "arxiv" => return hosted_cite_arxiv(identifier, source, bytes, format, |_| datacite),
+        "arxiv" => return cite_arxiv(identifier, source, bytes, format, |_| None),
         "github" | "github-preferred" => {
             return github(
                 identifier,
@@ -465,7 +455,7 @@ pub fn arxiv_record_id(identifier: &str, bytes: &[u8]) -> Result<String, String>
 }
 
 /// Render one matching Atom entry, using optional DataCite bytes for that entry's canonical ID.
-pub fn hosted_cite_arxiv<'a>(
+pub fn cite_arxiv<'a>(
     identifier: &str,
     source: &str,
     bytes: &[u8],
@@ -493,11 +483,12 @@ pub fn hosted_cite_arxiv<'a>(
             let Some(name) = person.name.as_deref() else {
                 continue;
             };
-            if person.family.is_some() || person.kind.as_deref() == Some("Organization") {
+            let organization = person.kind.as_deref() == Some("Organization");
+            if person.family.is_some() || crate::normalization::keeps_whole(name, organization) {
                 continue;
             }
             let words = name.split_whitespace().collect::<Vec<_>>();
-            if words.is_empty() || crate::normalization::is_group_name(name) {
+            if words.is_empty() {
                 continue;
             }
             let key = name_key(name);
@@ -636,7 +627,7 @@ mod tests {
     #[test]
     fn resolves_pinned_crossref_date_and_pagination() -> Result<(), String> {
         let body = br#"{"message":{"DOI":"10.1234/river","title":["River notebook"],"type":"journal-article","author":[{"given":"Ada","family":"Example"}],"issued":{"date-parts":[[2021,3,7]]},"volume":"2","issue":"4","page":"S12-S19"}}"#;
-        let result = hosted_cite("crossref", "10.1234/river", "test", body, "ris")?;
+        let result = cite("crossref", "10.1234/river", "test", body, "ris")?;
         assert_eq!(result["work"]["kind"], "article");
         assert_eq!(result["work"]["record"]["datePublished"], "2021-03-07");
         assert_eq!(result["work"]["record"]["pages"], "S12-S19");
@@ -645,14 +636,14 @@ mod tests {
                 .as_str()
                 .is_some_and(|text| text.contains("SP  - S12") && text.contains("EP  - S19"))
         );
-        assert!(hosted_cite("crossref", "10.1234/another", "test", body, "ris").is_err());
+        assert!(cite("crossref", "10.1234/another", "test", body, "ris").is_err());
         Ok(())
     }
 
     #[test]
     fn resolves_datacite_related_dois_and_named_people() -> Result<(), String> {
         let body = br#"{"data":{"attributes":{"doi":"10.1234/river","titles":[{"title":"River notebook"}],"types":{"resourceTypeGeneral":"Dataset"},"creators":[{"name":"Example, Ada","nameType":"Personal","nameIdentifiers":[{"nameIdentifierScheme":"ORCID","nameIdentifier":"https://orcid.org/0000-0002-1825-0097"}]}],"publicationYear":2021,"subjects":[{"subject":"rivers"},{"subject":"water"}],"relatedIdentifiers":[{"relationType":"IsVersionOf","relatedIdentifier":"10.1234/parent"}]}}}"#;
-        let result = hosted_cite("datacite", "10.1234/river", "test", body, "csl-json")?;
+        let result = cite("datacite", "10.1234/river", "test", body, "csl-json")?;
         assert_eq!(result["work"]["kind"], "dataset");
         assert_eq!(result["work"]["record"]["datePublished"], "2021");
         assert_eq!(

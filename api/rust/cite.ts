@@ -10,27 +10,10 @@ const HOSTS = new Map<string, Provider>([
   ["api.openalex.org", "openalex"],
 ]);
 const MAX_BYTES = 4_000_000;
-const ENDPOINTS = {
-  crossref: "https://api.crossref.org/works/",
-  datacite: "https://api.datacite.org/dois/",
-  openalex: "https://api.openalex.org/works/",
-};
-const FORMATS = ["bibtex", "ris", "csl-json", "cff", "codemeta"] as const;
 
+type Citation = { step(version: string): string; feed(url: string, bytes?: Uint8Array): void; free(): void };
 export type CiteEngine = {
-  cite(
-    provider: string,
-    identifier: string,
-    source: string,
-    bytes: Uint8Array,
-    format: string,
-    datacite?: Uint8Array,
-  ): string;
-  arxivLookupId(id: string, bytes: Uint8Array): string;
-  identify(raw: string): string;
-  openalexId(raw: string): string | undefined;
-  openalexTarget(id: string, bytes: Uint8Array): string;
-  openalexEvidence(id: string, bytes: Uint8Array, references: Uint8Array, selected: string): string;
+  citation(identifier: string, format: string, preferred: boolean, openalex?: string): Citation;
 };
 
 type Row = {
@@ -46,15 +29,9 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-type Identifier = { provider: "doi" | "arxiv" | "github" | "openalex"; value: string };
-
 function providerAt(raw: string): Provider | undefined {
   const host = /^https:\/\/([^/?#]+)(?:[/?][^#]*)?$/.exec(raw)?.[1];
   return (host && HOSTS.get(host)) || undefined;
-}
-
-function encodeDoi(value: string): string {
-  return encodeURIComponent(value).replace(/[!'()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
 function asBase64(bytes: Uint8Array): string {
@@ -150,29 +127,31 @@ export async function cite(
   githubToken?: string,
 ): Promise<unknown> {
   if (typeof input.identifier !== "string") throw new Problem(400, "give a citation identifier");
-  const query: Identifier | null = JSON.parse(engine.identify(input.identifier));
-  if (!query)
-    throw new Problem(400, "use a DOI, an arXiv ID or URL, a public GitHub repository URL, or an OpenAlex work ID");
   const format = Object.hasOwn(input, "format") ? input.format : "bibtex";
-  if (typeof format !== "string" || !FORMATS.some((value) => value === format)) {
-    throw new Problem(400, `choose a citation format: ${FORMATS.join(", ")}`);
-  }
   const capture = Object.hasOwn(input, "capture") ? input.capture : false;
   const preferred = Object.hasOwn(input, "preferred") ? input.preferred : false;
   if (typeof capture !== "boolean" || typeof preferred !== "boolean") {
     throw new Problem(400, "capture and preferred must be true or false");
   }
-  if (preferred && query.provider !== "github") throw new Problem(400, "preferred requires a GitHub repository URL");
-  const evidenceId = typeof input.openalex === "string" ? engine.openalexId(input.openalex) : undefined;
-  if (input.openalex != null && !evidenceId) {
+  if (input.openalex != null && typeof input.openalex !== "string") {
     throw new Problem(400, "use an OpenAlex work ID such as W1234 or https://openalex.org/W1234");
   }
   const fromReplay = Object.hasOwn(input, "replay");
   if (fromReplay && capture) throw new Problem(400, "choose capture or replay, not both");
 
-  const responses = fromReplay
-    ? await replay(input.replay, mapping.sha256)
-    : new Map<string, { row: Row; bytes: Uint8Array<ArrayBuffer> }>();
+  let run: Citation;
+  try {
+    // The engine checks the identifier, format, preferred and OpenAlex ID in that order.
+    run = engine.citation(
+      input.identifier,
+      typeof format === "string" ? format : "",
+      preferred,
+      input.openalex ?? undefined,
+    );
+  } catch (error) {
+    throw new Problem(400, error instanceof Error ? error.message : "cannot read the citation request");
+  }
+  let responses = new Map<string, { row: Row; bytes: Uint8Array<ArrayBuffer> }>();
   let remaining = MAX_BYTES;
   async function get(provider: Provider, url: string) {
     if (providerAt(url) !== provider) throw new Error("unexpected citation provider URL");
@@ -228,97 +207,33 @@ export async function cite(
     return source.row.status === 200 ? source.bytes : undefined;
   }
 
-  async function getOpenAlex(id: string, suffix = "") {
-    const bytes = await get("openalex", ENDPOINTS.openalex + id + suffix);
-    if (!bytes) throw new Problem(400, "no record at openalex");
-    return bytes;
-  }
-
-  function compute(run: () => string): unknown {
-    try {
-      return JSON.parse(run());
-    } catch (error) {
-      throw new Problem(400, error instanceof Error ? error.message : "cannot read the citation metadata");
+  let report: Record<string, unknown>;
+  try {
+    if (fromReplay) responses = await replay(input.replay, mapping.sha256);
+    for (;;) {
+      let step: { fetch?: { provider: Provider; url: string; optional: boolean }; report?: Record<string, unknown> };
+      try {
+        step = JSON.parse(run.step(version));
+      } catch (error) {
+        throw new Problem(400, error instanceof Error ? error.message : "cannot read the citation metadata");
+      }
+      if (step.report) {
+        report = step.report;
+        break;
+      }
+      if (!step.fetch) throw new Error("invalid citation step");
+      const { provider, url, optional } = step.fetch;
+      let bytes: Uint8Array | undefined;
+      try {
+        bytes = await get(provider, url);
+      } catch (error) {
+        // Name boundaries are optional, including for captures made before enrichment.
+        if (!optional || !(error instanceof Problem)) throw error;
+      }
+      run.feed(url, bytes);
     }
-  }
-
-  let target = query;
-  if (query.provider === "openalex") {
-    const raw = await getOpenAlex(query.value);
-    const resolved = compute(() => engine.openalexTarget(query.value, raw));
-    if (
-      !isObject(resolved) ||
-      (resolved.provider !== "doi" && resolved.provider !== "arxiv") ||
-      typeof resolved.value !== "string"
-    ) {
-      throw new Error("invalid OpenAlex target");
-    }
-    target = { provider: resolved.provider, value: resolved.value };
-  }
-  const identifier = target.value;
-  let provider: string;
-  let url: string;
-  let bytes: Uint8Array | undefined;
-  let datacite: Uint8Array | undefined;
-  if (target.provider === "doi") {
-    const encoded = encodeDoi(identifier);
-    provider = "crossref";
-    url = ENDPOINTS.crossref + encoded;
-    bytes = await get("crossref", url);
-    if (!bytes) {
-      provider = "datacite";
-      url = ENDPOINTS.datacite + encoded;
-      bytes = await get("datacite", url);
-    }
-    if (!bytes) throw new Problem(400, `DOI '${identifier}': no record at Crossref or DataCite`);
-  } else if (target.provider === "arxiv") {
-    provider = "arxiv";
-    url = `https://export.arxiv.org/api/query?id_list=${encodeDoi(identifier)}`;
-    const atom = await get("arxiv", url);
-    if (!atom) throw new Problem(400, "no record at arxiv");
-    const id = compute(() => engine.arxivLookupId(identifier, atom));
-    bytes = atom;
-    if (typeof id !== "string") throw new Error("invalid arXiv identifier");
-    const endpoint = ENDPOINTS.datacite + encodeDoi(`10.48550/arXiv.${id}`);
-    try {
-      datacite = await get("datacite", endpoint);
-    } catch (error) {
-      if (!(error instanceof Problem)) throw error;
-      // Name boundaries are optional, including for captures made before enrichment.
-    }
-  } else {
-    provider = preferred ? "github-preferred" : "github";
-    const repo = `https://github.com/${identifier}`;
-    const commits = `https://api.github.com/repos/${identifier}/commits?per_page=1`;
-    const held = await get("github", commits);
-    if (!held) throw new Problem(400, "no record at github");
-    let history: unknown;
-    try {
-      history = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(held));
-    } catch {
-      throw new Problem(400, `${commits}: invalid JSON metadata`);
-    }
-    const rev = Array.isArray(history) ? history[0]?.sha : undefined;
-    if (typeof rev !== "string" || !/^[0-9a-f]{40}$/.test(rev))
-      throw new Problem(400, `${repo}: GitHub did not return a commit for the default branch`);
-    const prefix = `https://raw.githubusercontent.com/${identifier}/${rev}`;
-    url = `${prefix}/CITATION.cff`;
-    bytes = await get("github", url);
-    if (!bytes) {
-      url = `${prefix}/codemeta.json`;
-      bytes = await get("github", url);
-    }
-    if (!bytes) throw new Problem(400, `${repo} at ${rev}: no root CITATION.cff or codemeta.json`);
-  }
-
-  const citation = compute(() => engine.cite(provider, identifier, url, bytes, format, datacite));
-  if (!isObject(citation) || !isObject(citation.work)) throw new Error("invalid citation result");
-  let evidence: unknown;
-  if (evidenceId) {
-    const raw = await getOpenAlex(evidenceId);
-    const references = await getOpenAlex(evidenceId, "/references");
-    const selected = preferred ? citation.work.preferred : citation.work;
-    evidence = compute(() => engine.openalexEvidence(evidenceId, raw, references, JSON.stringify(selected)));
+  } finally {
+    run.free();
   }
   const manifest = {
     schema_version: 1,
@@ -326,12 +241,7 @@ export async function cite(
     responses: [...responses.values()].map(({ row }) => row),
   };
   return {
-    schema_version: 1,
-    tool: { name: "citesync", version },
-    input: query,
-    ...citation,
-    selected: preferred ? "preferred" : "main",
-    ...(evidence !== undefined && { openalex: evidence }),
+    ...report,
     provenance: { ...manifest, mapping: { tag: mapping.tag, commit: mapping.commit } },
     ...(capture && {
       capture: {

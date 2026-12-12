@@ -123,9 +123,6 @@ async function assets(scratch) {
   ]) {
     files.set(name, await read(name));
   }
-  const sarif = await readFile(join(root, "shared", "sarif.mjs"));
-  files.set("sarif.mjs", sarif);
-  await writeFile(join(scratch, "sarif.mjs"), sarif);
   const worker = await readText("worker.mts");
   await writeFile(join(scratch, "worker.mts"), worker);
   await writeFile(join(scratch, "tsconfig.json"), await read("tsconfig.worker.json"));

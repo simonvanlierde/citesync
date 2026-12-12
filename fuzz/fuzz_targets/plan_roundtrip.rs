@@ -45,7 +45,7 @@ fuzz_target!(|data: &[u8]| {
         write: true,
         ..Options::default()
     };
-    let first = match plan(&snapshot, options) {
+    let first = match plan(&snapshot, options, &Default::default()) {
         Ok(first) => first,
         Err(error) => {
             assert_ne!(error, "managed output does not produce a stable plan");
@@ -64,7 +64,7 @@ fuzz_target!(|data: &[u8]| {
     for edit in &first.edits {
         snapshot.insert(edit.path.clone(), Input::Present(edit.bytes.clone()));
     }
-    let second = plan(&snapshot, options).expect("plan after write");
+    let second = plan(&snapshot, options, &Default::default()).expect("plan after write");
     assert!(second.edits.is_empty(), "edits after write");
     assert_eq!(second.authored, first.authored);
 });
