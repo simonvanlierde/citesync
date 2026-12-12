@@ -1,15 +1,21 @@
-/* The docs site's look, in one place: Zensical and Starlight both read these. Change the
-   values to match DESIGN.md; each engine's own stylesheet maps them onto its theme.
+/* The docs site's look, in one place: Zensical and Starlight both read these. The values are
+   the playground's (playground/style.css); contracts.test.mjs fails when the two drift apart.
    Dark values have their own names because the engines mark the dark scheme differently. */
 :root {
-  --docs-paper: #f4f1ea;
-  --docs-ink: #1b1a18;
-  --docs-accent: #0f5c43;
-  --docs-brand: #f4f1ea;
-  --docs-paper-dark: #181715;
-  --docs-ink-dark: #ece8df;
-  --docs-accent-dark: #7fd1b0;
-  --docs-brand-dark: #181715;
+  --docs-paper: #f3eddf;
+  --docs-ink: #232a27;
+  --docs-accent: #204b45;
+  --docs-brand: #fbf8ef;
+  --docs-wash: #e4e9df;
+  --docs-line: #c6c1af;
+  --docs-muted: #54564b;
+  --docs-paper-dark: #1c2320;
+  --docs-ink-dark: #f1ebdc;
+  --docs-accent-dark: #a9d8c6;
+  --docs-brand-dark: #252d28;
+  --docs-wash-dark: #313c34;
+  --docs-line-dark: #535d53;
+  --docs-muted-dark: #bbbbae;
   --docs-display: "Newsreader", Georgia, serif;
   --docs-font: "IBM Plex Sans", Arial, sans-serif;
   --docs-mono: "IBM Plex Mono", ui-monospace, "Cascadia Code", monospace;

@@ -36,13 +36,13 @@ async function citeOnline(payload) {
     const reason =
       signal.aborted || error.name === "TimeoutError"
         ? "The citation lookup timed out."
-        : "Could not read the citation from the CiteSync API.";
+        : "Could not read the citation from the citesync API.";
     throw new Error(`${reason} Check your connection and try again.`, { cause: error });
   }
   if (!data) {
-    throw new Error("The CiteSync API is unavailable. Try again later.");
+    throw new Error("The citesync API is unavailable. Try again later.");
   }
-  if (!response.ok) throw new Error(data.detail || `The CiteSync API returned ${response.status}.`);
+  if (!response.ok) throw new Error(data.detail || `The citesync API returned ${response.status}.`);
   return data;
 }
 
@@ -101,10 +101,11 @@ function resultView(kind, download) {
   const result = $(`[data-workflow-result="${kind}"]`);
   result.className = "workflow-result";
   const status = document.createElement("p");
-  status.setAttribute("role", "status");
+  status.className = "workflow-status";
+  status.dataset.announce = "";
   const alert = document.createElement("p");
-  alert.setAttribute("role", "alert");
-  alert.setAttribute("aria-atomic", "true");
+  alert.className = "workflow-error";
+  alert.dataset.announce = "";
   const output = document.createElement("div");
   result.append(status, alert, output);
   let busy = false;

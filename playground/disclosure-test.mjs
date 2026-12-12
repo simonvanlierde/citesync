@@ -9,3 +9,12 @@ export async function openDisclosure(details) {
   await summary.press("Enter");
   await expect(details).toHaveJSProperty("open", true);
 }
+
+// Opens a workbench tool from the keyboard through its tab, and waits for its panel.
+export async function openTool(panel) {
+  const id = await panel.getAttribute("id");
+  const tab = panel.page().locator(`[role="tab"][aria-controls="${id}"]`);
+  await tab.press("Enter");
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await expect(panel).toBeVisible();
+}

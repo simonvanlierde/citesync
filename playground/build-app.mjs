@@ -50,8 +50,9 @@ async function exampleFiles(scratch) {
     license: "https://spdx.org/licenses/Apache-2.0",
     author: [{ "@type": "Person", givenName: "Marie", familyName: "Skłodowska-Curie" }],
   };
-  const draft = { ...record, publisher: "Example Lab", "ex:detectorModel": "GM-12" };
-  const text = JSON.stringify(draft, null, 2);
+  // The first visit shows a clean example; the one with problems is a deliberate second step.
+  const problems = JSON.stringify({ ...record, publisher: "Example Lab", "ex:detectorModel": "GM-12" }, null, 2);
+  const text = JSON.stringify(record, null, 2);
   const source = join(scratch, "codemeta.json");
   await writeFile(source, text);
   const generation = JSON.parse(run(binary, ["generate", "--json", "--archive", source]));
@@ -79,7 +80,8 @@ async function exampleFiles(scratch) {
     examples: {
       ...examples,
       auto: text,
-      "codemeta.json": JSON.stringify(record, null, 2),
+      problems,
+      "codemeta.json": text,
       METADATA: metadata,
       "PKG-INFO": metadata,
     },
@@ -107,10 +109,7 @@ async function assets(scratch) {
     throw new Error(`Install wasm-bindgen-cli ${expected ?? "from Cargo.lock"} to match the Rust crate.`);
   }
   run("wasm-bindgen", ["--target", "web", "--out-dir", scratch, wasm]);
-  const files = new Map([
-    ["lookup.json", JSON.stringify({ rows, ...pin })],
-    ["example-preview.json", JSON.stringify(preview)],
-  ]);
+  const files = new Map([["lookup.json", JSON.stringify({ rows, ...pin })]]);
   for (const name of [
     "theme.mjs",
     "main.mjs",
@@ -133,13 +132,13 @@ async function assets(scratch) {
     files.set(name, await readFile(join(scratch, name)));
   }
   for (const name of fonts) files.set(`fonts/${name}`, await read(`fonts/${name}`));
-  return { files, examples };
+  return { files, examples, preview };
 }
 
 async function build() {
   const scratch = await mkdtemp(join(tmpdir(), "citesync-site-"));
   try {
-    const { files, examples } = await assets(scratch);
+    const { files, examples, preview } = await assets(scratch);
     const digest = createHash("sha256");
     for (const [name, bytes] of [...files].sort(([a], [b]) => (a < b ? -1 : 1))) {
       digest.update(`${name}\0${hash(bytes)}\n`);
@@ -151,12 +150,38 @@ async function build() {
       await writeFile(file, bytes);
     }
     const version = run(binary, ["--version"]).replace(/^citesync /, "");
-    const footer = (await readText("footer.html"))
+    let footer = (await readText("footer.html"))
       .replaceAll("https://simonvanlierde.com/citesync/", "./")
       .replace("{version}", escapeHtml(version));
+    // The theme button ships in the masthead, where its space is kept before the script shows it.
+    const toggle = /<button class="theme-toggle[\s\S]*?<\/button>/.exec(footer)[0];
+    footer = footer.replace(toggle, "");
     let html = (await readText("index.html"))
       .replace("<!-- examples -->", escapeHtml(JSON.stringify(examples)))
+      .replace("<!-- example-preview -->", escapeHtml(JSON.stringify(preview)))
+      // The example and its citation are in the HTML, so the first paint matches the loaded page.
+      .replace("<!-- example-source -->", escapeHtml(preview.text))
+      .replace(
+        "<!-- example-gutter -->",
+        preview.text
+          .split("\n")
+          .map((_, index) => `<span data-line="${index + 1}">${index + 1}</span>`)
+          .join(""),
+      )
+      .replace("<!-- example-output -->", escapeHtml(preview.generate.files["CITATION.cff"]))
+      .replace(
+        "<!-- example-notes -->",
+        preview.generate.notes
+          .map((note) => {
+            const parts = note
+              .split("`")
+              .map((part, index) => (index % 2 ? `<code>${escapeHtml(part)}</code>` : escapeHtml(part)));
+            return `<li>${parts.join("")}</li>`;
+          })
+          .join(""),
+      )
       .replace("<!-- footer -->", footer)
+      .replace("<!-- theme-toggle -->", toggle)
       .replaceAll('href="https://simonvanlierde.com/citesync/docs/', 'href="docs/')
       .replaceAll('/og.png"', `/og.png?v=${hash(await read("og.png")).slice(0, 8)}"`);
     for (const name of ["theme.mjs", "fonts/plex-sans-latin.woff2", "fonts/plex.css", "style.css", "main.mjs"]) {

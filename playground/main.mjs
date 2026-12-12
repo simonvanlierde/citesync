@@ -40,6 +40,8 @@ let savedNames;
 let modeTransition = 0;
 let lintRun = 0;
 let lintLine; // the last run as a `citesync lint --format jsonl` line
+let linting = false;
+let editPending = false;
 let lintFetch; // { controller, timer } of the running Fetch
 const transfers = new Map();
 const filenames = [...$("#source-format").options].map(({ value }) => value).filter((value) => value !== "auto");
@@ -89,12 +91,93 @@ function flashOutput() {
   void output.offsetWidth;
   output.dataset.updated = "true";
 }
+let announced = "";
+let announceTimer;
+function say(text) {
+  // The page's one live region. Status changes settle first, so a check reads out once.
+  clearTimeout(announceTimer);
+  if (!text) return;
+  announceTimer = setTimeout(() => {
+    $("#announcer").textContent = text;
+  }, 400);
+}
 function announce(text, { error = false, inputError = false, notice = error } = {}) {
   if ($("#message").textContent !== text) $("#message").textContent = text;
   $("#message").dataset.error = String(error);
   $("#message").dataset.notice = String(notice);
-  $("#message").setAttribute("role", error ? "alert" : "status");
   $("#input").setAttribute("aria-invalid", String(inputError && mode === "file"));
+  syncStatus();
+}
+function lineList(lines) {
+  return lines.length > 1 ? `${lines.slice(0, -1).join(", ")} and ${lines.at(-1)}` : String(lines[0]);
+}
+// One workspace state, shown in the fixed status slot: tone, a word and one line of detail.
+function workspaceStatus() {
+  const message = $("#message");
+  const text = message.textContent;
+  if (blocked) return ["error", "Not loaded", ""];
+  if (text && message.dataset.error === "true") return ["error", "Error", ""];
+  if (editPending) return ["stale", "Edited", "Checks again when you pause. The citation is out of date."];
+  if (busy || linting) {
+    const source =
+      mode === "file"
+        ? $("#detected-format").textContent.replace(/^(Detected|Using) /, "") || "your metadata"
+        : "project details";
+    return ready
+      ? ["busy", "Checking", `Checking ${source}.`]
+      : ["busy", "Loading", "Loading the converter. You can keep editing."];
+  }
+  if (text) return message.dataset.notice === "true" ? ["note", "Note", ""] : ["busy", "Working", ""];
+  const findings = lintLine?.findings ?? [];
+  const errors = findings.filter((finding) => finding.severity === "error").length;
+  const warnings = findings.filter((finding) => finding.severity === "warning").length;
+  if (errors || warnings) {
+    const lines = [...markedLines.keys()].sort((a, b) => a - b);
+    const fix = lines.length
+      ? `Fix ${lines.length > 1 ? "lines" : "line"} ${lineList(lines)} and ${lines.length > 1 ? "they clear" : "it clears"}.`
+      : "See the findings below the source.";
+    return errors
+      ? ["error", count(errors, severities[0]), `${fix} Exports wait until then.`]
+      : ["warn", count(warnings, severities[1]), `${fix} The files still export.`];
+  }
+  if (result && resultRevision === revision) {
+    if (exampleText !== undefined && $("#input").value === exampleText && mode === "file")
+      return ["ok", "Example", "Checked: no problems. Edit any line and the citation follows."];
+    const files = Object.keys(result.files).length;
+    return ["ok", "Checked", `No problems. ${files} citation ${files === 1 ? "file" : "files"} ready.`];
+  }
+  return ["note", "Empty", "Paste or open metadata to see your citation files."];
+}
+// While another tool is open the slot mirrors that tool's own status line, not the converter's.
+function toolStatus(panel) {
+  const error = panel.querySelector(".workflow-error")?.textContent;
+  const text = error || panel.querySelector(".workflow-status, #lookup-status")?.textContent;
+  if (error) return ["error", "Error", error];
+  if (text === "Working…") return ["busy", "Working", ""];
+  return text ? ["ok", "Done", text] : ["note", "Ready", "Nothing to show yet."];
+}
+function syncStatus(mirroring = false) {
+  const panel = $(".tool-panel:not([hidden])");
+  const [tone, word, detail] = panel ? toolStatus(panel) : workspaceStatus();
+  const slot = $("#status-slot");
+  slot.dataset.tone = tone;
+  $("#status-word").textContent = word;
+  $("#status-detail").textContent = detail;
+  $("#message").hidden = Boolean(panel);
+  // A tool's own run can clear `blocked` without a converter state change; Retry waits for the next one.
+  if (!mirroring) $("#retry").hidden = !blocked;
+  if (panel) {
+    // The tool's own status line already reaches the live region; the slot only mirrors it.
+    slot.title = `${word}. ${detail}`;
+    return;
+  }
+  const line = `${word}. ${$("#message").textContent || detail}`;
+  slot.title = line;
+  // Edited, loading and checking are steps on the way to a result; only the result is read out.
+  if (line !== announced && tone !== "stale" && tone !== "busy") {
+    announced = line;
+    say(line);
+  }
 }
 function progress(waiting) {
   const initialLoad = waiting && !result;
@@ -107,10 +190,10 @@ function progress(waiting) {
   }
   $("#status").dataset.notice = "false";
   $("#status").textContent = waiting && result ? "Updating preview…" : "";
+  syncStatus();
   $("#output-panel").setAttribute("aria-busy", String(waiting));
 }
 function exportsEnabled(enabled) {
-  $("#export-ready").hidden = !enabled;
   for (const id of ["zip", "copy", "download"]) $(`#${id}`).disabled = !enabled;
 }
 function invalidate(resetNames = true) {
@@ -125,7 +208,9 @@ function invalidate(resetNames = true) {
   }
   if (result) {
     $("#output-panel").dataset.stale = "true";
+    $("#status").textContent = "Out of date";
   }
+  editPending = true;
   if (!blocked) announce("");
   invalidateLint();
   sourceLineCount = $("#input").value.split("\n").length;
@@ -230,23 +315,15 @@ function payload({ check = false } = {}) {
   }
   return { details };
 }
-function syncRuntime() {
-  $("#runtime").hidden = ready || blocked;
-}
 function startWorker() {
-  $("#runtime").textContent = "Loading the local converter… You can keep\u00a0editing.";
-  syncRuntime();
   startupTimeout = setTimeout(failedLoad, 90000);
   worker = new Worker(new URL("./worker.mjs", import.meta.url), { type: "module" });
   worker.onmessage = ({ data }) => {
-    if (data.type === "setup") {
-      $("#runtime").textContent = "Finishing converter setup… You can keep\u00a0editing.";
-      return;
-    }
+    if (data.type === "setup") return;
     if (data.type === "ready") {
       clearTimeout(startupTimeout);
       ready = true;
-      syncRuntime();
+      syncStatus();
       if (data.version) $("#version-label").textContent = data.version;
       return;
     }
@@ -305,9 +382,8 @@ function failedLoad(
   ready = false;
   busy = false;
   pending = undefined;
-  $("#runtime").hidden = true;
+  linting = false;
   announce(message, { error: true });
-  $("#retry").hidden = false;
   syncExports();
 }
 function generate(archive = false) {
@@ -331,7 +407,6 @@ function generate(archive = false) {
   queued = false;
   busy = true;
   exportsEnabled(false);
-  $("#retry").hidden = true;
   pending = { id: ++sequence, revision, archive };
   timeout = setTimeout(failedLoad, 90000);
   if (!worker) startWorker();
@@ -345,7 +420,7 @@ function syncExports() {
   exportsEnabled(current && !errors && (!blocked || Boolean(result.zip && !namesDraft)));
   if (!current) return;
   $("#status").dataset.notice = String(errors);
-  $("#status").textContent = errors ? "Resolve the conversion problems before exporting." : "";
+  $("#status").textContent = errors ? "Fix errors to export" : "";
 }
 function isTemplate() {
   return selected in result.templates;
@@ -354,9 +429,6 @@ function selectOutput(filename, { animate = false } = {}) {
   selected = filename;
   $("#output-file").value = filename;
   $("#output").textContent = isTemplate() ? result.templates[filename] : result.files[filename];
-  for (const button of $("#quick-formats").querySelectorAll(".quick-format")) {
-    button.setAttribute("aria-pressed", String(button.dataset.format === filename));
-  }
   if (animate) flashOutput();
   $("#filename-note").hidden = filename !== ".zenodo.json";
   $("#template-warning").hidden = !isTemplate();
@@ -377,6 +449,7 @@ function render() {
   $("#empty-result").hidden = true;
   $("#output-panel").dataset.loading = "false";
   for (const id of ["output-choice", "output-panel", "exports"]) $(`#${id}`).hidden = false;
+  $("#status").textContent = "";
   $("#output-panel").dataset.stale = "false";
   const outputNames = [...Object.keys(result.files).sort(byName), ...Object.keys(result.templates).sort(byName)];
   if (
@@ -456,7 +529,6 @@ function render() {
       $("#review-fields").append(group);
     }
   }
-  const errors = result.findings.filter((finding) => finding.severity === "error");
   const notes = [
     ...result.notes,
     ...result.findings
@@ -466,12 +538,11 @@ function render() {
   $("#notes").replaceChildren(
     ...notes.map((note) => {
       const item = document.createElement("li");
-      item.textContent = note;
+      item.append(...withCode(note));
       return item;
     }),
   );
   $("#details-notes").hidden = notes.length === 0;
-  $("#details-notes").open = errors.length > 0;
   syncExports();
   announce("");
   if (restored) invalidate(false);
@@ -576,6 +647,26 @@ function transferRequest(payload, operation = "generate") {
     transfers.set(id, { resolve, reject, timer });
     worker.postMessage({ id, operation, payload });
   });
+}
+const toolTabs = [...$("#tool-tabs").querySelectorAll('[role="tab"]')];
+function showTool(tab) {
+  for (const other of toolTabs) {
+    const active = other === tab;
+    const panel = $(`#${other.getAttribute("aria-controls")}`);
+    other.setAttribute("aria-selected", String(active));
+    other.tabIndex = active ? 0 : -1;
+    if (panel.hidden === !active) continue;
+    panel.hidden = !active;
+    // Field lookup loads its mapping when its panel opens, as it did when it was a disclosure.
+    panel.open = active;
+    panel.dispatchEvent(new Event("toggle"));
+  }
+  syncStatus();
+}
+for (const tab of toolTabs) tab.addEventListener("click", () => showTool(tab));
+const mirror = new MutationObserver(() => syncStatus(true));
+for (const panel of document.querySelectorAll(".tool-panel")) {
+  mirror.observe(panel, { childList: true, characterData: true, subtree: true });
 }
 installWorkflows((operation, payload) => {
   if (blocked) blocked = false;
@@ -719,7 +810,10 @@ $("#clear-input").addEventListener("click", () => {
     ]) {
       $(`#${id}`).hidden = true;
     }
-    if (lastCleared) $("#clear-undo").hidden = false;
+    if (lastCleared) {
+      $("#clear-undo").hidden = false;
+      say("Draft cleared.");
+    }
     invalidate();
     $("#input").focus();
   });
@@ -752,7 +846,7 @@ $("#form-panel").addEventListener("submit", (event) => {
 });
 $("#retry").addEventListener("click", () => {
   blocked = false;
-  $("#retry").hidden = true;
+  announce("");
   startWorker();
   worker.postMessage({ type: "warmup" });
   refresh();
@@ -781,6 +875,10 @@ $("#names-right").addEventListener("click", () => {
   $("#name-review").open = false;
   $("#review-title").focus();
 });
+const exampleCues = {
+  clean: "Edit the Radium Atlas example to see the citation update. ",
+  problems: "This version of the example has two problems on purpose. ",
+};
 function loadSource(text, filename, { example = false, address, edited = false } = {}) {
   dismissConfirm();
   hideUndo();
@@ -795,6 +893,7 @@ function loadSource(text, filename, { example = false, address, edited = false }
   exampleText = example ? input.value : undefined;
   $("#source-name").textContent = example ? "Fictional example" : "Source file";
   $("#example-cue").hidden = !example;
+  if (example) $("#example-cue").textContent = exampleCues[example === "problems" ? "problems" : "clean"];
   fileHint = filenames.includes(filename) ? filename : undefined;
   sourceAddress = address;
   $("#source-format").value = "auto";
@@ -802,12 +901,12 @@ function loadSource(text, filename, { example = false, address, edited = false }
   if (!address) clearPermalink();
   if (mode !== "file") showMode("file");
 }
-function loadExample({ focus = false } = {}) {
+function loadExample({ focus = false, problems = false } = {}) {
   return confirmReplace(() => {
-    const chosen = $("#source-format").value;
+    const chosen = problems ? "auto" : $("#source-format").value;
     const filename = chosen === "auto" ? "codemeta.json" : chosen;
-    const text = examples[chosen];
-    loadSource(text, filename, { example: true });
+    const text = problems ? examples.problems : examples[chosen];
+    loadSource(text, filename, { example: problems ? "problems" : true });
     if (chosen !== "auto") {
       $("#source-format").value = chosen;
       $("#source-format").dispatchEvent(new Event("change"));
@@ -818,6 +917,7 @@ function loadExample({ focus = false } = {}) {
 for (const id of ["example", "empty-example"]) {
   $(`#${id}`).addEventListener("click", () => loadExample({ focus: true }));
 }
+$("#example-problems").addEventListener("click", () => loadExample({ focus: true, problems: true }));
 const more = $("#source-more");
 more.addEventListener("keydown", (event) => {
   if (event.key !== "Escape" || !more.open || event.defaultPrevented) return;
@@ -849,16 +949,11 @@ $("#copy").addEventListener("click", async () => {
     flashCopied($("#copy"));
   } catch {
     status.dataset.notice = "true";
-    status.textContent = "Copy was blocked by the browser. Download this file instead.";
+    status.textContent = "Copy blocked: download instead";
   }
+  say(status.textContent);
 });
 $("#output-file").addEventListener("change", (event) => selectOutput(event.target.value, { animate: true }));
-$("#quick-formats").addEventListener("click", (event) => {
-  const button = event.target.closest(".quick-format");
-  const format = button?.dataset.format;
-  if (!format || !result?.files?.[format] || format === selected) return;
-  selectOutput(format, { animate: true });
-});
 $("#download").addEventListener("click", () =>
   download(isTemplate() ? result.templates[selected] : result.files[selected], selected, "text/plain;charset=utf-8"),
 );
@@ -873,6 +968,14 @@ $("#zip").addEventListener("click", () => {
   }
   generate(true);
 });
+// Short confirmations elsewhere on the page reach screen readers through the one live region.
+new MutationObserver((records) => {
+  for (const record of records) {
+    const target = record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement;
+    const source = target?.closest("[data-announce]");
+    if (source?.textContent) say(source.textContent);
+  }
+}).observe($("#workspace"), { childList: true, characterData: true, subtree: true });
 const copyCommand = $("#copy-command");
 copyCommand.addEventListener("click", async () => {
   const status = $("#command-status");
@@ -936,9 +1039,7 @@ function resetFindingsEmpty() {
   $("#findings-stale").hidden = true;
   $("#findings-actions").hidden = true;
   $("#findings-copy-status").textContent = "";
-  $("#findings-summary").hidden = true;
   $("#findings-summary").textContent = "";
-  $("#findings-lead").textContent = "";
   $("#findings-empty").hidden = false;
   lintLine = undefined;
 }
@@ -979,7 +1080,6 @@ $("#line-gutter").addEventListener("click", (event) => {
   const span = event.target.closest("span[data-severity]");
   if (!span) return;
   const line = span.dataset.line;
-  $("#findings-pane").open = true;
   const target = [...$("#findings").querySelectorAll(".finding-line")].find(
     (button) => button.textContent === `Line ${line}`,
   );
@@ -1021,8 +1121,6 @@ function showFindings(line, { filename, text }) {
     ...severities.map((severity) => [severity, line.findings.filter((finding) => finding.severity === severity[0])]),
     [otherSeverity, line.findings.filter((finding) => !known.includes(finding.severity))],
   ].filter(([, found]) => found.length);
-  const first = groups[0]?.[1][0];
-  $("#findings-lead").textContent = first ? [first.term, first.message].filter(Boolean).join(": ") : "";
   const counts = groups.map(([severity, found]) => count(found.length, severity)).join(", ");
   const nodes = [];
   if (!groups.length) {
@@ -1030,7 +1128,7 @@ function showFindings(line, { filename, text }) {
     clean.className = "findings-scope";
     clean.textContent =
       filename === "codemeta.json"
-        ? "CiteSync found no problems in its CodeMeta checks. It doesn’t check required fields or validate the full JSON-LD schema."
+        ? "citesync found no problems in its CodeMeta checks. It doesn’t check required fields or validate the full JSON-LD schema."
         : filename
           ? "citesync lint found no parse or import problems. It doesn’t validate the full schema."
           : "citesync lint uses the checks for the file’s format. It doesn’t validate the full schema.";
@@ -1091,7 +1189,6 @@ function showFindings(line, { filename, text }) {
     nodes.push(title, list);
   }
   $("#findings-empty").hidden = true;
-  $("#findings-summary").hidden = false;
   $("#findings-stale").hidden = true;
   $("#findings").dataset.stale = "false";
   $("#findings").replaceChildren(...nodes);
@@ -1101,6 +1198,7 @@ function showFindings(line, { filename, text }) {
   $("#findings-pane").dataset.severity = groups[0]?.[0]?.[0] || "";
   const source = mode === "file" ? filename : "project details";
   $("#findings-summary").textContent = counts ? `${counts} in ${source}.` : `No findings in ${source}.`;
+  syncStatus();
 }
 async function validateDraft() {
   if (blocked) return;
@@ -1110,8 +1208,8 @@ async function validateDraft() {
     return;
   }
   const run = ++lintRun;
+  linting = true;
   $("#findings-empty").hidden = true;
-  $("#findings-summary").hidden = false;
   $("#findings").setAttribute("aria-busy", "true");
   if (!lintLine) $("#findings-summary").textContent = ready ? "Checking…" : "Checking once ready…";
   try {
@@ -1126,14 +1224,18 @@ async function validateDraft() {
     if (run !== lintRun) return;
     resetFindingsEmpty();
     $("#findings-empty").hidden = true;
-    $("#findings-summary").hidden = false;
     $("#findings-summary").textContent = error.message;
   } finally {
-    if (run === lintRun) $("#findings").setAttribute("aria-busy", "false");
+    if (run === lintRun) {
+      linting = false;
+      $("#findings").setAttribute("aria-busy", "false");
+      syncStatus();
+    }
   }
 }
 function refresh() {
   clearTimeout(debounce);
+  editPending = false;
   validateDraft();
   generate();
 }
@@ -1212,7 +1314,7 @@ $("#address").addEventListener("input", () => {
   if ($("#address").value.trim() !== sourceAddress) clearPermalink();
 });
 $("#workspace").addEventListener("keydown", (event) => {
-  if (event.target.closest("#additional-workflows")) return;
+  if (event.target.closest(".tool-panel")) return;
   if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && !event.isComposing) {
     event.preventDefault();
     refresh();
@@ -1220,12 +1322,12 @@ $("#workspace").addEventListener("keydown", (event) => {
 });
 function invalidateLint() {
   markedLines.clear();
-  $("#findings-lead").textContent = "";
   if (lintFetch) {
     stopFetch();
     validateMessage("");
   }
   lintRun++;
+  linting = false;
   $("#findings").setAttribute("aria-busy", "false");
   if (lintLine && (mode === "form" || $("#input").value.trim())) {
     $("#findings").dataset.stale = "true";
@@ -1252,7 +1354,7 @@ $("#copy-findings").addEventListener("click", async () => {
     $("#findings-copy-status").textContent = "Copied findings.";
     flashCopied($("#copy-findings"));
   } catch {
-    $("#findings-copy-status").textContent = "Copy was blocked. Download the JSONL file instead.";
+    $("#findings-copy-status").textContent = "Copy blocked. Download the JSONL file instead.";
   }
 });
 $("#download-findings").addEventListener("click", () =>
@@ -1267,6 +1369,12 @@ if (permalink) {
   }
   $("#source-more").open = true;
   $("#fetch-source").open = true;
+  // The page ships with the example rendered; a fetch link starts from an empty draft instead.
+  $("#input").value = "";
+  $("#example-cue").hidden = true;
+  $("#output").textContent = "";
+  $("#details-notes").hidden = true;
+  invalidate();
 }
 
 authorRow();
@@ -1277,18 +1385,11 @@ startWorker();
 worker.postMessage({ type: "warmup" });
 if (!permalink) {
   loadExample();
-  const initialRevision = revision;
   clearTimeout(debounce);
-  fetch(new URL("./example-preview.json", import.meta.url))
-    .then((response) => (response.ok ? response.json() : Promise.reject()))
-    .then((preview) => {
-      if (revision !== initialRevision || mode !== "file" || preview.text !== examples.auto) return;
-      result = preview.generate;
-      resultRevision = revision;
-      render();
-      showFindings(preview.lint, { filename: "codemeta.json", text: examples.auto });
-    })
-    .catch(() => {
-      if (revision === initialRevision && !result && !blocked) refresh();
-    });
+  editPending = false;
+  const preview = JSON.parse($("#example-preview").content.textContent);
+  result = preview.generate;
+  resultRevision = revision;
+  render();
+  showFindings(preview.lint, { filename: "codemeta.json", text: examples.auto });
 }

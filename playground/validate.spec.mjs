@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { openDisclosure } from "./disclosure-test.mjs";
 
 const address = "https://example.org/records/rain-gauge.json";
 const clean = JSON.stringify(
@@ -40,16 +39,23 @@ test("the editable example opens in one workspace, and findings select their sou
 }, testInfo) => {
   await page.goto("/");
   const input = page.locator("#input");
-  await expect(page.locator(".workspace textarea:visible")).toHaveCount(1);
+  await expect(page.locator("#panel-convert textarea:visible")).toHaveCount(1);
   await expect(input).toHaveValue(/radiumatlas/);
   await expect(page.locator("#example-cue")).toBeVisible();
   await expect(page.locator("#input-hint")).toContainText("Paste or drop a file (1 MB max).");
+  // The first visit is calm: the example has no findings, and the status slot says so.
+  await expect(page.locator("#findings-summary")).toHaveText("No findings in codemeta.json.");
+  await expect(page.locator("#status-slot")).toHaveAttribute("data-tone", "ok");
+  await expect(page.locator("#status-word")).toHaveText("Example");
+  await page.getByRole("button", { name: "Load the example with problems" }).click();
+  await expect(page.locator("#example-cue")).toContainText("two problems on purpose");
   await expect(page.locator("#findings-summary")).toHaveText("2 warnings in codemeta.json.", {
     timeout: 90000,
   });
-  await expect(page.locator("#findings-pane")).not.toHaveAttribute("open", "");
-  await expect(page.locator("#findings-lead")).toContainText(/publisher|ex:detectorModel/);
-  await openDisclosure(page.locator("#findings-pane"));
+  await expect(page.locator("#status-word")).toHaveText("2 warnings");
+  await expect(page.locator("#status-detail")).toHaveText(
+    /^Fix lines \d+ and \d+ and they clear\. The files still export\.$/,
+  );
   await expect(page.locator("#findings h3")).toHaveText(["Warnings (2)"]);
   await expect(page.locator("#output")).toContainText("radiumatlas");
   const item = page.locator(".findings li").filter({ hasText: "publisher" });
@@ -93,16 +99,70 @@ test("the editable example opens in one workspace, and findings select their sou
   }
 });
 
+test("a check reads out its result once, not its loading or checking steps", async ({ page }) => {
+  // A slow converter keeps the workspace busy well past the live region's settle time.
+  await page.route("**/*.wasm", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    await route.continue();
+  });
+  await page.addInitScript(() => {
+    window.said = [];
+    document.addEventListener("DOMContentLoaded", () => {
+      const announcer = document.querySelector("#announcer");
+      new MutationObserver(() => window.said.push(announcer.textContent)).observe(announcer, { childList: true });
+    });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Load the example with problems" }).click();
+  await expect(page.locator("#status-word")).toHaveText("2 warnings", { timeout: 90000 });
+  await expect(page.locator("#announcer")).toHaveText(/^2 warnings\. Fix lines/);
+  const said = await page.evaluate(() => window.said);
+  expect(said.filter((text) => /^(Loading|Checking)\./.test(text))).toEqual([]);
+  expect(said.filter((text) => text.startsWith("2 warnings"))).toHaveLength(1);
+});
+
+test("each status tone has its own mark shape, also in forced colours and with reduced motion", async ({ page }) => {
+  await page.goto("/");
+  for (const forcedColors of ["none", "active"]) {
+    await page.emulateMedia({ forcedColors, reducedMotion: "reduce" });
+    const shapes = await page.locator("#status-slot").evaluate((slot) => {
+      const tone = slot.dataset.tone;
+      const shapes = {};
+      for (const name of ["ok", "warn", "note", "stale", "error", "busy"]) {
+        slot.dataset.tone = name;
+        const css = getComputedStyle(slot.querySelector(".mark"));
+        const sides = [css.borderTopColor, css.borderRightColor, css.borderBottomColor, css.borderLeftColor];
+        shapes[name] = [
+          css.backgroundColor === css.borderTopColor ? "solid" : "hollow",
+          sides.includes("rgba(0, 0, 0, 0)") ? "open" : "closed",
+          css.borderRadius,
+          css.transform,
+          css.clipPath,
+        ].join(" ");
+      }
+      slot.dataset.tone = tone;
+      return shapes;
+    });
+    expect(new Set(Object.values(shapes)).size, `${forcedColors}: ${JSON.stringify(shapes)}`).toBe(6);
+  }
+});
+
 test("one edit invalidates both downloads and refreshes both results without moving focus", async ({ page }) => {
   await page.goto("/");
   const input = page.locator("#input");
   const findings = page.locator("#findings-summary");
+  await page.getByRole("button", { name: "Load the example with problems" }).click();
   await expect(findings).toContainText("2 warnings", { timeout: 90000 });
   await input.fill(clean);
+  // Read all three at once: the new check can finish before separate assertions run.
+  expect(
+    await page.evaluate(() => [
+      document.querySelector("#download").disabled,
+      document.querySelector("#download-findings").disabled,
+      !document.querySelector("#findings-stale").hidden,
+    ]),
+  ).toEqual([true, true, true]);
   await expect(page.locator("#example-cue")).toBeVisible();
-  await expect(page.locator("#download-findings")).toBeDisabled();
-  await expect(page.locator("#download")).toBeDisabled();
-  await expect(page.locator("#findings-stale")).toBeVisible();
   await expect(findings).toHaveText("No findings in codemeta.json.", { timeout: 90000 });
   await expect(page.locator("#findings")).toContainText("doesn’t check required fields");
   await expect(page.locator("#output")).toContainText("Tidal Notes");
@@ -277,7 +337,6 @@ test("the findings download agrees with native lint and retains Unicode", async 
   await page.locator("#input").fill(record);
   await expect(page.locator("#findings-summary")).toHaveText("1 warning in codemeta.json.", { timeout: 90000 });
   const download = page.waitForEvent("download");
-  await openDisclosure(page.locator("#findings-pane"));
   await page.getByRole("button", { name: "Download findings (.jsonl)" }).click();
   const file = await download;
   expect(file.suggestedFilename()).toBe("citesync-lint.jsonl");
@@ -298,8 +357,10 @@ test("the findings download agrees with native lint and retains Unicode", async 
   }
 });
 
-test("the first example can be downloaded without fixing its warnings", async ({ page }) => {
+test("the example with problems can be downloaded without fixing its warnings", async ({ page }) => {
   await page.goto("/");
+  await page.getByRole("button", { name: "Load the example with problems" }).click();
+  await expect(page.locator("#findings-summary")).toContainText("2 warnings", { timeout: 90000 });
   await expect(page.locator("#output")).toContainText("radiumatlas", { timeout: 90000 });
   await expect(page.locator("#download")).toBeEnabled({ timeout: 3000 });
   const download = page.waitForEvent("download");

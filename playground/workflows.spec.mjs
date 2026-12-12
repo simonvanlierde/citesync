@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { openDisclosure } from "./disclosure-test.mjs";
+import { openDisclosure, openTool } from "./disclosure-test.mjs";
 
 const file = (name, text) => ({ name, mimeType: "text/plain", buffer: Buffer.from(text) });
 const cff =
@@ -38,7 +38,7 @@ function workflow(page, name) {
     section,
     preview: section.getByRole("region", { name: /output preview/i }),
     output: section.getByLabel("Output file"),
-    alert: section.getByRole("alert"),
+    alert: section.locator(".workflow-error"),
   };
 }
 
@@ -48,9 +48,8 @@ test("local batch validation, repository previews, and rules do not call the API
     if (request.url().includes("/api/v1/")) calls.push(request.url());
   });
   await page.goto("/");
-  await openDisclosure(page.locator("#additional-workflows"));
   const validate = workflow(page, "validate");
-  await openDisclosure(validate.section);
+  await openTool(validate.section);
   await validate.section
     .getByLabel("Metadata files")
     .setInputFiles([file("CITATION.cff", cff), file("codemeta.json", codemeta)]);
@@ -60,7 +59,7 @@ test("local batch validation, repository previews, and rules do not call the API
   await expect(validate.preview).toContainText('"file":"codemeta.json"');
 
   const repository = workflow(page, "repository");
-  await openDisclosure(repository.section);
+  await openTool(repository.section);
   await repository.section
     .getByLabel("Add repository files")
     .setInputFiles([
@@ -107,7 +106,7 @@ test("local batch validation, repository previews, and rules do not call the API
   expect((await download).suggestedFilename()).toBe("codemeta.json");
 
   const rules = workflow(page, "rules");
-  await openDisclosure(rules.section);
+  await openTool(rules.section);
   await rules.section.getByRole("button", { name: "List rules" }).click();
   await expect(rules.preview).toContainText('"rules": [');
   await rules.section.getByLabel("Rule ID").fill("name-mismatch");
@@ -126,9 +125,8 @@ test("local batch validation, repository previews, and rules do not call the API
 
 test("SARIF encodes pasted paths and matches the API report", async ({ page }) => {
   await page.goto("/");
-  await openDisclosure(page.locator("#additional-workflows"));
   const validate = workflow(page, "validate");
-  await openDisclosure(validate.section);
+  await openTool(validate.section);
   await openDisclosure(validate.section.locator(".field-help"));
   await validate.section.getByLabel("Filename").fill("draft#2/codemeta.json");
   await validate.section.getByLabel("Metadata text").fill('{"unknownField":"example"}');
@@ -171,9 +169,8 @@ test("only explicit public inputs go to the corresponding API endpoints", async 
   await page.locator("#address").fill("https://example.org/citation");
   await page.getByRole("button", { name: "Fetch", exact: true }).click();
   await expect(page.locator("#input")).toHaveValue(cff);
-  await openDisclosure(page.locator("#additional-workflows"));
   const cite = workflow(page, "cite");
-  await openDisclosure(cite.section);
+  await openTool(cite.section);
   await cite.section.getByLabel("Public identifier").fill(identifier);
   await cite.section.getByLabel("Include source responses").check();
   await cite.section.getByRole("button", { name: "Get citation" }).click();
@@ -190,9 +187,8 @@ test("a large capture preview is cut and the download keeps the whole file", asy
     route.fulfill({ json: { citation: { format: "bibtex", text: "Lens calibration" }, capture: large } }),
   );
   await page.goto("/");
-  await openDisclosure(page.locator("#additional-workflows"));
   const cite = workflow(page, "cite");
-  await openDisclosure(cite.section);
+  await openTool(cite.section);
   await cite.section.getByLabel("Public identifier").fill(identifier);
   await cite.section.getByLabel("Include source responses").check();
   await cite.section.getByRole("button", { name: "Get citation" }).click();
@@ -212,9 +208,8 @@ test("a large capture preview is cut and the download keeps the whole file", asy
 
 test("batch alerts repeat and keep the previous report on invalid input", async ({ page }) => {
   await page.goto("/");
-  await openDisclosure(page.locator("#additional-workflows"));
   const validate = workflow(page, "validate");
-  await openDisclosure(validate.section);
+  await openTool(validate.section);
   const files = validate.section.getByLabel("Metadata files");
   const run = validate.section.getByRole("button", { name: "Validate local files" });
   await files.setInputFiles(file("CITATION.cff", cff));
@@ -224,14 +219,20 @@ test("batch alerts repeat and keep the previous report on invalid input", async 
   await run.click();
   await expect(validate.alert).toHaveText("Choose at least one file.");
   await expect(validate.preview).toContainText('"files": 1');
-  await validate.alert.evaluate((element) => {
-    element.dataset.seen = "";
-    new MutationObserver(() => {
-      element.dataset.seen += `${element.textContent}\n`;
-    }).observe(element, { childList: true });
-  });
+  // The page's one live region reads the repeated error out again.
+  const announcer = page.locator("#announcer");
+  await expect(announcer).toHaveText("Choose at least one file.");
+  for (const element of [validate.alert, announcer]) {
+    await element.evaluate((element) => {
+      element.dataset.seen = "";
+      new MutationObserver(() => {
+        element.dataset.seen += `${element.textContent}\n`;
+      }).observe(element, { childList: true });
+    });
+  }
   await run.click();
   await expect(validate.alert).toHaveAttribute("data-seen", "\nChoose at least one file.\n");
+  await expect(announcer).toHaveAttribute("data-seen", "Choose at least one file.\n");
   await expect(validate.preview).toContainText('"files": 1');
 });
 
@@ -252,9 +253,8 @@ test("local workflows check file sizes before reading and report citation networ
     };
   });
   await page.goto("/");
-  await openDisclosure(page.locator("#additional-workflows"));
   const validate = workflow(page, "validate");
-  await openDisclosure(validate.section);
+  await openTool(validate.section);
   const files = validate.section.getByLabel("Metadata files");
   const run = validate.section.getByRole("button", { name: "Validate local files" });
   await files.setInputFiles(file("big-file.cff", ""));
@@ -264,10 +264,10 @@ test("local workflows check file sizes before reading and report citation networ
   await run.click();
   await expect(validate.alert).toContainText("no more than 16 MB");
   const cite = workflow(page, "cite");
-  await openDisclosure(cite.section);
+  await openTool(cite.section);
   await cite.section.getByLabel("Public identifier").fill(identifier);
   await cite.section.getByRole("button", { name: "Get citation" }).click();
-  await expect(cite.alert).toHaveText(/CiteSync API.*try again/);
+  await expect(cite.alert).toHaveText(/citesync API.*try again/);
 });
 
 test("a timed-out transfer replaces its worker and the next request can finish", async ({ page }) => {
@@ -294,12 +294,11 @@ test("a timed-out transfer replaces its worker and the next request can finish",
     };
   });
   await page.goto("/");
-  await openDisclosure(page.locator("#additional-workflows"));
   const rules = workflow(page, "rules");
-  await openDisclosure(rules.section);
+  await openTool(rules.section);
   const run = rules.section.getByRole("button", { name: "List rules" });
   await run.click();
-  await expect(rules.section.getByRole("status")).toHaveText("Working…");
+  await expect(rules.section.locator(".workflow-status")).toHaveText("Working…");
   await page.clock.fastForward(90000);
   await page.clock.runFor(60);
   expect(await page.evaluate(() => window.terminatedWorkers)).toBe(1);
@@ -311,9 +310,8 @@ test("a timed-out transfer replaces its worker and the next request can finish",
 
 test("citation checkboxes and long repository paths fit on mobile", async ({ page }) => {
   await page.goto("/");
-  await openDisclosure(page.locator("#additional-workflows"));
   const cite = workflow(page, "cite");
-  await openDisclosure(cite.section);
+  await openTool(cite.section);
   for (const width of [1440, 320]) {
     await page.setViewportSize({ width, height: 900 });
     for (const checkbox of await cite.section.getByRole("checkbox").all()) {
@@ -323,7 +321,7 @@ test("citation checkboxes and long repository paths fit on mobile", async ({ pag
     }
   }
   const repository = workflow(page, "repository");
-  await openDisclosure(repository.section);
+  await openTool(repository.section);
   const long = `${"long-folder/".repeat(10)}codemeta.json`;
   await repository.section
     .getByLabel("Add repository files")
@@ -340,4 +338,69 @@ test("citation checkboxes and long repository paths fit on mobile", async ({ pag
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
   const button = await repository.section.getByRole("button", { name: "Download output" }).boundingBox();
   expect(button.y + button.height).toBeLessThanOrEqual((await repository.preview.boundingBox()).y);
+});
+
+test("the status slot mirrors the open tool's status and Convert restores its own", async ({ page }) => {
+  await page.route("**/api/v1/cite", (route) =>
+    route.fulfill({ status: 503, contentType: "text/plain", body: "down" }),
+  );
+  await page.goto("/");
+  const word = page.locator("#status-word");
+  const detail = page.locator("#status-detail");
+  await expect(word).toHaveText("Example");
+  const converter = await detail.textContent();
+  const announcer = page.locator("#announcer");
+  await expect(announcer).toContainText("Example.");
+  await announcer.evaluate((element) => {
+    element.dataset.count = "0";
+    new MutationObserver(() => {
+      element.dataset.count = String(Number(element.dataset.count) + 1);
+    }).observe(element, { childList: true, characterData: true, subtree: true });
+  });
+  const mirrors = async (id, tone, expectedWord) => {
+    const panel = page.locator(`#${id}`);
+    await openTool(panel);
+    const own = panel.locator(".workflow-error:not(:empty), .workflow-status:not(:empty), #lookup-status:not(:empty)");
+    await expect(own).toHaveCount(1);
+    await expect(page.locator("#status-slot")).toHaveAttribute("data-tone", tone);
+    await expect(word).toHaveText(expectedWord);
+    await expect(detail).toHaveText((await own.textContent()).trim());
+  };
+  const empty = async (id) => {
+    await openTool(page.locator(`#${id}`));
+    await expect(word).toHaveText("Ready");
+    await expect(detail).toHaveText("Nothing to show yet.");
+  };
+
+  await empty("validate-workflow");
+  await page.locator("#validate-workflow").getByRole("button", { name: "Validate local files" }).click();
+  await mirrors("validate-workflow", "error", "Error");
+
+  await empty("repository-workflow");
+  await page.locator("#repository-workflow").getByRole("button", { name: "Run repository operation" }).click();
+  await mirrors("repository-workflow", "error", "Error");
+
+  await openTool(page.locator("#cite-workflow"));
+  await page.locator("#cite-identifier").fill(identifier);
+  await page.locator("#cite-workflow form button[type=submit]").click();
+  await mirrors("cite-workflow", "error", "Error");
+
+  await openTool(page.locator("#field-lookup"));
+  await page.getByRole("searchbox", { name: "Find a field" }).fill("title");
+  await mirrors("field-lookup", "ok", "Done");
+
+  await openTool(page.locator("#rules-workflow"));
+  await page.locator("#list-rules").click();
+  await mirrors("rules-workflow", "ok", "Done");
+
+  const convert = page.locator('[role="tab"][aria-controls="panel-convert"]');
+  await convert.press("Enter");
+  await expect(word).toHaveText("Example");
+  await expect(detail).toHaveText(converter);
+  // Switching tabs and mirroring never reach the live region; only the tools' own messages do.
+  const tools = Number(await announcer.getAttribute("data-count"));
+  await openTool(page.locator("#validate-workflow"));
+  await convert.press("Enter");
+  await expect(word).toHaveText("Example");
+  expect(Number(await announcer.getAttribute("data-count"))).toBe(tools);
 });

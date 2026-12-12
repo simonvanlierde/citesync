@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { inflateRawSync } from "node:zlib";
 import { expect, test } from "@playwright/test";
-import { openDisclosure } from "./disclosure-test.mjs";
+import { openTool } from "./disclosure-test.mjs";
 import { blockUploads } from "./offline-test.mjs";
 
 const cff = "crates/core/tests/fixtures/CITATION.cff";
@@ -75,10 +75,8 @@ test("fresh Playground validates, converts and downloads exact files with upload
   for (const [name, text] of Object.entries(expected.files)) {
     expect(entries.get(name), name).toEqual(Buffer.from(text));
   }
-
-  await openDisclosure(page.locator("#additional-workflows"));
   const validate = page.locator("#validate-workflow");
-  await openDisclosure(validate);
+  await openTool(validate);
   await validate.getByLabel("Metadata files").setInputFiles(cff);
   await validate.getByLabel("Report format").selectOption("jsonl");
   await validate.getByRole("button", { name: "Validate local files" }).click();
@@ -87,7 +85,7 @@ test("fresh Playground validates, converts and downloads exact files with upload
   );
 
   const repository = page.locator("#repository-workflow");
-  await openDisclosure(repository);
+  await openTool(repository);
   await repository.getByLabel("Add repository files").setInputFiles(cff);
   await repository.getByLabel("Operation").selectOption("export");
   await repository.getByLabel("Export format").selectOption("ris");

@@ -24,7 +24,7 @@ test("identifies which operations use the network", async ({ page }) => {
   await page.goto("/");
   const footer = page.getByRole("contentinfo", { name: "About citesync" });
   await expect(footer.getByText(/converter runs in this browser/)).toBeVisible();
-  await expect(footer.getByText(/contact the CiteSync API/)).toBeVisible();
+  await expect(footer.getByText(/contact the citesync API/)).toBeVisible();
 });
 
 test("empty preview offers an example only when using a file", async ({ page }) => {
@@ -108,7 +108,7 @@ test("automatic detection, live name corrections, exports, form and parse recove
   await expect(page.locator("#name-review")).toBeVisible({ timeout: 90000 });
   await expect(page.locator("#detected-format")).toHaveText("Using pyproject.toml");
   expect(downloads).toHaveLength(0);
-  await expect(page.locator("#runtime")).toBeHidden();
+  await expect(page.locator("#status-slot")).not.toHaveAttribute("data-tone", "busy");
   await expect(page.locator('#output-file option[value="CITATION.cff"]')).toHaveText("CITATION.cff — GitHub citation");
   await expect(page.locator('#output-file option[value=".zenodo.json"]')).toHaveText(".zenodo.json — Zenodo deposit");
   await expect(page.locator("#copy")).toBeEnabled();
@@ -308,7 +308,7 @@ test("examples follow the selected format and name editing stays optional", asyn
   await expect(page.locator("#template-warning")).toBeVisible();
   await choose(page, "output-file", "CITATION.cff");
   await expect(page.locator("#template-warning")).toBeHidden();
-  await expect(page.getByRole("link", { name: "Docs", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Docs", exact: true })).toHaveCount(1);
   await expect(page.getByRole("link", { name: "Author & portfolio", exact: true })).toHaveCount(0);
   await page.emulateMedia({ forcedColors: "active", reducedMotion: "reduce" });
   await page.setViewportSize({ width: 320, height: 1000 });
@@ -356,7 +356,7 @@ test("the repository command copies independently of the converter and recovers 
   const section = page.getByRole("region", { name: "Use citesync in your repository" });
   const command = section.getByText("citesync check", { exact: true });
   const copy = section.getByRole("button", { name: "Copy command" });
-  const status = section.getByRole("status");
+  const status = section.locator("#command-status");
   await expect(status).toBeEmpty();
   await copy.click();
   await expect(status).toHaveText("Command copied.");
@@ -405,7 +405,8 @@ test("selecting an output keeps the preview and copy action in place", async ({ 
     const input = await documentBox(page.locator("#input"));
     const findings = await documentBox(page.locator("#findings-pane"));
     const output = await documentBox(page.locator("#output-pane"));
-    expect(input.width).toBeGreaterThan(output.width * 1.5);
+    // The citation gets the wider column.
+    expect(output.width).toBeGreaterThan(input.width);
     expect(output.x).toBeGreaterThan(input.x + input.width);
     expect(output.y).toBeLessThan(input.y);
     expect(findings.y).toBeGreaterThanOrEqual(input.y + input.height);
@@ -415,11 +416,12 @@ test("selecting an output keeps the preview and copy action in place", async ({ 
   const findings = await documentBox(page.locator("#findings-pane"));
   const output = await documentBox(page.locator("#output-pane"));
   expect(output.y).toBeGreaterThan(findings.y + findings.height);
-  const actions = await documentBox(page.locator("#exports"));
-  expect(actions.y + actions.height).toBeLessThan(844);
-  expect((await documentBox(page.locator("#output"))).y).toBeLessThan(844);
-  await page.getByRole("link", { name: "Citation files", exact: true }).click();
+  // On a phone the citation sits below the findings; a link in the first screen reaches it.
+  const jump = page.getByRole("link", { name: "Go to the citation", exact: true });
+  await expect(jump).toBeInViewport();
+  await jump.click();
   await expect(page.locator("#output-pane")).toBeFocused();
+  await expect(page.locator("#exports")).toBeInViewport();
   await sourceAction(page, "#clear-input");
   await page.getByRole("tab", { name: "Enter details" }).click();
   await page.locator("#title").fill("lensgrind");
@@ -494,7 +496,7 @@ test("search metadata and project information are present without JavaScript", a
     "href",
     "docs/getting-started/#run-in-github-actions",
   );
-  await expect(page.getByRole("link", { name: "Docs", exact: true })).toBeVisible();
+  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Docs", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Author & portfolio", exact: true })).toHaveCount(0);
   await context.close();
 });
@@ -539,9 +541,8 @@ test("form validation uses the note colours and technical hints stay visible", a
   await page.getByRole("tab", { name: "Enter details" }).click();
   await page.locator("#title").fill("lensgrind");
   await expect(page.locator("#message")).toHaveAttribute("data-notice", "true");
-  expect(await page.locator("#message").evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(
-    "rgb(252, 240, 213)",
-  );
+  await expect(page.locator("#status-slot")).toHaveAttribute("data-tone", "note");
+  expect(await page.locator("#message").evaluate((element) => getComputedStyle(element).color)).toBe("rgb(124, 74, 3)");
   await page.locator('#authors [data-part="family"]').fill("Curie");
   await expect(page.locator("#copy")).toBeEnabled({ timeout: 90000 });
   await choose(page, "output-file", ".zenodo.json");
@@ -893,7 +894,10 @@ test("conversion problems announce why exports are blocked", async ({ page }) =>
   );
   const message = page.locator("#message");
   await expect(message).toContainText(/requires.*authors/i);
-  await expect(message).toHaveAttribute("role", "alert");
+  await expect(page.locator("#status-slot")).toHaveAttribute("data-tone", "error");
+  // The page's one live region reads the problem out.
+  await expect(page.getByRole("status")).toHaveCount(1);
+  await expect(page.getByRole("status")).toContainText(/requires.*authors/i);
   await expect(page.locator("#copy")).toBeDisabled();
   await expect(page.locator("#input")).toBeFocused();
 });
@@ -907,7 +911,7 @@ test("every input format has a working example", async ({ page }) => {
     await choose(page, "source-format", filename);
     await sourceAction(page, "#example");
     await expect(page.locator("#input")).not.toHaveValue(/^(?:undefined)?$/);
-    await expect(page.getByRole("button", { name: "Copy file" })).toBeEnabled({ timeout: 90000 });
+    await expect(page.getByRole("button", { name: "Copy", exact: true })).toBeEnabled({ timeout: 90000 });
     await expect(page.locator("#output")).toContainText(/title: *"?radiumatlas"? *$/m);
     await expect(page.locator("#output")).toContainText(/family-names: *"?Skłodowska-Curie"? *$/m);
     await expect(page.locator("#findings-summary")).toHaveText(`No findings in ${filename}.`, { timeout: 90000 });
