@@ -5,26 +5,25 @@ use yaml_edit::{
     AnchorRegistry, AsYaml, Document, ParseErrorKind, Scalar, SyntaxKind, YamlFile, YamlNode,
 };
 
+/// Check that a CFF file is readable YAML with a version citesync reads, and return the parsed
+/// document so the caller reads the record from it without parsing again.
 pub(super) fn lint<'a>(
     file: &'a str,
     text: &str,
     versions: &[&str],
     scalar_keys_only: bool,
-) -> Report<'a> {
+) -> Result<Document, Report<'a>> {
     let text = normal_yaml(text);
-    let doc = match parse_mapping(file, &text, scalar_keys_only, &Validator::new()) {
-        Ok(doc) => doc,
-        Err(report) => return report,
-    };
+    let doc = parse_mapping(file, &text, scalar_keys_only, &Validator::new())?;
     let Some(map) = doc.as_mapping() else {
-        return unreadable(file, "the top level is not a mapping");
+        return Err(unreadable(file, "the top level is not a mapping"));
     };
     let version = map.get("cff-version");
     let version = match version {
         Some(YamlNode::Alias(alias)) => {
             match AnchorRegistry::from_document(&doc).resolve_alias(&alias) {
                 Ok(value) => Some(value),
-                Err(error) => return unreadable(file, error.to_string()),
+                Err(error) => return Err(unreadable(file, error.to_string())),
             }
         }
         other => other,
@@ -43,16 +42,13 @@ pub(super) fn lint<'a>(
         let held = version
             .as_ref()
             .map_or_else(|| "None".into(), |node| repr(node, 0));
-        return unreadable(
+        return Err(unreadable(
             file,
             format!("cff-version {held}, citesync reads {}", versions.join(", ")),
-        );
+        ));
     }
     // Like standalone Python lint, this checks readability and CFF version, not schema conformance.
-    Report {
-        file,
-        findings: Vec::new(),
-    }
+    Ok(doc)
 }
 
 pub(super) fn normal_yaml(text: &str) -> std::borrow::Cow<'_, str> {

@@ -43,7 +43,8 @@ jobs:
           export XMLLINT CITESYNC_REQUIRE_XMLLINT=1
           proof="$RUNNER_TEMP/rust-no-python"
           mkdir -p "$proof/bin"
-          for name in cc as ld ar; do
+          # The xtask tests run the release shell scripts with bash, git, awk and grep.
+          for name in cc as ld ar bash git awk grep; do
             ln -s "$(command -v "$name")" "$proof/bin/$name"
           done
           rust_bin="$(dirname "$(rustup which rustc)")"
@@ -54,3 +55,27 @@ jobs:
           cargo build --locked --target wasm32-unknown-unknown -p citesync-wasm
           "$CARGO_TARGET_DIR/debug/citesync" --version
           cargo test --locked --workspace
+
+  coverage:
+    # Informational: not a required check, and an upload error does not fail it.
+    name: Rust coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # Codecov upload by OIDC, so no token secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup component add llvm-tools-preview
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-llvm-cov@0.9.2
+      # The Wasm crate shows 0%: only the Playwright and Worker wire tests reach it.
+      - run: cargo llvm-cov --locked --workspace --exclude xtask --lcov --output-path lcov.info
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: lcov.info
+          use_oidc: true
+          disable_search: true

@@ -191,14 +191,13 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
     };
     let name = filename.rsplit(['/', '\\']).next().unwrap_or(filename);
     if matches!(name, "CITATION.cff" | "citation.cff") {
-        let mut report = cff_lint::lint(file, input, &["1.2.0"], true);
-        if report.findings.is_empty() {
-            report.findings = omitted_orcids(
+        return match cff_lint::lint(file, input, &["1.2.0"], true) {
+            Ok(doc) => Report {
                 file,
-                crate::metadata::read(name, input.as_bytes(), None, None),
-            );
-        }
-        return report;
+                findings: omitted_orcids(file, crate::metadata::cff_record(&doc)),
+            },
+            Err(report) => report,
+        };
     }
     if matches!(name, "Cargo.toml" | "pyproject.toml") {
         return match toml::from_str::<toml::Table>(input.trim_start_matches('\u{feff}')) {

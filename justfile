@@ -4,30 +4,20 @@
 default:
     @just --list
 
-# Check the Rust workspace, frontend and docs tooling.
+# Check the Rust workspace, including the xtask repository tasks, and the frontend.
 check:
     cargo fmt --all --check
     cargo clippy --locked --workspace --all-targets -- -D warnings
     cargo test --locked --workspace
     pnpm run check
-    just docs-check
 
-# Check the docs builder and release helper scripts.
-docs-check:
-    uv run --locked ruff check
-    uv run --locked ruff format --check
-    uv run --locked ty check
-    uv run --locked pytest
-
-# Format the Rust workspace, frontend and docs tooling.
+# Format the Rust workspace and frontend.
 fmt:
     cargo fmt --all
-    uv run --locked ruff check --fix
-    uv run --locked ruff format
     pnpm exec biome check --write playground/*.mjs playground/*.mts playwright.config.mjs playwright.rust.config.mjs
 
-# The checks workflow skips the hooks in its SKIP list, which the stack workflows run
-# instead. Here they all run, so this can fail where the checks workflow passes.
+# The checks workflow skips the hooks in its SKIP list: betterleaks scans only staged changes,
+# and zizmor runs in its own step. Here they all run, so this can fail where the checks workflow passes.
 
 # Run every git hook over the whole repo, not just staged files. The fixers rewrite files in place.
 hooks:
@@ -124,6 +114,12 @@ repo-settings:
 repo-about:
     gh repo edit --description 'Generate and synchronize software citation files from package metadata. CLI, pre-commit hook and browser playground.' --homepage 'https://simonvanlierde.com/citesync/' --add-topic rust --add-topic citation --add-topic codemeta --add-topic zenodo --add-topic software-metadata --add-topic pre-commit
 
+# Time lint, generate and citation replay in the Rust core (wall time; not part of `check`).
+# Extra arguments reach divan (`just bench lint_cff`).
+[positional-arguments]
+bench *args:
+    cargo bench --locked -p citesync-core --bench core -- "$@"
+
 # Build the native CLI, browser Wasm, and static Playground without Python.
 playground-build:
     cargo build --locked --release --bin citesync
@@ -132,12 +128,12 @@ playground-build:
 
 # Build the shared documentation theme and check its links and script hashes.
 docs:
-    uv run --locked playground/build_docs.py
+    cargo xtask docs
 
 # Refresh the social card shared by the playground and docs.
 og-card:
-    pnpm exec playwright screenshot --browser=chromium --viewport-size=1200,630 "file://$PWD/docs/og-card.html" playground/og.png
-    uv run --no-project python -c 'from hashlib import sha256; from pathlib import Path; import re; config = Path("zensical.toml"); digest = sha256(Path("playground/og.png").read_bytes()).hexdigest()[:8]; config.write_text(re.sub(r"og\.png(?:\?v=[0-9a-f]+)?", f"og.png?v={digest}", config.read_text()))'
+    pnpm exec playwright screenshot --browser=chromium --viewport-size=1200,630 "file://$PWD/playground/og-card.html" playground/og.png
+    cargo xtask og-card-version
 
 # Build and serve the playground locally; no citation data leaves the browser.
 playground: playground-build docs

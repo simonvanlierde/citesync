@@ -23,7 +23,13 @@ yaml-edit = "=0.3.6"
 serde_json.workspace = true
 
 [dev-dependencies]
+allocation-counter = "0.8.1"
+divan = "0.1.21"
 sha2 = "0.10.9"
+
+[[bench]]
+name = "core"
+harness = false
 
 [lints]
 workspace = true

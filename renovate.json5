@@ -65,6 +65,8 @@
       matchUpdateTypes: ['minor', 'patch'],
       groupName: 'dev tooling',
     },
+    // The hook package's pin is the CLI's own version; a release moves it with Cargo.toml.
+    { matchManagers: ['pep621'], matchPackageNames: ['citesync'], enabled: false },
     // Firefox in Playwright 1.65.0 crashes during the accessibility journeys.
     {
       matchPackageNames: ['@playwright/test', 'mcr.microsoft.com/playwright'],

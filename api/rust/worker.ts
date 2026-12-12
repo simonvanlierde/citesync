@@ -21,7 +21,8 @@ import {
 } from "./transport";
 
 type Limiter = { limit(options: { key: string }): Promise<{ success: boolean }> };
-export type Env = { LINT_LIMITER: Limiter };
+// GITHUB_TOKEN is an optional secret that lifts the GitHub API rate limit for hosted cite.
+export type Env = { LINT_LIMITER: Limiter; GITHUB_TOKEN?: string };
 export type Engine = {
   lintReport(label: string, filename: string | undefined, bytes: Uint8Array, version: string): string;
   rules(version: string): string;
@@ -242,7 +243,7 @@ export function createWorker(engine: Engine, { version, mapping, upstream = fetc
       const payload = await bodyJson(request, 6_000_000);
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]);
       return jsonReply(
-        JSON.stringify(await cite(payload, signal, upstream, userAgent, engine, version, mapping)),
+        JSON.stringify(await cite(payload, signal, upstream, userAgent, engine, version, mapping, env.GITHUB_TOKEN)),
         NO_STORE,
       );
     }

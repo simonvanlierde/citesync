@@ -20,8 +20,29 @@ The project audits docs tooling dependencies and checks pull requests for new de
 ## Verify a release download
 
 Check a downloaded wheel or archive against its checksum and signed provenance
-before you install it. The [native packages guide](../packaging/native/README.md#verify-a-download)
-shows the commands.
+before you install it. Each release has a `SHA256SUMS-<target>` file for the wheel, archive and
+dependency inventory of each target. Every file has a signed provenance
+bundle (`.intoto.jsonl`) beside it. These commands check the Linux x86-64
+archive of 0.11.0. Change the version and target together for another
+download, and use the matching `.whl` name to check a wheel.
+
+```sh
+target=x86_64-unknown-linux-gnu
+gh release download v0.11.0 --repo simonvanlierde/citesync \
+  --pattern "citesync-0.11.0-$target.tar.gz" --pattern "SHA256SUMS-$target"
+sha256sum --ignore-missing --check "SHA256SUMS-$target"
+gh attestation verify "citesync-0.11.0-$target.tar.gz" \
+  --repo simonvanlierde/citesync \
+  --signer-workflow simonvanlierde/citesync/.github/workflows/python-release.yml \
+  --source-ref refs/tags/v0.11.0
+```
+
+On macOS, use `shasum -a 256 --ignore-missing --check` instead of `sha256sum`.
+[GitHub CLI](https://cli.github.com/) checks the signature against the
+[Sigstore trust roots](https://docs.sigstore.dev/cosign/signing/overview/) and
+shows the repository, release workflow and tag. Don't install a file that
+fails either check. To verify offline, pass the downloaded
+`<file>.intoto.jsonl` with `--bundle`.
 
 From a clean clone on `main`, you can also check the signed Git tag against the repository's [authorized signing keys](../.github/allowed_signers).
 

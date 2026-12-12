@@ -11,5 +11,18 @@
       "familyName": "Skłodowska-Curie",
       "@id": "https://orcid.org/0000-0002-1825-0097"
     }
-  ]
+  ],
+  "referencePublication": {
+    "@type": "ScholarlyArticle",
+    "datePublished": "2026",
+    "identifier": "https://doi.org/10.5555/ripple-article",
+    "name": "The ripple counter",
+    "author": [
+      {
+        "@type": "Person",
+        "givenName": "Marie",
+        "familyName": "Skłodowska-Curie"
+      }
+    ]
+  }
 }

@@ -1,6 +1,6 @@
 # Check metadata and generate citations in the browser
 
-[Open the playground](https://simonvanlierde.com/citesync/) to check project metadata and make citation files without installing Python.
+[Open the playground](https://simonvanlierde.com/citesync/) to check project metadata and make citation files without installing anything.
 Opened files, pasted text and form details stay in the browser and aren't saved between visits. The converter loads from the same site and runs locally. **Fetch** sends a public address to the CiteSync API. **Cite a public identifier** sends the identifier.
 
 ## Paste a file or enter project details
@@ -11,7 +11,7 @@ The playground opens with Radium Atlas, a fictional project credited to Marie Sk
 
 The Rust playground reads CFF, CodeMeta, Zenodo, PEP 621, Cargo, npm, and installed Python metadata (`METADATA` and `PKG-INFO`). It does not execute package code or follow repository links.
 
-Use the earlier Python release for Java, Julia, PHP, R, Typst, Quarto, RO-Crate, and Croissant inputs. They are not available in this playground.
+citesync 0.11 does not read Java, Julia, PHP, R, Typst, Quarto, RO-Crate or Croissant files. To convert them, install the [0.10.0 command-line release](../README.md#roll-back-to-0100).
 
 ## Review author names
 
@@ -86,54 +86,9 @@ See [supported files](../docs/formats.md) for what citesync can write.
 ## Use citesync in a repository
 
 The main workbench reads one source file at a time. Copy the check command to compare
-metadata files in your repository. The section also links to [pre-commit](../README.md#pre-commit-hook)
+metadata files in your repository. The section also links to [pre-commit](../docs/pre-commit.md)
 and [GitHub Actions](../docs/getting-started.md#run-in-github-actions) setup.
 
 ## Use the HTTP API
 
-To lint metadata or look up a public citation from a script, use the HTTP API. The [API guide](../api/README.md) has curl examples and limits. The [OpenAPI description](https://simonvanlierde.com/citesync/api/v1/openapi.json) defines the requests and responses.
-
-## Run locally
-
-From a development checkout, install the locked Node dependencies and the `wasm-bindgen` CLI version in `Cargo.lock`. Run `just playground` and open <http://127.0.0.1:8468>.
-
-Run `just playground-build` for the Python-free app build. The native CLI generates the samples from one record. Node stages the app and Wasm in `site/`. The separate `just docs` recipe adds documentation with Zensical.
-The local static server has no API. Fetch and online citation use the hosted API on the deployed playground.
-To build only the documentation, run `just docs`. Edit the original Markdown, not the staged copy in `_docs-source/`.
-
-## Check
-
-`just playground-check` builds the site, then runs the browser tests. In a checkout with the
-[development dependencies](../DEVELOPMENT.md) and Playwright's browsers installed, run:
-
-```sh
-just playground-check
-```
-
-Playwright tests Chromium, Firefox and WebKit. The Rust proof blocks uploads and remote processing. Set `CHROME_PATH` to use a different Chromium executable in the full browser suite. Screenshots and retained traces are in `test-results/`.
-`just playground-check --project=chromium` runs one engine.
-
-To test the shipped Fetch and Cite forms against the current API, run this after building the app:
-
-```sh
-CITESYNC_LIVE_API=1 pnpm run test:browser:rust -- rust-hosted.spec.mjs --workers=1
-```
-
-The test forwards only a pinned public CFF URL and a public DOI to the hosted API. It checks the forms and exact citation and capture downloads without changing the app's same-origin policy. The regular browser suite does not contact the hosted API.
-
-## Publish
-
-The [Pages workflow](../.github/workflows/pages.yml) builds the Rust Playground and docs, runs both browser suites, and uploads `rust-pages-preview`. It deploys only when run by hand from `main`. To serve the artifact locally, set `PLAYGROUND_DIR` to the extracted directory and run `node playground/serve-proof.mjs`. A different public origin also needs the same-origin API paths before Fetch and Cite will work there. Do not weaken the content security policy to add them.
-
-1. Note the run ID of the last successful Pages deployment, for rollback.
-2. Publish `main`: `gh workflow run pages.yml --ref main`. Then check docs URLs and anchors, CSP, offline processing and Fetch and Cite on the live site.
-3. To roll back, republish that run's `github-pages` artifact: `gh workflow run pages.yml --ref main -f rollback_run=<run ID>`. The workflow accepts only successful Pages deployments from `main` or the [pinned migration backup](../docs/rust-preview.md#release-and-rollback-gates). Neither step redeploys the Worker.
-
-Content-hashed assets from the previous deployment are not kept, so a tab opened before a switch may need a reload.
-
-## Social card
-
-Both builds use the [1200 × 630 social card](og.png), rendered from
-[docs/og-card.html](../docs/og-card.html). The card shows an excerpt of the
-`CITATION.cff` generated from its example. After editing the HTML, run
-`just og-card` to regenerate the image and update its cache key. It uses Playwright’s Chromium.
+To lint metadata or look up a public citation from a script, use the HTTP API. The [HTTP API guide](../docs/api.md) has curl examples and limits. The [OpenAPI description](https://simonvanlierde.com/citesync/api/v1/openapi.json) defines the requests and responses.

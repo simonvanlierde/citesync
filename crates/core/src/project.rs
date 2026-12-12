@@ -120,11 +120,29 @@ pub fn project_path(path: &str) -> Result<(), String> {
                     )
                 })
             })
-            || part.eq_ignore_ascii_case(".git")
+            || is_git_dir_alias(part)
     }) {
         return Err(format!("invalid project-relative path {path:?}"));
     }
     Ok(())
+}
+
+/// A name that resolves to `.git` on some filesystem, as Git's own `is_ntfs_dotgit` and
+/// `is_hfs_dotgit` judge it. Trailing dots, spaces and `:` streams are refused by the caller.
+fn is_git_dir_alias(part: &str) -> bool {
+    // HFS+ ignores these code points when it compares names.
+    let name: String = part
+        .chars()
+        .filter(|ch| {
+            !matches!(ch, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}')
+        })
+        .collect::<String>()
+        .to_ascii_lowercase();
+    // NTFS 8.3 short names: `.git` is usually `GIT~1`, but any `GIT~<n>` can be it.
+    name == ".git"
+        || name
+            .strip_prefix("git~")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 pub fn discover_paths(
