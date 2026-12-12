@@ -278,6 +278,8 @@ fn evaluate(
         match candidates.as_slice() {
             [source] => *source,
             [] => return Err("no eligible authority found, select one with --source or `source` in citesync.toml".into()),
+            // ADR 0001: CITATION.cff is the default source.
+            _ if candidates.contains(&"CITATION.cff") => "CITATION.cff",
             _ => {
                 return Err(format!(
                     "multiple eligible authorities ({}), select one with --source or `source` in citesync.toml",

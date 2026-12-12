@@ -7,16 +7,22 @@ Releases before 1.0 may include breaking changes.
 
 ### Changed
 
-- The Playground loads faster: its converter download is about 18% smaller (1.15 MB instead of 1.41 MB gzipped), and on a slow 4G connection the converter is ready in 8.0 s instead of 9.5 s. The native executable is 7.2 MB instead of 12 MB.
-- Linting a `CITATION.cff` reads the YAML once instead of twice. A 400-author file takes about 10% less CPU time.
+- The [hosted API](docs/api.md#status-codes) answers a CITATION.cff larger than 20 kB, sent to `/lint` or `/validate`, with 413 (502 when `GET /lint?url=` fetched it, as for any fetched record it can't use) and a pointer to `citesync lint` and the Playground, which have no such limit. Linting a larger CFF can exceed the 10 ms CPU limit of the Workers Free plan. Other formats keep the 100 kB limit.
+- The [HTTP API guide](docs/api.md) and the [pre-commit hook guide](docs/pre-commit.md) are on the docs site. The site no longer has a `repository/` page, which repeated the README, or the `rust-preview/` maintainer notes. Write recovery steps moved to [How write works](docs/write.md#safety).
 - `citesync generate` and the Playground make the package templates for a record with a repository URL, or with a title after the name such as "lensgrind: optics for hand-ground lenses". Only the R DESCRIPTION template is left out, with a note, because DESCRIPTION has no mapped field for either.
 - A field finding from `check` or `write` gives the source's value and the file's, such as `version differs from CITATION.cff: expected '1.2.0', found '1.1.0'`.
 - A `.zenodo.json` from `export`, `generate` or a managed write gives the SWHID entry in `related_identifiers` the relation `isIdenticalTo`, which Zenodo requires on each entry.
 - The [hosted API](api/README.md#github-token-for-citation-lookup) sends an optional `GITHUB_TOKEN` secret to the GitHub API, so citing a GitHub repository is less likely to hit GitHub's anonymous rate limit (HTTP 403).
-- The [HTTP API guide](docs/api.md) and the [pre-commit hook guide](docs/pre-commit.md) are on the docs site. The site no longer has a `repository/` page, which repeated the README, or the `rust-preview/` maintainer notes. Write recovery steps moved to [How write works](docs/write.md#safety).
+- The Playground loads faster: its converter download is about 18% smaller (1.15 MB instead of 1.41 MB gzipped), and on a slow 4G connection the converter is ready in 8.0 s instead of 9.5 s. The native executable is 7.2 MB instead of 12 MB.
+- Linting a `CITATION.cff` reads the YAML once instead of twice. A 400-author file takes about 10% less CPU time.
 
 ### Fixed
 
+- Without a configured source, `check` and `write` use `CITATION.cff` when the project has one, as the [config guide](docs/config.md#source) and ADR 0001 say. A project with a CITATION.cff and a released pyproject.toml, package.json or Cargo.toml exited 3 with "multiple eligible authorities". The error stays for several candidates without a CITATION.cff.
+- A bug that stops citesync exits 3 with `error: internal error` and a link to report it, as documented for errors. It exited 134 (abort) on Linux and macOS and 0xC0000409 on Windows.
+- `--root` follows a symlink in its path, as `cd` does, so `--root /tmp/project` works on macOS, where `/tmp` is a symlink. It exited 3 with "refuse symlink". Symlinks inside the project are still refused.
+- A file that `citesync write` creates, and a `--save-responses` directory, get the permissions your umask allows, as other new files do. They were readable only by you (mode 600 and 700).
+- `citesync.toml` can no longer manage a file inside `.git` through another name for it, such as the Windows short name `GIT~1` or `.git` with an invisible Unicode character in it on macOS HFS+. Such a `[managed]` path is refused like `.git` ([managed outputs](docs/config.md#managed-outputs)).
 - The Playground previews the first 256 kB of a large output, such as a citation capture, and offers Show all. Filling the preview with a 4 MB capture froze the page for about 200 ms. Download output still saves the whole file.
 - On Windows, a folder where citesync expects a metadata file reads as unreadable with the reason `unexpected file type`, as on Linux and macOS, not `Access is denied`.
 - `cite --save-responses DIR` stops before the lookup when the parent of `DIR` is missing, or on Windows is a file. It used to look the citation up and only then fail to save it.
@@ -30,8 +36,8 @@ Releases before 1.0 may include breaking changes.
 - BibTeX, RIS and CSL-JSON exports, `generate` and a managed `.bib` or `.ris` work again for a CFF whose `preferred-citation` has a type such as `software`, `book`, `report`, `thesis` or `generic`. They cite the main record, as 0.10.0 did, and `generate` notes it. A preferred citation of type `data` is cited as a dataset. These failed with "unsupported preferred citation type".
 - pyproject.toml `[project.urls]` labels are compared as the packaging spec says: case, punctuation and spaces do not count, so `SOURCE` and `Home Page` match `Source` and `Homepage`. A repository under such a label was ignored, though the same URL in the built `PKG-INFO` was found.
 - CodeMeta output from a CFF keeps its `preferred-citation` as `referencePublication`, with the title, authors, DOI and date, and a type such as `ScholarlyArticle`. It was dropped.
-- A file that `citesync write` creates, and a `--save-responses` directory, get the permissions your umask allows, as other new files do. They were readable only by you (mode 600 and 700).
-- `citesync.toml` can no longer manage a file inside `.git` through another name for it, such as the Windows short name `GIT~1` or `.git` with an invisible Unicode character in it on macOS HFS+. Such a `[managed]` path is refused like `.git` ([managed outputs](docs/config.md#managed-outputs)).
+- Linting a `CITATION.cff` reads the YAML once instead of twice. A 400-author file takes about 10% less CPU time.
+- The Playground loads faster: its converter download is about 18% smaller (1.15 MB instead of 1.41 MB gzipped), and on a slow 4G connection the converter is ready in 8.0 s instead of 9.5 s. The native executable is 7.2 MB instead of 12 MB.
 
 ## [0.11.0] - 2026-12-09
 

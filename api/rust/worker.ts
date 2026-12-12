@@ -72,6 +72,19 @@ const JSON_TYPE = "application/json";
 const NO_STORE = "no-store";
 const STATIC = "public, max-age=3600";
 const LINT_NAMES = new Set(openapi.components.schemas.LintFilename.enum);
+// Linting a larger CITATION.cff can pass the 10 ms CPU limit of Workers Free. The CLI and Playground have no cap.
+const CFF_LIMIT = 20_000;
+
+// A fetched CFF over the cap answers 502, like any other fetched record the Worker can't use.
+function capCff(name: string | undefined, bytes: Uint8Array, status = 413) {
+  const base = name?.split(/[/\\]/).at(-1);
+  if ((base === "CITATION.cff" || base === "citation.cff") && bytes.length > CFF_LIMIT) {
+    throw new Problem(
+      status,
+      "the CITATION.cff is larger than 20 kB, the hosted limit: run `citesync lint` on it locally or open it in the Playground at https://simonvanlierde.com/citesync/",
+    );
+  }
+}
 
 function reply(body: string | null, status: number, headers: HeadersInit = {}): Response {
   const values = new Headers(headers);
@@ -165,9 +178,13 @@ function batch(payload: Record<string, unknown>, engine: Engine, version: string
   const format = Object.hasOwn(payload, "format") ? payload.format : "json";
   if (format !== "json" && format !== "jsonl" && format !== "sarif")
     throw new Problem(400, "format must be json, jsonl or sarif");
-  const perFile = entries.map(([name, text]) => {
-    const encoded = new TextEncoder().encode(text as string);
-    const report: { findings: Finding[] } = JSON.parse(engine.lintReport(name, name, encoded, version));
+  const encoded = entries.map(([name, text]) => {
+    const bytes = new TextEncoder().encode(text as string);
+    capCff(name, bytes);
+    return [name, bytes] as const;
+  });
+  const perFile = encoded.map(([name, bytes]) => {
+    const report: { findings: Finding[] } = JSON.parse(engine.lintReport(name, name, bytes, version));
     return { file: name, findings: report.findings };
   });
   if (format === "jsonl") return { jsonl: perFile.map((row) => `${JSON.stringify(row)}\n`).join("") };
@@ -267,6 +284,7 @@ export function createWorker(engine: Engine, { version, mapping, upstream = fetc
       if (!utf8(type)) throw new Problem(415, "send the record as UTF-8, with charset=utf-8 or no charset");
       const bytes = await boundedBody(request, LIMIT, request.signal);
       if (!bytes) throw new Problem(413, TOO_BIG);
+      capCff(explicit, bytes);
       return jsonReply(engine.lintReport(explicit ?? "codemeta.json", explicit, bytes, version), NO_STORE);
     }
 
@@ -300,6 +318,7 @@ export function createWorker(engine: Engine, { version, mapping, upstream = fetc
       });
     }
     const hint = explicit ?? (inferred === "codemeta.json" ? undefined : inferred);
+    capCff(hint, bytes, 502);
     return jsonReply(engine.lintReport(target, hint, bytes, version), NO_STORE, tag);
   }
 

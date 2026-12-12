@@ -48,6 +48,9 @@ Set `CHROME_PATH` to use a different Chromium. Screenshots and retained traces g
 `just bench` times lint, generate and citation replay in the Rust core; compare runs on the same
 machine only.
 
+`just bench` times lint, generate and citation replay in the Rust core; compare runs on the same
+machine only.
+
 To test the shipped Fetch and Cite forms against the hosted API, run `just playground-build`,
 then `CITESYNC_LIVE_API=1 pnpm run test:browser:rust -- rust-hosted.spec.mjs --workers=1`.
 The test sends only a pinned public CFF URL and a public DOI to the API. The regular

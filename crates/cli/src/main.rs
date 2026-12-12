@@ -132,7 +132,10 @@ fn show(out: &mut impl Write, findings: &[citesync_core::Finding]) -> Result<(),
 
 fn project_root(project: &Project) -> io::Result<PathBuf> {
     if let Some(root) = &project.root {
-        return fs::root(root);
+        // Resolve symlinks in --root like `cd` does; fs::root still refuses them inside the project.
+        let root = std::fs::canonicalize(root)
+            .map_err(|e| io::Error::new(e.kind(), format!("--root {}: {e}", root.display())))?;
+        return fs::root(&root);
     }
     let cwd = std::env::current_dir()?;
     for path in cwd.ancestors() {
@@ -347,7 +350,21 @@ fn printable(message: &str) -> String {
     shown
 }
 
-fn report_error(out: &mut impl Write, message: &str, json: bool, code: u8) -> ExitCode {
+/// `--json` before any `--`, read from the raw arguments for when clap's result isn't available.
+fn wants_json() -> bool {
+    std::env::args_os()
+        .skip(1)
+        .take_while(|arg| arg != "--")
+        .any(|arg| arg == "--json")
+}
+
+fn report_error(
+    out: &mut impl Write,
+    message: &str,
+    help: Option<&str>,
+    json: bool,
+    code: u8,
+) -> ExitCode {
     if json {
         let _ = emit(
             out,
@@ -355,12 +372,16 @@ fn report_error(out: &mut impl Write, message: &str, json: bool, code: u8) -> Ex
                 "schema_version": 1,
                 "tool": {"name": "citesync", "version": env!("CARGO_PKG_VERSION")},
                 "error": message,
-                "errors": [{"message": message, "help": null}],
+                "errors": [{"message": message, "help": help}],
             }),
         );
         let _ = out.flush();
     } else {
-        let _ = writeln!(io::stderr().lock(), "error: {}", printable(message));
+        let mut stderr = io::stderr().lock();
+        let _ = writeln!(stderr, "error: {}", printable(message));
+        if let Some(help) = help {
+            let _ = writeln!(stderr, "help: {help}");
+        }
     }
     ExitCode::from(code)
 }
@@ -386,6 +407,17 @@ impl Write for Stdout {
 }
 
 fn main() -> ExitCode {
+    std::panic::set_hook(Box::new(|info| {
+        let message = format!("internal error: {}", info.to_string().replace(":\n", ": "));
+        let help = "please report this at https://github.com/simonvanlierde/citesync/issues";
+        // The CLI is single-threaded, so the stdout lock main holds is reentrant here.
+        let _ = report_error(&mut io::stdout(), &message, Some(help), wants_json(), 3);
+        std::process::exit(3);
+    }));
+    // Lets tests reach the panic hook; compiled out of release builds.
+    if cfg!(debug_assertions) && std::env::var_os("CITESYNC_PANIC_FOR_TEST").is_some() {
+        panic!("test panic");
+    }
     let mut out = Stdout {
         lock: io::stdout().lock(),
         closed: false,
@@ -393,17 +425,19 @@ fn main() -> ExitCode {
     let Cli { json, command } = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(error) if error.use_stderr() => {
-            let wants_json = std::env::args_os()
-                .skip(1)
-                .take_while(|arg| arg != "--")
-                .any(|arg| arg == "--json");
-            if wants_json {
+            if wants_json() {
                 let message = error.to_string();
                 let headline = message
                     .lines()
                     .next()
                     .unwrap_or("invalid command-line arguments");
-                return report_error(&mut out, headline.trim_start_matches("error: "), true, 2);
+                return report_error(
+                    &mut out,
+                    headline.trim_start_matches("error: "),
+                    None,
+                    true,
+                    2,
+                );
             }
             error.exit();
         }
@@ -415,7 +449,7 @@ fn main() -> ExitCode {
     if let Command::Cite(citation) = &command
         && let Err(error) = citation.validate(json)
     {
-        return report_error(&mut out, &error, json, 2);
+        return report_error(&mut out, &error, None, json, 2);
     }
     let result = match command {
         Command::Lint { files } => run_lint(&mut out, files, json),
@@ -436,7 +470,7 @@ fn main() -> ExitCode {
         Ok(code) => ExitCode::from(code),
         // A closed pipe is the reader's choice, not an error to report.
         Err(_) if out.closed => ExitCode::from(3),
-        Err(error) => report_error(&mut out, &error, json, 3),
+        Err(error) => report_error(&mut out, &error, None, json, 3),
     }
 }
 

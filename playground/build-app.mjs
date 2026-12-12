@@ -5,7 +5,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gzipSync } from "node:zlib";
+import { constants, gzipSync } from "node:zlib";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = dirname(here);
@@ -18,7 +18,10 @@ const read = (name) => readFile(join(here, name));
 const readText = (name) => readFile(join(here, name), "utf8");
 const escapeHtml = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const wasmGzipBudget = 1_200_000;
+// Every file the Playground can fetch, gzip -9 per file, og.png left out. An upper bound: browsers
+// fetch the non-Latin font subsets only for text that needs them. 1,473,657 on 2026-12-11 plus
+// 10%; raise it only on purpose.
+const siteGzipBudget = 1_620_000;
 const textDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 function run(command, args) {
@@ -132,12 +135,6 @@ async function assets(scratch) {
   for (const name of ["citesync_wasm.js", "citesync_wasm_bg.wasm"]) {
     files.set(name, await readFile(join(scratch, name)));
   }
-  // The Wasm is most of the first load. A dependency or profile change that grows it past the
-  // budget fails here; raise the budget only on purpose.
-  const wasmGzip = gzipSync(files.get("citesync_wasm_bg.wasm")).length;
-  if (wasmGzip > wasmGzipBudget) {
-    throw new Error(`citesync_wasm_bg.wasm is ${wasmGzip} bytes gzipped, over the ${wasmGzipBudget}-byte budget.`);
-  }
   for (const name of fonts) files.set(`fonts/${name}`, await read(`fonts/${name}`));
   return { files, examples };
 }
@@ -167,6 +164,14 @@ async function build() {
       .replaceAll('/og.png"', `/og.png?v=${hash(await read("og.png")).slice(0, 8)}"`);
     for (const name of ["theme.mjs", "fonts/plex-sans-latin.woff2", "fonts/plex.css", "style.css", "main.mjs"]) {
       html = html.replace(`"${name}"`, `"${folder}/${name}"`);
+    }
+    const icons = await Promise.all(["favicon.svg", "logo.svg"].map(read));
+    const weight = [...files.values(), html, ...icons]
+      .map((bytes) => gzipSync(bytes, { level: constants.Z_BEST_COMPRESSION }).length)
+      .reduce((sum, size) => sum + size, 0);
+    console.log(`Playground weight: ${weight} of ${siteGzipBudget} bytes (gzip -9)`);
+    if (weight > siteGzipBudget) {
+      throw new Error(`The Playground weighs ${weight} bytes gzipped, over its ${siteGzipBudget}-byte budget.`);
     }
     for (const name of ["favicon.svg", "logo.svg", "og.png"]) await writeFile(join(output, name), await read(name));
     // Publish the entry point last. Existing pages can still load their original hashed assets.
