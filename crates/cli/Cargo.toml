@@ -15,7 +15,7 @@ same-file = "1"
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.10.9"
-similar = "2"
+similar = "3"
 tempfile = "3"
 toml = "1.1"
 ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
