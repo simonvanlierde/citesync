@@ -15,12 +15,20 @@ a [JSON report](output.md#other-commands). The input can be any file the
 | --- | --- |
 | `bibtex` | biblatex-software `@software`. Includes `url` and `year` for BibTeX styles. |
 | `csl-json` | CSL-JSON `software` record for [Pandoc](pandoc.md) or Zotero. |
-| `apa` | APA 7 software reference. Links the DOI, or the repository if there is no DOI. |
+| `apa` | APA 7 reference. Links the DOI, or the repository if there is no DOI. |
 | `jsonld` | schema.org `SoftwareSourceCode` for a website's structured data. |
 | `datacite` | DataCite Metadata Schema 4.7 XML. Needs a title, DOI, author, publisher and release year. |
 | `ris` | RIS `COMP` record for reference managers. |
 | `endnote` | EndNote tagged `Computer Program` record. |
 | `cff`, `codemeta`, `codemeta-3.0`, `codemeta-4.0`, `zenodo` | A CITATION.cff, codemeta.json or .zenodo.json made from the file. `codemeta` is 3.0. |
+
+When a CITATION.cff has a `preferred-citation`, the formats you paste into a paper
+(`bibtex`, `ris`, `csl-json`, `apa` and `endnote`) cite that work, for example as
+`@article`, `JOUR` or `Journal Article`. The metadata records (`jsonld`, `datacite`,
+`cff`, `codemeta` and `zenodo`) describe the software itself; CFF and CodeMeta
+keep the preferred work alongside it. A preferred citation
+of a type citesync can't cite, such as `book` or `report`, falls back to the
+software, and `generate` notes it.
 
 DataCite XML takes the publisher from codemeta.json, as a name or an Organization
 with a name. Without one, export stops with exit 3 and says what is missing.

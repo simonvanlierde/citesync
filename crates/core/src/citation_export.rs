@@ -135,11 +135,15 @@ pub(super) fn render_hosted(source: &Metadata, format: &str) -> Result<CitationE
     render_citation(source, format, false)
 }
 
+/// Formats people paste into a paper cite a CFF `preferred-citation`; the metadata records
+/// (`jsonld`, `datacite`, and CFF, CodeMeta and Zenodo in `render`) describe the software itself.
+const CITES_PREFERRED: &[&str] = &["bibtex", "ris", "csl-json", "apa", "endnote"];
+
 /// `local` exports need authors and split one-string names; hosted cite does neither.
 fn render_citation(source: &Metadata, format: &str, local: bool) -> Result<CitationExport, String> {
     let mut notes = Vec::new();
     let (source, kind) = match source.preferred.as_deref() {
-        Some(preferred) if matches!(format, "bibtex" | "ris" | "csl-json") => {
+        Some(preferred) if CITES_PREFERRED.contains(&format) => {
             if let Some(kind) = citation_kind(preferred) {
                 (preferred, kind)
             } else {
@@ -188,8 +192,8 @@ fn render_citation(source: &Metadata, format: &str, local: bool) -> Result<Citat
         "bibtex" => bibtex_work(&record, kind, &bibliography),
         "ris" => ris_work(&record, kind, &bibliography),
         "csl-json" => csl_work(&record, kind, &bibliography),
-        "apa" => apa(&record, dataset),
-        "endnote" => endnote(&record, dataset),
+        "apa" => apa(&record, kind, &bibliography),
+        "endnote" => endnote(&record, kind, &bibliography),
         "datacite" => datacite::render(&record, dataset),
         "jsonld" => jsonld(&record, dataset),
         _ => Err(format!("unsupported citation format {format:?}")),
@@ -466,16 +470,24 @@ fn ris_work(
     )
 }
 
-fn endnote(record: &Record, dataset: bool) -> Result<String, String> {
-    if dataset {
-        return Err("endnote does not support citation kind 'dataset'".into());
-    }
+fn endnote(
+    record: &Record,
+    kind: CitationKind,
+    bibliography: &Bibliography,
+) -> Result<String, String> {
+    let entry = match kind {
+        CitationKind::Software => "Computer Program",
+        CitationKind::Dataset => "Dataset",
+        CitationKind::Article => "Journal Article",
+        CitationKind::Conference => "Conference Paper",
+        CitationKind::Preprint => "Unpublished Work",
+    };
     tagged(
         record,
         "endnote",
-        "Computer Program",
-        &Bibliography::default(),
-        false,
+        entry,
+        bibliography,
+        kind == CitationKind::Conference,
     )
 }
 
@@ -551,6 +563,19 @@ fn tagged(
             }
         }
         output.push_str("ER  -\n");
+    } else {
+        // EndNote tags: %J journal, %B conference (secondary title), %V volume, %N issue, %P pages.
+        let container = if conference { "B" } else { "J" };
+        for (tag, text) in [
+            (container, &bibliography.container),
+            ("V", &bibliography.volume),
+            ("N", &bibliography.issue),
+            ("P", &bibliography.pages),
+        ] {
+            if !text.is_empty() {
+                let _ = writeln!(output, "%{tag} {}", clean(text));
+            }
+        }
     }
     Ok(output)
 }
@@ -761,10 +786,7 @@ pub(super) fn schema_license(value: &str) -> Option<Value> {
     }
 }
 
-fn apa(record: &Record, dataset: bool) -> Result<String, String> {
-    if dataset {
-        return Err("apa does not support citation kind 'dataset'".into());
-    }
+fn apa(record: &Record, kind: CitationKind, bibliography: &Bibliography) -> Result<String, String> {
     let names = record
         .authors
         .iter()
@@ -806,17 +828,56 @@ fn apa(record: &Record, dataset: bool) -> Result<String, String> {
     } else {
         format!(" (Version {})", record.version)
     };
-    let work = format!("{}{version} [Computer software].", record.title);
+    let Bibliography {
+        container,
+        volume,
+        issue,
+        pages,
+        ..
+    } = bibliography;
+    let title = &record.title;
+    let work = match kind {
+        CitationKind::Software => format!("{title}{version} [Computer software]."),
+        CitationKind::Dataset => format!("{title}{version} [Data set]."),
+        CitationKind::Preprint if !bibliography.arxiv.is_empty() => {
+            format!("{title} [Preprint]. arXiv.")
+        }
+        CitationKind::Preprint => format!("{title} [Preprint]."),
+        CitationKind::Conference if container.is_empty() => format!("{title}."),
+        CitationKind::Conference if pages.is_empty() => format!("{title}. In {container}."),
+        CitationKind::Conference => format!("{title}. In {container} (pp. {pages})."),
+        CitationKind::Article => {
+            let mut source = container.clone();
+            if !volume.is_empty() {
+                let _ = write!(source, ", {volume}");
+            }
+            if !issue.is_empty() {
+                let _ = write!(source, "({issue})");
+            }
+            if !pages.is_empty() {
+                let _ = write!(source, ", {pages}");
+            }
+            let source = source.trim_start_matches(", ");
+            if source.is_empty() {
+                format!("{title}.")
+            } else {
+                format!("{title}. {source}.")
+            }
+        }
+    };
     let mut text = if authors.is_empty() {
         format!("{work} ({year}).")
     } else {
         let period = if authors.ends_with('.') { "" } else { "." };
         format!("{authors}{period} ({year}). {work}")
     };
+    let link = [&record.repo, &bibliography.url]
+        .into_iter()
+        .find(|link| !link.is_empty());
     if !record.doi.is_empty() {
         let _ = write!(text, " https://doi.org/{}", record.doi);
-    } else if !record.repo.is_empty() {
-        let _ = write!(text, " {}", record.repo);
+    } else if let Some(link) = link {
+        let _ = write!(text, " {link}");
     }
     // One line of plain text: drop controls and bidi overrides as the tagged formats do.
     Ok(clean(&text) + "\n")

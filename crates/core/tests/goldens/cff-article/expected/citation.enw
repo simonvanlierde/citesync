@@ -1,5 +1,9 @@
-%0 Computer Program
-%T Ripple counter
-%7 1.2.0
+%0 Journal Article
+%T The ripple counter
 %A Skłodowska-Curie, Marie
-%U https://example.org/ripple
+%R 10.5555/ripple-article
+%D 2026
+%J Ripple Studies
+%V 9
+%N 2
+%P S12–S19
