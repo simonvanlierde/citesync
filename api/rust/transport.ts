@@ -2,6 +2,8 @@ export const LIMIT = 100_000;
 export const TIMEOUT_MS = 10_000;
 export const BASE = "/citesync/api/v1";
 export const TOO_BIG = "the record is larger than 100 kB: run `citesync lint` on it locally";
+// Linting a larger CITATION.cff can pass the 10 ms CPU limit of Workers Free. The CLI and Playground have no cap.
+const CFF_LIMIT = 20_000;
 
 const ACCEPT =
   "application/ld+json, application/json;q=0.9, application/yaml;q=0.8, application/toml;q=0.8, application/xml;q=0.8, text/plain;q=0.5";
@@ -42,6 +44,9 @@ const SOURCE_NAMES = new Set([
   "ro-crate-metadata.json",
   "croissant.json",
 ]);
+
+// Lowercase spellings the engine also reads (crates/core/src/format.rs aliases).
+const ALIASES: Record<string, string> = { "citation.cff": "CITATION.cff", "dataset.codemeta.json": "codemeta.json" };
 
 export class Problem extends Error {
   constructor(
@@ -133,7 +138,24 @@ function safeDecode(value: string): string {
 
 export function filename(url: string): string | undefined {
   const name = safeDecode(new URL(url).pathname.replace(/\/+$/, "").split("/").at(-1) ?? "");
-  return SOURCE_NAMES.has(name) ? name : undefined;
+  const canonical = Object.hasOwn(ALIASES, name) ? ALIASES[name] : name;
+  return SOURCE_NAMES.has(canonical) ? canonical : undefined;
+}
+
+export function isCff(name: string | undefined): boolean {
+  const base = name?.split(/[/\\]/).at(-1);
+  return base === "CITATION.cff" || base === "citation.cff";
+}
+
+// CITATION.cff bytes in one request, summed. A fetched CFF over the cap answers 502, like any other
+// fetched record the Worker can't use.
+export function capCff(size: number, status = 413) {
+  if (size > CFF_LIMIT) {
+    throw new Problem(
+      status,
+      "the CITATION.cff content is larger than 20 kB, the hosted limit: run `citesync lint` on it locally or open it in the Playground at https://simonvanlierde.com/citesync/",
+    );
+  }
 }
 
 function urlText(reason: string): string | undefined {

@@ -23,5 +23,5 @@ fuzz_target!(|data: &[u8]| {
     if let Ok(details) = citesync_core::details(name, bytes, &[]) {
         let _ = citesync_core::draft(&details);
     }
-    let _ = citesync_core::generate(name, bytes, pick >= 128, &[]);
+    let _ = citesync_core::generate(name, bytes, pick >= 128, &[], None);
 });

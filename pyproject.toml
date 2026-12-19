@@ -1,14 +1,15 @@
 # The package that pre-commit and prek install for the hooks in .pre-commit-hooks.yaml.
 # It holds no code: it requires the citesync wheel built from the same commit, so the hook
-# revision selects the executable. Keep the version equal to crates/cli/Cargo.toml's, as a
-# Python version (0.11.0-alpha.1 is 0.11.0a1); `cargo test -p xtask` checks it.
+# revision selects the executable. Keep the package version and the pin equal to
+# crates/cli/Cargo.toml's, as a Python version (0.11.0-alpha.1 is 0.11.0a1);
+# `cargo test -p xtask` checks both.
 [build-system]
 requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "citesync-pre-commit-hooks"
-version = "0.0.0"
+version = "0.11.0"
 dependencies = ["citesync==0.11.0"]
 
 [tool.setuptools]

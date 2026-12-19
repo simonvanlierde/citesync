@@ -107,6 +107,12 @@ test("a CITATION.cff over 20 kB gets 413 (502 when fetched) pointing to the CLI 
   for (const name of ["CITATION.cff", "project/citation.cff"]) {
     await problem(await request("/validate", json({ files: { [name]: big } })), 413, /20 kB/);
   }
+  // The cap counts every CFF in a batch together.
+  const half = `cff-version: 1.2.0\nabstract: "${"a".repeat(10_000)}"\n`;
+  const pair = { "a/CITATION.cff": half, "b/citation.cff": half };
+  await problem(await request("/validate", json({ files: pair })), 413, /20 kB/);
+  assert.equal((await request("/validate", json({ files: { "a/CITATION.cff": half } }))).status, 200);
+  await problem(await request("/cite", json({ identifier: "https://github.com/river-lab/big" })), 502, /20 kB/);
   const atCap = `cff-version: 1.2.0\nabstract: "${"a".repeat(19_950)}"\n`;
   assert.equal(new TextEncoder().encode(atCap).length <= 20_000, true);
   assert.equal((await request("/lint?filename=CITATION.cff", { ...cff, body: atCap })).status, 200);
@@ -127,6 +133,13 @@ test("GET lint follows an approved redirect and honors weak ETags and HEAD witho
   assert.equal(followup.status, 304);
   assert.equal(followup.headers.get("etag"), etag);
   assert.equal(followup.headers.get("cache-control"), "no-store");
+  for (const route of ["/rules", "/openapi.json"]) {
+    const fresh = await request(route);
+    const cached = await request(route, { headers: { "if-none-match": fresh.headers.get("etag") } });
+    assert.equal(cached.status, 304);
+    assert.equal(cached.headers.get("cache-control"), fresh.headers.get("cache-control"));
+    assert.equal(cached.headers.get("cache-control"), "public, max-age=3600");
+  }
   assert.equal(await followup.text(), "");
   const head = await request(path, { method: "HEAD" });
   assert.equal(head.status, 200);
@@ -163,6 +176,12 @@ test("lint distinguishes supported formats and retired names without changing so
   const url = await request(`/lint?${target("/CITATION%2Ecff")}`);
   assert.equal(url.status, 200);
   assert.equal((await url.json()).summary.errors, 0);
+  const lower = await request(`/lint?${target("/lower/citation.cff")}`);
+  assert.equal(lower.status, 200);
+  assert.equal((await lower.json()).summary.errors, 0);
+  assert.equal((await (await request(`/source?${target("/lower/citation.cff")}`)).json()).filename, "CITATION.cff");
+  const many = Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`p${i}/codemeta.json`, "{}"]));
+  await problem(await request("/validate", json({ files: many })), 400, /at most 64 files/);
   const batch = await request("/validate", json({ files: { "project/pom.xml": pom, "CITATION.cff": cff } }));
   assert.equal(batch.status, 200);
   const { findings } = await batch.json();
@@ -202,6 +221,9 @@ test("unsupported methods, rate limits and preflight keep their wire headers", a
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers.get("access-control-allow-origin"), "*");
   assert.equal(preflight.headers.get("access-control-max-age"), "86400");
+  assert.equal(preflight.headers.get("access-control-allow-methods"), "GET, HEAD, POST, OPTIONS");
+  const citePreflight = await request("/cite", { method: "OPTIONS" });
+  assert.equal(citePreflight.headers.get("access-control-allow-methods"), "POST, OPTIONS");
   for (const ip of ["203.0.113.1", "2001:db8:0:1::1", "2001:db8:0:1::2"]) {
     const limited = await request("/lint", {
       ...json({}),
@@ -276,6 +298,12 @@ test("cite uses Crossref and falls back only to DataCite on 404 with verified po
   );
   await problem(await request("/cite", json({ identifier: "10.1234/moved" })), 502, /moved/);
   await problem(await request("/cite", json({ identifier: "10.1234/overflow" })), 502, /4 MB/);
+  await problem(await request("/cite", json({ identifier: "10.1234/garbled" })), 502, /invalid JSON metadata/);
+  await problem(
+    await request("/cite", { ...json({}), body: JSON.stringify({ identifier: "x".repeat(6_000_000) }) }),
+    413,
+    /6,000,000 bytes/,
+  );
   await problem(await request("/cite", json({ identifier: "10.1234/slow" })), 504, /timed out/);
 });
 

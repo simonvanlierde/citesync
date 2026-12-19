@@ -832,7 +832,7 @@ mod tests {
     #[test]
     fn the_hook_package_requires_the_wheel_of_this_commit() {
         let root = crate::root();
-        let (_, version) = release_version(&root).unwrap();
+        let (cargo, version) = release_version(&root).unwrap();
         let manifest: toml::Table = crate::read_text(&root.join("pyproject.toml"))
             .unwrap()
             .parse()
@@ -842,6 +842,20 @@ mod tests {
             dependencies,
             &vec![toml::Value::from(format!("citesync=={version}"))],
             "set pyproject.toml's dependency to the version in crates/cli/Cargo.toml"
+        );
+        assert_eq!(
+            manifest["project"]["version"].as_str(),
+            Some(version.as_str()),
+            "set pyproject.toml's version to the version in crates/cli/Cargo.toml"
+        );
+        let openapi: serde_json::Value = serde_json::from_str(
+            &crate::read_text(&root.join("api/rust/openapi-v1.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            openapi["info"]["version"].as_str(),
+            Some(cargo.as_str()),
+            "set info.version in api/rust/openapi-v1.json to the version in crates/cli/Cargo.toml"
         );
     }
 

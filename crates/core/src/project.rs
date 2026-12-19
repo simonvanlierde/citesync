@@ -173,6 +173,16 @@ pub(crate) fn text(bytes: &[u8]) -> Result<&str, String> {
         .map_err(|_| "input is not UTF-8".into())
 }
 
+fn without_crlf(bytes: &[u8]) -> Vec<u8> {
+    let mut result = Vec::with_capacity(bytes.len());
+    for (i, &byte) in bytes.iter().enumerate() {
+        if !(byte == b'\r' && bytes.get(i + 1) == Some(&b'\n')) {
+            result.push(byte);
+        }
+    }
+    result
+}
+
 pub fn managed_paths(input: &Input) -> Result<Vec<String>, String> {
     Ok(config(input)?
         .managed
@@ -360,7 +370,10 @@ fn evaluate(
             if bytes.len() > MAX_BYTES {
                 return Err(format!("managed output {path:?} exceeds {MAX_BYTES} bytes"));
             }
-            if current == &Input::Present(bytes.clone()) {
+            // Git's autocrlf checks files out with CRLF line ends; that is not a stale output.
+            if let Input::Present(on_disk) = current
+                && without_crlf(on_disk) == bytes
+            {
                 continue;
             }
             let (message, kind) = match current {
