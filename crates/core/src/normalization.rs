@@ -135,8 +135,13 @@ fn is_lower(text: &str) -> bool {
     text.chars().any(char::is_lowercase) && !text.chars().any(char::is_uppercase)
 }
 
+/// Whether a word is a name particle ("van") or a generational suffix ("Jr.").
+pub(super) fn is_name_part(word: &str) -> bool {
+    is_particle(word) || is_suffix(word)
+}
+
 /// `(given, family)` from `"Family, Given"` or `"Family, Given, Jr."`.
-fn comma_name(text: &str) -> Option<(String, String)> {
+pub(super) fn comma_name(text: &str) -> Option<(String, String)> {
     let parts: Vec<_> = text.split(',').map(clean).collect();
     match parts.as_slice() {
         [family, given, suffix] if !family.is_empty() && !given.is_empty() && is_suffix(suffix) => {

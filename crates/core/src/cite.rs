@@ -1,10 +1,10 @@
 //! Convert a public citation provider response without network, filesystem, or clock access.
 
 use crate::{
-    citation_export::render_hosted,
+    citation_export::{date_parts, render_hosted},
     crosswalk::{path, resolve, slot},
     ids::{arxiv_id, arxiv_parts, doi},
-    metadata::{Metadata, Person, document, provider_orcid, record},
+    metadata::{Metadata, Person, document, lenient_record, provider_orcid},
     render::{Renderer, set_simple},
 };
 use serde_json::{Map, Value, json};
@@ -51,11 +51,50 @@ fn date(raw: &Value) -> Option<String> {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        return (!values.is_empty()).then(|| values.join("-"));
+        return (!values.is_empty())
+            .then(|| values.join("-"))
+            .filter(|date| date_parts(date).is_some());
     }
     raw.as_str()
         .map(str::to_owned)
         .or_else(|| raw.as_number().map(ToString::to_string))
+        .filter(|date| date_parts(date).is_some())
+}
+
+/// Read a provider document, keeping its first valid date and leaving out an invalid date and a
+/// person with no name, each with a note.
+fn provider_record(
+    doc: &mut Value,
+    format: &'static str,
+    notes: &mut Vec<String>,
+) -> Result<Metadata, String> {
+    if let Some(paths) = slot(format, "datePublished")? {
+        let found = mapped(doc, format, "datePublished")?;
+        let given = found.iter().any(|value| !value.is_null());
+        let valid = found.into_iter().find_map(date);
+        let root = doc
+            .as_object_mut()
+            .ok_or("expected a provider metadata object")?;
+        // The date keys hold no other mapped term, so a whole key can go.
+        for alternative in paths.split(" | ") {
+            root.remove(alternative.split(['.', '[']).next().unwrap_or(alternative));
+        }
+        match valid {
+            Some(valid) => set_simple(root, paths.split(" | ").next().unwrap_or(paths), valid.into())?,
+            None if given => notes.push(
+                "The citation omits the publication date because the provider's is not a valid date."
+                    .into(),
+            ),
+            None => {}
+        }
+    }
+    let metadata = lenient_record(doc, format)?;
+    for (role, position) in &metadata.unnamed {
+        notes.push(format!(
+            "The citation omits {role} {position} because the provider gives no name."
+        ));
+    }
+    Ok(metadata)
 }
 
 fn kind(terms: Vec<&Value>) -> Option<(&'static str, &'static str)> {
@@ -167,16 +206,6 @@ pub fn cite(
     let root = adapted
         .as_object_mut()
         .ok_or("expected a provider metadata object")?;
-    let date_slot = path(provider, "datePublished")?
-        .split(" | ")
-        .next()
-        .ok_or("expected a mapped date path")?;
-    if let Some(date) = mapped(data, provider, "datePublished")?
-        .into_iter()
-        .find_map(date)
-    {
-        set_simple(root, date_slot, date.into())?;
-    }
     let keywords = if provider == "datacite" {
         let list = path(provider, "keywords")?
             .split_once('[')
@@ -194,7 +223,8 @@ pub fn cite(
     } else {
         None
     };
-    let mut metadata = record(&adapted, provider)?;
+    let mut notes = Vec::new();
+    let mut metadata = provider_record(&mut adapted, provider, &mut notes)?;
     metadata.keywords = keywords.or(metadata.keywords);
     metadata.scalars.insert("identifier", canonical);
     metadata
@@ -223,7 +253,8 @@ pub fn cite(
         *value = clean(value);
     }
 
-    let (text, notes) = render_citation(&metadata, kind, format)?;
+    let (text, render_notes) = render_citation(&metadata, kind, format)?;
+    notes.extend(render_notes);
     let mut related = Map::new();
     for term in ["isVersionOf", "hasVersion"] {
         let values: Vec<_> = mapped(data, provider, term)?
@@ -376,8 +407,8 @@ fn name_boundaries(bytes: &[u8], arxiv: &str) -> Option<BTreeMap<String, Option<
         return None;
     }
     let raw: Value = serde_json::from_slice(bytes).ok()?;
-    let data = raw.pointer("/data/attributes")?;
-    if let Some(raw_doi) = mapped(data, "datacite", "identifier").ok()?.first()
+    let mut data = raw.pointer("/data/attributes")?.clone();
+    if let Some(raw_doi) = mapped(&data, "datacite", "identifier").ok()?.first()
         && !raw_doi
             .as_str()
             .and_then(doi)
@@ -386,7 +417,7 @@ fn name_boundaries(bytes: &[u8], arxiv: &str) -> Option<BTreeMap<String, Option<
         return None;
     }
     let mut boundaries = BTreeMap::new();
-    let mut metadata = record(data, "datacite").ok()?;
+    let mut metadata = provider_record(&mut data, "datacite", &mut Vec::new()).ok()?;
     for person in metadata.people.remove("author").into_iter().flatten() {
         if matches!(
             person.kind.as_deref(),
@@ -462,9 +493,10 @@ pub fn cite_arxiv<'a>(
     format: &str,
     datacite: impl FnOnce(&str) -> Option<&'a [u8]>,
 ) -> Result<Value, String> {
-    let (canonical, data) = arxiv_data(identifier, bytes)?;
+    let (canonical, mut data) = arxiv_data(identifier, bytes)?;
     let (found_id, version) = arxiv_parts(&canonical);
-    let mut metadata = record(&data, "arxiv")?;
+    let mut notes = Vec::new();
+    let mut metadata = provider_record(&mut data, "arxiv", &mut notes)?;
     metadata.bibliography.insert("arxivId", canonical.clone());
     metadata
         .bibliography
@@ -487,6 +519,11 @@ pub fn cite_arxiv<'a>(
             if person.family.is_some() || crate::normalization::keeps_whole(name, organization) {
                 continue;
             }
+            if let Some((given, family)) = crate::normalization::comma_name(name) {
+                person.given = Some(given);
+                person.family = Some(family);
+                continue;
+            }
             let words = name.split_whitespace().collect::<Vec<_>>();
             if words.is_empty() {
                 continue;
@@ -497,7 +534,13 @@ pub fn cite_arxiv<'a>(
                 .and_then(|table| table.get(&key))
                 .copied()
                 .flatten()
-                .or_else(|| (words.len() == 2).then_some(1));
+                .or_else(|| {
+                    (words.len() == 2
+                        && !words
+                            .iter()
+                            .any(|word| crate::normalization::is_name_part(word)))
+                    .then_some(1)
+                });
             if let Some(index) = boundary.filter(|&index| index < words.len()) {
                 // Only the boundary comes from DataCite, never the spelling or an identity.
                 person.given = Some(words[..index].join(" "));
@@ -513,7 +556,8 @@ pub fn cite_arxiv<'a>(
     {
         related.insert("journalDoi".into(), doi.into());
     }
-    let (text, notes) = render_citation(&metadata, "preprint", format)?;
+    let (text, render_notes) = render_citation(&metadata, "preprint", format)?;
+    notes.extend(render_notes);
     let mut result = work(&metadata, "preprint", source, Some(&canonical), related);
     if let Some(record) = result.get_mut("record").and_then(Value::as_object_mut) {
         record.remove("arxivId");
@@ -550,7 +594,8 @@ fn github(
     } else {
         None
     };
-    let mut metadata = record(&data, source_format)?;
+    let mut notes = Vec::new();
+    let mut metadata = provider_record(&mut data, source_format, &mut notes)?;
     if !metadata.scalars.contains_key("name") {
         return Err(format!("{source}: citation metadata has no title"));
     }
@@ -578,8 +623,8 @@ fn github(
         .entry("codeRepository")
         .or_insert_with(|| format!("https://github.com/{identifier}"));
     let mut primary = work(&metadata, primary_kind, source, Some(revision), Map::new());
-    let resolved = alternate.as_ref().map(|value| {
-        let kinds = mapped(value, "cff-preferred", "resourceType")?;
+    let resolved = alternate.map(|mut value| {
+        let kinds = mapped(&value, "cff-preferred", "resourceType")?;
         let (kind, render_kind) = if kinds.first().and_then(|value| value.as_str()) == Some("data")
         {
             ("dataset", "Dataset")
@@ -588,7 +633,8 @@ fn github(
                 format!("{source}: citation metadata does not identify a supported resource type")
             })?
         };
-        let mut metadata = record(value, "cff-preferred")?;
+        let mut notes = Vec::new();
+        let mut metadata = provider_record(&mut value, "cff-preferred", &mut notes)?;
         if !metadata.scalars.contains_key("name") {
             return Err(format!(
                 "{source} preferred citation: citation metadata has no title"
@@ -597,12 +643,14 @@ fn github(
         metadata
             .bibliography
             .insert("resourceType", render_kind.into());
-        Ok::<_, String>((metadata, kind))
+        Ok::<_, String>((metadata, kind, notes))
     });
+    // The notes are about the citation, so they follow the record it cites.
     let selected = match &resolved {
-        Some(Ok((record, kind))) => {
+        Some(Ok((record, kind, preferred_notes))) => {
             primary["preferred"] = work(record, kind, source, Some(revision), Map::new());
             if preferred {
+                notes.clone_from(preferred_notes);
                 (record, *kind)
             } else {
                 (&metadata, primary_kind)
@@ -616,7 +664,8 @@ fn github(
         None if preferred => return Err(format!("{source}: no preferred citation")),
         None => (&metadata, primary_kind),
     };
-    let (text, notes) = render_citation(selected.0, selected.1, format)?;
+    let (text, render_notes) = render_citation(selected.0, selected.1, format)?;
+    notes.extend(render_notes);
     Ok(json!({"work": primary, "citation": { "format": format, "text": text }, "notes": notes}))
 }
 
@@ -658,6 +707,278 @@ mod tests {
             result["work"]["related"]["isVersionOf"],
             json!(["10.1234/parent"])
         );
+        Ok(())
+    }
+
+    const SHA: &str = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef";
+    const AUTHOR_NOTE: &str = "The citation omits author 1 because the provider gives no name.";
+    const DATE_NOTE: &str =
+        "The citation omits the publication date because the provider's is not a valid date.";
+
+    /// One provider response with `date` in the provider's date field (raw JSON, or raw text for
+    /// arXiv and CFF) and `authors` as the provider's author list.
+    fn response(provider: &str, date: &str, authors: &str) -> String {
+        match provider {
+            "crossref" => format!(
+                r#"{{"message":{{"DOI":"10.1234/river","title":["River notebook"],"type":"journal-article","author":{authors},"issued":{{"date-parts":{date}}}}}}}"#
+            ),
+            "datacite" => format!(
+                r#"{{"data":{{"attributes":{{"doi":"10.1234/river","titles":[{{"title":"River notebook"}}],"types":{{"resourceTypeGeneral":"Dataset"}},"creators":{authors},"publicationYear":{date}}}}}}}"#
+            ),
+            "datacite-dates" => format!(
+                r#"{{"data":{{"attributes":{{"doi":"10.1234/river","titles":[{{"title":"River notebook"}}],"types":{{"resourceTypeGeneral":"Dataset"}},"creators":{authors},"dates":[{{"dateType":"Issued","date":{date}}}]}}}}}}"#
+            ),
+            "arxiv" => format!(
+                r#"<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>https://arxiv.org/abs/2101.00001v1</id><title>River notebook</title><published>{date}</published>{authors}</entry></feed>"#
+            ),
+            "github" => format!(
+                "cff-version: 1.2.0\nmessage: Cite this software.\ntitle: River notebook\ndate-released: {date}\nauthors:\n{authors}"
+            ),
+            "github-preferred" => format!(
+                "cff-version: 1.2.0\nmessage: Cite this software.\ntitle: River notebook\nauthors:\n  - name: Lab\npreferred-citation:\n  type: article\n  title: River paper\n  date-published: {date}\n  authors:\n{}",
+                authors
+                    .lines()
+                    .map(|line| format!("  {line}\n"))
+                    .collect::<String>()
+            ),
+            "github-codemeta" => format!(
+                r#"{{"@context":"https://w3id.org/codemeta/3.0","@type":"SoftwareSourceCode","name":"River notebook","datePublished":{date},"author":{authors}}}"#
+            ),
+            _ => unreachable!("{provider}"),
+        }
+    }
+
+    /// The provider's author list: one entry with no name, then Ada Example.
+    fn nameless_first(provider: &str) -> &'static str {
+        match provider {
+            "crossref" => r#"[{"sequence":"first"},{"given":"Ada","family":"Example"}]"#,
+            "datacite" | "datacite-dates" => {
+                r#"[{"nameType":"Personal"},{"name":"Example, Ada","nameType":"Personal"}]"#
+            }
+            "arxiv" => "<author><name> </name></author><author><name>Ada Example</name></author>",
+            "github" | "github-preferred" => {
+                "  - affiliation: Lab\n  - given-names: Ada\n    family-names: Example\n"
+            }
+            "github-codemeta" => {
+                r#"[{"@type":"Person"},{"@type":"Person","givenName":"Ada","familyName":"Example"}]"#
+            }
+            _ => unreachable!("{provider}"),
+        }
+    }
+
+    fn named(provider: &str) -> &'static str {
+        match provider {
+            "crossref" => r#"[{"given":"Ada","family":"Example"}]"#,
+            "datacite" | "datacite-dates" => r#"[{"name":"Example, Ada","nameType":"Personal"}]"#,
+            "arxiv" => "<author><name>Ada Example</name></author>",
+            "github" | "github-preferred" => "  - given-names: Ada\n    family-names: Example\n",
+            "github-codemeta" => r#"[{"@type":"Person","givenName":"Ada","familyName":"Example"}]"#,
+            _ => unreachable!("{provider}"),
+        }
+    }
+
+    /// Cite through the same entry point the CLI and the Worker call; return the cited work.
+    fn cited(provider: &str, body: &str) -> Result<(Value, Vec<String>), String> {
+        let github =
+            |file: &str| format!("https://raw.githubusercontent.com/example/river/{SHA}/{file}");
+        let result = match provider {
+            "crossref" => cite(
+                "crossref",
+                "10.1234/river",
+                "test",
+                body.as_bytes(),
+                "csl-json",
+            )?,
+            "datacite" | "datacite-dates" => cite(
+                "datacite",
+                "10.1234/river",
+                "test",
+                body.as_bytes(),
+                "csl-json",
+            )?,
+            "arxiv" => cite("arxiv", "2101.00001", "test", body.as_bytes(), "csl-json")?,
+            "github" | "github-preferred" => cite(
+                provider,
+                "example/river",
+                &github("CITATION.cff"),
+                body.as_bytes(),
+                "csl-json",
+            )?,
+            "github-codemeta" => cite(
+                "github",
+                "example/river",
+                &github("codemeta.json"),
+                body.as_bytes(),
+                "csl-json",
+            )?,
+            _ => unreachable!("{provider}"),
+        };
+        let work = if provider == "github-preferred" {
+            result["work"]["preferred"]["record"].clone()
+        } else {
+            result["work"]["record"].clone()
+        };
+        let notes = serde_json::from_value(result["notes"].clone()).map_err(|e| e.to_string())?;
+        Ok((work, notes))
+    }
+
+    #[test]
+    fn keeps_a_valid_provider_date_and_omits_any_other_with_a_note() {
+        let cases = [
+            ("crossref", "[[2021,3,7]]", Some("2021-03-07")),
+            ("crossref", "[[2021]]", Some("2021")),
+            ("crossref", "[[null]]", None),
+            ("crossref", "[[]]", None),
+            ("crossref", "[]", None),
+            ("crossref", r#"[["2020"]]"#, None),
+            ("crossref", "[[2020.5]]", None),
+            ("crossref", "[[-5]]", None),
+            ("crossref", "[[0]]", None),
+            ("crossref", "[[10000]]", None),
+            ("crossref", "[[2020,0]]", None),
+            ("crossref", "[[2020,13]]", None),
+            ("crossref", "[[2021,2,29]]", None),
+            ("crossref", "[[2020,1,2,3]]", None),
+            ("crossref", "[[null],[2020]]", None),
+            ("datacite", "2021", Some("2021")),
+            ("datacite", r#""2021""#, Some("2021")),
+            ("datacite", "[2026]", None),
+            ("datacite", "-1", None),
+            ("datacite", "1e20", None),
+            ("datacite", r#""n.d.""#, None),
+            ("datacite-dates", r#""2021-03-07""#, Some("2021-03-07")),
+            ("datacite-dates", r#""2020-13-40""#, None),
+            ("datacite-dates", r#""2020/2021""#, None),
+            ("arxiv", "2021-03-07T03:04:05Z", Some("2021-03-07")),
+            ("arxiv", "2021-03-07", Some("2021-03-07")),
+            ("arxiv", "x", None),
+            ("arxiv", "2021-02-30T00:00:00Z", None),
+            ("github", "2021-03-07", Some("2021-03-07")),
+            ("github", "\"2020-13-40\"", None),
+            ("github", "n.d.", None),
+            ("github-preferred", "2021-03-07", Some("2021-03-07")),
+            ("github-preferred", "\"x\"", None),
+            ("github-codemeta", r#""2021-03-07""#, Some("2021-03-07")),
+            ("github-codemeta", r#"["2020"]"#, None),
+            ("github-codemeta", r#""2020-13-40""#, None),
+            ("github-codemeta", "2020", Some("2020")),
+        ];
+        for (provider, date, expected) in cases {
+            let body = response(provider, date, named(provider));
+            let (work, notes) =
+                cited(provider, &body).unwrap_or_else(|error| panic!("{provider} {date}: {error}"));
+            assert_eq!(
+                work["datePublished"].as_str(),
+                expected,
+                "{provider} {date}"
+            );
+            assert_eq!(
+                notes.iter().any(|note| note == DATE_NOTE),
+                expected.is_none(),
+                "{provider} {date}: {notes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn omits_a_person_with_no_name_and_keeps_the_others() -> Result<(), String> {
+        for provider in [
+            "crossref",
+            "datacite",
+            "arxiv",
+            "github",
+            "github-preferred",
+            "github-codemeta",
+        ] {
+            let date = match provider {
+                "crossref" => "[[2021]]",
+                "arxiv" => "2021-03-07T00:00:00Z",
+                _ => "2021",
+            };
+            let body = response(provider, date, nameless_first(provider));
+            let (work, notes) =
+                cited(provider, &body).unwrap_or_else(|error| panic!("{provider}: {error}"));
+            let authors = work["author"].as_array().map(Vec::len);
+            assert_eq!(authors, Some(1), "{provider}: {work}");
+            assert_eq!(work["author"][0]["name"], "Ada Example", "{provider}");
+            assert!(
+                notes.iter().any(|note| note == AUTHOR_NOTE),
+                "{provider}: {notes:?}"
+            );
+        }
+        // A local file is checked, not cited: the missing name stays an error there.
+        let body = response("github", "2021-03-07", nameless_first("github"));
+        let (doc, format) = document("CITATION.cff", body.as_bytes(), None, None)?;
+        assert_eq!(
+            crate::metadata::record(&doc, format).err().as_deref(),
+            Some("author: expected a name")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn splits_arxiv_names_only_at_a_known_boundary() {
+        let datacite = br#"{"data":{"attributes":{"doi":"10.48550/arXiv.2101.00001","creators":[{"name":"Beethoven, Ludwig van","givenName":"Ludwig","familyName":"van Beethoven"}]}}}"#;
+        let cases = [
+            ("Ada Example", None, Some(("Ada", "Example"))),
+            ("Example, Ada", None, Some(("Ada", "Example"))),
+            (
+                "Example, Ada",
+                Some(&datacite[..]),
+                Some(("Ada", "Example")),
+            ),
+            (
+                "Picard, Jean-Luc, Jr.",
+                None,
+                Some(("Jean-Luc", "Picard Jr.")),
+            ),
+            ("Picard Jr.", None, None),
+            ("van Beethoven", None, None),
+            ("Ada van Example", None, None),
+            (
+                "Ludwig van Beethoven",
+                Some(&datacite[..]),
+                Some(("Ludwig", "van Beethoven")),
+            ),
+            ("Example Lab", None, None),
+        ];
+        for (name, enrichment, expected) in cases {
+            let body = response(
+                "arxiv",
+                "2021-03-07T00:00:00Z",
+                &format!("<author><name>{name}</name></author>"),
+            );
+            let result = cite_arxiv("2101.00001", "test", body.as_bytes(), "csl-json", |_| {
+                enrichment
+            })
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let author = &result["work"]["record"]["author"][0];
+            let split = author["given"].as_str().zip(author["family"].as_str());
+            assert_eq!(split, expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn reads_openalex_evidence_with_null_or_missing_lists() -> Result<(), String> {
+        let selected = json!({"record": {"identifier": "10.1234/river"}});
+        let references = br#"{"references":[]}"#;
+        for authorships in [
+            "",
+            r#","authorships":null"#,
+            r#","authorships":[]"#,
+            r#","authorships":[{"raw_author_name":"Ada Example"}]"#,
+            r#","authorships":[{"raw_author_name":"Ada Example","contributor_roles":null}]"#,
+        ] {
+            let work: Value = serde_json::from_str(&format!(
+                r#"{{"id":"https://openalex.org/W1","doi":"https://doi.org/10.1234/river"{authorships}}}"#
+            ))
+            .map_err(|error| error.to_string())?;
+            let evidence = openalex_evidence("W1", &work, references, &selected)
+                .unwrap_or_else(|error| panic!("{authorships}: {error}"));
+            for item in evidence["authorships"].as_array().into_iter().flatten() {
+                assert_eq!(item["contributor_roles"], json!([]), "{authorships}");
+            }
+        }
         Ok(())
     }
 }
