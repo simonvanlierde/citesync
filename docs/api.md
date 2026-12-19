@@ -9,7 +9,7 @@ Paths are relative to `/citesync/api/v1/`. The [OpenAPI description](https://sim
 | Request | Input and result |
 | --- | --- |
 | `POST /validate` | A `files` map of names to UTF-8 text. Returns a JSON lint report, or choose `format: "jsonl"` for a `jsonl` string or `format: "sarif"` for a SARIF object. |
-| `GET /lint?url=…` | Fetches and lints a public HTTPS record. URL-encode the URL. Uses the filename in the URL or defaults to CodeMeta. An optional `filename` overrides that choice. Findings name the URL. `citesync lint-url` calls this. |
+| `GET /lint?url=…` | Fetches and lints a public HTTPS record. URL-encode the URL. Uses the filename in the URL, such as `CITATION.cff` or `citation.cff`, or defaults to CodeMeta. An optional `filename` overrides that choice. Findings name the URL. `citesync lint-url` calls this. |
 | `POST /lint` | Lints a UTF-8 metadata body, defaulting to CodeMeta. Pass `?filename=` to select another format and name it in findings. |
 | `GET /source?url=…` | Returns the public record as UTF-8 text with a supported filename hint, or null if none is known. The Playground's Fetch checks the returned file locally. |
 | `POST /cite` | An `identifier` and optional `format`, `preferred`, `openalex`, `capture` or `replay`. Returns the citation and provenance. `citesync cite` and the Playground's Cite call this. |
@@ -46,11 +46,11 @@ A successful operation returns 200 even if its findings include errors. HTTP req
 | 400 | A request is malformed or an operation cannot use its inputs. URL lint requires one HTTPS URL on a public DNS host with the default port and no credentials. |
 | 404 | The path is not one of the endpoints above. |
 | 405 | The method is unsupported. `Allow` lists supported methods. |
-| 413 | A body exceeds 100 kB, or 6 MB for cite. A CITATION.cff sent to lint or validate may be at most 20 kB, because linting it takes more CPU time than the hosting plan allows. Use [`citesync lint`](check.md#lint-many-files) or the [Playground](https://simonvanlierde.com/citesync/) for larger files; neither has this limit. |
+| 413 | A body exceeds 100 kB, or 6 MB for cite. A CITATION.cff sent to lint may be at most 20 kB, and the CITATION.cff files in one validate request at most 20 kB together, because linting them takes more CPU time than the hosting plan allows. The same applies to a repository CITATION.cff in a cite replay. Use [`citesync lint`](check.md#lint-many-files) or the [Playground](https://simonvanlierde.com/citesync/) for larger files; neither has this limit. |
 | 415 | The body has an unsupported media type or charset. Use UTF-8. |
 | 429 | Over 20 operations a minute from one IPv4 address or IPv6 /64. `Retry-After` says when to retry. |
 | 500 | The operation failed unexpectedly. |
-| 502 | Lint could not use the fetched record, for example one over 100 kB or a CITATION.cff over 20 kB, or a citation provider failed, rate-limited the service, or returned too much data. |
+| 502 | Lint could not use the fetched record, for example one over 100 kB or a CITATION.cff over 20 kB, or a citation provider failed, rate-limited the service, returned a response citesync cannot read, or returned too much data, including a repository CITATION.cff over 20 kB. |
 | 504 | The lint fetch or citation lookup exceeded its 10-second network deadline. |
 
 ## Citations
@@ -59,4 +59,4 @@ Online citation fetches use the existing public providers only, with no redirect
 
 ## Caching and privacy
 
-Operations use `Cache-Control: no-store`. The rules and OpenAPI can be cached for one hour. Send `If-None-Match` with a GET to receive 304 if the `ETag` is unchanged. For URL lint, the Worker still fetches the source before comparing the tag. Any origin can call the API without credentials and read `ETag` and `Retry-After`. Invocation logs and traces are off.
+Operations use `Cache-Control: no-store`. The rules and OpenAPI can be cached for one hour. Send `If-None-Match` with a GET to receive 304 if the `ETag` is unchanged; the 304 carries the same `Cache-Control` as the 200. For URL lint, the Worker still fetches the source before comparing the tag. Any origin can call the API without credentials and read `ETag` and `Retry-After`. Invocation logs and traces are off.

@@ -3,6 +3,7 @@ import openapi from "./openapi-v1.json";
 import {
   BASE,
   boundedBody,
+  capCff,
   checkUrl,
   clientKey,
   decode,
@@ -10,6 +11,7 @@ import {
   type FetchOne,
   fetchRecord,
   filename,
+  isCff,
   isDocument,
   LIMIT,
   media,
@@ -63,19 +65,6 @@ const JSON_TYPE = "application/json";
 const NO_STORE = "no-store";
 const STATIC = "public, max-age=3600";
 const LINT_NAMES = new Set(openapi.components.schemas.LintFilename.enum);
-// Linting a larger CITATION.cff can pass the 10 ms CPU limit of Workers Free. The CLI and Playground have no cap.
-const CFF_LIMIT = 20_000;
-
-// A fetched CFF over the cap answers 502, like any other fetched record the Worker can't use.
-function capCff(name: string | undefined, bytes: Uint8Array, status = 413) {
-  const base = name?.split(/[/\\]/).at(-1);
-  if ((base === "CITATION.cff" || base === "citation.cff") && bytes.length > CFF_LIMIT) {
-    throw new Problem(
-      status,
-      "the CITATION.cff is larger than 20 kB, the hosted limit: run `citesync lint` on it locally or open it in the Playground at https://simonvanlierde.com/citesync/",
-    );
-  }
-}
 
 function reply(body: string | null, status: number, headers: HeadersInit = {}): Response {
   const values = new Headers(headers);
@@ -86,7 +75,7 @@ function reply(body: string | null, status: number, headers: HeadersInit = {}): 
 async function jsonReply(body: string, cache: string, tag?: string | null): Promise<Response> {
   const etag = `"${(await digest(new TextEncoder().encode(body))).slice(0, 32)}"`;
   const tags = tag?.split(",").map((value) => value.trim().replace(/^W\//, "")) ?? [];
-  if (tags.includes("*") || tags.includes(etag)) return reply(null, 304, { etag, "cache-control": NO_STORE });
+  if (tags.includes("*") || tags.includes(etag)) return reply(null, 304, { etag, "cache-control": cache });
   return reply(body, 200, { "content-type": JSON_TYPE, "cache-control": cache, etag });
 }
 
@@ -124,15 +113,13 @@ function batch(payload: Record<string, unknown>, engine: Engine, version: string
   if (format !== "json" && format !== "jsonl" && format !== "sarif")
     throw new Problem(400, "format must be json, jsonl or sarif");
   const encoder = new TextEncoder();
-  return engine.lint(
-    entries.map(([name, text]) => {
-      const bytes = encoder.encode(text as string);
-      capCff(name, bytes);
-      return [name, name, bytes];
-    }),
-    format,
-    version,
-  );
+  const encoded = entries.map(([name, text]): [string, string, Uint8Array] => [
+    name,
+    name,
+    encoder.encode(text as string),
+  ]);
+  capCff(encoded.reduce((sum, [name, , bytes]) => sum + (isCff(name) ? bytes.length : 0), 0));
+  return engine.lint(encoded, format, version);
 }
 
 type Options = {
@@ -152,7 +139,7 @@ export function createWorker(engine: Engine, { version, mapping, upstream = fetc
     if (!allowed) throw new Problem(404, `no such endpoint; see ${BASE}/openapi.json`);
     if (method === "OPTIONS") {
       return reply(null, 204, {
-        "access-control-allow-methods": "GET, POST, OPTIONS",
+        "access-control-allow-methods": allowed,
         "access-control-allow-headers": "content-type, if-none-match",
         "access-control-max-age": "86400",
       });
@@ -211,7 +198,7 @@ export function createWorker(engine: Engine, { version, mapping, upstream = fetc
       if (!utf8(type)) throw new Problem(415, "send the record as UTF-8, with charset=utf-8 or no charset");
       const bytes = await boundedBody(request, LIMIT, request.signal);
       if (!bytes) throw new Problem(413, TOO_BIG);
-      capCff(explicit, bytes);
+      if (isCff(explicit)) capCff(bytes.length);
       return jsonReply(engine.lint([[explicit ?? "codemeta.json", explicit, bytes]], "json", version), NO_STORE);
     }
 
@@ -245,7 +232,7 @@ export function createWorker(engine: Engine, { version, mapping, upstream = fetc
       });
     }
     const hint = explicit ?? (inferred === "codemeta.json" ? undefined : inferred);
-    capCff(hint, bytes, 502);
+    if (isCff(hint)) capCff(bytes.length, 502);
     return jsonReply(engine.lint([[target, hint, bytes]], "json", version), NO_STORE, tag);
   }
 

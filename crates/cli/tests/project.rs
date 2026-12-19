@@ -331,3 +331,88 @@ fn a_missing_root_is_named_in_the_error() {
         "{stderr}"
     );
 }
+
+#[test]
+fn a_crlf_checkout_of_a_current_managed_output_is_not_stale() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fixture(root);
+    fs::write(
+        root.join("citesync.toml"),
+        b"source = 'CITATION.cff'\n[managed]\n'codemeta.json' = 'codemeta-3.0'\n'CITATION.bib' = 'bibtex'\n",
+    )
+    .unwrap();
+    // Leave Cargo.toml out: its version differs, and this test is about managed outputs only.
+    fs::remove_file(root.join("Cargo.toml")).unwrap();
+    let (code, report) = run(root, "write", &[]);
+    assert_eq!(code, 0, "{report}");
+    for path in ["codemeta.json", "CITATION.bib"] {
+        let lf = fs::read(root.join(path)).unwrap();
+        let crlf = String::from_utf8(lf).unwrap().replace('\n', "\r\n");
+        fs::write(root.join(path), crlf).unwrap();
+    }
+    let (code, report) = run(root, "check", &[]);
+    assert_eq!(code, 0, "{report}");
+    let (code, report) = run(root, "write", &["--dry-run"]);
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["edits"], serde_json::json!([]));
+}
+
+#[test]
+fn export_and_generate_read_inherited_cargo_fields_as_check_does() {
+    let directory = tempfile::tempdir().unwrap();
+    let member = directory.path().join("member");
+    fs::create_dir(&member).unwrap();
+    fs::write(
+        directory.path().join("Cargo.toml"),
+        b"[workspace]\nmembers = ['member']\n[workspace.package]\nversion = '0.5.0'\nauthors = ['Ada Example']\n",
+    )
+    .unwrap();
+    let manifest = member.join("Cargo.toml");
+    fs::write(
+        &manifest,
+        b"[package]\nname = 'ripple'\nversion.workspace = true\nauthors.workspace = true\n",
+    )
+    .unwrap();
+    for arguments in [
+        &["export", "--json", "--format", "cff"][..],
+        &["generate", "--json"],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_citesync"))
+            .args(arguments)
+            .arg(&manifest)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{arguments:?}: {stderr}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("0.5.0"), "{arguments:?}: {stdout}");
+    }
+}
+
+#[test]
+fn settings_left_in_an_old_config_place_are_an_error() {
+    for (path, contents) in [
+        (".citesync.toml", "source = 'CITATION.cff'\n"),
+        (
+            "pyproject.toml",
+            "[project]\nname = 'ripple'\n[tool.citesync]\nsource = 'CITATION.cff'\n",
+        ),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        fs::write(root.join("CITATION.cff"), CFF).unwrap();
+        fs::write(root.join(path), contents).unwrap();
+        let (code, report) = run(root, "check", &[]);
+        assert_eq!(code, 3, "{path}: {report}");
+        let error = report["error"].as_str().unwrap();
+        assert!(
+            error.contains("move its settings to citesync.toml"),
+            "{error}"
+        );
+        // With citesync.toml present, the old place is no longer a hint of lost settings.
+        fs::write(root.join("citesync.toml"), CONFIG).unwrap();
+        let (code, report) = run(root, "check", &[]);
+        assert_ne!(code, 3, "{path}: {report}");
+    }
+}

@@ -2,7 +2,7 @@ use crate::{Finding, Rule, crosswalk, project::text};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
-use yaml_edit::{AnchorRegistry, Document, YamlFile, YamlNode};
+use yaml_edit::{AnchorRegistry, Document, YamlNode};
 
 pub(super) use crate::format::CFF;
 pub(super) const CM3: &str = "https://w3id.org/codemeta/3.0";
@@ -42,6 +42,8 @@ pub(super) struct Metadata {
     pub(super) people: BTreeMap<&'static str, Vec<Person>>,
     /// Per role, the ORCID slot values that are not an ORCID iD, so are not read as one.
     pub(super) omitted: BTreeMap<&'static str, Vec<String>>,
+    /// The role and 1-based position of each person left out because the entry has no name.
+    pub(super) unnamed: Vec<(&'static str, usize)>,
 }
 
 #[derive(Debug)]
@@ -118,23 +120,18 @@ fn yaml_value(
             budget,
             depth + 1,
         ),
-        _ => Err("unsupported CFF value".into()),
+        YamlNode::TaggedNode(node) if node.resolved_tag().as_deref() == Some("!!null") => {
+            Ok(Value::Null)
+        }
+        YamlNode::TaggedNode(node) => node
+            .as_string()
+            .map(Value::from)
+            .ok_or_else(|| "unsupported CFF value".into()),
     }
 }
 
 fn cff(raw: &str) -> Result<Value, String> {
-    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
-    let parsed = YamlFile::parse(&normalized);
-    if let Some(error) = parsed.positioned_errors().first() {
-        return Err(error.to_string());
-    }
-    let file = parsed.tree();
-    let mut docs = file.documents();
-    let document = docs.next().ok_or("expected one CFF document")?;
-    if docs.next().is_some() {
-        return Err("expected one CFF document".into());
-    }
-    cff_value(&document)
+    cff_value(&crate::lint::cff_document(raw)?)
 }
 
 /// Read a CFF record from a document the caller already parsed and checked, as lint does.
@@ -394,6 +391,7 @@ fn read_people(
     format: &str,
     role: &'static str,
     omitted: &mut BTreeMap<&'static str, Vec<String>>,
+    unnamed: &mut Vec<(&'static str, usize)>,
 ) -> Result<Option<Vec<Person>>, String> {
     let Some(mapped) = crosswalk::slot(format, role)? else {
         return Ok(None);
@@ -419,7 +417,8 @@ fn read_people(
     }
     let people = nodes
         .into_iter()
-        .map(|node| {
+        .enumerate()
+        .map(|(index, node)| {
             let value = |suffix| person_value(node, format, role, suffix);
             let given = value("givenName")?;
             let family = value("familyName")?;
@@ -490,7 +489,8 @@ fn read_people(
                 (given, family, name)
             };
             if given.is_none() && family.is_none() && name.as_deref().is_none_or(str::is_empty) {
-                return Err(format!("{role}: expected a name"));
+                unnamed.push((role, index + 1));
+                return Ok(None);
             }
             Ok(Some(Person {
                 given,
@@ -597,6 +597,15 @@ pub(super) fn read(
 }
 
 pub(super) fn record(doc: &Value, format: &'static str) -> Result<Metadata, String> {
+    let result = lenient_record(doc, format)?;
+    match result.unnamed.first() {
+        Some((role, _)) => Err(format!("{role}: expected a name")),
+        None => Ok(result),
+    }
+}
+
+/// [`record`] that leaves out a person with no name and lists them in `unnamed`.
+pub(super) fn lenient_record(doc: &Value, format: &'static str) -> Result<Metadata, String> {
     let mut result = Metadata {
         format,
         ..Metadata::default()
@@ -633,10 +642,11 @@ pub(super) fn record(doc: &Value, format: &'static str) -> Result<Metadata, Stri
     if format == CFF
         && let Some(preferred) = field(doc, format, "preferredCitation")?.first()
     {
-        let mut preferred = record(preferred, "cff-preferred")?;
+        let mut preferred = lenient_record(preferred, "cff-preferred")?;
         for (role, values) in std::mem::take(&mut preferred.omitted) {
             result.omitted.entry(role).or_default().extend(values);
         }
+        result.unnamed.append(&mut preferred.unnamed);
         result.preferred = Some(Box::new(preferred));
     }
     if let Some(value) = field(doc, format, "keywords")?.first() {
@@ -661,7 +671,9 @@ pub(super) fn record(doc: &Value, format: &'static str) -> Result<Metadata, Stri
         });
     }
     for &(role, _) in ROLES {
-        if let Some(people) = read_people(doc, format, role, &mut result.omitted)? {
+        if let Some(people) =
+            read_people(doc, format, role, &mut result.omitted, &mut result.unnamed)?
+        {
             result.people.insert(role, people);
         }
     }

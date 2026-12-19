@@ -45,7 +45,13 @@ fn lint_codemeta(bencher: divan::Bencher, authors: usize) {
 fn generate_from_cff(bencher: divan::Bencher, (authors, archive): (usize, bool)) {
     let text = fixtures::cff(authors);
     bencher.bench(|| {
-        citesync_core::generate("CITATION.cff", black_box(text.as_bytes()), archive, &[])
+        citesync_core::generate(
+            "CITATION.cff",
+            black_box(text.as_bytes()),
+            archive,
+            &[],
+            None,
+        )
     });
 }
 
@@ -53,7 +59,13 @@ fn generate_from_cff(bencher: divan::Bencher, (authors, archive): (usize, bool))
 fn generate_from_codemeta(bencher: divan::Bencher, (authors, archive): (usize, bool)) {
     let text = fixtures::codemeta(authors);
     bencher.bench(|| {
-        citesync_core::generate("codemeta.json", black_box(text.as_bytes()), archive, &[])
+        citesync_core::generate(
+            "codemeta.json",
+            black_box(text.as_bytes()),
+            archive,
+            &[],
+            None,
+        )
     });
 }
 

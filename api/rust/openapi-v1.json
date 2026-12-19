@@ -398,7 +398,7 @@
             }
           },
           "413": {
-            "description": "The request exceeds 6,000,000 bytes.",
+            "description": "The request exceeds 6,000,000 bytes, or a replayed repository CITATION.cff exceeds 20,000 bytes.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -443,7 +443,7 @@
             }
           },
           "502": {
-            "description": "The citation provider failed or returned too much data.",
+            "description": "The citation provider failed, returned a response citesync cannot read, or returned too much data, including a repository CITATION.cff over 20,000 bytes.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -509,7 +509,7 @@
             }
           },
           "413": {
-            "description": "The request exceeds 100,000 bytes, or a CITATION.cff in it exceeds 20,000 bytes. Lint larger files with the CLI or the Playground.",
+            "description": "The request exceeds 100,000 bytes, or its CITATION.cff files exceed 20,000 bytes together. Lint larger files with the CLI or the Playground.",
             "content": {
               "application/problem+json": {
                 "schema": {

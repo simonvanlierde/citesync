@@ -147,6 +147,23 @@ fn project_root(project: &Project) -> io::Result<PathBuf> {
     fs::root(&cwd)
 }
 
+fn old_config(root: &Path, pyproject: &citesync_core::Input) -> Option<&'static str> {
+    if std::fs::symlink_metadata(root.join(".citesync.toml")).is_ok() {
+        return Some(".citesync.toml");
+    }
+    let citesync_core::Input::Present(bytes) = pyproject else {
+        return None;
+    };
+    let doc: toml::Table = std::str::from_utf8(bytes)
+        .ok()?
+        .trim_start_matches('\u{feff}')
+        .parse()
+        .ok()?;
+    doc.get("tool")?
+        .get("citesync")
+        .map(|_| "[tool.citesync] in pyproject.toml")
+}
+
 fn run_project(
     out: &mut impl Write,
     project: Project,
@@ -161,10 +178,18 @@ fn run_project(
         cargo_workspace: project.cargo_workspace.as_deref(),
     };
     let root = project_root(&project).map_err(|e| e.to_string())?;
-    let mut observed = fs::ReadSet::new(root);
+    let mut observed = fs::ReadSet::new(root.clone());
     let config = observed.add(CONFIG_PATH);
     for path in discover_paths(&config, options)? {
         observed.add(&path);
+    }
+    // Settings left in the old places would otherwise be ignored, and check would pass having read none.
+    if config == citesync_core::Input::Missing
+        && let Some(old) = old_config(&root, &observed.add("pyproject.toml"))
+    {
+        return Err(format!(
+            "{old} is no longer read; move its settings to {CONFIG_PATH}"
+        ));
     }
     let workspaces = if options.cargo_workspace.is_some() {
         Default::default()
@@ -218,7 +243,7 @@ fn run_project(
                 write!(
                     out,
                     "{}",
-                    TextDiff::from_lines(&terminal_diff(&old), &terminal_diff(&new))
+                    TextDiff::from_lines(terminal_diff(&old), terminal_diff(&new))
                         .unified_diff()
                         .header(old_path, &safe_path)
                 )
@@ -323,6 +348,20 @@ fn read_document(path: &Path) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// The workspace manifest a Cargo member inherits from, found as `check` finds it.
+fn cargo_workspace(file: &Path) -> io::Result<Option<Vec<u8>>> {
+    if file.file_name() != Some("Cargo.toml".as_ref()) {
+        return Ok(None);
+    }
+    let manifest = std::fs::canonicalize(file)?;
+    let directory = manifest
+        .parent()
+        .ok_or_else(|| io::Error::other("no directory"))?;
+    let mut observed = fs::ReadSet::new(fs::root(directory)?);
+    observed.add("Cargo.toml");
+    Ok(observed.cargo_workspaces()?.remove("Cargo.toml"))
+}
+
 fn run_generation(
     out: &mut impl Write,
     file: &Path,
@@ -342,8 +381,11 @@ fn run_generation(
         let bytes = read_document(file).map_err(|error| format!("{}: {error}", file.display()))?;
         (file.to_string_lossy(), bytes)
     };
+    let workspace =
+        cargo_workspace(file).map_err(|error| format!("{}: {error}", file.display()))?;
+    let workspace = workspace.as_deref();
     if let Some(format) = format {
-        let text = citesync_core::export(&label, &bytes, format, None)?;
+        let text = citesync_core::export(&label, &bytes, format, workspace)?;
         if json {
             emit(
                 out,
@@ -354,7 +396,7 @@ fn run_generation(
                 .map_err(|error| error.to_string())?;
         }
     } else {
-        let mut output = citesync_core::generate(&label, &bytes, archive, &[])?;
+        let mut output = citesync_core::generate(&label, &bytes, archive, &[], workspace)?;
         output["schema_version"] = 1.into();
         emit(out, &output)?;
     }

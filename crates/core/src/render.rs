@@ -377,7 +377,22 @@ fn yaml_line(out: &mut String, prefix: &str, value: &Value, depth: usize) -> Res
         }
         _ => {
             let scalar = serde_json::to_string(value).map_err(|error| error.to_string())?;
-            let _ = writeln!(out, "{indent}{prefix} {scalar}");
+            let _ = write!(out, "{indent}{prefix} ");
+            // JSON escapes only C0; YAML also refuses these raw, so escape them in its quoted form.
+            for ch in scalar.chars() {
+                match ch {
+                    '\u{7f}'..='\u{9f}'
+                    | '\u{2028}'
+                    | '\u{2029}'
+                    | '\u{feff}'
+                    | '\u{fffe}'
+                    | '\u{ffff}' => {
+                        let _ = write!(out, "\\u{:04X}", u32::from(ch));
+                    }
+                    _ => out.push(ch),
+                }
+            }
+            out.push('\n');
         }
     }
     Ok(())

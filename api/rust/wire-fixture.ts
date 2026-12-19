@@ -88,6 +88,8 @@ const upstream: FetchOne = async (target, init) => {
       case "/works/10.1234/river":
       case "/works/10.1234/RIVER":
         return Response.json(reference);
+      case "/works/10.1234/garbled":
+        return new Response("{not json");
       case "/works/10.1234/overflow":
         return new Response(" ".repeat(4_000_001));
       case "/works/10.1234/slow":
@@ -187,6 +189,8 @@ const upstream: FetchOne = async (target, init) => {
   if (url.hostname === "raw.githubusercontent.com") {
     if (url.pathname === `/river-lab/limited/${revision}/CITATION.cff`) return new Response(repoCitation);
     if (url.pathname === `/river-lab/notebook/${revision}/CITATION.cff`) return new Response(repoCitation);
+    if (url.pathname === `/river-lab/big/${revision}/CITATION.cff`)
+      return new Response(`${repoCitation}abstract: "${"a".repeat(20_000)}"\n`);
     if (url.pathname === `/river-lab/data/${revision}/CITATION.cff`) return new Response(null, { status: 404 });
     if (url.pathname === `/river-lab/data/${revision}/codemeta.json`)
       return Response.json({
@@ -203,6 +207,7 @@ const upstream: FetchOne = async (target, init) => {
         fetched += 1;
         return new Response(record, { headers });
       case "/CITATION%2Ecff":
+      case "/lower/citation.cff":
         return new Response(cff, { headers: { "content-type": "application/octet-stream" } });
       case "/big/CITATION.cff":
         return new Response(`cff-version: 1.2.0\nabstract: "${"a".repeat(20_000)}"\n`, {
