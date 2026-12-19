@@ -410,9 +410,10 @@ fn settings_left_in_an_old_config_place_are_an_error() {
             error.contains("move its settings to citesync.toml"),
             "{error}"
         );
-        // With citesync.toml present, the old place is no longer a hint of lost settings.
+        // citesync.toml beside them does not make the old settings safe to ignore.
         fs::write(root.join("citesync.toml"), CONFIG).unwrap();
         let (code, report) = run(root, "check", &[]);
-        assert_ne!(code, 3, "{path}: {report}");
+        assert_eq!(code, 3, "{path}: {report}");
+        assert!(report["error"].as_str().unwrap().contains(path), "{report}");
     }
 }
