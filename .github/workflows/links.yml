@@ -21,6 +21,7 @@ jobs:
         with:
           persist-credentials: false
       # The action sends the job's token on GitHub links, so GitHub's rate limit is not hit.
+      # 429 Too Many Requests means the server is up: a busy host is not a dead link.
       - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
         with:
-          args: --no-progress './**/*.md' './**/*.html'
+          args: --no-progress --accept '200..=299,429' './**/*.md' './**/*.html'
