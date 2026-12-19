@@ -299,7 +299,8 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
             Err(report) => report,
         };
     }
-    if matches!(format, Some("cargo" | "pep621")) {
+    // Inherited Cargo fields need the workspace, which a standalone lint does not have.
+    if format == Some("cargo") {
         return match toml::from_str::<toml::Table>(input.trim_start_matches('\u{feff}')) {
             Ok(_) => Report {
                 file,
@@ -452,10 +453,12 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
         ));
     }
     findings.extend(roles(file, data));
-    findings.extend(omitted_orcids(
-        file,
-        crate::metadata::read(name, input.as_bytes(), Some("codemeta"), None),
-    ));
+    let read = crate::metadata::read(name, input.as_bytes(), Some("codemeta"), None);
+    // check and export refuse what the reader refuses, so lint must not pass it.
+    if let Err(message) = &read {
+        findings.push(finding(file, None, Rule::Unreadable, message.clone()));
+    }
+    findings.extend(omitted_orcids(file, read));
     Report { file, findings }
 }
 
@@ -464,7 +467,7 @@ fn omitted_orcids(
     file: &str,
     metadata: Result<crate::metadata::Metadata, String>,
 ) -> Vec<Finding<'_>> {
-    // A file the reader rejects has its own findings; this adds nothing to them.
+    // The caller reports a file the reader rejects.
     let Ok(metadata) = metadata else {
         return Vec::new();
     };

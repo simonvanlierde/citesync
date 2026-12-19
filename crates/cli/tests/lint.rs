@@ -21,7 +21,8 @@ fn text_findings_name_the_term_they_are_about() {
     assert_eq!(output.status.code(), Some(1));
     let text = String::from_utf8(output.stdout).unwrap();
     let lines: Vec<_> = text.lines().collect();
-    assert_eq!(lines.len(), 2, "{text}");
+    // The nameless author is also one check refuses.
+    assert_eq!(lines.len(), 3, "{text}");
     assert!(
         lines.iter().any(|line| line
             .ends_with(r#": unknown-term: "author.ni\u001bck": "not a CodeMeta 3.0 term""#)),
@@ -151,4 +152,46 @@ fn a_panic_exits_3_with_a_report_request() {
     assert!(error.starts_with("internal error: "), "{error}");
     let help = report["errors"][0]["help"].as_str().unwrap();
     assert!(help.contains("citesync/issues"), "{help}");
+}
+
+/// Lint must not pass a document that check and export refuse to read.
+#[test]
+fn lint_and_export_agree_on_what_they_can_read() {
+    let directory = tempfile::tempdir().unwrap();
+    let codemeta = r#"{"@context":"https://w3id.org/codemeta/3.0","name":"ripple","version":1.10}"#;
+    for (name, contents) in [
+        (
+            "pyproject.toml",
+            "[project]\nname = 'ripple'\nversion = 1.10\n",
+        ),
+        ("pyproject.toml", "[tool.other]\nname = 'ripple'\n"),
+        (
+            "pyproject.toml",
+            "[project]\nname = 'ripple'\nkeywords = 'a'\n",
+        ),
+        ("codemeta.json", codemeta),
+        (
+            "pyproject.toml",
+            "[project]\nname = 'ripple'\nversion = '1.10'\nauthors = [{name = 'Ada Example'}]\n",
+        ),
+    ] {
+        let path = directory.path().join(name);
+        fs::write(&path, contents).unwrap();
+        let run = |arguments: &[&str]| {
+            Command::new(env!("CARGO_BIN_EXE_citesync"))
+                .args(arguments)
+                .arg(&path)
+                .output()
+                .unwrap()
+                .status
+                .code()
+        };
+        let lint = run(&["lint"]);
+        let export = run(&["export", "--format", "cff"]);
+        assert_eq!(
+            lint == Some(0),
+            export == Some(0),
+            "{name} {contents:?}: lint {lint:?}, export {export:?}"
+        );
+    }
 }

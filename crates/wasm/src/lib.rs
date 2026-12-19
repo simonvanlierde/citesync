@@ -95,7 +95,7 @@ pub fn generate(
     names: Option<String>,
 ) -> Result<String, JsError> {
     json(
-        &citesync_core::generate(path, bytes, archive, &name_corrections(names)?)
+        &citesync_core::generate(path, bytes, archive, &name_corrections(names)?, None)
             .map_err(|error| JsError::new(&error))?,
     )
 }

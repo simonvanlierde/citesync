@@ -181,7 +181,7 @@ fn generate_bundles_the_export_goldens() {
         let name = case.file_name().unwrap().to_string_lossy().into_owned();
         let (file, bytes) = source(&case);
         let dir = case.join("expected");
-        let result = generate(&file, &bytes, false, &[]).map(|mut bundle| {
+        let result = generate(&file, &bytes, false, &[], None).map(|mut bundle| {
             let files = bundle["files"].as_object().cloned().unwrap_or_default();
             for (bundled, text) in &files {
                 let golden = BUNDLED

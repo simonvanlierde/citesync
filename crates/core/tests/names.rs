@@ -213,7 +213,7 @@ fn templates_and_review_keep_a_group_name_whole() -> Result<(), String> {
         "author": [{"@type": "Person", "name": "The Lensgrind Project Developers"}],
     })
     .to_string();
-    let bundle = citesync_core::generate("codemeta.json", codemeta.as_bytes(), false, &[])?;
+    let bundle = citesync_core::generate("codemeta.json", codemeta.as_bytes(), false, &[], None)?;
     let text = bundle.to_string();
     assert!(!text.contains("The Lensgrind Project\\\""), "{text}");
     assert!(!text.contains("given-names = \\\"\\\""), "{text}");
