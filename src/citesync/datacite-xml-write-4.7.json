@@ -1,4 +1,5 @@
 {
+  "schema_version": 1,
   "schema": "https://schema.datacite.org/meta/kernel-4.7/metadata.xsd",
   "slots": {
     "identifier": [{"element": "identifier", "fixed": {"identifierType": "DOI"}}],
@@ -19,7 +20,7 @@
     "keywords": [{"element": "subjects/subject"}],
     "version": [{"element": "version"}],
     "description": [{"element": "descriptions/description", "fixed": {"descriptionType": "Abstract"}}],
-    "license": [{"element": "rightsList/rights", "attribute": "rightsURI"}],
+    "license": [{"element": "rightsList/rights", "attribute": "rightsURI", "spdx": {"attribute": "rightsIdentifier", "fixed": {"rightsIdentifierScheme": "SPDX", "schemeURI": "https://spdx.org/licenses/"}}}],
     "codeRepository": [{"element": "relatedIdentifiers/relatedIdentifier", "fixed": {"relationType": "IsSupplementTo", "relatedIdentifierType": "URL"}}]
   }
 }
