@@ -236,7 +236,7 @@ fn capture_with(entries: &[(&str, &str, u16, &str)]) -> Value {
         let file = format!("response-{}.bin", index + 1);
         capture["manifest"]["responses"].as_array_mut().unwrap().push(json!({
             "provider": provider, "url": url, "status": status, "file": file,
-            "retrieved_at": "2026-01-02T03:04:05.321Z", "sha256": format!("{:x}", Sha256::digest(body.as_bytes())),
+            "retrieved_at": "2026-01-02T03:04:05.321Z", "sha256": Sha256::digest(body.as_bytes()).iter().map(|b| format!("{b:02x}")).collect::<String>(),
         }));
         capture["files"][file] = json!(STANDARD.encode(body));
     }
