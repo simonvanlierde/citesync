@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "citesync API",
-    "version": "0.9.0",
+    "version": "0.11.0",
     "description": "Lint and fetch public metadata, or cite a DOI, arXiv work, public GitHub repository or OpenAlex work. Cite supports capturing provider responses and replaying them.",
     "license": {
       "name": "Apache-2.0",
