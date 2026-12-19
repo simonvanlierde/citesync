@@ -423,7 +423,7 @@ fn read_people(
             let value = |suffix| person_value(node, format, role, suffix);
             let given = value("givenName")?;
             let family = value("familyName")?;
-            let kind = value("resourceType")?;
+            let mut kind = value("resourceType")?;
             if kind.as_deref() == Some("Role") {
                 return Ok(None);
             }
@@ -478,7 +478,12 @@ fn read_people(
                     .filter(|part| !part.is_empty())
                     .collect();
                 let family = (!parts.is_empty()).then(|| parts.join(" "));
-                (given, family, value("name")?)
+                let name = value("name")?;
+                // An entry with a name and no name parts is a CFF entity: an organisation, team or project.
+                if given.is_none() && family.is_none() && name.is_some() {
+                    kind.get_or_insert_with(|| "Organization".into());
+                }
+                (given, family, name)
             } else {
                 let name = value("name")?;
                 let (given, family) = match &name {

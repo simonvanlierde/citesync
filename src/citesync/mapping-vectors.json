@@ -1,5 +1,5 @@
 {
- "schema_version": "1.8",
+ "schema_version": "1.12",
  "cases": [
   {
    "name": "key",
@@ -139,6 +139,21 @@
    "expected": []
   },
   {
+   "name": "[] on a map keyed by language selects nothing: publiccode.yml's description",
+   "path": "description[].shortDescription",
+   "document": {
+    "description": {
+     "en": {
+      "shortDescription": "Cleans tide-gauge records."
+     },
+     "it": {
+      "shortDescription": "Pulisce i dati mareografici."
+     }
+    }
+   },
+   "expected": []
+  },
+  {
    "name": "[k=v] keeps every match, in order",
    "path": "identifiers[type=doi].value",
    "document": {
@@ -222,6 +237,63 @@
    "expected": [
     "b"
    ]
+  },
+  {
+   "name": "[k=v] on a number: 2.0 matches 2 as a whole number, and a fraction never matches",
+   "path": "ids[n=2].value + ids[n=2.5].value",
+   "document": {
+    "ids": [
+     {
+      "n": 2.0,
+      "value": "a"
+     },
+     {
+      "n": 2,
+      "value": "b"
+     },
+     {
+      "n": 2.5,
+      "value": "c"
+     }
+    ]
+   },
+   "expected": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "name": "[k=v] on a boolean reads it as true or false",
+   "path": "ids[primary=true].value + ids[primary=false].value",
+   "document": {
+    "ids": [
+     {
+      "primary": false,
+      "value": "a"
+     },
+     {
+      "primary": true,
+      "value": "b"
+     }
+    ]
+   },
+   "expected": [
+    "b",
+    "a"
+   ]
+  },
+  {
+   "name": "[k=v] never matches a null value, as None or null",
+   "path": "ids[primary=None].value + ids[primary=null].value",
+   "document": {
+    "ids": [
+     {
+      "primary": null,
+      "value": "a"
+     }
+    ]
+   },
+   "expected": []
   },
   {
    "name": "[@k=v] filter key",
@@ -492,6 +564,7 @@
   },
   {
    "name": "alternatives: the codemeta version row reads version",
+   "format": "codemeta",
    "path": "version | softwareVersion",
    "document": {
     "version": "1.2.0"
@@ -502,6 +575,7 @@
   },
   {
    "name": "alternatives: the codemeta version row falls back to softwareVersion",
+   "format": "codemeta",
    "path": "version | softwareVersion",
    "document": {
     "softwareVersion": "1.2.0"
@@ -579,6 +653,7 @@
   },
   {
    "name": "Author and Author-email are lists: the parser splits the spec's C. Schultz example into four names, a known loss",
+   "format": "pkg-info",
    "path": "Author[] + Author-email[]",
    "document": {
     "Author": [
@@ -691,6 +766,7 @@
   },
   {
    "name": "EndNote %K with continuation lines is split into one keyword per line by the parser",
+   "format": "endnote",
    "path": "K[]",
    "document": {
     "K": [
@@ -710,11 +786,11 @@
    "path": "Author[] + Author-email[]",
    "document": {
     "Author-email": [
-     "Marie Skłodowska-Curie <marie@example.org>"
+     "Marie Sk\u0142odowska-Curie <marie@example.org>"
     ]
    },
    "expected": [
-    "Marie Skłodowska-Curie <marie@example.org>"
+    "Marie Sk\u0142odowska-Curie <marie@example.org>"
    ]
   },
   {
@@ -750,6 +826,7 @@
   },
   {
    "name": "RIS keywords repeat",
+   "format": "ris",
    "path": "KW[]",
    "document": {
     "KW": [
@@ -777,6 +854,7 @@
   },
   {
    "name": "EndNote tag %7 is the key _7",
+   "format": "endnote",
    "path": "_7",
    "document": {
     "T": "Carberry",
@@ -802,7 +880,8 @@
   },
   {
    "name": "PKG-INFO with Source and Home-page resolves one URL",
-   "path": "Project-URL[label=source].url | Project-URL[label=repository].url | Home-page",
+   "format": "pkg-info",
+   "path": "Project-URL[label=source].url | Project-URL[label=repository].url | Project-URL[label=sourcecode].url | Project-URL[label=github].url | Project-URL[label=homepage].url | Home-page",
    "document": {
     "Home-page": "https://example.org/carberry",
     "Project-URL": [
@@ -821,7 +900,26 @@
    ]
   },
   {
+   "name": "pyproject.toml: the label Source Code, normalised to sourcecode, wins over homepage",
+   "format": "pep621",
+   "path": "project.urls.source | project.urls.repository | project.urls.sourcecode | project.urls.github | project.urls.homepage",
+   "document": {
+    "project": {
+     "name": "carberry",
+     "urls": {
+      "documentation": "https://example.org/docs",
+      "homepage": "https://example.org/carberry",
+      "sourcecode": "https://example.org/carberry.git"
+     }
+    }
+   },
+   "expected": [
+    "https://example.org/carberry.git"
+   ]
+  },
+  {
    "name": "RIS authors: AU names, then the older A1 names",
+   "format": "ris",
    "path": "AU[] + A1[]",
    "document": {
     "TY": "COMP",
@@ -839,6 +937,7 @@
   },
   {
    "name": "RIS date: the older Y1 when there is no PY",
+   "format": "ris",
    "path": "PY | Y1",
    "document": {
     "TY": "COMP",
@@ -850,6 +949,7 @@
   },
   {
    "name": "[k=v] with a slash in the value: the RO-Crate root entity",
+   "format": "ro-crate",
    "path": "@graph[@id=./].name",
    "document": {
     "@context": "https://w3id.org/ro/crate/1.3/context",
@@ -892,6 +992,7 @@
   },
   {
    "name": "RO-Crate: an author reference's @id, read without resolving it",
+   "format": "ro-crate",
    "path": "@graph[@id=./].author[].@id",
    "document": {
     "@context": "https://w3id.org/ro/crate/1.3/context",
@@ -975,6 +1076,7 @@
   },
   {
    "name": "RO-Crate identifier: a PropertyValue with a local @id gives its url, value and @id",
+   "format": "ro-crate",
    "path": "@graph[@id=./].identifier[].url + @graph[@id=./].identifier[].value + @graph[@id=./].identifier[].@id + @graph[@id=./].identifier[]",
    "document": {
     "@graph": [
@@ -1008,6 +1110,7 @@
   },
   {
    "name": "RO-Crate 1.1 identifier: a string URI",
+   "format": "ro-crate",
    "path": "@graph[@id=./].identifier[].url + @graph[@id=./].identifier[].value + @graph[@id=./].identifier[].@id + @graph[@id=./].identifier[]",
    "document": {
     "@graph": [
@@ -1026,6 +1129,7 @@
   },
   {
    "name": "RO-Crate identifier: an object without url keeps its @id beside another's url",
+   "format": "ro-crate",
    "path": "@graph[@id=./].identifier[].url + @graph[@id=./].identifier[].value + @graph[@id=./].identifier[].@id + @graph[@id=./].identifier[]",
    "document": {
     "@graph": [
@@ -1067,6 +1171,7 @@
   },
   {
    "name": "RO-Crate identifier: a string DOI after an identifier object is still read",
+   "format": "ro-crate",
    "path": "@graph[@id=./].identifier[].url + @graph[@id=./].identifier[].value + @graph[@id=./].identifier[].@id + @graph[@id=./].identifier[]",
    "document": {
     "@graph": [
@@ -1114,6 +1219,7 @@
   },
   {
    "name": "Croissant license: an inline CreativeWork gives its url",
+   "format": "croissant",
    "path": "license[].@id | license[].url | license[]",
    "document": {
     "license": [
@@ -1130,6 +1236,7 @@
   },
   {
    "name": "RO-Crate license: an entity's @id comes before its url",
+   "format": "ro-crate",
    "path": "@graph[@id=./].license[].@id | @graph[@id=./].license[].url | @graph[@id=./].license[]",
    "document": {
     "@graph": [
@@ -1170,6 +1277,7 @@
   },
   {
    "name": "RO-Crate parser: references in the root replaced by their entities, bare values as lists",
+   "format": "ro-crate",
    "path": "@graph[@id=./].identifier[].url + @graph[@id=./].identifier[].value + @graph[@id=./].identifier[].@id + @graph[@id=./].identifier[]",
    "raw_input": {
     "format": "ro-crate",
@@ -1298,6 +1406,7 @@
   },
   {
    "name": "Croissant parser: a bare creator read as a list",
+   "format": "croissant",
    "path": "creator[].familyName",
    "raw_input": {
     "format": "croissant",
@@ -1359,12 +1468,12 @@
    "path": "dc:creator[]",
    "raw_input": {
     "format": "oai_dc",
-    "text": "<oai_dc:dc xmlns:oai_dc=\"http://www.openarchives.org/OAI/2.0/oai_dc/\"\n           xmlns:dc=\"http://purl.org/dc/elements/1.1/\"\n           xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n           xsi:schemaLocation=\"http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd\">\n  <dc:creator>van Leeuwenhoek, Antonie</dc:creator>\n  <dc:creator>Skłodowska-Curie, Marie</dc:creator>\n  <dc:contributor>Hua, Luogeng</dc:contributor>\n  <dc:date>2026-03-14</dc:date>\n  <dc:description>Counts animalcules in microscope images.</dc:description>\n  <dc:identifier>https://doi.org/10.5555/example.1234</dc:identifier>\n  <dc:identifier>oai:example.org:1234</dc:identifier>\n  <dc:publisher>Example Lab</dc:publisher>\n  <dc:relation>https://example.org/lab/animalcule-counter/tree/v1.2.0</dc:relation>\n  <dc:rights>info:eu-repo/semantics/openAccess</dc:rights>\n  <dc:rights>https://spdx.org/licenses/MIT.html</dc:rights>\n  <dc:subject>microscopy</dc:subject>\n  <dc:subject>image analysis</dc:subject>\n  <dc:title>Animalcule Counter</dc:title>\n  <dc:type>Software</dc:type>\n</oai_dc:dc>\n"
+    "text": "<oai_dc:dc xmlns:oai_dc=\"http://www.openarchives.org/OAI/2.0/oai_dc/\"\n           xmlns:dc=\"http://purl.org/dc/elements/1.1/\"\n           xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\n           xsi:schemaLocation=\"http://www.openarchives.org/OAI/2.0/oai_dc/ http://www.openarchives.org/OAI/2.0/oai_dc.xsd\">\n  <dc:creator>van Leeuwenhoek, Antonie</dc:creator>\n  <dc:creator>Sk\u0142odowska-Curie, Marie</dc:creator>\n  <dc:contributor>Hua, Luogeng</dc:contributor>\n  <dc:date>2026-03-14</dc:date>\n  <dc:description>Counts animalcules in microscope images.</dc:description>\n  <dc:identifier>https://doi.org/10.5555/example.1234</dc:identifier>\n  <dc:identifier>oai:example.org:1234</dc:identifier>\n  <dc:publisher>Example Lab</dc:publisher>\n  <dc:relation>https://example.org/lab/animalcule-counter/tree/v1.2.0</dc:relation>\n  <dc:rights>info:eu-repo/semantics/openAccess</dc:rights>\n  <dc:rights>https://spdx.org/licenses/MIT.html</dc:rights>\n  <dc:subject>microscopy</dc:subject>\n  <dc:subject>image analysis</dc:subject>\n  <dc:title>Animalcule Counter</dc:title>\n  <dc:type>Software</dc:type>\n</oai_dc:dc>\n"
    },
    "document": {
     "dc:creator": [
      "van Leeuwenhoek, Antonie",
-     "Skłodowska-Curie, Marie"
+     "Sk\u0142odowska-Curie, Marie"
     ],
     "dc:contributor": [
      "Hua, Luogeng"
@@ -1402,11 +1511,12 @@
    },
    "expected": [
     "van Leeuwenhoek, Antonie",
-    "Skłodowska-Curie, Marie"
+    "Sk\u0142odowska-Curie, Marie"
    ]
   },
   {
    "name": "Dublin Core: a dcterms record is read before the oai_dc elements",
+   "format": "dublin-core",
    "path": "dcterms:creator[].foaf:familyName | dc:creator[]",
    "document": {
     "@id": "https://doi.org/10.5555/example.1234",
@@ -1478,6 +1588,7 @@
   },
   {
    "name": "MODS parser: elements as lists, attributes as @ keys, text under #text, and each name's roleTerm texts lifted",
+   "format": "mods",
    "path": "name[roleTerm=aut].namePart[@type=family]",
    "raw_input": {
     "format": "mods",
@@ -1639,6 +1750,7 @@
   },
   {
    "name": "VIVO: an Authorship's agents, framed on the software, ranked, without the reference back to it",
+   "format": "vivo-1.8",
    "path": "vivo:relatedBy[@type=Authorship].vivo:relates[].vivo:orcidId[].@id",
    "raw_input": {
     "format": "vivo",
@@ -1750,6 +1862,7 @@
   },
   {
    "name": "SPASE parser: the tree starts at Spase.Software, and only the elements the schema lets repeat are lists",
+   "format": "spase-2.6.1",
    "path": "AccessInformation[].AccessURL[Style=Git].URL",
    "raw_input": {
     "format": "spase",
@@ -1821,7 +1934,7 @@
    "path": "identificationInfo.citation.citedResponsibleParty[role=author].party[].partyIdentifier[].code",
    "raw_input": {
     "format": "iso-19115-3",
-    "text": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<mdb:MD_Metadata xmlns:mdb=\"http://standards.iso.org/iso/19115/-3/mdb/2.0\"\n    xmlns:cit=\"http://standards.iso.org/iso/19115/-3/cit/2.0\"\n    xmlns:mcc=\"http://standards.iso.org/iso/19115/-3/mcc/1.0\"\n    xmlns:mri=\"http://standards.iso.org/iso/19115/-3/mri/1.0\"\n    xmlns:mco=\"http://standards.iso.org/iso/19115/-3/mco/1.0\"\n    xmlns:lan=\"http://standards.iso.org/iso/19115/-3/lan/1.0\"\n    xmlns:gco=\"http://standards.iso.org/iso/19115/-3/gco/1.0\"\n    xmlns:gcx=\"http://standards.iso.org/iso/19115/-3/gcx/1.0\"\n    xmlns:xlink=\"http://www.w3.org/1999/xlink\">\n  <mdb:metadataScope>\n    <mdb:MD_MetadataScope>\n      <mdb:resourceScope>\n        <mcc:MD_ScopeCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/mcc-1.0-codelists.xml#MD_ScopeCode\" codeListValue=\"software\">software</mcc:MD_ScopeCode>\n      </mdb:resourceScope>\n      <mdb:name>\n        <gco:CharacterString>Python package</gco:CharacterString>\n      </mdb:name>\n    </mdb:MD_MetadataScope>\n  </mdb:metadataScope>\n  <mdb:contact>\n    <cit:CI_Responsibility>\n      <cit:role>\n        <cit:CI_RoleCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/cit-2.0-codelists.xml#CI_RoleCode\" codeListValue=\"pointOfContact\">pointOfContact</cit:CI_RoleCode>\n      </cit:role>\n      <cit:party>\n        <cit:CI_Organisation>\n          <cit:name>\n            <gco:CharacterString>Carberry Institute</gco:CharacterString>\n          </cit:name>\n        </cit:CI_Organisation>\n      </cit:party>\n    </cit:CI_Responsibility>\n  </mdb:contact>\n  <mdb:dateInfo>\n    <cit:CI_Date>\n      <cit:date>\n        <gco:DateTime>2024-05-02T09:00:00</gco:DateTime>\n      </cit:date>\n      <cit:dateType>\n        <cit:CI_DateTypeCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/cit-2.0-codelists.xml#CI_DateTypeCode\" codeListValue=\"creation\">creation</cit:CI_DateTypeCode>\n      </cit:dateType>\n    </cit:CI_Date>\n  </mdb:dateInfo>\n  <mdb:identificationInfo>\n    <mri:MD_DataIdentification>\n      <mri:citation>\n        <cit:CI_Citation>\n          <cit:title>\n            <gco:CharacterString>carberry-notes</gco:CharacterString>\n          </cit:title>\n          <cit:date>\n            <cit:CI_Date>\n              <cit:date>\n                <gco:Date>2024-05-02</gco:Date>\n              </cit:date>\n              <cit:dateType>\n                <cit:CI_DateTypeCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/cit-2.0-codelists.xml#CI_DateTypeCode\" codeListValue=\"publication\">publication</cit:CI_DateTypeCode>\n              </cit:dateType>\n            </cit:CI_Date>\n          </cit:date>\n          <cit:edition>\n            <gco:CharacterString>1.4.0</gco:CharacterString>\n          </cit:edition>\n          <cit:identifier>\n            <mcc:MD_Identifier>\n              <mcc:code>\n                <gcx:Anchor xlink:href=\"https://doi.org/10.5555/carberry.notes\">10.5555/carberry.notes</gcx:Anchor>\n              </mcc:code>\n              <mcc:codeSpace>\n                <gco:CharacterString>doi.org</gco:CharacterString>\n              </mcc:codeSpace>\n            </mcc:MD_Identifier>\n          </cit:identifier>\n          <cit:identifier>\n            <mcc:MD_Identifier>\n              <mcc:code>\n                <gco:CharacterString>swh:1:dir:d198bc9d7a6bcf6db04f476d29314f157507d505</gco:CharacterString>\n              </mcc:code>\n            </mcc:MD_Identifier>\n          </cit:identifier>\n          <cit:citedResponsibleParty>\n            <cit:CI_Responsibility>\n              <cit:role>\n                <cit:CI_RoleCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/cit-2.0-codelists.xml#CI_RoleCode\" codeListValue=\"author\">author</cit:CI_RoleCode>\n              </cit:role>\n              <cit:party>\n                <cit:CI_Individual>\n                  <cit:name>\n                    <gco:CharacterString>Antonie van Leeuwenhoek</gco:CharacterString>\n                  </cit:name>\n                  <cit:partyIdentifier>\n                    <mcc:MD_Identifier>\n                      <mcc:code>\n                        <gcx:Anchor xlink:href=\"https://orcid.org/0000-0002-1825-0097\">0000-0002-1825-0097</gcx:Anchor>\n                      </mcc:code>\n                      <mcc:codeSpace>\n                        <gco:CharacterString>orcid.org</gco:CharacterString>\n                      </mcc:codeSpace>\n                    </mcc:MD_Identifier>\n                  </cit:partyIdentifier>\n                </cit:CI_Individual>\n              </cit:party>\n            </cit:CI_Responsibility>\n          </cit:citedResponsibleParty>\n          <cit:citedResponsibleParty>\n            <cit:CI_Responsibility>\n              <cit:role>\n                <cit:CI_RoleCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/cit-2.0-codelists.xml#CI_RoleCode\" codeListValue=\"coAuthor\">coAuthor</cit:CI_RoleCode>\n              </cit:role>\n              <cit:party>\n                <cit:CI_Individual>\n                  <cit:name>\n                    <gco:CharacterString>Marie Skłodowska-Curie</gco:CharacterString>\n                  </cit:name>\n                </cit:CI_Individual>\n              </cit:party>\n            </cit:CI_Responsibility>\n          </cit:citedResponsibleParty>\n          <cit:citedResponsibleParty>\n            <cit:CI_Responsibility>\n              <cit:role>\n                <cit:CI_RoleCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/cit-2.0-codelists.xml#CI_RoleCode\" codeListValue=\"contributor\">contributor</cit:CI_RoleCode>\n              </cit:role>\n              <cit:party>\n                <cit:CI_Individual>\n                  <cit:name>\n                    <gco:CharacterString>Hua Luogeng</gco:CharacterString>\n                  </cit:name>\n                </cit:CI_Individual>\n              </cit:party>\n            </cit:CI_Responsibility>\n          </cit:citedResponsibleParty>\n          <cit:citedResponsibleParty>\n            <cit:CI_Responsibility>\n              <cit:role>\n                <cit:CI_RoleCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/cit-2.0-codelists.xml#CI_RoleCode\" codeListValue=\"publisher\">publisher</cit:CI_RoleCode>\n              </cit:role>\n              <cit:party>\n                <cit:CI_Organisation>\n                  <cit:name>\n                    <gco:CharacterString>Carberry Institute</gco:CharacterString>\n                  </cit:name>\n                </cit:CI_Organisation>\n              </cit:party>\n            </cit:CI_Responsibility>\n          </cit:citedResponsibleParty>\n        </cit:CI_Citation>\n      </mri:citation>\n      <mri:abstract>\n        <gco:CharacterString>Keeps lab notes next to the code that produced them.</gco:CharacterString>\n      </mri:abstract>\n      <mri:descriptiveKeywords>\n        <mri:MD_Keywords>\n          <mri:keyword>\n            <gco:CharacterString>lab notes</gco:CharacterString>\n          </mri:keyword>\n          <mri:keyword>\n            <gco:CharacterString>reproducibility</gco:CharacterString>\n          </mri:keyword>\n          <mri:type>\n            <mri:MD_KeywordTypeCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/mri-1.0-codelists.xml#MD_KeywordTypeCode\" codeListValue=\"theme\">theme</mri:MD_KeywordTypeCode>\n          </mri:type>\n        </mri:MD_Keywords>\n      </mri:descriptiveKeywords>\n      <mri:descriptiveKeywords>\n        <mri:MD_Keywords>\n          <mri:keyword>\n            <gco:CharacterString>Delft</gco:CharacterString>\n          </mri:keyword>\n          <mri:type>\n            <mri:MD_KeywordTypeCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/mri-1.0-codelists.xml#MD_KeywordTypeCode\" codeListValue=\"place\">place</mri:MD_KeywordTypeCode>\n          </mri:type>\n        </mri:MD_Keywords>\n      </mri:descriptiveKeywords>\n      <mri:resourceConstraints>\n        <mco:MD_LegalConstraints>\n          <mco:reference>\n            <cit:CI_Citation>\n              <cit:title>\n                <gco:CharacterString>MIT License</gco:CharacterString>\n              </cit:title>\n              <cit:onlineResource>\n                <cit:CI_OnlineResource>\n                  <cit:linkage>\n                    <gco:CharacterString>https://spdx.org/licenses/MIT.html</gco:CharacterString>\n                  </cit:linkage>\n                </cit:CI_OnlineResource>\n              </cit:onlineResource>\n            </cit:CI_Citation>\n          </mco:reference>\n          <mco:useConstraints>\n            <mco:MD_RestrictionCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/mco-1.0-codelists.xml#MD_RestrictionCode\" codeListValue=\"licence\">licence</mco:MD_RestrictionCode>\n          </mco:useConstraints>\n        </mco:MD_LegalConstraints>\n      </mri:resourceConstraints>\n    </mri:MD_DataIdentification>\n  </mdb:identificationInfo>\n</mdb:MD_Metadata>\n"
+    "text": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<mdb:MD_Metadata xmlns:mdb=\"http://standards.iso.org/iso/19115/-3/mdb/2.0\"\n    xmlns:cit=\"http://standards.iso.org/iso/19115/-3/cit/2.0\"\n    xmlns:mcc=\"http://standards.iso.org/iso/19115/-3/mcc/1.0\"\n    xmlns:mri=\"http://standards.iso.org/iso/19115/-3/mri/1.0\"\n    xmlns:mco=\"http://standards.iso.org/iso/19115/-3/mco/1.0\"\n    xmlns:lan=\"http://standards.iso.org/iso/19115/-3/lan/1.0\"\n    xmlns:gco=\"http://standards.iso.org/iso/19115/-3/gco/1.0\"\n    xmlns:gcx=\"http://standards.iso.org/iso/19115/-3/gcx/1.0\"\n    xmlns:xlink=\"http://www.w3.org/1999/xlink\">\n  <mdb:metadataScope>\n    <mdb:MD_MetadataScope>\n      <mdb:resourceScope>\n        <mcc:MD_ScopeCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/mcc-1.0-codelists.xml#MD_ScopeCode\" codeListValue=\"software\">software</mcc:MD_ScopeCode>\n      </mdb:resourceScope>\n      <mdb:name>\n        <gco:CharacterString>Python package</gco:CharacterString>\n      </mdb:name>\n    </mdb:MD_MetadataScope>\n  </mdb:metadataScope>\n  <mdb:contact>\n    <cit:CI_Responsibility>\n      <cit:role>\n        <cit:CI_RoleCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/cit-2.0-codelists.xml#CI_RoleCode\" codeListValue=\"pointOfContact\">pointOfContact</cit:CI_RoleCode>\n      </cit:role>\n      <cit:party>\n        <cit:CI_Organisation>\n          <cit:name>\n            <gco:CharacterString>Carberry Institute</gco:CharacterString>\n          </cit:name>\n        </cit:CI_Organisation>\n      </cit:party>\n    </cit:CI_Responsibility>\n  </mdb:contact>\n  <mdb:dateInfo>\n    <cit:CI_Date>\n      <cit:date>\n        <gco:DateTime>2024-05-02T09:00:00</gco:DateTime>\n      </cit:date>\n      <cit:dateType>\n        <cit:CI_DateTypeCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/cit-2.0-codelists.xml#CI_DateTypeCode\" codeListValue=\"creation\">creation</cit:CI_DateTypeCode>\n      </cit:dateType>\n    </cit:CI_Date>\n  </mdb:dateInfo>\n  <mdb:identificationInfo>\n    <mri:MD_DataIdentification>\n      <mri:citation>\n        <cit:CI_Citation>\n          <cit:title>\n            <gco:CharacterString>carberry-notes</gco:CharacterString>\n          </cit:title>\n          <cit:date>\n            <cit:CI_Date>\n              <cit:date>\n                <gco:Date>2024-05-02</gco:Date>\n              </cit:date>\n              <cit:dateType>\n                <cit:CI_DateTypeCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/cit-2.0-codelists.xml#CI_DateTypeCode\" codeListValue=\"publication\">publication</cit:CI_DateTypeCode>\n              </cit:dateType>\n            </cit:CI_Date>\n          </cit:date>\n          <cit:edition>\n            <gco:CharacterString>1.4.0</gco:CharacterString>\n          </cit:edition>\n          <cit:identifier>\n            <mcc:MD_Identifier>\n              <mcc:code>\n                <gcx:Anchor xlink:href=\"https://doi.org/10.5555/carberry.notes\">10.5555/carberry.notes</gcx:Anchor>\n              </mcc:code>\n              <mcc:codeSpace>\n                <gco:CharacterString>doi.org</gco:CharacterString>\n              </mcc:codeSpace>\n            </mcc:MD_Identifier>\n          </cit:identifier>\n          <cit:identifier>\n            <mcc:MD_Identifier>\n              <mcc:code>\n                <gco:CharacterString>swh:1:dir:d198bc9d7a6bcf6db04f476d29314f157507d505</gco:CharacterString>\n              </mcc:code>\n            </mcc:MD_Identifier>\n          </cit:identifier>\n          <cit:citedResponsibleParty>\n            <cit:CI_Responsibility>\n              <cit:role>\n                <cit:CI_RoleCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/cit-2.0-codelists.xml#CI_RoleCode\" codeListValue=\"author\">author</cit:CI_RoleCode>\n              </cit:role>\n              <cit:party>\n                <cit:CI_Individual>\n                  <cit:name>\n                    <gco:CharacterString>Antonie van Leeuwenhoek</gco:CharacterString>\n                  </cit:name>\n                  <cit:partyIdentifier>\n                    <mcc:MD_Identifier>\n                      <mcc:code>\n                        <gcx:Anchor xlink:href=\"https://orcid.org/0000-0002-1825-0097\">0000-0002-1825-0097</gcx:Anchor>\n                      </mcc:code>\n                      <mcc:codeSpace>\n                        <gco:CharacterString>orcid.org</gco:CharacterString>\n                      </mcc:codeSpace>\n                    </mcc:MD_Identifier>\n                  </cit:partyIdentifier>\n                </cit:CI_Individual>\n              </cit:party>\n            </cit:CI_Responsibility>\n          </cit:citedResponsibleParty>\n          <cit:citedResponsibleParty>\n            <cit:CI_Responsibility>\n              <cit:role>\n                <cit:CI_RoleCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/cit-2.0-codelists.xml#CI_RoleCode\" codeListValue=\"coAuthor\">coAuthor</cit:CI_RoleCode>\n              </cit:role>\n              <cit:party>\n                <cit:CI_Individual>\n                  <cit:name>\n                    <gco:CharacterString>Marie Sk\u0142odowska-Curie</gco:CharacterString>\n                  </cit:name>\n                </cit:CI_Individual>\n              </cit:party>\n            </cit:CI_Responsibility>\n          </cit:citedResponsibleParty>\n          <cit:citedResponsibleParty>\n            <cit:CI_Responsibility>\n              <cit:role>\n                <cit:CI_RoleCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/cit-2.0-codelists.xml#CI_RoleCode\" codeListValue=\"contributor\">contributor</cit:CI_RoleCode>\n              </cit:role>\n              <cit:party>\n                <cit:CI_Individual>\n                  <cit:name>\n                    <gco:CharacterString>Hua Luogeng</gco:CharacterString>\n                  </cit:name>\n                </cit:CI_Individual>\n              </cit:party>\n            </cit:CI_Responsibility>\n          </cit:citedResponsibleParty>\n          <cit:citedResponsibleParty>\n            <cit:CI_Responsibility>\n              <cit:role>\n                <cit:CI_RoleCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/cit-2.0-codelists.xml#CI_RoleCode\" codeListValue=\"publisher\">publisher</cit:CI_RoleCode>\n              </cit:role>\n              <cit:party>\n                <cit:CI_Organisation>\n                  <cit:name>\n                    <gco:CharacterString>Carberry Institute</gco:CharacterString>\n                  </cit:name>\n                </cit:CI_Organisation>\n              </cit:party>\n            </cit:CI_Responsibility>\n          </cit:citedResponsibleParty>\n        </cit:CI_Citation>\n      </mri:citation>\n      <mri:abstract>\n        <gco:CharacterString>Keeps lab notes next to the code that produced them.</gco:CharacterString>\n      </mri:abstract>\n      <mri:descriptiveKeywords>\n        <mri:MD_Keywords>\n          <mri:keyword>\n            <gco:CharacterString>lab notes</gco:CharacterString>\n          </mri:keyword>\n          <mri:keyword>\n            <gco:CharacterString>reproducibility</gco:CharacterString>\n          </mri:keyword>\n          <mri:type>\n            <mri:MD_KeywordTypeCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/mri-1.0-codelists.xml#MD_KeywordTypeCode\" codeListValue=\"theme\">theme</mri:MD_KeywordTypeCode>\n          </mri:type>\n        </mri:MD_Keywords>\n      </mri:descriptiveKeywords>\n      <mri:descriptiveKeywords>\n        <mri:MD_Keywords>\n          <mri:keyword>\n            <gco:CharacterString>Delft</gco:CharacterString>\n          </mri:keyword>\n          <mri:type>\n            <mri:MD_KeywordTypeCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/mri-1.0-codelists.xml#MD_KeywordTypeCode\" codeListValue=\"place\">place</mri:MD_KeywordTypeCode>\n          </mri:type>\n        </mri:MD_Keywords>\n      </mri:descriptiveKeywords>\n      <mri:resourceConstraints>\n        <mco:MD_LegalConstraints>\n          <mco:reference>\n            <cit:CI_Citation>\n              <cit:title>\n                <gco:CharacterString>MIT License</gco:CharacterString>\n              </cit:title>\n              <cit:onlineResource>\n                <cit:CI_OnlineResource>\n                  <cit:linkage>\n                    <gco:CharacterString>https://spdx.org/licenses/MIT.html</gco:CharacterString>\n                  </cit:linkage>\n                </cit:CI_OnlineResource>\n              </cit:onlineResource>\n            </cit:CI_Citation>\n          </mco:reference>\n          <mco:useConstraints>\n            <mco:MD_RestrictionCode codeList=\"https://schemas.isotc211.org/19115/resources/codelists/mco-1.0-codelists.xml#MD_RestrictionCode\" codeListValue=\"licence\">licence</mco:MD_RestrictionCode>\n          </mco:useConstraints>\n        </mco:MD_LegalConstraints>\n      </mri:resourceConstraints>\n    </mri:MD_DataIdentification>\n  </mdb:identificationInfo>\n</mdb:MD_Metadata>\n"
    },
    "document": {
     "_class": "MD_Metadata",
@@ -1899,7 +2012,7 @@
         "party": [
          {
           "_class": "CI_Individual",
-          "name": "Marie Skłodowska-Curie"
+          "name": "Marie Sk\u0142odowska-Curie"
          }
         ]
        },
@@ -1971,6 +2084,7 @@
   },
   {
    "name": "arXiv parser: one Atom entry with local names, attributes as plain keys, author and link as lists",
+   "format": "arxiv",
    "path": "link[rel=alternate].href | id",
    "raw_input": {
     "format": "arxiv",
@@ -2020,6 +2134,7 @@
   },
   {
    "name": "Composer: licence array keeps every option",
+   "format": "composer",
    "path": "license",
    "document": {
     "license": [
@@ -2036,6 +2151,7 @@
   },
   {
    "name": "Composer: a licence expression stays intact",
+   "format": "composer",
    "path": "license",
    "document": {
     "license": "MIT OR Apache-2.0"
@@ -2046,6 +2162,7 @@
   },
   {
    "name": "Composer: a root manifest's repository",
+   "format": "composer",
    "path": "source.url | support.source",
    "document": {
     "support": {
@@ -2054,6 +2171,736 @@
    },
    "expected": [
     "https://example.org/carberry/notes/tree/1.2.0"
+   ]
+  },
+  {
+   "name": "code.gov code.json: each licence's name, in order",
+   "format": "code-json-2.0",
+   "path": "permissions.licenses[].name",
+   "document": {
+    "name": "tidewater",
+    "permissions": {
+     "usageType": "openSource",
+     "licenses": [
+      {
+       "URL": "https://spdx.org/licenses/MIT.html",
+       "name": "MIT"
+      },
+      {
+       "URL": "https://spdx.org/licenses/Apache-2.0.html",
+       "name": "Apache-2.0"
+      }
+     ]
+    }
+   },
+   "expected": [
+    "MIT",
+    "Apache-2.0"
+   ]
+  },
+  {
+   "name": "Crossref: an article with no page reads its article-number",
+   "format": "crossref",
+   "path": "page | article-number",
+   "document": {
+    "DOI": "10.5555/carberry.cracks",
+    "type": "journal-article",
+    "container-title": [
+     "Journal of Psychoceramics"
+    ],
+    "volume": "5",
+    "issue": "11",
+    "article-number": "e1011234"
+   },
+   "expected": [
+    "e1011234"
+   ]
+  },
+  {
+   "name": "DataCite: a creator's ORCID, not their other identifiers, and none for an organisation",
+   "format": "datacite",
+   "path": "creators[].nameIdentifiers[nameIdentifierScheme=ORCID].nameIdentifier",
+   "document": {
+    "doi": "10.5555/carberry.notes",
+    "creators": [
+     {
+      "name": "Carberry, Josiah",
+      "nameType": "Personal",
+      "givenName": "Josiah",
+      "familyName": "Carberry",
+      "nameIdentifiers": [
+       {
+        "nameIdentifier": "https://example.org/isni/carberry",
+        "nameIdentifierScheme": "ISNI"
+       },
+       {
+        "nameIdentifier": "https://orcid.org/0000-0002-1825-0097",
+        "nameIdentifierScheme": "ORCID",
+        "schemeUri": "https://orcid.org"
+       }
+      ]
+     },
+     {
+      "name": "Carberry Institute",
+      "nameType": "Organizational",
+      "nameIdentifiers": [
+       {
+        "nameIdentifier": "https://example.org/ror/carberry-institute",
+        "nameIdentifierScheme": "ROR"
+       }
+      ]
+     }
+    ]
+   },
+   "expected": [
+    "https://orcid.org/0000-0002-1825-0097"
+   ]
+  },
+  {
+   "name": "DCAT 3: a dataset without dcterms:license reads its distributions' licences",
+   "format": "dcat-3",
+   "path": "dcterms:license | dcat:distribution[].dcterms:license",
+   "document": {
+    "@id": "https://example.org/dataset/animalcules",
+    "dcterms:title": "Animalcule counts",
+    "dcat:distribution": [
+     {
+      "dcat:downloadURL": "https://example.org/animalcules.csv",
+      "dcterms:license": "https://spdx.org/licenses/CC-BY-4.0"
+     },
+     {
+      "dcat:downloadURL": "https://example.org/animalcules.parquet"
+     }
+    ]
+   },
+   "expected": [
+    "https://spdx.org/licenses/CC-BY-4.0"
+   ]
+  },
+  {
+   "name": "Debian: a source tree without debian/upstream/metadata reads the Homepage",
+   "format": "debian",
+   "path": "upstream.Repository | control.Homepage",
+   "document": {
+    "control": {
+     "Source": "carberry",
+     "Homepage": "https://carberry.example.org/"
+    },
+    "packages": [
+     {
+      "Package": "python3-carberry",
+      "Description": "lab notes for psychoceramics research"
+     }
+    ],
+    "copyright": {
+     "Upstream-Name": "carberry",
+     "License": "Expat"
+    }
+   },
+   "expected": [
+    "https://carberry.example.org/"
+   ]
+  },
+  {
+   "name": "DOAP: developers' @id, in order, and not the maintainer's",
+   "format": "doap",
+   "path": "doap:developer[].@id | doap:maintainer[].@id",
+   "document": {
+    "doap:name": "tidewater",
+    "doap:developer": [
+     {
+      "@id": "https://orcid.org/0000-0002-1825-0097",
+      "foaf:name": "Josiah Carberry"
+     },
+     {
+      "@id": "https://example.org/people/ada",
+      "foaf:name": "Ada Lovelace"
+     }
+    ],
+    "doap:maintainer": [
+     {
+      "@id": "https://example.org/people/grace",
+      "foaf:name": "Grace Hopper"
+     }
+    ]
+   },
+   "expected": [
+    "https://orcid.org/0000-0002-1825-0097",
+    "https://example.org/people/ada"
+   ]
+  },
+  {
+   "name": "GitHub: the repository licence's spdx_id, not its key or name",
+   "format": "github",
+   "path": "license.spdx_id",
+   "document": {
+    "name": "tidewater",
+    "html_url": "https://github.com/example/tidewater",
+    "license": {
+     "key": "apache-2.0",
+     "name": "Apache License 2.0",
+     "spdx_id": "Apache-2.0",
+     "url": "https://api.github.com/licenses/apache-2.0"
+    },
+    "topics": [
+     "oceanography",
+     "time-series"
+    ]
+   },
+   "expected": [
+    "Apache-2.0"
+   ]
+  },
+  {
+   "name": "GitLab: the project licence's key, not its name or nickname",
+   "format": "gitlab",
+   "path": "license.key",
+   "document": {
+    "name": "tidewater",
+    "web_url": "https://gitlab.example.org/carberry/tidewater",
+    "license": {
+     "key": "gpl-3.0",
+     "name": "GNU General Public License v3.0",
+     "nickname": "GNU GPLv3"
+    }
+   },
+   "expected": [
+    "gpl-3.0"
+   ]
+  },
+  {
+   "name": "ISO 19115: with no author or coAuthor, the originators are the authors; the publisher is not",
+   "format": "iso-19115-1-2014",
+   "path": "identificationInfo.citation.citedResponsibleParty[role=author].party[].name + identificationInfo.citation.citedResponsibleParty[role=coAuthor].party[].name | identificationInfo.citation.citedResponsibleParty[role=originator].party[].name",
+   "document": {
+    "identificationInfo": {
+     "citation": {
+      "title": "carberry-notes",
+      "citedResponsibleParty": [
+       {
+        "role": "publisher",
+        "party": [
+         {
+          "_class": "CI_Organisation",
+          "name": "Carberry Institute"
+         }
+        ]
+       },
+       {
+        "role": "originator",
+        "party": [
+         {
+          "_class": "CI_Individual",
+          "name": "Antonie van Leeuwenhoek"
+         },
+         {
+          "_class": "CI_Individual",
+          "name": "Hua Luogeng"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   },
+   "expected": [
+    "Antonie van Leeuwenhoek",
+    "Hua Luogeng"
+   ]
+  },
+  {
+   "name": "Leiningen: :licenses, each licence's url",
+   "format": "leiningen",
+   "path": "license.url | licence.url | licenses[].url | licences[].url",
+   "document": {
+    "name": "carberry/notes",
+    "licenses": [
+     {
+      "name": "EPL-2.0",
+      "url": "https://www.eclipse.org/legal/epl-2.0/"
+     },
+     {
+      "name": "GPL-2.0-or-later WITH Classpath-exception-2.0",
+      "url": "https://www.gnu.org/software/classpath/license.html"
+     }
+    ]
+   },
+   "expected": [
+    "https://www.eclipse.org/legal/epl-2.0/",
+    "https://www.gnu.org/software/classpath/license.html"
+   ]
+  },
+  {
+   "name": "Maven: a module without its own version inherits the parent's",
+   "format": "maven",
+   "path": "version | parent.version",
+   "document": {
+    "artifactId": "lens-grader-core",
+    "parent": {
+     "groupId": "org.example",
+     "artifactId": "lens-grader",
+     "version": "2.3.1"
+    }
+   },
+   "expected": [
+    "2.3.1"
+   ]
+  },
+  {
+   "name": "publiccode.yml: the licence under legal",
+   "format": "publiccode-0.8",
+   "path": "legal.license",
+   "document": {
+    "name": "tidewater",
+    "url": "https://example.org/carberry/tidewater.git",
+    "legal": {
+     "license": "AGPL-3.0-or-later",
+     "mainCopyrightOwner": "Carberry Institute"
+    }
+   },
+   "expected": [
+    "AGPL-3.0-or-later"
+   ]
+  },
+  {
+   "name": "pubspec: no authors list, so the older single author",
+   "format": "pubspec",
+   "path": "authors[] | author",
+   "document": {
+    "name": "tidewater",
+    "author": "Josiah Carberry <josiah@example.org>"
+   },
+   "expected": [
+    "Josiah Carberry <josiah@example.org>"
+   ]
+  },
+  {
+   "name": "Quarto: an author list is one value",
+   "format": "quarto",
+   "path": "author",
+   "document": {
+    "title": "Crack patterns in glazed ceramics",
+    "author": [
+     {
+      "name": "Josiah Carberry",
+      "orcid": "0000-0002-1825-0097"
+     },
+     {
+      "name": "Ada Lovelace"
+     }
+    ]
+   },
+   "expected": [
+    [
+     {
+      "name": "Josiah Carberry",
+      "orcid": "0000-0002-1825-0097"
+     },
+     {
+      "name": "Ada Lovelace"
+     }
+    ]
+   ]
+  },
+  {
+   "name": "setup.py: a GitHub project URL wins over url",
+   "format": "setup-py",
+   "path": "project_urls.source | project_urls.repository | project_urls.sourcecode | project_urls.github | url",
+   "document": {
+    "name": "tidewater",
+    "url": "https://example.org/tidewater",
+    "project_urls": {
+     "documentation": "https://example.org/tidewater/docs",
+     "github": "https://github.com/example/tidewater"
+    }
+   },
+   "expected": [
+    "https://github.com/example/tidewater"
+   ]
+  },
+  {
+   "name": "SPDX 2.3: a package's swh externalRef, not its purl",
+   "format": "spdx-2.3",
+   "path": "packages[].externalRefs[referenceType=swh].referenceLocator",
+   "document": {
+    "spdxVersion": "SPDX-2.3",
+    "packages": [
+     {
+      "SPDXID": "SPDXRef-Package-tidewater",
+      "name": "tidewater",
+      "externalRefs": [
+       {
+        "referenceCategory": "PACKAGE-MANAGER",
+        "referenceType": "purl",
+        "referenceLocator": "pkg:pypi/tidewater@2.1.0"
+       },
+       {
+        "referenceCategory": "PERSISTENT-ID",
+        "referenceType": "swh",
+        "referenceLocator": "swh:1:dir:d198bc9d7a6bcf6db04f476d29314f157507d505"
+       }
+      ]
+     }
+    ]
+   },
+   "expected": [
+    "swh:1:dir:d198bc9d7a6bcf6db04f476d29314f157507d505"
+   ]
+  },
+  {
+   "name": "Wikidata: each P275 claim's item id, in order",
+   "format": "wikidata",
+   "path": "claims.P275[].mainsnak.datavalue.value.id",
+   "document": {
+    "labels": {
+     "en": {
+      "language": "en",
+      "value": "tidewater"
+     }
+    },
+    "claims": {
+     "P275": [
+      {
+       "mainsnak": {
+        "snaktype": "value",
+        "property": "P275",
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 334661,
+          "id": "Q334661"
+         },
+         "type": "wikibase-entityid"
+        }
+       },
+       "rank": "normal"
+      },
+      {
+       "mainsnak": {
+        "snaktype": "value",
+        "property": "P275",
+        "datavalue": {
+         "value": {
+          "entity-type": "item",
+          "numeric-id": 13785927,
+          "id": "Q13785927"
+         },
+         "type": "wikibase-entityid"
+        }
+       },
+       "rank": "normal"
+      }
+     ]
+    }
+   },
+   "expected": [
+    "Q334661",
+    "Q13785927"
+   ]
+  },
+  {
+   "name": "BibTeX: an entry without repository reads its url",
+   "format": "bibtex",
+   "path": "repository | url",
+   "document": {
+    "title": "Tidewater",
+    "url": "https://example.org/tidewater"
+   },
+   "expected": [
+    "https://example.org/tidewater"
+   ]
+  },
+  {
+   "name": "bio.tools: the Repository link's url, not the Homepage",
+   "format": "bio-tools",
+   "path": "link[type=Repository].url",
+   "document": {
+    "name": "tidewater",
+    "link": [
+     {
+      "type": [
+       "Homepage"
+      ],
+      "url": "https://example.org/tidewater"
+     },
+     {
+      "type": [
+       "Repository",
+       "Issue tracker"
+      ],
+      "url": "https://example.org/tidewater.git"
+     }
+    ]
+   },
+   "expected": [
+    "https://example.org/tidewater.git"
+   ]
+  },
+  {
+   "name": "Cabal: with no head source-repository, the this one",
+   "format": "cabal",
+   "path": "source-repository[kind=head].location | source-repository[kind=this].location",
+   "document": {
+    "name": "tidewater",
+    "source-repository": [
+     {
+      "kind": "this",
+      "type": "git",
+      "location": "https://example.org/tidewater.git",
+      "tag": "1.2.0"
+     }
+    ]
+   },
+   "expected": [
+    "https://example.org/tidewater.git"
+   ]
+  },
+  {
+   "name": "Cargo: each package author, in order",
+   "format": "cargo",
+   "path": "package.authors[]",
+   "document": {
+    "package": {
+     "name": "tidewater",
+     "authors": [
+      "Josiah Carberry <josiah@example.org>",
+      "Antonie van Leeuwenhoek"
+     ]
+    }
+   },
+   "expected": [
+    "Josiah Carberry <josiah@example.org>",
+    "Antonie van Leeuwenhoek"
+   ]
+  },
+  {
+   "name": "CITATION.cff: with no doi key, the DOI under identifiers",
+   "format": "cff-1.2.0",
+   "path": "doi | identifiers[type=doi].value",
+   "document": {
+    "title": "Tidewater",
+    "identifiers": [
+     {
+      "type": "url",
+      "value": "https://example.org/tidewater"
+     },
+     {
+      "type": "doi",
+      "value": "10.5555/tidewater"
+     }
+    ]
+   },
+   "expected": [
+    "10.5555/tidewater"
+   ]
+  },
+  {
+   "name": "CFF preferred citation: start and end page, both read",
+   "format": "cff-preferred",
+   "path": "start + end",
+   "document": {
+    "type": "article",
+    "title": "Tidewater",
+    "start": "12",
+    "end": "19"
+   },
+   "expected": [
+    "12",
+    "19"
+   ]
+  },
+  {
+   "name": "CodeMeta 2.0: a publisher given as a bare string",
+   "format": "codemeta-2",
+   "path": "publisher.name | publisher",
+   "document": {
+    "name": "tidewater",
+    "publisher": "Carberry Institute"
+   },
+   "expected": [
+    "Carberry Institute"
+   ]
+  },
+  {
+   "name": "CPAN Meta 2: with no web page, the repository url",
+   "format": "cpan-meta-2",
+   "path": "resources.repository.web | resources.repository.url",
+   "document": {
+    "name": "tidewater",
+    "resources": {
+     "repository": {
+      "type": "git",
+      "url": "https://example.org/tidewater.git"
+     }
+    }
+   },
+   "expected": [
+    "https://example.org/tidewater.git"
+   ]
+  },
+  {
+   "name": "figshare: the licence object's url, not its name",
+   "format": "figshare",
+   "path": "license.url",
+   "document": {
+    "title": "Tidewater",
+    "license": {
+     "value": 1,
+     "name": "CC BY 4.0",
+     "url": "https://creativecommons.org/licenses/by/4.0/"
+    }
+   },
+   "expected": [
+    "https://creativecommons.org/licenses/by/4.0/"
+   ]
+  },
+  {
+   "name": "Julia Project.toml: each author string, email and all",
+   "format": "julia",
+   "path": "authors[]",
+   "document": {
+    "name": "Tidewater",
+    "authors": [
+     "Josiah Carberry <josiah@example.org>",
+     "Hua Luogeng"
+    ]
+   },
+   "expected": [
+    "Josiah Carberry <josiah@example.org>",
+    "Hua Luogeng"
+   ]
+  },
+  {
+   "name": "npm: each contributor, string or object",
+   "format": "npm",
+   "path": "contributors[]",
+   "document": {
+    "name": "tidewater",
+    "contributors": [
+     "Hua Luogeng",
+     {
+      "name": "Antonie van Leeuwenhoek",
+      "url": "https://example.org/avl"
+     }
+    ]
+   },
+   "expected": [
+    "Hua Luogeng",
+    {
+     "name": "Antonie van Leeuwenhoek",
+     "url": "https://example.org/avl"
+    }
+   ]
+  },
+  {
+   "name": "NuGet: with no license element, the older licenseUrl",
+   "format": "nuget",
+   "path": "license | licenseUrl",
+   "document": {
+    "id": "Tidewater",
+    "licenseUrl": "https://example.org/tidewater/LICENSE"
+   },
+   "expected": [
+    "https://example.org/tidewater/LICENSE"
+   ]
+  },
+  {
+   "name": "Octave DESCRIPTION: the Url field gives the repository",
+   "format": "octave",
+   "path": "url",
+   "document": {
+    "name": "tidewater",
+    "url": "https://example.org/tidewater"
+   },
+   "expected": [
+    "https://example.org/tidewater"
+   ]
+  },
+  {
+   "name": "R DESCRIPTION: URL and BugReports, both read as written",
+   "format": "r-description",
+   "path": "URL + BugReports",
+   "document": {
+    "Package": "tidewater",
+    "URL": "https://example.org/tidewater, https://github.com/example/tidewater",
+    "BugReports": "https://github.com/example/tidewater/issues"
+   },
+   "expected": [
+    "https://example.org/tidewater, https://github.com/example/tidewater",
+    "https://github.com/example/tidewater/issues"
+   ]
+  },
+  {
+   "name": "RubyGems: each licence in licenses",
+   "format": "ruby-gem",
+   "path": "licenses[]",
+   "document": {
+    "name": "tidewater",
+    "licenses": [
+     "MIT",
+     "Apache-2.0"
+    ]
+   },
+   "expected": [
+    "MIT",
+    "Apache-2.0"
+   ]
+  },
+  {
+   "name": "swMATH: each author, in order",
+   "format": "swmath",
+   "path": "authors[]",
+   "document": {
+    "name": "Tidewater",
+    "authors": [
+     "Carberry, Josiah",
+     "Hua, Luogeng"
+    ]
+   },
+   "expected": [
+    "Carberry, Josiah",
+    "Hua, Luogeng"
+   ]
+  },
+  {
+   "name": "Typst: each package author, in order",
+   "format": "typst",
+   "path": "package.authors[]",
+   "document": {
+    "package": {
+     "name": "tidewater",
+     "authors": [
+      "Marie Sk\u0142odowska-Curie",
+      "Josiah Carberry <https://example.org/carberry>"
+     ]
+    }
+   },
+   "expected": [
+    "Marie Sk\u0142odowska-Curie",
+    "Josiah Carberry <https://example.org/carberry>"
+   ]
+  },
+  {
+   "name": "Zenodo: the isSupplementTo identifier, not the other related identifiers",
+   "format": "zenodo",
+   "path": "related_identifiers[relation=isSupplementTo].identifier",
+   "document": {
+    "title": "Tidewater",
+    "related_identifiers": [
+     {
+      "relation": "isDocumentedBy",
+      "identifier": "https://example.org/tidewater/docs",
+      "scheme": "url"
+     },
+     {
+      "relation": "isSupplementTo",
+      "identifier": "https://github.com/example/tidewater/tree/v1.2.0",
+      "scheme": "url"
+     }
+    ]
+   },
+   "expected": [
+    "https://github.com/example/tidewater/tree/v1.2.0"
    ]
   }
  ]
