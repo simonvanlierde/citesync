@@ -173,6 +173,23 @@ pub(crate) fn text(bytes: &[u8]) -> Result<&str, String> {
         .map_err(|_| "input is not UTF-8".into())
 }
 
+/// Whether every line feed in `bytes` follows a carriage return, and there is one.
+fn crlf_throughout(bytes: &[u8]) -> bool {
+    let lines = bytes.iter().filter(|&&byte| byte == b'\n').count();
+    lines > 0 && bytes.windows(2).filter(|pair| pair == b"\r\n").count() == lines
+}
+
+fn with_crlf(bytes: &[u8]) -> Vec<u8> {
+    let mut result = Vec::with_capacity(bytes.len());
+    for &byte in bytes {
+        if byte == b'\n' {
+            result.push(b'\r');
+        }
+        result.push(byte);
+    }
+    result
+}
+
 fn without_crlf(bytes: &[u8]) -> Vec<u8> {
     let mut result = Vec::with_capacity(bytes.len());
     for (i, &byte) in bytes.iter().enumerate() {
@@ -376,6 +393,11 @@ fn evaluate(
             {
                 continue;
             }
+            // Keep a file that is CRLF throughout in CRLF, so the diff and the write change only content.
+            let bytes = match current {
+                Input::Present(on_disk) if crlf_throughout(on_disk) => with_crlf(&bytes),
+                _ => bytes,
+            };
             let (message, kind) = match current {
                 Input::Missing => ("managed output is missing", EditKind::Create),
                 _ => (
