@@ -5,12 +5,37 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-09
+
+To upgrade from 0.10.0:
+
+- **Breaking:** citesync is now one native executable. `uv tool install citesync` and `pip install citesync` install it from a wheel for Linux (glibc 2.28 or newer), macOS 11 or newer and Windows, on x86-64 and ARM64. Elsewhere, an unpinned install resolves 0.10.0: pin `citesync==0.11.0` or [build from source](docs/getting-started.md#build-from-source).
+- The hooks still install citesync themselves, now from the native wheel on PyPI. `pre-commit autoupdate` or `rev: v0.11.0` is enough where a wheel exists. Elsewhere, run a source build from a local hook ([pre-commit hook](docs/pre-commit.md#what-the-hook-installs)).
+- **Breaking:** citesync reads its settings only from `citesync.toml`. Move them from `.citesync.toml` or `[tool.citesync]` in `pyproject.toml`: citesync stops with an error while either is there. `citesync write` changes only the files listed in its `[managed]` table. The `files`, `exports` and `write-manifests` settings no longer grant ownership. List the outputs, then run `citesync write --dry-run` before the first write ([managed outputs](docs/config.md#managed-outputs)).
+- **Breaking:** `citesync.toml` takes only `source` and `[managed]`. Any other key stops the run with exit 3, such as `required-fields`, `fill-missing`, `ignore`, `codemeta-version`, `keywords-case-sensitive`, `keywords-ignore-separators` or `manifests`. Remove them ([configuration](docs/config.md)).
+- **Breaking:** `[managed]` outputs are CITATION.cff, codemeta.json, `.zenodo.json`, BibTeX and RIS. Make APA, CSL-JSON, DataCite, EndNote and JSON-LD files with `citesync export --format` ([managed outputs](docs/config.md#managed-outputs)).
+- **Breaking:** `citesync lint` no longer reads composer.json, pom.xml, typst.toml, `_extension.yml`, DESCRIPTION, Project.toml, JuliaProject.toml, RO-Crate or Croissant files. It reports each as `unreadable` ([supported files](docs/formats.md)).
+- **Breaking:** `citesync lint` takes file names only: no directories, no `.` default and no `--files-from`. Pass the files, such as `citesync lint CITATION.cff codemeta.json` ([lint many files](docs/check.md#lint-many-files)).
+- **Breaking:** `citesync lint` exits 1 on any finding, warnings included. A file it can't read stops the run with exit 3 ([exit codes](docs/check.md#findings-and-exit-codes)).
+- **Breaking:** `write --diff` is now `write --dry-run`. The `--color`, `-q`/`--quiet` and `-v`/`--verbose` options, `check --format` and `rules --format` are gone. Use `--json` for machine-readable reports.
+- **Breaking:** `check --json` and `write --json` print a new report, with `source`, `authored`, `managed` and `edits`, and the package no longer ships `output.schema.json` ([JSON output](docs/output.md)).
+- **Breaking:** The `init`, `config`, `explain` and `lookup` commands and the dataset checks are not in this release. Keep 0.10.0 where you need them ([rollback](README.md#roll-back-to-0100)).
+
 ### Added
 
 - `citesync lint --format jsonl` and `--format sarif` print the JSON Lines and SARIF 2.1.0 reports that the HTTP API's `POST /validate` returns, for code scanning in CI ([lint many files](docs/check.md#lint-many-files)).
 
 ### Changed
 
+- **Breaking:** The [hosted API](docs/api.md) no longer serves the Python-only endpoints. Generate and export citation files locally in the [CLI or Playground](docs/parity.md).
+- The CLI, Wasm Playground and HTTP Worker use the Rust metadata engine. Native archives and wheels contain the same executable.
+- The Playground still downloads citation captures. The CLI replays saved [citation captures](docs/cite.md#replay-a-citation-offline) without a connection. Online citation and URL lint use the hosted API.
+- Pages rollback accepts artifacts from successful main deployments and the pinned backup from before the Rust switch. An open tab may need a reload when a deployment replaces its old hashed assets.
+- **Breaking:** A `.zenodo.json` from `export`, `generate` or a managed write gives every contributor the type `Other`, which Zenodo requires. The `zenodo-contributor-type` setting is gone.
+- `citesync lint` warns with [`metadata-omitted`](docs/rules.md#metadata-omitted) about a CFF or Zenodo `orcid`, or an orcid.org CodeMeta `@id`, that is not an ORCID iD. `check` reads the person without it. A CodeMeta `@id` that is a local node identifier, such as `#marie` or `_:b0` as CRediT Matrix writes it, is read as a node identifier, not an ORCID.
+- `check` reports a missing or out-of-date `[managed]` file as [`export-stale`](docs/rules.md#export-stale). A file that lists no people, such as a package.json without an author, is not compared on authors. TOML errors fit on one line, such as `citesync.toml: line 1, column 10: string values must be quoted`.
+- Names split as in 0.10.0: "Simon van Lierde" gives the family name "van Lierde", a suffix such as "Jr." stays with the family name, "Family, Given, Jr." reads as one person, and a CFF `name-particle` or `name-suffix` stays in the family name. A family-first name with only a given name ("Hua Luogeng", given name "Luogeng") gets the family name "Hua". Citations keep group names such as "Example Lab" whole. A CodeMeta person with a `name` and only one of `givenName` and `familyName` gets the other part from the name. Where the parts don't match the name, CFF and Zenodo outputs write the whole name as the family name.
+- As in 0.10.0, `check` skips a private package.json and a pyproject.toml without `[build-system]` or `[project]` unless you name it as the source. The error for more than one possible source names the `source` config key. In the Playground, correcting an author name leaves the other source metadata alone.
 - The [hosted API](docs/api.md#status-codes) answers a CITATION.cff larger than 20 kB, sent to `/lint` or `/validate`, with 413 (502 when `GET /lint?url=` fetched it, as for any fetched record it can't use) and a pointer to `citesync lint` and the Playground, which have no such limit. Linting a larger CFF can exceed the 10 ms CPU limit of the Workers Free plan. Other formats keep the 100 kB limit.
 - The [HTTP API guide](docs/api.md) and the [pre-commit hook guide](docs/pre-commit.md) are on the docs site. The site no longer has a `repository/` page, which repeated the README, or the `rust-preview/` maintainer notes. Write recovery steps moved to [How write works](docs/write.md#safety).
 - `citesync generate` and the Playground make the package templates for a record with a repository URL, or with a title after the name such as "lensgrind: optics for hand-ground lenses". Only the R DESCRIPTION template is left out, with a note, because DESCRIPTION has no mapped field for either.
@@ -23,8 +48,20 @@ Releases before 1.0 may include breaking changes.
 - The Playground loads faster: its converter download is about 18% smaller (1.15 MB instead of 1.41 MB gzipped), and on a slow 4G connection the converter is ready in 8.0 s instead of 9.5 s. The native executable is 7.2 MB instead of 12 MB.
 - Linting a `CITATION.cff` reads the YAML once instead of twice. A 400-author file takes about 10% less CPU time.
 
+### Removed
+
+- **Breaking:** The package no longer contains the Python CLI, and the Python Worker and Pyodide Playground are retired. The Python release remains rebuildable from `v0.10.0`.
+- **Breaking:** citesync no longer reports ten 0.10.0 rules, such as `required-field-missing`, `keywords-not-subset` and `not-checked`. `citesync rules` and the API's `/rules` leave them out. Links to them from older reports land on [retired rules](docs/rules.md#retired-rules), which says what replaced each one.
+
 ### Fixed
 
+- The Playground encodes reserved characters in filenames in downloaded SARIF reports.
+- `citesync generate` makes the other files when Zenodo can't take the licence, such as a Cargo crate's `MIT OR Apache-2.0`. It notes that `.zenodo.json` was not generated instead of failing ([export](docs/export.md)).
+- DataCite XML leaves out control characters, which made the XML invalid when one was in a keyword, name or licence. Keywords that are blank or repeat an earlier keyword once cleaned are left out.
+- `citesync generate` leaves the version out of the DESCRIPTION template, with a note, when a component is too large for R, such as `1.99999999999999999999999.0`. R read it as `NA.0`.
+- `citesync lint` text output names the key each finding is about, such as `"author.nick"`, as the JSON report's `term` does ([lint](docs/check.md#lint-many-files)).
+- APA citations, and the repository and DOI fields of BibTeX, drop control characters and bidirectional overrides, as the other plain-text formats already did. A metadata file can no longer send terminal escapes through `citesync export --format apa`.
+- `citesync lint` warns with [`metadata-omitted`](docs/rules.md#metadata-omitted) when it leaves a PKG-INFO or METADATA licence out: a legacy `License` that isn't SPDX, or a `LicenseRef-` expression.
 - Without a configured source, `check` and `write` use `CITATION.cff` when the project has one, as the [config guide](docs/config.md#source) and ADR 0001 say. A project with a CITATION.cff and a released pyproject.toml, package.json or Cargo.toml exited 3 with "multiple eligible authorities". The error stays for several candidates without a CITATION.cff.
 - A bug that stops citesync exits 3 with `error: internal error` and a link to report it, as documented for errors. It exited 134 (abort) on Linux and macOS and 0xC0000409 on Windows.
 - `--root` follows a symlink in its path, as `cd` does, so `--root /tmp/project` works on macOS, where `/tmp` is a symlink. It exited 3 with "refuse symlink". Symlinks inside the project are still refused.
@@ -43,48 +80,10 @@ Releases before 1.0 may include breaking changes.
 - BibTeX, RIS and CSL-JSON exports, `generate` and a managed `.bib` or `.ris` work again for a CFF whose `preferred-citation` has a type such as `software`, `book`, `report`, `thesis` or `generic`. They cite the main record, as 0.10.0 did, and `generate` notes it. A preferred citation of type `data` is cited as a dataset. These failed with "unsupported preferred citation type".
 - pyproject.toml `[project.urls]` labels are compared as the packaging spec says: case, punctuation and spaces do not count, so `SOURCE` and `Home Page` match `Source` and `Homepage`. A repository under such a label was ignored, though the same URL in the built `PKG-INFO` was found.
 - CodeMeta output from a CFF keeps its `preferred-citation` as `referencePublication`, with the title, authors, DOI and date, and a type such as `ScholarlyArticle`. It was dropped.
-- Linting a `CITATION.cff` reads the YAML once instead of twice. A 400-author file takes about 10% less CPU time.
 - The Playground's Validate a batch gives the same JSON, JSON Lines and SARIF reports as the HTTP API's `POST /validate` and `citesync lint`. Its SARIF lacked rule summaries, default levels, the `file://` form of an absolute path and the key in each message, and its JSON report lacked `tool` and `errors` and kept the files in upload order.
 - An author kept as one string that reads as a group, such as "The Lensgrind Project Developers" or "Example Lab", stays whole in CITATION.cff, `.zenodo.json` and the Julia `Project.toml` template, as BibTeX, RIS and CSL-JSON already kept it, and the Playground no longer asks to review its name. CITATION.cff split it into `given-names: "The Lensgrind Project"` and `family-names: "Developers"`. The package templates keep an organization's name whole too, and the `Project.toml` template leaves out an empty `given-names`.
 - `citesync cite --replay` and the HTTP API's `POST /cite` resolve a citation with the same code, so they fail with the same messages. A DOI that neither Crossref nor DataCite knows gives `DOI '10.1234/example': no record at Crossref or DataCite`, and a GitHub error names the repository and commit, where replay gave a shorter message. The replay report lists its fields in the API's order.
 - `citesync lint` and the HTTP API read the ORCID iDs of a CodeMeta Role and its people as `check` reads them. An iD spelled with a dotless `ı` or a long `ſ` in `orcid.org`, or wrapped in the control characters U+001C to U+001F, is not an ORCID iD, so a Role that points at that person gets a `role-dangling` warning.
-- The Playground loads faster: its converter download is about 18% smaller (1.15 MB instead of 1.41 MB gzipped), and on a slow 4G connection the converter is ready in 8.0 s instead of 9.5 s. The native executable is 7.2 MB instead of 12 MB.
-
-## [0.11.0] - 2026-12-09
-
-To upgrade from 0.10.0:
-
-- **Breaking:** citesync is now one native executable. `uv tool install citesync` and `pip install citesync` install it from a wheel for Linux (glibc 2.28 or newer), macOS 11 or newer and Windows, on x86-64 and ARM64. Elsewhere, an unpinned install resolves 0.10.0: pin `citesync==0.11.0` or [build from source](docs/getting-started.md#build-from-source).
-- The hooks still install citesync themselves, now from the native wheel on PyPI. `pre-commit autoupdate` or `rev: v0.11.0` is enough where a wheel exists. Elsewhere, run a source build from a local hook ([pre-commit hook](docs/pre-commit.md#what-the-hook-installs)).
-- **Breaking:** citesync reads its settings only from `citesync.toml`. Move them from `.citesync.toml` or `[tool.citesync]` in `pyproject.toml`. `citesync write` changes only the files listed in its `[managed]` table. The `files`, `exports` and `write-manifests` settings no longer grant ownership. List the outputs, then run `citesync write --dry-run` before the first write ([managed outputs](docs/config.md#managed-outputs)).
-- **Breaking:** The `init`, `config`, `explain` and `lookup` commands, dataset checks, and the SARIF and JSON Lines report formats are not in this release. Use `--json` for machine-readable reports. Keep 0.10.0 where you need them ([rollback](README.md#roll-back-to-0100)).
-
-### Changed
-
-- **Breaking:** The [hosted API](docs/api.md) no longer serves the Python-only endpoints. Generate and export citation files locally in the [CLI or Playground](docs/parity.md).
-- The CLI, Wasm Playground and HTTP Worker use the Rust metadata engine. Native archives and wheels contain the same executable.
-- The Playground still downloads citation captures. The CLI replays saved [citation captures](docs/cite.md#replay-a-citation-offline) without a connection. Online citation and URL lint use the hosted API.
-- Pages rollback accepts artifacts from successful main deployments and the pinned backup from before the Rust switch. An open tab may need a reload when a deployment replaces its old hashed assets.
-- **Breaking:** A `.zenodo.json` from `export`, `generate` or a managed write gives every contributor the type `Other`, which Zenodo requires. The `zenodo-contributor-type` setting is gone.
-- `citesync lint` warns with [`metadata-omitted`](docs/rules.md#metadata-omitted) about a CFF or Zenodo `orcid`, or an orcid.org CodeMeta `@id`, that is not an ORCID iD. `check` reads the person without it. A CodeMeta `@id` that is a local node identifier, such as `#marie` or `_:b0` as CRediT Matrix writes it, is read as a node identifier, not an ORCID.
-- `check` reports a missing or out-of-date `[managed]` file as [`export-stale`](docs/rules.md#export-stale). A file that lists no people, such as a package.json without an author, is not compared on authors. TOML errors fit on one line, such as `citesync.toml: line 1, column 10: string values must be quoted`.
-- Names split as in 0.10.0: "Simon van Lierde" gives the family name "van Lierde", a suffix such as "Jr." stays with the family name, "Family, Given, Jr." reads as one person, and a CFF `name-particle` or `name-suffix` stays in the family name. A family-first name with only a given name ("Hua Luogeng", given name "Luogeng") gets the family name "Hua". Citations keep group names such as "Example Lab" whole. A CodeMeta person with a `name` and only one of `givenName` and `familyName` gets the other part from the name. Where the parts don't match the name, CFF and Zenodo outputs write the whole name as the family name.
-- As in 0.10.0, `check` skips a private package.json and a pyproject.toml without `[build-system]` or `[project]` unless you name it as the source. The error for more than one possible source names the `source` config key. In the Playground, correcting an author name leaves the other source metadata alone.
-
-### Removed
-
-- **Breaking:** The package no longer contains the Python CLI, and the Python Worker and Pyodide Playground are retired. The Python release remains rebuildable from `v0.10.0`.
-- **Breaking:** citesync no longer reports ten 0.10.0 rules, such as `required-field-missing`, `keywords-not-subset` and `not-checked`. `citesync rules` and the API's `/rules` leave them out. Links to them from older reports land on [retired rules](docs/rules.md#retired-rules), which says what replaced each one.
-
-### Fixed
-
-- The Playground encodes reserved characters in filenames in downloaded SARIF reports.
-- `citesync generate` makes the other files when Zenodo can't take the licence, such as a Cargo crate's `MIT OR Apache-2.0`. It notes that `.zenodo.json` was not generated instead of failing ([export](docs/export.md)).
-- DataCite XML leaves out control characters, which made the XML invalid when one was in a keyword, name or licence. Keywords that are blank or repeat an earlier keyword once cleaned are left out.
-- `citesync generate` leaves the version out of the DESCRIPTION template, with a note, when a component is too large for R, such as `1.99999999999999999999999.0`. R read it as `NA.0`.
-- `citesync lint` text output names the key each finding is about, such as `"author.nick"`, as the JSON report's `term` does ([lint](docs/check.md#lint-many-files)).
-- APA citations, and the repository and DOI fields of BibTeX, drop control characters and bidirectional overrides, as the other plain-text formats already did. A metadata file can no longer send terminal escapes through `citesync export --format apa`.
-- `citesync lint` warns with [`metadata-omitted`](docs/rules.md#metadata-omitted) when it leaves a PKG-INFO or METADATA licence out: a legacy `License` that isn't SPDX, or a `LicenseRef-` expression.
 
 ## [0.10.0] - 2026-12-03
 
