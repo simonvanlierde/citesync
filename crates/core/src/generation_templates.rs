@@ -74,11 +74,9 @@ pub(crate) fn render(record: &TemplateRecord<'_>) -> Option<(Map<String, Value>,
             package(fmt, file, record, &names, &mut notes)?.into(),
         );
     }
-    // DESCRIPTION has no pinned slot for codeRepository or for a title split from name,
-    // so such a record drops only that template.
-    if record.repository.is_some() {
-        notes.push("DESCRIPTION: omitted; it has no mapped field for the repository URL.".into());
-    } else if record.name.contains(": ") {
+    // DESCRIPTION has no pinned slot for a title split from name, so such a record drops only
+    // that template.
+    if record.name.contains(": ") {
         notes.push(
             "DESCRIPTION: omitted; it has no mapped field for a title after the name.".into(),
         );
@@ -224,7 +222,7 @@ fn package(
             let slot = path(fmt, "codeRepository")
                 .ok()?
                 .split(" | ")
-                .find(|candidate| candidate.ends_with(".Repository"))?;
+                .find(|candidate| candidate.ends_with(".repository"))?;
             put_path(&mut out, slot, repository.into())?;
         }
     } else {
@@ -435,11 +433,16 @@ fn description(r: &TemplateRecord<'_>, notes: &mut Vec<String>) -> Option<String
     if !r.authors.is_empty() {
         let mut people = Vec::new();
         for p in r.authors {
-            let mut person = format!(
-                "    person({}, {}, role = \"aut\"",
-                quote(p.given)?,
-                quote(p.family)?
-            );
+            // A whole name with no given part, such as an organisation's, goes in given alone.
+            let mut person = if p.given.is_empty() {
+                format!("    person({}, role = \"aut\"", quote(p.family)?)
+            } else {
+                format!(
+                    "    person({}, {}, role = \"aut\"",
+                    quote(p.given)?,
+                    quote(p.family)?
+                )
+            };
             if let Some(orcid) = p.orcid {
                 let (comment, identifier) = field("author.@id")?
                     .strip_prefix(role)?
@@ -463,6 +466,15 @@ fn description(r: &TemplateRecord<'_>, notes: &mut Vec<String>) -> Option<String
             "DESCRIPTION: check License against R's licence names; MIT and BSD add + file LICENSE."
                 .into(),
         );
+    }
+    // The row reads `URL + BugReports`; a writer puts the repository in URL.
+    if let Some(repository) = r.repository {
+        let (url, _) = field("codeRepository")?.split_once(" + ")?;
+        if repository.contains(|c: char| c.is_whitespace() || c == ',') {
+            notes.push("DESCRIPTION: URL omitted; the repository URL has a space or comma.".into());
+        } else {
+            writeln!(out, "{url}: {repository}").ok()?;
+        }
     }
     out.push_str("Encoding: UTF-8\n");
     Some(out)
@@ -694,7 +706,11 @@ mod tests {
             ..plain
         };
         let (files, notes) = render(&record).ok_or("declined a repository")?;
-        assert!(!files.contains_key("DESCRIPTION"));
+        assert!(
+            files["DESCRIPTION"]
+                .as_str()
+                .is_some_and(|text| text.contains("\nURL: https://example.org/lensgrind\n"))
+        );
         for file in [
             "pyproject.toml",
             "Cargo.toml",
@@ -711,14 +727,9 @@ mod tests {
                 .is_some_and(|toml| toml.contains("https://example.org/lensgrind"))
         );
         assert!(
-            notes
-                .iter()
-                .any(|note| note.starts_with("DESCRIPTION: omitted"))
-        );
-        assert!(
             !notes
                 .iter()
-                .any(|note| note.starts_with("DESCRIPTION: add"))
+                .any(|note| note.starts_with("DESCRIPTION: omitted"))
         );
         Ok(())
     }

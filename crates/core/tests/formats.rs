@@ -470,11 +470,9 @@ fn name_only_people_keep_their_order_when_rendered_to_cff() -> Result<(), String
         "{cff}"
     );
     let organization = br#"{"@context":"https://w3id.org/codemeta/3.0","name":"T","author":[{"@type":"Organization","name":"Lens Lab"}]}"#;
-    assert_eq!(
-        export("codemeta.json", organization, "cff", None)
-            .err()
-            .as_deref(),
-        Some("the pinned CFF mapping has no slot for an organization author")
+    assert!(
+        export("codemeta.json", organization, "cff", None)?
+            .ends_with("authors:\n  -\n    name: \"Lens Lab\"\n")
     );
     Ok(())
 }

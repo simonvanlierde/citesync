@@ -16,7 +16,7 @@
   ],
   "findings": [],
   "templates": {
-    "pyproject.toml": "# Incomplete metadata template: review build settings, sources and dependencies.\n[project]\ndescription = \"Grinds <lenses> & polishes them by hand.\"\nlicense = \"Apache-2.0\"\nversion = \"1.4.0\"\n\n[[project.authors]]\nname = \"Marie Skłodowska-Curie\"\n\n[[project.authors]]\nname = \"Antonie van Leeuwenhoek\"\n\n[[project.authors]]\nname = \"Luogeng Hua\"\n\n[project.urls]\nRepository = \"https://example.org/lensgrind\"\n",
+    "pyproject.toml": "# Incomplete metadata template: review build settings, sources and dependencies.\n[project]\ndescription = \"Grinds <lenses> & polishes them by hand.\"\nlicense = \"Apache-2.0\"\nversion = \"1.4.0\"\n\n[[project.authors]]\nname = \"Marie Skłodowska-Curie\"\n\n[[project.authors]]\nname = \"Antonie van Leeuwenhoek\"\n\n[[project.authors]]\nname = \"Luogeng Hua\"\n\n[project.urls]\nrepository = \"https://example.org/lensgrind\"\n",
     "Cargo.toml": "# Incomplete metadata template: review build settings, sources and dependencies.\n[package]\ndescription = \"Grinds <lenses> & polishes them by hand.\"\nlicense = \"Apache-2.0\"\nversion = \"1.4.0\"\nrepository = \"https://example.org/lensgrind\"\nauthors = [\"Marie Skłodowska-Curie\", \"Antonie van Leeuwenhoek\", \"Luogeng Hua\"]\n",
     "package.json": "{\n  \"description\": \"Grinds <lenses> & polishes them by hand.\",\n  \"license\": \"Apache-2.0\",\n  \"version\": \"1.4.0\",\n  \"repository\": \"https://example.org/lensgrind\",\n  \"private\": true,\n  \"author\": {\n    \"name\": \"Marie Skłodowska-Curie\"\n  }\n}\n",
     "Project.toml": "# Incomplete metadata template: review dependencies and compat bounds.\nversion = \"1.4.0\"\n\n[[authors]]\ngiven-names = \"Marie\"\nfamily-names = \"Skłodowska-Curie\"\norcid = \"https://orcid.org/0000-0002-1825-0097\"\n\n[[authors]]\ngiven-names = \"Antonie\"\nfamily-names = \"van Leeuwenhoek\"\n\n[[authors]]\ngiven-names = \"Luogeng\"\nfamily-names = \"Hua\"\n",
@@ -28,7 +28,7 @@
     "Cargo.toml: name omitted; choose an identifier that meets the package naming rules.",
     "package.json: name omitted; choose an identifier that meets the package naming rules.",
     "package.json: only the first author is carried over; npm has one author slot.",
-    "DESCRIPTION: omitted; it has no mapped field for the repository URL.",
+    "DESCRIPTION: omitted; it has no mapped field for a title after the name.",
     "Project.toml: name omitted; a Julia package name is an identifier, such as Lensgrind.",
     "Project.toml: add the uuid Pkg generates for a new package.",
     "typst.toml: name omitted; use lower-case letters, numbers and hyphens, such as lensgrind.",

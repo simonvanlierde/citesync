@@ -27,6 +27,7 @@ const ORDER: &[&str] = &[
 
 #[derive(Deserialize)]
 struct Profile {
+    schema_version: u32,
     schema: String,
     slots: HashMap<String, Vec<Slot>>,
 }
@@ -37,10 +38,27 @@ struct Slot {
     #[serde(default)]
     fixed: IndexMap<String, String>,
     attribute: Option<String>,
+    spdx: Option<Spdx>,
 }
 
-static XML: LazyLock<Result<Profile, String>> =
-    LazyLock::new(|| serde_json::from_str(PROFILE).map_err(|error| error.to_string()));
+/// Where an SPDX licence goes, so the mapping export reads it back.
+#[derive(Deserialize)]
+struct Spdx {
+    attribute: String,
+    #[serde(default)]
+    fixed: IndexMap<String, String>,
+}
+
+static XML: LazyLock<Result<Profile, String>> = LazyLock::new(|| {
+    serde_json::from_str::<Profile>(PROFILE)
+        .map_err(|error| error.to_string())
+        .and_then(|profile| match profile.schema_version {
+            1 => Ok(profile),
+            version => Err(format!(
+                "unsupported DataCite write profile schema_version {version}"
+            )),
+        })
+});
 
 impl Profile {
     fn slots(&self, term: &str) -> Result<&[Slot], String> {
@@ -309,10 +327,11 @@ pub(super) fn render(record: &Record, dataset: bool) -> Result<String, String> {
             .is_some_and(|tail| !tail.is_empty() && !tail.contains(char::is_whitespace));
         for slot in profile.slots("license")? {
             let node = root.add(slot);
-            if spdx {
-                node.attr("rightsIdentifier", licence);
-                node.attr("rightsIdentifierScheme", "SPDX");
-                node.attr("schemeURI", SPDX);
+            if let (true, Some(target)) = (spdx, &slot.spdx) {
+                node.attr(&target.attribute, licence);
+                for (key, value) in &target.fixed {
+                    node.attr(key, value);
+                }
                 node.value(slot, &format!("{SPDX}{licence}.html"));
             } else if url {
                 node.value(slot, licence);
