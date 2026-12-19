@@ -299,14 +299,27 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
             Err(report) => report,
         };
     }
-    // Inherited Cargo fields need the workspace, which a standalone lint does not have.
+    // Inherited Cargo fields need the workspace, which a standalone lint does not have: read the rest.
     if format == Some("cargo") {
-        return match toml::from_str::<toml::Table>(input.trim_start_matches('\u{feff}')) {
-            Ok(_) => Report {
+        let mut doc = match toml::from_str::<toml::Table>(input.trim_start_matches('\u{feff}')) {
+            Ok(doc) => doc,
+            Err(error) => return unreadable(file, crate::project::toml_error(&error)),
+        };
+        let Some(package) = doc.get_mut("package").and_then(toml::Value::as_table_mut) else {
+            return Report {
                 file,
                 findings: Vec::new(),
+            };
+        };
+        package
+            .retain(|_, value| value.get("workspace").and_then(toml::Value::as_bool) != Some(true));
+        let own = toml::to_string(&doc).unwrap_or_default();
+        return match crate::metadata::read(name, own.as_bytes(), None, None) {
+            Ok(metadata) => Report {
+                file,
+                findings: omitted_orcids(file, Ok(metadata)),
             },
-            Err(error) => unreadable(file, crate::project::toml_error(&error)),
+            Err(message) => unreadable(file, message),
         };
     }
     if format.is_some() && name != "codemeta.json" {
