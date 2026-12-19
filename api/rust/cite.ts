@@ -1,4 +1,4 @@
-import { boundedBody, digest, type FetchOne, Problem } from "./transport";
+import { boundedBody, capCff, digest, type FetchOne, isCff, Problem } from "./transport";
 
 type Provider = "crossref" | "datacite" | "arxiv" | "github" | "openalex";
 const HOSTS = new Map<string, Provider>([
@@ -10,6 +10,10 @@ const HOSTS = new Map<string, Provider>([
   ["api.openalex.org", "openalex"],
 ]);
 const MAX_BYTES = 4_000_000;
+// Engine messages for a provider response it cannot read (crates/core/src/cite.rs, cite/openalex.rs and
+// cite/resolve.rs). Fetched live, those are provider failures (502); from a replay they are the caller's input (400).
+const UNREADABLE =
+  /invalid JSON|invalid Atom|unexpected XML declaration|expected a metadata object|is not (an object|a list|text or null)|contributor_roles\.id is missing|did not return a commit|response exceeds 4 MB/;
 
 type Citation = { step(version: string): string; feed(url: string, bytes?: Uint8Array): void; free(): void };
 export type CiteEngine = {
@@ -215,7 +219,8 @@ export async function cite(
       try {
         step = JSON.parse(run.step(version));
       } catch (error) {
-        throw new Problem(400, error instanceof Error ? error.message : "cannot read the citation metadata");
+        const message = error instanceof Error ? error.message : "cannot read the citation metadata";
+        throw new Problem(!fromReplay && UNREADABLE.test(message) ? 502 : 400, message);
       }
       if (step.report) {
         report = step.report;
@@ -230,6 +235,8 @@ export async function cite(
         // Name boundaries are optional, including for captures made before enrichment.
         if (!optional || !(error instanceof Problem)) throw error;
       }
+      // The repository CFF gets the same CPU cap as a linted one.
+      if (bytes && provider === "github" && isCff(new URL(url).pathname)) capCff(bytes.length, fromReplay ? 413 : 502);
       run.feed(url, bytes);
     }
   } finally {
