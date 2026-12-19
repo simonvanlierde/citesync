@@ -16,10 +16,10 @@ citesync-core = { path = "../crates/core" }
 libfuzzer-sys = "0.4"
 serde_json = { version = "1", features = ["preserve_order"] }
 # The capture target compiles the CLI's capture reader, so it needs that module's dependencies.
-base64 = "0.22.1"
+base64 = "0.23.0"
 libc = "0.2"
 serde = { version = "1", features = ["derive"] }
-sha2 = "0.10.9"
+sha2 = "0.11.0"
 tempfile = "3"
 toml = "1.1"
 

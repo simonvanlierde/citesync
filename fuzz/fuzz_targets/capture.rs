@@ -21,10 +21,10 @@ mod fs {
 
 const PLACEHOLDER: &[u8] = b"MAPPING_SHA256";
 static DIGEST: LazyLock<String> = LazyLock::new(|| {
-    format!(
-        "{:x}",
-        Sha256::digest(include_bytes!("../../src/citesync/mapping-local.json"))
-    )
+    Sha256::digest(include_bytes!("../../src/citesync/mapping-local.json"))
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 });
 
 fuzz_target!(|data: &[u8]| {
