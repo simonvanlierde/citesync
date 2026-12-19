@@ -2,7 +2,7 @@ use crate::{Finding, Rule, crosswalk, project::text};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
-use yaml_edit::{AnchorRegistry, Document, YamlFile, YamlNode};
+use yaml_edit::{AnchorRegistry, Document, YamlNode};
 
 pub(super) use crate::format::CFF;
 pub(super) const CM3: &str = "https://w3id.org/codemeta/3.0";
@@ -118,23 +118,18 @@ fn yaml_value(
             budget,
             depth + 1,
         ),
-        _ => Err("unsupported CFF value".into()),
+        YamlNode::TaggedNode(node) if node.resolved_tag().as_deref() == Some("!!null") => {
+            Ok(Value::Null)
+        }
+        YamlNode::TaggedNode(node) => node
+            .as_string()
+            .map(Value::from)
+            .ok_or_else(|| "unsupported CFF value".into()),
     }
 }
 
 fn cff(raw: &str) -> Result<Value, String> {
-    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
-    let parsed = YamlFile::parse(&normalized);
-    if let Some(error) = parsed.positioned_errors().first() {
-        return Err(error.to_string());
-    }
-    let file = parsed.tree();
-    let mut docs = file.documents();
-    let document = docs.next().ok_or("expected one CFF document")?;
-    if docs.next().is_some() {
-        return Err("expected one CFF document".into());
-    }
-    cff_value(&document)
+    cff_value(&crate::lint::cff_document(raw)?)
 }
 
 /// Read a CFF record from a document the caller already parsed and checked, as lint does.
