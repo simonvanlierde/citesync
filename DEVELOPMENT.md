@@ -77,8 +77,9 @@ publishes or rolls back another.
 ### Make a release
 
 1. Move the `[Unreleased]` entries in `CHANGELOG.md` into a dated version section.
-2. Set the same version in `crates/cli/Cargo.toml`, `CITATION.cff`, `codemeta.json` and the
-   hook package's dependency in `pyproject.toml`.
+2. Set the same version in `crates/cli/Cargo.toml`, `CITATION.cff`, `codemeta.json`,
+   `info.version` in `api/rust/openapi-v1.json`, and the hook package's version and
+   dependency in `pyproject.toml`.
 3. After the release review, run `just review-stamp` and merge it.
 4. From an up-to-date `main`, sign and push the tag with `.github/scripts/tag-release.sh X.Y.Z`.
 

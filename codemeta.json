@@ -5,7 +5,7 @@
   "version": "0.11.0",
   "datePublished": "2026-12-09",
   "url": "https://simonvanlierde.com/citesync/",
-  "description": "citesync generates and checks citation metadata across CITATION.cff, CodeMeta, Zenodo and package files. Run the command line or pre-commit hook to keep repository metadata in sync, or lint individual files without a source or configuration. Use the browser playground or HTTP API to check metadata, preview repository changes and export citations. citesync can look up citations from a DOI, arXiv ID, GitHub repository or OpenAlex work.",
+  "description": "citesync generates and checks citation metadata across CITATION.cff, CodeMeta, Zenodo and package files. Run the command line or pre-commit hook to keep repository metadata in sync, or lint individual files without a source or configuration. Use the browser playground to convert, check and export metadata and preview writes, or the HTTP API to lint files and look up citations. citesync can look up citations from a DOI, arXiv ID, GitHub repository or OpenAlex work.",
   "author": [
     {
       "@type": "Person",
