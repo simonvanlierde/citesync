@@ -349,7 +349,13 @@ mod tests {
             .and_then(|line| line.split(' ').next());
         assert_eq!(
             pinned,
-            Some(format!("{:x}", Sha256::digest(CORPUS)).as_str())
+            Some(
+                Sha256::digest(CORPUS)
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<String>()
+                    .as_str()
+            )
         );
     }
 

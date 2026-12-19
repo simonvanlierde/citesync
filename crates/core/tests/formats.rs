@@ -852,3 +852,82 @@ fn codemeta_keeps_the_preferred_citation() -> Result<(), String> {
     }
     Ok(())
 }
+
+fn lint_errors(name: &str, bytes: &[u8]) -> serde_json::Value {
+    citesync_core::validate(
+        [(name, Some(name), bytes)],
+        citesync_core::ReportFormat::Json,
+        "0",
+    )["summary"]["errors"]
+        .clone()
+}
+
+#[test]
+fn cff_reader_refuses_what_lint_refuses() {
+    for (case, text) in [
+        (
+            "tab-indented continuation",
+            "cff-version: 1.2.0\nmessage: m\ntitle: T\nauthors:\n  - given-names: Ada\n\tfamily-names: Example\n",
+        ),
+        (
+            "plain scalar with a colon",
+            "cff-version: 1.2.0\nmessage: m\ntitle: T\nabstract: a: b\n",
+        ),
+        ("lone NUL", "\0"),
+        (
+            "NUL in a value",
+            "cff-version: 1.2.0\nmessage: m\ntitle: T\0\n",
+        ),
+    ] {
+        assert_eq!(lint_errors("CITATION.cff", text.as_bytes()), 1, "{case}");
+        let exported = export("CITATION.cff", text.as_bytes(), "codemeta", None);
+        assert!(exported.is_err(), "{case}: {exported:?}");
+    }
+}
+
+#[test]
+fn cff_reader_accepts_what_lint_accepts() -> Result<(), String> {
+    for (case, text) in [
+        (
+            "byte order mark",
+            "\u{feff}cff-version: 1.2.0\nmessage: m\ntitle: T\nauthors:\n  - given-names: Ada\n    family-names: Example\n",
+        ),
+        (
+            "string tag",
+            "cff-version: 1.2.0\nmessage: m\ntitle: !!str T\nauthors:\n  - given-names: Ada\n    family-names: Example\n",
+        ),
+    ] {
+        assert_eq!(lint_errors("CITATION.cff", text.as_bytes()), 0, "{case}");
+        let codemeta = export("CITATION.cff", text.as_bytes(), "codemeta", None)?;
+        assert!(codemeta.contains(r#""name": "T""#), "{case}: {codemeta}");
+    }
+    Ok(())
+}
+
+#[test]
+fn rendered_cff_escapes_characters_yaml_cannot_hold_raw() -> Result<(), String> {
+    let specials = (0x7f..=0x9f).chain([0x2028, 0x2029, 0xfeff, 0xfffe, 0xffff, 0x1fffe, 0x10ffff]);
+    for code in (0x01..0x20).chain(specials) {
+        let Some(ch) = char::from_u32(code) else {
+            return Err(format!("U+{code:04X} is not a char"));
+        };
+        let source = serde_json::json!({
+            "@context": "https://w3id.org/codemeta/3.0",
+            "name": format!("A{ch}B"),
+            "author": [{"@type": "Person", "givenName": "Ada", "familyName": "Example"}],
+        })
+        .to_string();
+        let cff = export("codemeta.json", source.as_bytes(), "cff", None)?;
+        assert_eq!(
+            lint_errors("CITATION.cff", cff.as_bytes()),
+            0,
+            "U+{code:04X}: {cff}"
+        );
+        assert_eq!(
+            export("CITATION.cff", cff.as_bytes(), "cff", None)?,
+            cff,
+            "U+{code:04X}"
+        );
+    }
+    Ok(())
+}
