@@ -166,7 +166,7 @@ fn generation_archive_contains_exact_rendered_files() -> Result<(), Box<dyn std:
         collections::BTreeSet,
         io::{Cursor, Read},
     };
-    let generated = generate("CITATION.cff", CFF, true, &[])?;
+    let generated = generate("CITATION.cff", CFF, true, &[], None)?;
     let bytes = STANDARD.decode(generated["zip"].as_str().ok_or("missing archive")?)?;
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes))?;
     let files = generated["files"].as_object().ok_or("missing files")?;
@@ -193,7 +193,7 @@ fn generation_and_export_detect_the_format_after_either_separator() -> Result<()
         r"docs\CITATION.cff",
         r"C:\project\CITATION.cff",
     ] {
-        let generated = generate(path, CFF, false, &[])?;
+        let generated = generate(path, CFF, false, &[], None)?;
         assert_eq!(
             generated["files"]["CITATION.cff"],
             String::from_utf8_lossy(CFF).as_ref(),
@@ -211,7 +211,7 @@ fn generation_and_export_detect_the_format_after_either_separator() -> Result<()
 #[test]
 fn generation_keeps_authored_cff_bytes_in_the_download() -> Result<(), String> {
     let source = String::from_utf8_lossy(CFF).replace('\n', "\r\n");
-    let generated = generate("CITATION.cff", source.as_bytes(), false, &[])?;
+    let generated = generate("CITATION.cff", source.as_bytes(), false, &[], None)?;
     assert_eq!(generated["files"]["CITATION.cff"], source);
     Ok(())
 }
@@ -264,7 +264,7 @@ fn static_distribution_metadata_uses_the_mapped_header_values() -> Result<(), St
 #[test]
 fn generation_renders_the_same_name_parts_as_the_review() -> Result<(), String> {
     let source = b"[project]\nname = 'lensgrind'\nauthors = [{name = 'Ada Example'}]\n";
-    let generated = generate("pyproject.toml", source, false, &[])?;
+    let generated = generate("pyproject.toml", source, false, &[], None)?;
     let cff = generated["files"]["CITATION.cff"]
         .as_str()
         .ok_or("missing CFF")?;
@@ -282,7 +282,7 @@ fn generation_keeps_templates_for_a_family_only_form_name() -> Result<(), String
         "authors": [{"given": "", "family": "Example"}],
     });
     let draft = citesync_core::draft(&details)?;
-    let generated = generate("codemeta.json", &draft, false, &[])?;
+    let generated = generate("codemeta.json", &draft, false, &[], None)?;
     let templates = &generated["templates"];
     let cargo = templates["Cargo.toml"]
         .as_str()
@@ -389,7 +389,8 @@ fn person_ids_other_than_orcids_do_not_make_a_file_unreadable() -> Result<(), St
             let kept = format == "codemeta" && id.contains("://");
             assert_eq!(out.contains(id), kept, "{path} {id} {format}: {out}");
         }
-        generate(path, bytes, false, &[]).map_err(|e| format!("{path} {id} generate: {e}"))?;
+        generate(path, bytes, false, &[], None)
+            .map_err(|e| format!("{path} {id} generate: {e}"))?;
         let checked = plan(
             &Snapshot::from([(path.into(), Input::Present(bytes.to_vec()))]),
             Options::default(),
@@ -427,7 +428,7 @@ fn zenodo_contributors_carry_the_type_zenodo_requires() -> Result<(), String> {
         },
         &Default::default(),
     )?;
-    let generated = generate("codemeta.json", source, false, &[])?;
+    let generated = generate("codemeta.json", source, false, &[], None)?;
     for (place, text) in [
         ("export", export("codemeta.json", source, "zenodo", None)?),
         (
@@ -611,7 +612,7 @@ fn cff_dates_are_full_dates_or_left_out() -> Result<(), String> {
             "{published}: {cff}"
         );
         let notes =
-            generate("codemeta.json", codemeta.as_bytes(), false, &[])?["notes"].to_string();
+            generate("codemeta.json", codemeta.as_bytes(), false, &[], None)?["notes"].to_string();
         assert_eq!(
             notes.contains("CITATION.cff omits the release date"),
             expected.is_none(),
@@ -654,7 +655,7 @@ fn zenodo_publication_dates_are_full_dates_or_left_out() -> Result<(), String> {
             "{published}: {zenodo}"
         );
         let notes =
-            generate("codemeta.json", codemeta.as_bytes(), false, &[])?["notes"].to_string();
+            generate("codemeta.json", codemeta.as_bytes(), false, &[], None)?["notes"].to_string();
         assert_eq!(
             notes.contains(".zenodo.json omits the release date"),
             expected.is_none(),
@@ -765,7 +766,7 @@ fn preferred_citations_of_other_types_fall_back_to_the_software() -> Result<(), 
         for format in ["bibtex", "ris"] {
             export("CITATION.cff", cff.as_bytes(), format, None)?;
         }
-        let bundle = generate("CITATION.cff", cff.as_bytes(), false, &[])?;
+        let bundle = generate("CITATION.cff", cff.as_bytes(), false, &[], None)?;
         let notes: Vec<_> = bundle["notes"]
             .as_array()
             .into_iter()

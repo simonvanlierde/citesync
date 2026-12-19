@@ -39,8 +39,9 @@ pub fn generate(
     bytes: &[u8],
     archive: bool,
     names: &[NameCorrection],
+    workspace: Option<&[u8]>,
 ) -> Result<Value, String> {
-    let (document, source, review) = reviewed_document(path, bytes, names)?;
+    let (document, source, review) = reviewed_document(path, bytes, names, workspace)?;
     let authors = source
         .people
         .get("author")
@@ -148,8 +149,9 @@ fn reviewed_document(
     path: &str,
     bytes: &[u8],
     names: &[NameCorrection],
+    workspace: Option<&[u8]>,
 ) -> Result<(Value, Metadata, Vec<ReviewName>), String> {
-    let (mut document, format) = metadata::document(path, bytes, None, None)?;
+    let (mut document, format) = metadata::document(path, bytes, None, workspace)?;
     let mut record = metadata::record(&document, format)?;
     let authors = record
         .people
@@ -292,7 +294,7 @@ fn string(bytes: Vec<u8>) -> Result<String, String> {
 }
 
 pub fn details(file: &str, bytes: &[u8], names: &[NameCorrection]) -> Result<Value, String> {
-    let (raw, record, _) = reviewed_document(file, bytes, names)?;
+    let (raw, record, _) = reviewed_document(file, bytes, names, None)?;
     let format = record.format;
     let (document, format) = if format.starts_with("codemeta") {
         (raw, format)
