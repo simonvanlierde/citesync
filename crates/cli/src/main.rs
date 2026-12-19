@@ -243,7 +243,7 @@ fn run_project(
                 write!(
                     out,
                     "{}",
-                    TextDiff::from_lines(&terminal_diff(&old), &terminal_diff(&new))
+                    TextDiff::from_lines(terminal_diff(&old), terminal_diff(&new))
                         .unified_diff()
                         .header(old_path, &safe_path)
                 )

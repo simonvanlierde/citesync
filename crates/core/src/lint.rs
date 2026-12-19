@@ -267,6 +267,19 @@ fn unreadable(file: &str, message: impl Into<String>) -> Report<'_> {
     }
 }
 
+/// Parse CFF text as lint does, so every CFF reader refuses what lint refuses.
+pub(crate) fn cff_document(text: &str) -> Result<yaml_edit::Document, String> {
+    cff_lint::lint("CITATION.cff", text, &["1.2.0"], true).map_err(|report| {
+        report.findings.into_iter().next().map_or_else(
+            || "unreadable CFF".into(),
+            |finding| match finding.line {
+                Some(line) => format!("line {line}: {}", finding.message),
+                None => finding.message,
+            },
+        )
+    })
+}
+
 fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) -> Report<'a> {
     if input.len() > crate::MAX_BYTES {
         return unreadable(file, "use a metadata file smaller than 1 MB");

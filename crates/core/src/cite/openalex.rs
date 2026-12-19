@@ -71,7 +71,7 @@ fn authorship(item: &Value) -> Result<Value, String> {
     };
     let field = "authorships.contributor_roles";
     let roles = match authorship.get("contributor_roles") {
-        None => Vec::new(),
+        None | Some(Value::Null) => Vec::new(),
         Some(roles) => array(Some(roles), field)?
             .iter()
             .map(|role| {
@@ -108,10 +108,13 @@ pub fn openalex_evidence(
             "primary_location",
         )?),
     };
-    let authorships = array(work.get("authorships"), "authorships")?
-        .iter()
-        .map(authorship)
-        .collect::<Result<Vec<_>, _>>()?;
+    let authorships = match work.get("authorships") {
+        None | Some(Value::Null) => &[],
+        authorships => array(authorships, "authorships")?,
+    }
+    .iter()
+    .map(authorship)
+    .collect::<Result<Vec<_>, _>>()?;
     let references = response(references)?;
     let references = array(references.get("references"), "references")?
         .iter()
