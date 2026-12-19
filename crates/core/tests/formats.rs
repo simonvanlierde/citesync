@@ -762,7 +762,7 @@ fn preferred_citations_of_other_types_fall_back_to_the_software() -> Result<(), 
                 .map_err(|error| error.to_string())?;
         assert_eq!(csl[0]["type"], csl_type, "{kind}");
         assert_eq!(csl[0]["title"], title, "{kind}");
-        for format in ["bibtex", "ris"] {
+        for format in ["bibtex", "ris", "apa", "endnote"] {
             export("CITATION.cff", cff.as_bytes(), format, None)?;
         }
         let bundle = generate("CITATION.cff", cff.as_bytes(), false, &[])?;
@@ -779,6 +779,51 @@ fn preferred_citations_of_other_types_fall_back_to_the_software() -> Result<(), 
             csl_type == "software",
             "{kind}: {notes:?}"
         );
+    }
+    Ok(())
+}
+
+/// With a `preferred-citation`, the formats pasted into a paper cite the preferred work and
+/// the metadata records describe the software. Covers every `export --format` value.
+#[test]
+fn each_export_format_cites_the_agreed_work() -> Result<(), String> {
+    const PREFERRED: &str = "The Ripple Counter";
+    const SOFTWARE: &str = "Ripple counter";
+    for (format, expected) in [
+        ("bibtex", Ok(PREFERRED)),
+        ("ris", Ok(PREFERRED)),
+        ("csl-json", Ok(PREFERRED)),
+        ("apa", Ok(PREFERRED)),
+        ("endnote", Ok(PREFERRED)),
+        ("jsonld", Ok(SOFTWARE)),
+        ("cff", Ok(SOFTWARE)),
+        ("codemeta", Ok(SOFTWARE)),
+        ("codemeta-3.0", Ok(SOFTWARE)),
+        ("codemeta-4.0", Ok(SOFTWARE)),
+        ("zenodo", Ok(SOFTWARE)),
+        // This CFF lacks the DOI and publisher DataCite needs, so it stops before any title.
+        ("datacite", Err("DataCite requires")),
+    ] {
+        let output = export("CITATION.cff", JOURNAL, format, None);
+        match expected {
+            Ok(title) => {
+                let text = output?;
+                // CFF and CodeMeta keep the preferred work nested; the record's own title leads.
+                let first = [PREFERRED, SOFTWARE]
+                    .into_iter()
+                    .filter_map(|title| text.find(title).map(|at| (at, title)))
+                    .min();
+                assert_eq!(
+                    first.map(|(_, title)| title),
+                    Some(title),
+                    "{format}: {text}"
+                );
+            }
+            Err(needle) => {
+                let error = output.expect_err(format);
+                assert!(error.contains(needle), "{format}: {error}");
+            }
+        }
     }
     Ok(())
 }

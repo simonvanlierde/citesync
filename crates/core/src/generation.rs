@@ -109,10 +109,7 @@ pub fn generate(
                 }
                 files.insert(filename.into(), output.text);
             }
-            Err(error)
-                if format == "datacite"
-                    || dataset && matches!(format, "apa" | "endnote" | "jsonld") =>
-            {
+            Err(error) if format == "datacite" || dataset && format == "jsonld" => {
                 notes.push(format!("{filename} not generated: {error}"));
             }
             Err(error) => return Err(error),
