@@ -520,8 +520,14 @@ pub fn cite_arxiv<'a>(
                 continue;
             }
             if let Some((given, family)) = crate::normalization::comma_name(name) {
-                person.given = Some(given);
-                person.family = Some(family);
+                let confirmed = structured.as_ref().is_some_and(|table| {
+                    table.get(&name_key(&format!("{given} {family}")))
+                        == Some(&Some(given.split_whitespace().count()))
+                });
+                if confirmed || crate::normalization::comma_split_is_person(&given, &family) {
+                    person.given = Some(given);
+                    person.family = Some(family);
+                }
                 continue;
             }
             let words = name.split_whitespace().collect::<Vec<_>>();
@@ -919,6 +925,7 @@ mod tests {
     #[test]
     fn splits_arxiv_names_only_at_a_known_boundary() {
         let datacite = br#"{"data":{"attributes":{"doi":"10.48550/arXiv.2101.00001","creators":[{"name":"Beethoven, Ludwig van","givenName":"Ludwig","familyName":"van Beethoven"}]}}}"#;
+        let institute = br#"{"data":{"attributes":{"doi":"10.48550/arXiv.2101.00001","creators":[{"name":"Example Institute, Ada","givenName":"Ada","familyName":"Example Institute"}]}}}"#;
         let cases = [
             ("Ada Example", None, Some(("Ada", "Example"))),
             ("Example, Ada", None, Some(("Ada", "Example"))),
@@ -941,6 +948,14 @@ mod tests {
                 Some(("Ludwig", "van Beethoven")),
             ),
             ("Example Lab", None, None),
+            ("University of California, Berkeley", None, None),
+            ("Ada Example, PhD", None, None),
+            ("Example, Ada, M.D.", None, None),
+            (
+                "Example Institute, Ada",
+                Some(&institute[..]),
+                Some(("Ada", "Example Institute")),
+            ),
         ];
         for (name, enrichment, expected) in cases {
             let body = response(

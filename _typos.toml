@@ -10,5 +10,7 @@ WRITEABLE = "WRITEABLE"
 intoto    = "intoto"
 # A given name in the shared name rules ("María del Pilar").
 pilar     = "pilar"
+# The degree BA, which an arXiv name may carry after a comma.
+ba        = "ba"
 
 # Name hashes, copied byte for byte from CRediT Matrix and pinned by hash.

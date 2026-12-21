@@ -170,6 +170,11 @@ fn lint_and_export_agree_on_what_they_can_read() {
             "[project]\nname = 'ripple'\nkeywords = 'a'\n",
         ),
         ("codemeta.json", codemeta),
+        ("Cargo.toml", "[package]\nname = 'ripple'\nversion = 1.0\n"),
+        (
+            "Cargo.toml",
+            "[package]\nname = 'ripple'\nversion = '1.0.0'\nauthors = ['Ada Example']\n",
+        ),
         (
             "pyproject.toml",
             "[project]\nname = 'ripple'\nversion = '1.10'\nauthors = [{name = 'Ada Example'}]\n",

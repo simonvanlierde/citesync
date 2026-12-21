@@ -359,6 +359,50 @@ fn a_crlf_checkout_of_a_current_managed_output_is_not_stale() {
 }
 
 #[test]
+fn a_stale_crlf_managed_output_diffs_and_writes_in_crlf() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fixture(root);
+    fs::write(
+        root.join("citesync.toml"),
+        b"source = 'CITATION.cff'\n[managed]\n'codemeta.json' = 'codemeta-3.0'\n",
+    )
+    .unwrap();
+    fs::remove_file(root.join("Cargo.toml")).unwrap();
+    assert_eq!(run(root, "write", &[]).0, 0);
+    let target = root.join("codemeta.json");
+    let lf = String::from_utf8(fs::read(&target).unwrap()).unwrap();
+    fs::write(&target, lf.replace('\n', "\r\n")).unwrap();
+    let cff = String::from_utf8(CFF.to_vec()).unwrap();
+    fs::write(
+        root.join("CITATION.cff"),
+        cff.replace("\nversion: 1.2.0", "\nversion: 1.3.0"),
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_citesync"))
+        .args(["write", "--dry-run", "--root"])
+        .arg(fs::canonicalize(root).unwrap())
+        .output()
+        .unwrap();
+    let diff = String::from_utf8_lossy(&output.stdout);
+    let changed = diff
+        .lines()
+        .filter(|line| {
+            line.starts_with(['-', '+']) && !line.starts_with("---") && !line.starts_with("+++")
+        })
+        .count();
+    assert_eq!(changed, 2, "{diff}");
+    assert_eq!(run(root, "write", &[]).0, 0);
+    let written = String::from_utf8(fs::read(&target).unwrap()).unwrap();
+    assert!(written.contains("1.3.0"), "{written}");
+    assert_eq!(
+        written.matches('\n').count(),
+        written.matches("\r\n").count()
+    );
+    assert_eq!(run(root, "check", &[]).0, 0);
+}
+
+#[test]
 fn export_and_generate_read_inherited_cargo_fields_as_check_does() {
     let directory = tempfile::tempdir().unwrap();
     let member = directory.path().join("member");
@@ -410,9 +454,10 @@ fn settings_left_in_an_old_config_place_are_an_error() {
             error.contains("move its settings to citesync.toml"),
             "{error}"
         );
-        // With citesync.toml present, the old place is no longer a hint of lost settings.
+        // citesync.toml beside them does not make the old settings safe to ignore.
         fs::write(root.join("citesync.toml"), CONFIG).unwrap();
         let (code, report) = run(root, "check", &[]);
-        assert_ne!(code, 3, "{path}: {report}");
+        assert_eq!(code, 3, "{path}: {report}");
+        assert!(report["error"].as_str().unwrap().contains(path), "{report}");
     }
 }
