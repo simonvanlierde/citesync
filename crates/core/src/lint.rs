@@ -288,6 +288,10 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
         Ok(input) => input,
         Err(err) => return unreadable(file, format!("not UTF-8 at byte {}", err.valid_up_to())),
     };
+    let input = match crate::project::without_bom(input) {
+        Ok(input) => input,
+        Err(message) => return unreadable(file, message),
+    };
     let name = crate::format::basename(filename);
     let format = crate::format::id(name);
     if format == Some(crate::format::CFF) {
@@ -301,7 +305,7 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
     }
     // Inherited Cargo fields need the workspace, which a standalone lint does not have: read the rest.
     if format == Some("cargo") {
-        let mut doc = match toml::from_str::<toml::Table>(input.trim_start_matches('\u{feff}')) {
+        let mut doc = match toml::from_str::<toml::Table>(input) {
             Ok(doc) => doc,
             Err(error) => return unreadable(file, crate::project::toml_error(&error)),
         };
@@ -357,12 +361,6 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
                 )
             }],
         };
-    }
-    if input.starts_with('\u{feff}') {
-        return unreadable(
-            file,
-            "starts with a byte order mark: save it as UTF-8 without one",
-        );
     }
     let normalized;
     let input = if file_input && input.contains('\r') {

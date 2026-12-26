@@ -52,7 +52,6 @@ pub(super) fn lint<'a>(
 }
 
 pub(super) fn normal_yaml(text: &str) -> std::borrow::Cow<'_, str> {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     if text.contains('\r') {
         text.replace("\r\n", "\n").replace('\r', "\n").into()
     } else {

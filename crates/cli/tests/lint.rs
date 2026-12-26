@@ -200,3 +200,79 @@ fn lint_and_export_agree_on_what_they_can_read() {
         );
     }
 }
+
+/// Every reader skips one byte order mark, and none reads a file that starts with two.
+#[test]
+fn every_format_reads_one_byte_order_mark_and_refuses_two() {
+    const CODEMETA: &str = r#"{"@context":"https://w3id.org/codemeta/3.0","@type":"SoftwareSourceCode","name":"ripple","version":"1.0.0","author":[{"@type":"Person","givenName":"Ada","familyName":"Example"}]}"#;
+    const CORE: &str = "Metadata-Version: 2.4\nName: ripple\nVersion: 1.0.0\nAuthor: Ada Example\n";
+    // The workspace manifest, which only a Cargo member needs, gets the same marks.
+    const WORKSPACE: &str =
+        "[workspace]\nmembers = ['member']\n[workspace.package]\nversion = '1.0.0'\n";
+    for (name, contents) in [
+        (
+            "CITATION.cff",
+            "cff-version: 1.2.0\nmessage: m\ntitle: ripple\nversion: 1.0.0\nauthors:\n  - given-names: Ada\n    family-names: Example\n",
+        ),
+        ("codemeta.json", CODEMETA),
+        (
+            ".zenodo.json",
+            r#"{"title":"ripple","version":"1.0.0","upload_type":"software","description":"d","creators":[{"name":"Example, Ada"}]}"#,
+        ),
+        (
+            "pyproject.toml",
+            "[project]\nname = 'ripple'\nversion = '1.0.0'\nauthors = [{name = 'Ada Example'}]\n",
+        ),
+        (
+            "Cargo.toml",
+            "[package]\nname = 'ripple'\nversion.workspace = true\nauthors = ['Ada Example']\n",
+        ),
+        (
+            "package.json",
+            r#"{"name":"ripple","version":"1.0.0","author":"Ada Example"}"#,
+        ),
+        ("PKG-INFO", CORE),
+        ("METADATA", CORE),
+    ] {
+        for (marks, readable) in [("", true), ("\u{feff}", true), ("\u{feff}\u{feff}", false)] {
+            let directory = tempfile::tempdir().unwrap();
+            let root = directory.path().join("member");
+            fs::create_dir(&root).unwrap();
+            fs::write(
+                directory.path().join("Cargo.toml"),
+                format!("{marks}{WORKSPACE}"),
+            )
+            .unwrap();
+            let path = root.join(name);
+            fs::write(&path, format!("{marks}{contents}")).unwrap();
+            fs::write(
+                root.join("citesync.toml"),
+                format!("{marks}source = '{name}'\n[managed]\n'out.bib' = 'bibtex'\n"),
+            )
+            .unwrap();
+            let run = |arguments: &[&str], path: &std::path::Path| {
+                Command::new(env!("CARGO_BIN_EXE_citesync"))
+                    .args(arguments)
+                    .arg(path)
+                    .output()
+                    .unwrap()
+            };
+            for (arguments, path, passes) in [
+                (&["lint"][..], &path, 0),
+                (&["export", "--format", "bibtex"], &path, 0),
+                (&["generate"], &path, 0),
+                (&["write", "--root"], &root, 0),
+                (&["check", "--root"], &root, 0),
+            ] {
+                let output = run(arguments, path);
+                let code = output.status.code();
+                let failure = if arguments == ["lint"] { 1 } else { 3 };
+                assert_eq!(
+                    code,
+                    Some(if readable { passes } else { failure }),
+                    "{name} {marks:?} {arguments:?}: {output:?}"
+                );
+            }
+        }
+    }
+}

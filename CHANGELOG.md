@@ -47,6 +47,7 @@ To upgrade from 0.10.0:
 - The docs site uses the Playground's colours, masthead and Playground link, and its sidebar marks the current page on a tinted row.
 - The [hosted API](api/README.md#github-token-for-citation-lookup) sends an optional `GITHUB_TOKEN` secret to the GitHub API, so citing a GitHub repository is less likely to hit GitHub's anonymous rate limit (HTTP 403).
 - The Playground loads faster: its converter download is about 18% smaller (1.15 MB instead of 1.41 MB gzipped), and on a slow 4G connection the converter is ready in 8.0 s instead of 9.5 s. The native executable is 7.2 MB instead of 12 MB.
+- Every command and the HTTP API skip one byte order mark at the start of a JSON or TOML file, as they do for CITATION.cff. 0.10.0 reported such a file as `unreadable` ([supported files](docs/formats.md)).
 - Linting a `CITATION.cff` reads the YAML once instead of twice. A 400-author file takes about 10% less CPU time.
 
 ### Removed
