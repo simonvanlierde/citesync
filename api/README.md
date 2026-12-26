@@ -8,13 +8,13 @@ The Cloudflare Worker at `https://simonvanlierde.com/citesync/api/v1/` runs the 
 
 ## Measure performance
 
-Run `pnpm exec wrangler tail preflight-citesync-api --format json` and send the cases to the preflight Worker's ordinary `workers.dev` URL. Cloudflare does not expose logs for version-specific URLs. Each event records `cpuTime` and `wallTime` in milliseconds. Keep under the rate limit, and record CPU percentiles and errors separately from wall time. The account is on the Workers Free plan, with a 10 ms CPU budget per request and some burst flexibility. In rehearsal, lint of a 55 kB CFF with 400 authors took 25 ms at p50 and 40 ms at p90. The other routes took at most 2 ms at p90. A local workerd run does not measure plan CPU.
+Run `pnpm exec wrangler tail preflight-citesync-api --format json` and send the cases to the preflight Worker's ordinary `workers.dev` URL. Cloudflare does not expose logs for version-specific URLs. Each event records `cpuTime` and `wallTime` in milliseconds. Keep under the rate limit, and record CPU percentiles and errors separately from wall time. The account is on the Workers Free plan, with a 10 ms CPU budget per request and some burst flexibility. Lint of a 55 kB CFF with 400 authors took 25 ms at p50 and 40 ms at p90, so the Worker caps the CITATION.cff bytes in a request at 20 kB. The other routes took at most 2 ms at p90. A local workerd run does not measure plan CPU.
 
 ## Deploy
 
 The [api workflow](../.github/workflows/api.yml) runs after a relevant push to `main` or a manual dispatch from `main`. It builds the Worker once and runs the local wire tests in a job without the Cloudflare secrets. The deploy job installs Wrangler afresh and takes only the built files from that job. It deploys to a separate preflight Worker in the same account, with no production routes. The account needs a registered `workers.dev` subdomain. The workflow tests the candidate's version-specific URL before deploying the same build to production.
 
-The release checks add a live Crossref test DOI, replay of the captured response, and three lint requests with a 400-author CFF. A failed preflight leaves production untouched. After switching, the workflow confirms that the new production version serves all traffic. It then repeats the release checks against the production route.
+The release checks add a live Crossref test DOI, replay of the captured response, and three lint requests with a CFF just under the 20 kB cap, and one over it that must get 413. A failed preflight leaves production untouched. After switching, the workflow confirms that the new production version serves all traffic. It then repeats the release checks against the production route.
 
 The workflow installs Wrangler from `pnpm-lock.yaml` before any secret is in the environment. It needs two secrets in the `cloudflare` environment, with deployment branches limited to `main`:
 
