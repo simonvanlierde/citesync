@@ -9,11 +9,10 @@ requests, handles security reports and publishes releases. Only maintainers can 
 Discuss user-facing changes in an issue before implementing them. Record the reasons
 for major decisions in [docs/decisions/](docs/decisions/) or in the issue or pull request.
 
-## Python support
+## Supported platforms
 
-We support released CPython versions from 3.13 onward. Version drops follow
-[Scientific Python SPEC 0](https://scientific-python.org/specs/spec-0000/) and are
-recorded in the changelog as breaking changes.
+citesync is a native executable for the platforms [the README lists](README.md#usage).
+The changelog records a dropped platform as a breaking change.
 
 ## Releases
 
