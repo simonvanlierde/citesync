@@ -1,9 +1,9 @@
 {
-  "schema_version": "1.11",
+  "schema_version": "1.12",
   "codemeta_tag": "4.0",
   "generator": {
     "name": "codemeta-drift",
-    "version": "0.11.0"
+    "version": "0.12.0"
   },
   "context_terms": [
     "address",
@@ -562,6 +562,28 @@
       "path": "type",
       "source": "curated:CodeMeta has no term for the resource type; CFF states its resource type in the top-level type key",
       "comment": "software or dataset; the default is software.",
+      "crosswalk_cell": null
+    },
+    {
+      "format": "cff-1.2.0",
+      "term": "author.name",
+      "path": "authors[].name",
+      "source": "curated:the cell says entity.name, the schema definition, not a key; an authors entry is a person or an entity (an organisation, team or project), and an entity's required name key holds its whole name (CFF 1.2.0 schema.json, definitions.entity, https://github.com/citation-file-format/citation-file-format/blob/1.2.0/schema.json)",
+      "kind": "notation",
+      "crosswalk_cell": "entity.name"
+    },
+    {
+      "format": "cff-1.2.0",
+      "term": "author.nameParticle",
+      "path": "authors[].name-particle",
+      "source": "curated:CFF 1.2.0 keeps a person's nobiliary particle, such as van in van Leeuwenhoek, apart from the family name in name-particle (https://github.com/citation-file-format/citation-file-format/blob/1.2.0/schema-guide.md#definitionspersonname-particle)",
+      "crosswalk_cell": null
+    },
+    {
+      "format": "cff-1.2.0",
+      "term": "author.nameSuffix",
+      "path": "authors[].name-suffix",
+      "source": "curated:CFF 1.2.0 keeps a person's name suffix, such as Jr. or III, apart from the family name in name-suffix (https://github.com/citation-file-format/citation-file-format/blob/1.2.0/schema-guide.md#definitionspersonname-suffix)",
       "crosswalk_cell": null
     },
     {
@@ -1227,6 +1249,20 @@
     },
     {
       "format": "cff-preferred",
+      "term": "author.nameParticle",
+      "path": "authors[].name-particle",
+      "source": "curated:a CFF 1.2.0 reference keeps a person's nobiliary particle, such as van in van Leeuwenhoek, apart from the family name in name-particle (https://github.com/citation-file-format/citation-file-format/blob/1.2.0/schema-guide.md#definitionspersonname-particle)",
+      "crosswalk_cell": null
+    },
+    {
+      "format": "cff-preferred",
+      "term": "author.nameSuffix",
+      "path": "authors[].name-suffix",
+      "source": "curated:a CFF 1.2.0 reference keeps a person's name suffix, such as Jr. or III, apart from the family name in name-suffix (https://github.com/citation-file-format/citation-file-format/blob/1.2.0/schema-guide.md#definitionspersonname-suffix)",
+      "crosswalk_cell": null
+    },
+    {
+      "format": "cff-preferred",
       "term": "url",
       "path": "url",
       "source": "curated:a CFF 1.2.0 reference can provide the work URL",
@@ -1354,7 +1390,7 @@
       "path": "related_identifiers[scheme=swh].identifier",
       "source": "curated:the cell says id, the Zenodo record id; a SWHID is the identifier of the related_identifiers entry with scheme swh",
       "kind": "scope",
-      "comment": "scheme is optional: Zenodo detects it from the identifier. Also read an entry with no scheme whose identifier starts swh:1: as the SWHID.",
+      "comment": "scheme is optional: Zenodo detects it from the identifier. Also read an entry with no scheme whose identifier starts swh:1: as the SWHID. A writer also sets relation, which Zenodo's importer reads from every entry and fails without (zenodo-rdm site/zenodo_rdm/legacy/deserializers/metadata.py, load_related_identifiers); this row fixes no relation. isIdenticalTo, the relation CodeMeta's crosswalk gives downloadUrl, fits an archived copy of the same source.",
       "crosswalk_cell": "id"
     },
     {
@@ -1363,6 +1399,7 @@
       "path": "related_identifiers[relation=isSupplementTo].identifier",
       "source": "curated:the cell says related_identifiers.isSupplementTo, a relation, not a key; the URL is the identifier of the entry with that relation",
       "kind": "notation",
+      "comment": "A writer may leave scheme out: Zenodo's importer ignores it and detects the scheme from the identifier.",
       "crosswalk_cell": "related_identifiers.isSupplementTo"
     },
     {
@@ -1496,8 +1533,9 @@
     {
       "format": "pep621",
       "term": "codeRepository",
-      "path": "project.urls.Source | project.urls.Repository | project.urls.Homepage",
-      "source": "curated:no PEP 621 crosswalk upstream",
+      "path": "project.urls.source | project.urls.repository | project.urls.sourcecode | project.urls.github | project.urls.homepage",
+      "source": "curated:no PEP 621 crosswalk upstream; the repository is the [project.urls] entry whose label is source or one of its aliases repository, sourcecode and github, else homepage (https://packaging.python.org/en/latest/specifications/well-known-project-urls/#well-known-labels), in the order of the pkg-info row, so pyproject.toml and its built PKG-INFO give the same URL",
+      "comment": "[project.urls] maps labels to URLs. Compare labels after normalising them as the well-known project URLs spec says: lower case, no punctuation or whitespace, so 'Source Code' matches sourcecode.",
       "crosswalk_cell": null
     },
     {
@@ -1921,6 +1959,7 @@
       "term": "datePublished",
       "path": "time",
       "source": "curated:No Composer crosswalk upstream. Composer records a version's release date or UTC release time in time",
+      "comment": "time is 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM:SS' in UTC, with a space where ISO 8601 has T (https://getcomposer.org/doc/04-schema.md#time): the date is the part before the space.",
       "crosswalk_cell": null
     },
     {
@@ -2032,8 +2071,8 @@
     {
       "format": "pkg-info",
       "term": "codeRepository",
-      "path": "Project-URL[label=source].url | Project-URL[label=repository].url | Project-URL[label=sourcecode].url | Project-URL[label=github].url | Home-page",
-      "source": "curated:no cell; the repository is the Project-URL whose label is source or one of its aliases, else the deprecated Home-page",
+      "path": "Project-URL[label=source].url | Project-URL[label=repository].url | Project-URL[label=sourcecode].url | Project-URL[label=github].url | Project-URL[label=homepage].url | Home-page",
+      "source": "curated:no cell; the repository is the Project-URL whose label is source or one of its aliases, else the homepage Project-URL, else the deprecated Home-page (https://packaging.python.org/en/latest/specifications/well-known-project-urls/#well-known-labels)",
       "comment": "Compare labels after normalising them as the well-known project URLs spec says: lower case, no punctuation or whitespace, so 'Source Code' matches sourcecode.",
       "crosswalk_cell": ""
     },
@@ -2100,7 +2139,7 @@
       "term": "author.givenName",
       "path": "Authors@R[role=aut].given",
       "source": "curated:the cell says givenName, a CodeMeta term; a person() entry keeps the given name in given",
-      "comment": "role is often a vector such as c(\"aut\", \"cre\"): match an entry whose roles include aut. A package without Authors@R has only the free-text Author field.",
+      "comment": "role is often a vector such as c(\"aut\", \"cre\"): match an entry whose roles include aut. A package without Authors@R has only the free-text Author field. An organisation is a person() with given and no family, such as person(\"R Core Team\", role = \"aut\") (https://stat.ethz.ch/R-manual/R-devel/library/utils/html/person.html): its given is the whole name.",
       "crosswalk_cell": "givenName"
     },
     {
@@ -2177,8 +2216,10 @@
     {
       "format": "r-description",
       "term": "codeRepository",
-      "path": null,
-      "source": "curated:the cell says URL, which lists general links such as the author's homepage (https://cran.r-project.org/doc/manuals/R-exts.html#The-DESCRIPTION-file). DESCRIPTION has no dedicated source repository field",
+      "path": "URL + BugReports",
+      "source": "curated:the cell says URL, a list of links that may hold the source repository beside the homepage; BugReports is the issue tracker, which on a code host sits under the repository (https://cran.r-project.org/doc/manuals/R-exts.html#The-DESCRIPTION-file)",
+      "kind": "scope",
+      "comment": "URL separates its links with commas or whitespace. Take the first link on a code host (GitHub, GitLab, R-Forge, Bitbucket, Codeberg), cutting /issues off a BugReports link, as cffr does (https://docs.ropensci.org/cffr/articles/r-cff.html#repository-code). No such link, no repository. A writer adds the repository to URL.",
       "crosswalk_cell": "URL"
     },
     {
@@ -2352,6 +2393,14 @@
       "path": null,
       "source": "curated:CodeMeta has no term for the resource type; julia has no field for it",
       "crosswalk_cell": null
+    },
+    {
+      "format": "julia",
+      "term": "author.name",
+      "path": "authors[]",
+      "source": "curated:no cell; an authors entry is a string 'NAME' or 'NAME <EMAIL>', or a table with CFF's person or entity keys (https://pkgdocs.julialang.org/v1/toml-files/#The-authors-field)",
+      "comment": "A string entry is the whole name, followed by the email in angle brackets. A table entry is not a name: read given-names and family-names, or name for an entity.",
+      "crosswalk_cell": ""
     },
     {
       "format": "bibtex",
@@ -2982,8 +3031,9 @@
     {
       "format": "maven",
       "term": "name",
-      "path": "name",
-      "source": "crosswalk:crosswalks/Java (Maven).csv@4.0",
+      "path": "name | artifactId",
+      "source": "curated:the cell says name, the project's display name, which is optional and not inherited; a POM without one is known by artifactId, a required coordinate (https://maven.apache.org/pom.html#Maven_Coordinates)",
+      "kind": "scope",
       "crosswalk_cell": "name"
     },
     {
@@ -3061,10 +3111,10 @@
     {
       "format": "maven",
       "term": "license",
-      "path": "licenses.license[].url",
-      "source": "curated:the cell lists licenses / license / url; one license element per licence, and url is its link",
+      "path": "licenses.license[]",
+      "source": "curated:the cell lists licenses / license / url; one license element per licence, with an optional name and url, and the POM reference recommends an SPDX identifier as the name (https://maven.apache.org/pom.html#Licenses)",
       "kind": "notation",
-      "comment": "url is a link, not an SPDX id. name is free text; codemetapy tries to turn name into an SPDX id first and falls back to url, swh-indexer reads url only.",
+      "comment": "A license entry is one licence: take its name when that is an SPDX id, else its url, as codemetapy does. name is free text in older POMs ('The Apache Software License, Version 2.0'). Reading names and urls as separate lists would count a licence with both twice. swh-indexer reads url only.",
       "crosswalk_cell": "licenses / license / url"
     },
     {
@@ -4771,9 +4821,10 @@
     {
       "format": "publiccode-0.8",
       "term": "description",
-      "path": "description[].shortDescription",
-      "source": "curated:the cell lists shortDescription and longDescription; a description is kept per language, so the path runs over each language entry, and shortDescription is the plain one-sentence text (longDescription is Markdown of 150 to 10000 characters)",
-      "comment": "The language is the key under description (en, it, ...). The consumer picks the language it wants. For a longer text use description[].longDescription.",
+      "path": null,
+      "source": "curated:the cell names the right field, but description is a map keyed by BCP 47 language tag, no language is mandatory or canonical, and the path grammar has no step over a map's values ([] walks only a list)",
+      "kind": "notation",
+      "comment": "A consumer picks a key under description (localisation.availableLanguages lists the languages) and reads its shortDescription, the plain one-sentence text; longDescription is Markdown of 150 to 10000 characters.",
       "crosswalk_cell": "description.[lang].shortDescription / description.[lang].longDescription"
     },
     {

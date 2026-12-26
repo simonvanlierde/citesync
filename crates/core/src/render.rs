@@ -317,20 +317,28 @@ fn render_person(
         put("familyName", &name)?;
     } else {
         put("resourceType", person.kind.as_deref().unwrap_or("Person"))?;
-        let no_name_slot = matches!(format, CFF | "cff-preferred")
-            && crate::crosswalk::person_slot(format, role, "name")?.is_none();
-        let (given, family) = if no_name_slot && !organization {
-            writable()
-        } else {
-            (person.given.clone(), person.family.clone())
+        let cff = matches!(format, CFF | "cff-preferred");
+        let name_slot = crate::crosswalk::person_slot(format, role, "name")?.is_some();
+        // A CFF authors entry is a person with name parts or an entity with a name, never both.
+        let (given, family, name) = match (cff, organization) {
+            (true, false) => {
+                let (given, family) = writable();
+                (given, family, None)
+            }
+            (true, true) if name_slot && person.name.is_some() => (None, None, person.name.clone()),
+            _ => (
+                person.given.clone(),
+                person.family.clone(),
+                person.name.clone(),
+            ),
         };
-        if no_name_slot && organization && given.is_none() && family.is_none() {
+        if cff && organization && !name_slot && given.is_none() && family.is_none() {
             return Err("the pinned CFF mapping has no slot for an organization author".into());
         }
         for (suffix, text) in [
             ("givenName", &given),
             ("familyName", &family),
-            ("name", &person.name),
+            ("name", &name),
         ] {
             if let Some(text) = text {
                 put(suffix, text)?;
