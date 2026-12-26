@@ -193,6 +193,7 @@ mod tests {
             "https://example.org:8443/",
             "https://example.org\\@internal.example/",
             "https://example.org/a b",
+            "https://example.org/a\\b",
             "https://example.org/\n",
             "https://example.org/\u{e9}",
             "https://b\u{fc}cher.example/",
