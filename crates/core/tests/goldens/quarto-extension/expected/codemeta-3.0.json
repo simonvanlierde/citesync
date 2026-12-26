@@ -1,0 +1,12 @@
+{
+  "@context": "https://w3id.org/codemeta/3.0",
+  "@type": "SoftwareSourceCode",
+  "name": "Lens Extension",
+  "version": "1.0.0",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "Ada Example"
+    }
+  ]
+}

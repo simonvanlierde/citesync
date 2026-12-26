@@ -1,0 +1,29 @@
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "Lens Grind",
+  "description": "Grinds lenses & more",
+  "version": "2.0.0",
+  "codeRepository": "scm:git:git@github.com:example-lab/lensgrind",
+  "license": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+  "author": [
+    {
+      "@type": "Person",
+      "givenName": "Ada",
+      "familyName": "Example",
+      "name": "Ada Example"
+    },
+    {
+      "@type": "Person",
+      "name": "Example Lab"
+    }
+  ],
+  "contributor": [
+    {
+      "@type": "Person",
+      "givenName": "Bo",
+      "familyName": "Helper",
+      "name": "Bo Helper"
+    }
+  ]
+}

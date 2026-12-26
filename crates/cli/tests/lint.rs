@@ -179,6 +179,31 @@ fn lint_and_export_agree_on_what_they_can_read() {
             "pyproject.toml",
             "[project]\nname = 'ripple'\nversion = '1.10'\nauthors = [{name = 'Ada Example'}]\n",
         ),
+        (
+            "DESCRIPTION",
+            "Package: ripple\nVersion: 1.0\nAuthors@R: person(\"Ada\", \"Example\", role = \"aut\")\n",
+        ),
+        ("DESCRIPTION", "Package: ripple\nAuthors@R: nobody()\n"),
+        (
+            "pom.xml",
+            "<project><name>ripple</name><developers><developer><name>Ada Example</name></developer></developers></project>",
+        ),
+        ("pom.xml", "<!DOCTYPE project><project/>"),
+        (
+            "Project.toml",
+            "name = 'ripple'\nauthors = ['Ada Example']\n",
+        ),
+        ("Project.toml", "name = 'ripple'\nauthors = [1]\n"),
+        (
+            "composer.json",
+            r#"{"name":"example-lab/ripple","authors":[{"name":"Ada Example"}]}"#,
+        ),
+        (
+            "composer.json",
+            r#"{"name":"example-lab/ripple","keywords":"a"}"#,
+        ),
+        ("_extension.yml", "title: ripple\nauthor: Ada Example\n"),
+        ("_extension.yml", "title: ripple\nauthor: [a, b]\n"),
     ] {
         let path = directory.path().join(name);
         fs::write(&path, contents).unwrap();

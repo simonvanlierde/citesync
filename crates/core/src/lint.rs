@@ -280,6 +280,21 @@ pub(crate) fn cff_document(text: &str) -> Result<yaml_edit::Document, String> {
     })
 }
 
+/// Parse other YAML metadata with the limits CFF has.
+pub(crate) fn yaml_document(text: &str) -> Result<yaml_edit::Document, String> {
+    let text = cff_lint::normal_yaml(text);
+    let validator = yaml_edit::validator::Validator::new();
+    cff_lint::parse_mapping("", &text, true, &validator).map_err(|report| {
+        report.findings.into_iter().next().map_or_else(
+            || "unreadable YAML".into(),
+            |finding| match finding.line {
+                Some(line) => format!("line {line}: {}", finding.message),
+                None => finding.message,
+            },
+        )
+    })
+}
+
 fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) -> Report<'a> {
     if input.len() > crate::MAX_BYTES {
         return unreadable(file, "use a metadata file smaller than 1 MB");
@@ -338,6 +353,16 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
                         )
                     })
                     .into_iter()
+                    .chain(
+                        (format == Some("r-description"))
+                            .then(|| crate::imports::omitted(input))
+                            .into_iter()
+                            .flatten()
+                            .map(|(term, why)| {
+                                let term = Some(term.into());
+                                finding(file, term, Rule::MetadataOmitted, why.into())
+                            }),
+                    )
                     .chain(omitted_orcids(file, Ok(metadata)))
                     .collect(),
             },

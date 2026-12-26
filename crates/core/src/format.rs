@@ -63,13 +63,13 @@ pub const FORMATS: &[Format] = &[
         ..read("arxiv.json", "arxiv")
     },
     known("typst.toml"),
-    known("_extension.yml"),
-    known("_extension.yaml"),
-    known("DESCRIPTION"),
-    known("Project.toml"),
-    known("JuliaProject.toml"),
-    known("composer.json"),
-    known("pom.xml"),
+    manifest("_extension.yml", "quarto"),
+    manifest("_extension.yaml", "quarto"),
+    manifest("DESCRIPTION", "r-description"),
+    manifest("Project.toml", "julia"),
+    manifest("JuliaProject.toml", "julia"),
+    manifest("composer.json", "composer"),
+    manifest("pom.xml", "maven"),
     known("ro-crate-metadata.json"),
     known("croissant.json"),
 ];
@@ -191,8 +191,10 @@ mod tests {
     fn lookups_use_the_table() {
         assert_eq!(id("dir/citation.cff"), Some(CFF));
         assert_eq!(id("a\\METADATA"), Some("pkg-info"));
-        assert_eq!(id("pom.xml"), None);
-        assert!(read_only("x/CARGO.TOML") && read_only("pom.xml") && !read_only("codemeta.json"));
+        assert_eq!(id("typst.toml"), None);
+        assert!(
+            read_only("x/CARGO.TOML") && read_only("typst.toml") && !read_only("codemeta.json")
+        );
         assert!(is_manifest("npm") && !is_manifest("zenodo"));
     }
 }

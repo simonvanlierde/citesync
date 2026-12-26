@@ -1,0 +1,17 @@
+{
+  "upload_type": "software",
+  "title": "LensGrind",
+  "version": "1.2.0",
+  "creators": [
+    {
+      "name": "Example, Ada"
+    },
+    {
+      "name": "Helper, Bo",
+      "orcid": "0000-0002-1825-0097"
+    },
+    {
+      "name": "Example Lab"
+    }
+  ]
+}

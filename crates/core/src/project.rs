@@ -140,7 +140,10 @@ pub fn discover_paths(
     options: Options<'_>,
 ) -> Result<BTreeSet<String>, String> {
     let cfg = config(config_input)?;
-    let mut paths: BTreeSet<String> = crate::format::readable().map(str::to_owned).collect();
+    let mut paths: BTreeSet<String> = crate::format::readable()
+        .filter(|name| !crate::imports::NAMED_ONLY.contains(name))
+        .map(str::to_owned)
+        .collect();
     paths.extend(cfg.managed.unwrap_or_default().into_keys());
     paths.extend(options.source.or(cfg.source.as_deref()).map(str::to_owned));
     paths.extend(options.cargo_workspace.map(str::to_owned));

@@ -1,0 +1,14 @@
+[
+  {
+    "id": "lens-extension",
+    "type": "software",
+    "title": "Lens Extension",
+    "author": [
+      {
+        "family": "Example",
+        "given": "Ada"
+      }
+    ],
+    "version": "1.0.0"
+  }
+]

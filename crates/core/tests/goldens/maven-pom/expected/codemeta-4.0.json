@@ -1,0 +1,25 @@
+{
+  "@context": "https://w3id.org/codemeta/4.0",
+  "@type": "SoftwareSourceCode",
+  "codeRepository": "scm:git:git@github.com:example-lab/lensgrind",
+  "description": "Grinds lenses & more",
+  "license": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+  "name": "Lens Grind",
+  "version": "2.0.0",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "Ada Example"
+    },
+    {
+      "@type": "Person",
+      "name": "Example Lab"
+    }
+  ],
+  "contributor": [
+    {
+      "@type": "Person",
+      "name": "Bo Helper"
+    }
+  ]
+}

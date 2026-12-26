@@ -66,9 +66,9 @@ fn reports_invalid_utf8_as_a_finding() {
 
 #[test]
 fn reports_unsupported_manifests_without_trying_to_parse_them_as_codemeta() {
-    let maven = b"<project><modelVersion>4.0.0</modelVersion></project>";
+    let typst = b"[package]\nname = \"example\"\n";
     let report = citesync_core::validate(
-        [("project/pom.xml", Some("pom.xml"), maven)],
+        [("project/typst.toml", Some("typst.toml"), typst)],
         citesync_core::ReportFormat::Json,
         "0.11.0-alpha.1",
     );

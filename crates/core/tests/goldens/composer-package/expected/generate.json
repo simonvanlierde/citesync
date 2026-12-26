@@ -1,0 +1,51 @@
+{
+  "files": [
+    "CITATION.cff",
+    "codemeta.json",
+    "citation.bib",
+    "citation.csl.json",
+    "citation.apa.txt",
+    "schema.jsonld",
+    "citation.ris",
+    "citation.enw"
+  ],
+  "review": [
+    {
+      "index": 0,
+      "original": "Ada Example",
+      "given": "Ada",
+      "family": "Example"
+    }
+  ],
+  "notes": [
+    ".zenodo.json not generated: Zenodo takes one licence ID, not an expression",
+    "citation.datacite.xml not generated: no file gives a DOI: set `doi` in CITATION.cff or `identifier` in codemeta.json, which DataCite requires"
+  ],
+  "findings": [],
+  "templates": {
+    "pyproject.toml": "# Incomplete metadata template: review build settings, sources and dependencies.\n[project]\ndescription = \"Grinds lenses\"\nlicense = \"MIT OR Apache-2.0\"\nversion = \"1.2.0\"\n\n[[project.authors]]\nname = \"Ada Example\"\n\n[[project.authors]]\nname = \"Example Lab\"\n\n[project.urls]\nrepository = \"https://github.com/example-lab/lensgrind\"\n",
+    "Cargo.toml": "# Incomplete metadata template: review build settings, sources and dependencies.\n[package]\ndescription = \"Grinds lenses\"\nlicense = \"MIT OR Apache-2.0\"\nversion = \"1.2.0\"\nrepository = \"https://github.com/example-lab/lensgrind\"\nauthors = [\"Ada Example\", \"Example Lab\"]\n",
+    "package.json": "{\n  \"description\": \"Grinds lenses\",\n  \"license\": \"MIT OR Apache-2.0\",\n  \"version\": \"1.2.0\",\n  \"repository\": \"https://github.com/example-lab/lensgrind\",\n  \"private\": true,\n  \"author\": {\n    \"name\": \"Ada Example\"\n  }\n}\n",
+    "DESCRIPTION": "Version: 1.2.0\nAuthors@R: c(\n    person(\"Ada\", \"Example\", role = \"aut\"),\n    person(\"Example Lab\", role = \"aut\")\n  )\nDescription: Grinds lenses\nLicense: MIT | Apache-2.0\nURL: https://github.com/example-lab/lensgrind\nEncoding: UTF-8\n",
+    "Project.toml": "# Incomplete metadata template: review dependencies and compat bounds.\nversion = \"1.2.0\"\n\n[[authors]]\ngiven-names = \"Ada\"\nfamily-names = \"Example\"\n\n[[authors]]\nfamily-names = \"Example Lab\"\n",
+    "typst.toml": "# Incomplete metadata template: review entrypoint, compiler and exclude.\n[package]\nversion = \"1.2.0\"\nauthors = [\"Ada Example\", \"Example Lab\"]\nlicense = \"MIT OR Apache-2.0\"\ndescription = \"Grinds lenses\"\nrepository = \"https://github.com/example-lab/lensgrind\"\nkeywords = [\"optics\", \"lenses\"]\n",
+    "_extension.yml": "# Incomplete metadata template: review quarto-required and contributes.\ntitle: example-lab/lensgrind\nversion: 1.2.0\nauthor: Ada Example\n"
+  },
+  "template_notes": [
+    "pyproject.toml: name omitted; choose an identifier that meets the package naming rules.",
+    "Cargo.toml: name omitted; choose an identifier that meets the package naming rules.",
+    "package.json: name omitted; choose an identifier that meets the package naming rules.",
+    "package.json: only the first author is carried over; npm has one author slot.",
+    "DESCRIPTION: Package omitted; use letters, numbers and dots, starting with a letter.",
+    "DESCRIPTION: add a Title, a one-line summary in title case.",
+    "DESCRIPTION: give the maintainer the role cre and an email, as CRAN asks.",
+    "DESCRIPTION: check License against R's licence names; MIT and BSD add + file LICENSE.",
+    "Project.toml: name omitted; a Julia package name is an identifier, such as Lensgrind.",
+    "Project.toml: add the uuid Pkg generates for a new package.",
+    "typst.toml: name omitted; use lower-case letters, numbers and hyphens, such as lensgrind.",
+    "typst.toml: add the entrypoint and compiler version.",
+    "typst.toml: add a handle or email to each author.",
+    "_extension.yml: only the first author is carried over; Quarto has one author string.",
+    "_extension.yml: add quarto-required and contributes under _extensions/<name>/."
+  ]
+}

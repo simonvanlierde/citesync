@@ -1,0 +1,14 @@
+cff-version: "1.2.0"
+message: "If you use this software, please cite it."
+type: "software"
+repository-code: "scm:git:git@github.com:example-lab/lensgrind"
+abstract: "Grinds lenses & more"
+license-url: "https://www.apache.org/licenses/LICENSE-2.0.txt"
+title: "Lens Grind"
+version: "2.0.0"
+authors:
+  -
+    given-names: "Ada"
+    family-names: "Example"
+  -
+    family-names: "Example Lab"

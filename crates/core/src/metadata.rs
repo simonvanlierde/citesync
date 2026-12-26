@@ -139,10 +139,14 @@ pub(super) fn cff_record(document: &Document) -> Result<Metadata, String> {
     record(&cff_value(document)?, CFF)
 }
 
-fn cff_value(document: &Document) -> Result<Value, String> {
+fn yaml_mapping(document: &Document) -> Result<Value, String> {
     let anchors = AnchorRegistry::from_document(document);
-    let mapping = document.as_mapping().ok_or("expected a CFF mapping")?;
-    let value = yaml_value(YamlNode::Mapping(mapping), &anchors, &mut 80_000, 0)?;
+    let mapping = document.as_mapping().ok_or("expected a YAML mapping")?;
+    yaml_value(YamlNode::Mapping(mapping), &anchors, &mut 80_000, 0)
+}
+
+fn cff_value(document: &Document) -> Result<Value, String> {
+    let value = yaml_mapping(document)?;
     if value.get("cff-version").and_then(Value::as_str) != Some("1.2.0") {
         return Err("expected cff-version 1.2.0".into());
     }
@@ -358,7 +362,7 @@ fn person_value(
     let value = if format.starts_with("codemeta") {
         jsonld_keyword(person, leaf)
     } else {
-        person.get(leaf)
+        leaf.split('.').try_fold(person, |node, key| node.get(key))
     };
     words(value.unwrap_or(&Value::Null))
 }
@@ -444,7 +448,17 @@ fn read_people(
                     })
                 })
             };
-            let single_name = matches!(format, "zenodo" | "npm" | "pep621" | "cargo" | "pkg-info");
+            let single_name = matches!(
+                format,
+                "zenodo"
+                    | "npm"
+                    | "pep621"
+                    | "cargo"
+                    | "pkg-info"
+                    | "composer"
+                    | "maven"
+                    | "quarto"
+            );
             let (given, family, name) = if single_name {
                 if node.is_null() && format == "npm" {
                     return Ok(None);
@@ -468,6 +482,18 @@ fn read_people(
                 } else {
                     (None, None, name)
                 }
+            } else if format == "julia" {
+                // A string is a whole name; a table is a CFF person, or an entity with a `name`.
+                let entity = node.get("name");
+                if entity.is_some() {
+                    kind.get_or_insert_with(|| "Organization".into());
+                }
+                let whole = entity.or_else(|| node.is_string().then_some(node));
+                (given, family, words(whole.unwrap_or(&Value::Null))?)
+            } else if format == "r-description" && family.is_none() && given.is_some() {
+                // The given-name row: a `person()` with no family is an organisation.
+                kind.get_or_insert_with(|| "Organization".into());
+                (None, None, given)
             } else if format.starts_with("cff") {
                 // CFF keeps a particle and a suffix apart; other formats hold them in the family name.
                 let part = |key| node.get(key).and_then(Value::as_str).map(normalized);
@@ -522,6 +548,11 @@ pub(super) fn document(
     let raw = text(bytes)?;
     let doc = match format {
         CFF => cff(raw)?,
+        "quarto" => crate::imports::quarto(yaml_mapping(&crate::lint::yaml_document(raw)?)?)?,
+        "r-description" => crate::imports::r_description(raw)?,
+        "maven" => crate::imports::maven(raw)?,
+        "julia" => crate::imports::julia(toml_doc(raw)?)?,
+        "composer" => crate::imports::composer(json_doc(raw)?)?,
         "pkg-info" => crate::core_metadata::parse(raw)?,
         "cargo" => cargo(toml_doc(raw)?, workspace)?,
         "pep621" => {
@@ -654,7 +685,11 @@ pub(super) fn lenient_record(doc: &Value, format: &'static str) -> Result<Metada
         result.unnamed.append(&mut preferred.unnamed);
         result.preferred = Some(Box::new(preferred));
     }
-    if let Some(value) = field(doc, format, "keywords")?.first() {
+    // A `keywords[]` row names the items; read the list that holds them.
+    let keywords = crosswalk::slot(format, "keywords")?
+        .map(|slot| crosswalk::resolve(doc, slot.trim_end_matches("[]")))
+        .transpose()?;
+    if let Some(value) = keywords.as_ref().and_then(|found| found.first()) {
         result.keywords = Some(if let Some(values) = value.as_array() {
             values
                 .iter()
@@ -809,12 +844,15 @@ impl Metadata {
         }
         for &(role, rule) in ROLES {
             if let (Some(left), Some(right)) = (self.people.get(role), peer.people.get(role)) {
-                let (left, right) =
-                    if role == "author" && (self.format == "npm" || peer.format == "npm") {
-                        (&left[..left.len().min(1)], &right[..right.len().min(1)])
-                    } else {
-                        (left.as_slice(), right.as_slice())
-                    };
+                let (left, right) = if role == "author"
+                    && [self.format, peer.format]
+                        .iter()
+                        .any(|format| matches!(*format, "npm" | "quarto"))
+                {
+                    (&left[..left.len().min(1)], &right[..right.len().min(1)])
+                } else {
+                    (left.as_slice(), right.as_slice())
+                };
                 if left.len() != right.len() || !left.iter().zip(right).all(|(a, b)| a.agrees(b)) {
                     let names = |people: &[Person]| {
                         listed(&people.iter().map(Person::label).collect::<Vec<_>>())
