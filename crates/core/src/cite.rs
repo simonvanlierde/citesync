@@ -5,7 +5,7 @@ use crate::{
     crosswalk::{path, resolve, slot},
     ids::{arxiv_id, arxiv_parts, doi},
     metadata::{Metadata, Person, document, lenient_record, provider_orcid},
-    render::{Renderer, set_simple},
+    render::{Renderer, full_date, set_simple},
 };
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -13,6 +13,7 @@ use unicode_normalization::UnicodeNormalization;
 
 mod openalex;
 mod resolve;
+mod text;
 
 pub use openalex::{openalex_evidence, openalex_target, openalex_work};
 pub use resolve::{CITE_FORMATS, CiteRequest, Step as CiteStep};
@@ -62,7 +63,7 @@ fn date(raw: &Value) -> Option<String> {
 }
 
 /// Read a provider document, keeping its first valid date and leaving out an invalid date and a
-/// person with no name, each with a note.
+/// person with no name, each with a note. Titles and descriptions come back as plain text.
 fn provider_record(
     doc: &mut Value,
     format: &'static str,
@@ -88,7 +89,17 @@ fn provider_record(
             None => {}
         }
     }
-    let metadata = lenient_record(doc, format)?;
+    let mut metadata = lenient_record(doc, format)?;
+    for fields in [&mut metadata.scalars, &mut metadata.bibliography] {
+        for term in ["name", "description", "containerTitle", "publisher"] {
+            if let Some(value) = fields.get_mut(term) {
+                *value = text::plain_text(value);
+                if value.is_empty() {
+                    fields.remove(term);
+                }
+            }
+        }
+    }
     for (role, position) in &metadata.unnamed {
         notes.push(format!(
             "The citation omits {role} {position} because the provider gives no name."
@@ -97,10 +108,14 @@ fn provider_record(
     Ok(metadata)
 }
 
-fn kind(terms: Vec<&Value>) -> Option<(&'static str, &'static str)> {
-    let get = |value: &Value| match value.as_str()?.rsplit('/').next()? {
-        "Software" | "SoftwareSourceCode" | "software" => Some(("software", "Software")),
-        "Dataset" | "dataset" => Some(("dataset", "Dataset")),
+/// The kind and rendered type of each resource type that citesync can cite.
+fn kinds<'a>(terms: Vec<&'a Value>) -> impl Iterator<Item = (&'static str, &'static str)> + 'a {
+    let get = |value: &Value| match value.as_str()?.rsplit(['/', ':']).next()? {
+        "Software" | "SoftwareSourceCode" | "SoftwareApplication" | "software" => {
+            Some(("software", "Software"))
+        }
+        // `data` is the CFF reference type for a dataset.
+        "Dataset" | "dataset" | "data" => Some(("dataset", "Dataset")),
         "JournalArticle" | "ScholarlyArticle" | "journal-article" | "article" => {
             Some(("article", "article"))
         }
@@ -110,13 +125,17 @@ fn kind(terms: Vec<&Value>) -> Option<(&'static str, &'static str)> {
         "Preprint" | "posted-content" | "preprint" => Some(("preprint", "preprint")),
         _ => None,
     };
-    let mut resolved = terms
+    terms
         .into_iter()
         .flat_map(|term| {
             term.as_array()
                 .map_or_else(|| std::slice::from_ref(term), Vec::as_slice)
         })
-        .filter_map(get);
+        .filter_map(get)
+}
+
+fn kind(terms: Vec<&Value>) -> Option<(&'static str, &'static str)> {
+    let mut resolved = kinds(terms);
     let first = resolved.next()?;
     resolved.all(|value| value == first).then_some(first)
 }
@@ -136,21 +155,44 @@ fn person_value(person: &Person) -> Value {
     })
 }
 
-fn datacite_people(people: &mut BTreeMap<&str, Vec<Person>>) {
+/// Give each creator the type `Person` or `Organization` where the provider tells, and a person
+/// kept as `"Family, Given"` their name parts.
+fn creators(people: &mut BTreeMap<&str, Vec<Person>>, provider: &str) {
     for person in people.values_mut().flatten() {
-        if person.kind.as_deref() == Some("Organizational") {
-            person.kind = Some("Organization".into());
-        } else if person.given.is_none()
-            && person.family.is_none()
-            && let Some((given, family)) = person
-                .name
+        let name_type = person.kind.take();
+        let is = |kind: &str| {
+            name_type
                 .as_deref()
-                .and_then(crate::normalization::zenodo_name)
+                .is_some_and(|value| value.eq_ignore_ascii_case(kind))
+        };
+        let unsplit = person.given.is_none() && person.family.is_none();
+        // Crossref gives an organization, and only an organization, one name.
+        if is("Organizational") || (provider == "crossref" && unsplit) {
+            person.kind = Some("Organization".into());
+            continue;
+        }
+        let personal = is("Personal");
+        if personal {
+            person.kind = Some("Person".into());
+        }
+        if unsplit
+            && let Some(name) = person.name.as_deref()
+            && let Some((given, family)) = if personal {
+                crate::normalization::zenodo_name(name)
+            } else {
+                crate::normalization::comma_name(name).filter(|(given, family)| {
+                    crate::normalization::comma_split_is_person(given, family)
+                })
+            }
             && !given.is_empty()
             && !family.is_empty()
         {
             person.given = Some(given);
             person.family = Some(family);
+        }
+        if person.given.is_some() && person.family.is_some() {
+            // The parts say it all, and DataCite's name is in the "Family, Given" form.
+            person.name = None;
         }
     }
 }
@@ -242,9 +284,7 @@ pub fn cite(
     if !metadata.scalars.contains_key("name") {
         return Err(context("citation metadata has no title"));
     }
-    if provider == "datacite" {
-        datacite_people(&mut metadata.people);
-    }
+    creators(&mut metadata.people, provider);
     for value in metadata
         .scalars
         .values_mut()
@@ -308,11 +348,23 @@ fn render_citation(
         "cff" | "codemeta" if kind != "software" && kind != "dataset" => Err(format!(
             "{format} is available for software and dataset citations"
         )),
-        "cff" | "codemeta" => Ok((
-            String::from_utf8(Renderer::parse(format)?.render(metadata)?)
-                .map_err(|error| error.to_string())?,
-            Vec::new(),
-        )),
+        "cff" | "codemeta" => {
+            let mut notes = Vec::new();
+            if format == "cff"
+                && metadata
+                    .scalars
+                    .get("datePublished")
+                    .is_some_and(|date| full_date(date).is_none())
+            {
+                notes.push(
+                    "CITATION.cff omits the release date because it is not a YYYY-MM-DD date."
+                        .into(),
+                );
+            }
+            let text = String::from_utf8(Renderer::parse(format)?.render(metadata)?)
+                .map_err(|error| error.to_string())?;
+            Ok((text, notes))
+        }
         "bibtex" | "ris" | "csl-json" => {
             let citation = render_hosted(metadata, format)?;
             Ok((citation.text, citation.notes))
@@ -605,21 +657,17 @@ fn github(
     if !metadata.scalars.contains_key("name") {
         return Err(format!("{source}: citation metadata has no title"));
     }
-    let source_kind = metadata
-        .bibliography
-        .get("resourceType")
-        .map(String::as_str);
-    let primary_kind = match source_kind {
-        Some("dataset" | "Dataset" | "data" | "schema:Dataset") => "dataset",
-        Some("software" | "SoftwareSourceCode" | "schema:SoftwareSourceCode") => "software",
-        None if source_format == "cff-1.2.0" => "software",
-        Some(kind) if kind.ends_with("/SoftwareSourceCode") => "software",
-        Some(kind) if kind.ends_with("/Dataset") => "dataset",
-        _ => {
-            return Err(format!(
-                "{source}: citation metadata does not identify a supported resource type"
-            ));
-        }
+    let primary_kind = if source_format == "cff-1.2.0"
+        && !metadata.bibliography.contains_key("resourceType")
+    {
+        "software"
+    } else {
+        kinds(mapped(&data, source_format, "resourceType")?)
+            .map(|(kind, _)| kind)
+            .find(|kind| matches!(*kind, "software" | "dataset"))
+            .ok_or_else(|| {
+                format!("{source}: citation metadata does not identify a supported resource type")
+            })?
     };
     metadata
         .bibliography
@@ -630,15 +678,10 @@ fn github(
         .or_insert_with(|| format!("https://github.com/{identifier}"));
     let mut primary = work(&metadata, primary_kind, source, Some(revision), Map::new());
     let resolved = alternate.map(|mut value| {
-        let kinds = mapped(&value, "cff-preferred", "resourceType")?;
-        let (kind, render_kind) = if kinds.first().and_then(|value| value.as_str()) == Some("data")
-        {
-            ("dataset", "Dataset")
-        } else {
-            kind(kinds).ok_or_else(|| {
-                format!("{source}: citation metadata does not identify a supported resource type")
-            })?
-        };
+        let types = mapped(&value, "cff-preferred", "resourceType")?;
+        let (kind, render_kind) = kind(types).ok_or_else(|| {
+            format!("{source}: citation metadata does not identify a supported resource type")
+        })?;
         let mut notes = Vec::new();
         let mut metadata = provider_record(&mut value, "cff-preferred", &mut notes)?;
         if !metadata.scalars.contains_key("name") {
@@ -1020,6 +1063,333 @@ mod tests {
             for item in evidence["authorships"].as_array().into_iter().flatten() {
                 assert_eq!(item["contributor_roles"], json!([]), "{authorships}");
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn types_and_splits_a_datacite_creator_by_name_type() -> Result<(), String> {
+        let ada = Some(("Ada", "Example"));
+        for (creator, kind, name, split) in [
+            (
+                r#""Example, Ada","nameType":"Personal""#,
+                "Person",
+                None,
+                ada,
+            ),
+            (
+                r#""Example, Ada","nameType":"personal""#,
+                "Person",
+                None,
+                ada,
+            ),
+            (
+                r#""Example, Ada","nameType":"Personal","givenName":"Ada","familyName":"Example""#,
+                "Person",
+                None,
+                ada,
+            ),
+            (
+                r#""Example, Ada","givenName":"Ada","familyName":"Example""#,
+                "Person",
+                None,
+                ada,
+            ),
+            (
+                r#""Plato","nameType":"Personal""#,
+                "Person",
+                Some("Plato"),
+                None,
+            ),
+            // "Family, Given" is DataCite's form for a person, whatever the words.
+            (
+                r#""Lab, Ada","nameType":"Personal""#,
+                "Person",
+                None,
+                Some(("Ada", "Lab")),
+            ),
+            (r#""Example, Ada""#, "Person", None, ada),
+            (r#""Example, Ada","nameType":null"#, "Person", None, ada),
+            (r#""Example, Ada","nameType":"""#, "Person", None, ada),
+            (r#""Example, Ada","nameType":"Robot""#, "Person", None, ada),
+            (
+                r#""University of California, Berkeley""#,
+                "Person",
+                Some("University of California, Berkeley"),
+                None,
+            ),
+            (
+                r#""University of California, Berkeley","nameType":"Robot""#,
+                "Person",
+                Some("University of California, Berkeley"),
+                None,
+            ),
+            (
+                r#""Ada Example, PhD""#,
+                "Person",
+                Some("Ada Example, PhD"),
+                None,
+            ),
+            (
+                r#""Lens, Mirror, Prism""#,
+                "Person",
+                Some("Lens, Mirror, Prism"),
+                None,
+            ),
+            (
+                r#""Example, Ada","nameType":"Organizational""#,
+                "Organization",
+                Some("Example, Ada"),
+                None,
+            ),
+            (
+                r#""Berkeley, Campus","nameType":"organizational""#,
+                "Organization",
+                Some("Berkeley, Campus"),
+                None,
+            ),
+        ] {
+            let body = response("datacite", "2021", &format!(r#"[{{"name":{creator}}}]"#));
+            let result = cite(
+                "datacite",
+                "10.1234/river",
+                "test",
+                body.as_bytes(),
+                "codemeta",
+            )
+            .map_err(|error| format!("{creator}: {error}"))?;
+            let text = result["citation"]["text"].as_str().unwrap_or_default();
+            let codemeta: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+            let author = &codemeta["author"][0];
+            assert_eq!(author["@type"], kind, "{creator}");
+            assert_eq!(author["name"].as_str(), name, "{creator}");
+            let reported = &result["work"]["record"]["author"][0];
+            for author in [
+                (&author["givenName"], &author["familyName"]),
+                (&reported["given"], &reported["family"]),
+            ] {
+                assert_eq!(author.0.as_str().zip(author.1.as_str()), split, "{creator}");
+            }
+        }
+        for wrong in ["5", "true", r#"["Personal"]"#, "{}"] {
+            let body = response(
+                "datacite",
+                "2021",
+                &format!(r#"[{{"name":"Example, Ada","nameType":{wrong}}}]"#),
+            );
+            let result = cite(
+                "datacite",
+                "10.1234/river",
+                "test",
+                body.as_bytes(),
+                "bibtex",
+            );
+            assert_eq!(
+                result.err().as_deref(),
+                Some("expected a string"),
+                "{wrong}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn types_a_crossref_author_with_one_name_as_an_organization() -> Result<(), String> {
+        let body = response(
+            "crossref",
+            "[[2021,3,7]]",
+            r#"[{"name":"River Commons"},{"given":"Ada","family":"Example"},{"family":"Plato"}]"#,
+        )
+        .replace("journal-article", "dataset");
+        for (format, expected) in [
+            ("codemeta", r#""@type": "Organization","#),
+            ("cff", r#"name: "River Commons""#),
+        ] {
+            let result = cite("crossref", "10.1234/river", "test", body.as_bytes(), format)?;
+            let text = result["citation"]["text"].as_str().unwrap_or_default();
+            assert_eq!(text.matches(expected).count(), 1, "{text}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn reads_every_providers_text_as_plain_text() -> Result<(), String> {
+        let raw = "A <i>Homo</i> &amp; B, a < b";
+        let plain = "A Homo & B, a < b";
+        let xml = raw.replace('&', "&amp;").replace('<', "&lt;");
+        for (provider, date, text, extra) in [
+            (
+                "crossref",
+                "[[2021]]",
+                raw,
+                r#""container-title":["J &amp; K"],"publisher":"L &amp; M","abstract":"<jats:p>One</jats:p><jats:p>two</jats:p>","DOI""#,
+            ),
+            (
+                "datacite",
+                "2021",
+                raw,
+                r#""publisher":"L &amp; M","descriptions":[{"descriptionType":"Abstract","description":"<p>One</p><p>two</p>"}],"doi""#,
+            ),
+            (
+                "arxiv",
+                "2021-03-07",
+                xml.as_str(),
+                "<summary>One&lt;br/&gt;two</summary><title>",
+            ),
+            (
+                "github",
+                "2021-03-07",
+                raw,
+                "abstract: <p>One</p><p>two</p>\ntitle:",
+            ),
+            (
+                "github-preferred",
+                "2021-03-07",
+                raw,
+                "journal: J &amp; K\n  title:",
+            ),
+            (
+                "github-codemeta",
+                "2021",
+                raw,
+                r#""description":"<p>One</p><p>two</p>","name""#,
+            ),
+        ] {
+            let key = match provider {
+                "crossref" => r#""DOI""#,
+                "datacite" => r#""doi""#,
+                "arxiv" => "<title>",
+                "github-codemeta" => r#""name""#,
+                _ => "title:",
+            };
+            let title = if provider == "github-preferred" {
+                "River paper"
+            } else {
+                "River notebook"
+            };
+            let body = response(provider, date, named(provider));
+            // The preferred citation's title is the last one; the other formats have one key.
+            let at = if provider.starts_with("github-p") {
+                body.rfind(key)
+            } else {
+                body.find(key)
+            }
+            .ok_or("no key")?;
+            let mut body = body;
+            body.replace_range(at..at + key.len(), extra);
+            let body = body.replace(title, text);
+            let (work, _) = cited(provider, &body).map_err(|e| format!("{provider}: {e}"))?;
+            assert_eq!(work["name"], plain, "{provider}");
+            for (term, expected) in [
+                ("description", "One two"),
+                ("containerTitle", "J & K"),
+                ("publisher", "L & M"),
+            ] {
+                if let Some(value) = work.get(term) {
+                    assert_eq!(value, expected, "{provider}");
+                }
+            }
+            assert_eq!(
+                work.get("description").is_none(),
+                provider == "github-preferred",
+                "{provider}"
+            );
+            assert_eq!(
+                work.get("containerTitle").is_some(),
+                matches!(provider, "crossref" | "github-preferred"),
+                "{provider}"
+            );
+        }
+        let body = response("crossref", "[[2021]]", "[]").replace("River notebook", "<i></i>");
+        assert_eq!(
+            cited("crossref", &body).err().as_deref(),
+            Some("test: citation metadata has no title")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn notes_a_date_that_cff_output_omits() -> Result<(), String> {
+        let note = "CITATION.cff omits the release date because it is not a YYYY-MM-DD date.";
+        for (provider, date, full) in [
+            ("datacite", "2021", false),
+            ("datacite-dates", r#""2021-03""#, false),
+            ("datacite-dates", r#""2021-03-07""#, true),
+            ("datacite-dates", r#""2021-03-07T01:02:03Z""#, true),
+            ("github", "2021", false),
+            ("github", "2021-03-07", true),
+        ] {
+            let body = response(provider, date, named(provider));
+            let source =
+                format!("https://raw.githubusercontent.com/example/river/{SHA}/CITATION.cff");
+            let (name, id) = if provider == "github" {
+                (provider, "example/river")
+            } else {
+                ("datacite", "10.1234/river")
+            };
+            let cite = |format| cite(name, id, &source, body.as_bytes(), format);
+            let result = cite("cff")?;
+            let text = result["citation"]["text"].as_str().unwrap_or_default();
+            assert_eq!(text.contains("date-released:"), full, "{provider} {date}");
+            let expected = if full { json!([]) } else { json!([note]) };
+            assert_eq!(result["notes"], expected, "{provider} {date}");
+            // CodeMeta takes a partial date, so nothing is lost there.
+            let result = cite("codemeta")?;
+            let text = result["citation"]["text"].as_str().unwrap_or_default();
+            assert!(
+                text.contains(r#""datePublished": "2021"#),
+                "{provider} {date}"
+            );
+            assert_eq!(result["notes"], json!([]), "{provider} {date}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn reads_the_kind_of_a_github_codemeta_file_from_its_type() -> Result<(), String> {
+        for (kind, expected) in [
+            (r#""SoftwareSourceCode""#, Some("software")),
+            (r#""SoftwareApplication""#, Some("software")),
+            (r#""schema:SoftwareApplication""#, Some("software")),
+            (
+                r#""https://schema.org/SoftwareApplication""#,
+                Some("software"),
+            ),
+            (r#"["SoftwareApplication"]"#, Some("software")),
+            (
+                r#"["CreativeWork","SoftwareApplication"]"#,
+                Some("software"),
+            ),
+            (
+                r#"["SoftwareSourceCode","SoftwareApplication"]"#,
+                Some("software"),
+            ),
+            (r#"["Dataset","SoftwareSourceCode"]"#, Some("dataset")),
+            (r#""schema:Dataset""#, Some("dataset")),
+            (r#""softwareapplication""#, None),
+            (r#""ScholarlyArticle""#, None),
+            ("[]", None),
+            ("null", None),
+        ] {
+            let body = response("github-codemeta", "2021", named("github-codemeta")).replacen(
+                r#""SoftwareSourceCode""#,
+                kind,
+                1,
+            );
+            let source =
+                format!("https://raw.githubusercontent.com/example/river/{SHA}/codemeta.json");
+            let result = cite(
+                "github",
+                "example/river",
+                &source,
+                body.as_bytes(),
+                "bibtex",
+            );
+            let found = result
+                .as_ref()
+                .ok()
+                .and_then(|value| value["work"]["kind"].as_str());
+            assert_eq!(found, expected, "{kind}: {result:?}");
         }
         Ok(())
     }
