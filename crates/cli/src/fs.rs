@@ -492,6 +492,125 @@ mod tests {
         Ok(())
     }
 
+    fn hook(run: impl FnMut(&str) -> io::Result<()> + 'static) {
+        install::HOOK.set(Some(Box::new(run)));
+    }
+
+    const EXCHANGES: bool = cfg!(any(target_os = "linux", target_vendor = "apple"));
+
+    /// Whatever step fails, the target ends up whole, with its permissions, and nothing is left
+    /// beside it. `exchange` and `link` failing stand for filesystems without them.
+    #[test]
+    fn a_failed_install_step_never_loses_the_target() -> io::Result<()> {
+        for failing in [
+            &[] as &[&str],
+            &["moved"],
+            &["link"],
+            &["exchange"],
+            &["exchange", "moved"],
+            &["exchange", "link"],
+            &["exchange", "link", "moved"],
+        ] {
+            let dir = tempfile::tempdir()?;
+            let root = dir.path().canonicalize()?;
+            let target = root.join("output.json");
+            fs::write(&target, b"old")?;
+            let mut permissions = fs::metadata(&target)?.permissions();
+            permissions.set_readonly(true);
+            fs::set_permissions(&target, permissions.clone())?;
+            let mut observed = ReadSet::new(root.clone());
+            observed.add("output.json");
+            observed.add("created.json");
+            let between = target.clone();
+            hook(move |step| {
+                // An exchange leaves no moment without a whole file at the target.
+                if step == "moved" && EXCHANGES && !failing.contains(&"exchange") {
+                    assert_eq!(fs::read(&between)?, b"new");
+                    assert!(fs::metadata(&between)?.permissions().readonly());
+                }
+                if failing.contains(&step) {
+                    return Err(invalid(format!("injected {step} failure")));
+                }
+                Ok(())
+            });
+            let report = observed.apply(&[
+                edit("output.json", EditKind::Replace),
+                edit("created.json", EditKind::Create),
+            ]);
+            let fails = failing.contains(&"moved");
+            assert_eq!(
+                report.error.is_some(),
+                fails,
+                "{failing:?} {:?}",
+                report.error
+            );
+            assert_eq!(
+                fs::read(&target)?,
+                if fails { b"old" } else { b"new" },
+                "{failing:?}"
+            );
+            assert_eq!(
+                fs::metadata(&target)?.permissions(),
+                permissions,
+                "{failing:?}"
+            );
+            let files = if fails { 1 } else { 2 };
+            assert_eq!(fs::read_dir(&root)?.count(), files, "{failing:?}");
+        }
+        Ok(())
+    }
+
+    /// Edits made between the swap and the check that refuses it: neither version may be lost.
+    #[test]
+    fn an_edit_during_a_refused_swap_is_kept() -> io::Result<()> {
+        for (exchange, late) in [
+            (true, Some(b"late")),
+            (true, None),
+            (false, Some(b"late")),
+            (false, None),
+        ] {
+            let dir = tempfile::tempdir()?;
+            let root = dir.path().canonicalize()?;
+            let target = root.join("output.json");
+            fs::write(&target, b"old")?;
+            let mut observed = ReadSet::new(root.clone());
+            observed.add("output.json");
+            let path = target.clone();
+            hook(move |step| match step {
+                "exchange" if !exchange => Err(invalid("injected exchange failure")),
+                "moved" => {
+                    match late {
+                        Some(bytes) => fs::write(&path, bytes)?,
+                        None => _ = fs::remove_file(&path),
+                    }
+                    Err(invalid("injected refusal"))
+                }
+                _ => Ok(()),
+            });
+            let report = observed.apply(&[edit("output.json", EditKind::Replace)]);
+            let error = report.error.unwrap_or_default();
+            assert!(error.contains("injected refusal"), "{error}");
+            let mut kept = vec![fs::read(&target)?];
+            for entry in fs::read_dir(&root)? {
+                let entry = entry?.path();
+                if entry.is_dir() {
+                    assert!(error.contains(&entry.display().to_string()), "{error}");
+                    for name in ["new", "previous"] {
+                        kept.extend(fs::read(entry.join(name)));
+                    }
+                }
+            }
+            kept.sort();
+            let expected: &[&[u8]] = if late.is_some() {
+                &[b"late", b"old"]
+            } else {
+                &[b"old"]
+            };
+            assert_eq!(kept, expected, "exchange: {exchange}, late: {late:?}");
+        }
+        Ok(())
+    }
+
     /// New outputs get the modes `File::create` and `create_dir` give, so the umask decides.
     #[cfg(unix)]
     #[test]

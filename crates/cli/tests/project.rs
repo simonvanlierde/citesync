@@ -461,3 +461,45 @@ fn settings_left_in_an_old_config_place_are_an_error() {
         assert!(report["error"].as_str().unwrap().contains(path), "{report}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_parent_the_user_may_only_traverse_does_not_stop_a_run() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let directory = tempfile::tempdir().unwrap();
+    let parent = directory.path().join("home");
+    let root = parent.join("project");
+    fs::create_dir_all(&root).unwrap();
+    fixture(&root);
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o311)).unwrap();
+    let results = ["check", "write"].map(|command| run(&root, command, &[]));
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o755)).unwrap();
+    for (code, report) in results {
+        // The fixture's Cargo.toml has another version, so both runs end with a finding.
+        assert_eq!(code, 1, "{report}");
+    }
+    assert!(root.join("codemeta.json").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_write_into_a_read_only_directory_names_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let directory = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(directory.path()).unwrap();
+    fixture(&root);
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o555)).unwrap();
+    let writable = fs::write(root.join("probe"), b"").is_ok();
+    let (code, report) = run(&root, "write", &[]);
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
+    if writable {
+        return; // Root ignores the mode.
+    }
+    assert_eq!(code, 3, "{report}");
+    let error = report["apply"]["error"].as_str().unwrap();
+    let expected = format!(
+        "cannot create a temporary directory in {}: ",
+        root.display()
+    );
+    assert!(error.contains(&expected), "{error}");
+}
