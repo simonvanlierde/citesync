@@ -1,4 +1,4 @@
-# Rust Worker candidate
+# Rust Worker
 
 This TypeScript Worker runs the shared Rust module and serves the
 [public API](../../docs/api.md). The local contract tests run in workerd with

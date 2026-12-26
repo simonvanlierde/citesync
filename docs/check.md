@@ -29,12 +29,12 @@ a finding.
 
 | Field | Compared as |
 | --- | --- |
-| Title and description | Exact text. Skipped when either file is a package manifest. |
+| Title and description | Exact text, except that repeated spaces and line breaks count as one space. Skipped when either file is a package manifest. |
 | Version | Equivalent spellings match, such as `v1.2.3` and `1.2.3`. |
 | Licence and DOI | Case is ignored. |
 | Software Heritage ID | The core identifier. Qualifiers after `;` are ignored. |
 | Repository | SSH, `.git` and trailing-slash forms match the HTTPS URL. Case counts, and a branch or file URL doesn't match. |
-| Release date | Exact value. |
+| Release date | The date. A time after it is ignored. |
 | Keywords | As a set: order doesn't matter, case does. |
 | Authors and contributors | Same number of people, in the same order. |
 
