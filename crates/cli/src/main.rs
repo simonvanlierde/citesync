@@ -183,10 +183,8 @@ fn run_project(
     for path in discover_paths(&config, options)? {
         observed.add(&path);
     }
-    // Settings left in the old places would otherwise be ignored, and check would pass having read none.
-    if config == citesync_core::Input::Missing
-        && let Some(old) = old_config(&root, &observed.add("pyproject.toml"))
-    {
+    // Settings left in the old places would otherwise be ignored without a word.
+    if let Some(old) = old_config(&root, &observed.add("pyproject.toml")) {
         return Err(format!(
             "{old} is no longer read; move its settings to {CONFIG_PATH}"
         ));
