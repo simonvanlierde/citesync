@@ -112,3 +112,4 @@ citesync lint-url 'https://hssi.hsdcloud.org/api/view/software/geospacelab/?view
 ```
 
 Use `--filename` to pick the format when the URL has no supported filename.
+`lint-url` exits 1 on any finding, as `lint` does.

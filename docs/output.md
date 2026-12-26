@@ -90,7 +90,8 @@ one-based, or `null` when citesync has no location.
 ## Errors
 
 When a command can't run (exit 2 or 3), `--json` prints an error report on stdout
-and nothing on stderr:
+and nothing on stderr. If stdout can't be written, as on a full disk, the message
+goes to stderr:
 
 ```json
 {

@@ -22,7 +22,8 @@ fn json(
     limit: usize,
     invalid: &str,
 ) -> Result<Value, String> {
-    let mut response = response.map_err(|_| invalid)?;
+    let mut response =
+        response.map_err(|error| format!("cannot reach the CiteSync API: {error}"))?;
     let status = response.status();
     if status.is_redirection() {
         return Err(format!(
@@ -82,15 +83,19 @@ pub(super) fn lint_url(url: &str, filename: Option<&str>) -> Result<(Value, u8),
     }
     let invalid = "the CiteSync API did not return a lint report";
     let report = json(agent().get(endpoint).call(), MAX_RESPONSE_BYTES, invalid)?;
-    let errors = report["summary"]["errors"].as_u64().ok_or(invalid)?;
-    if !report["findings"].is_array() {
-        return Err(invalid.into());
-    }
-    Ok((report, u8::from(errors > 0)))
+    let code = exit_code(&report).ok_or(invalid)?;
+    Ok((report, code))
+}
+
+/// 1 for any finding, warnings included, as `lint` exits. `None` when it isn't a lint report.
+fn exit_code(report: &Value) -> Option<u8> {
+    report["summary"]["errors"].as_u64()?;
+    Some(u8::from(!report["findings"].as_array()?.is_empty()))
 }
 
 pub(super) fn public_url(url: &str) -> Result<String, String> {
-    let invalid = "give a public HTTPS URL with no credentials and at most 2048 ASCII characters";
+    let invalid =
+        "give a public HTTPS URL on port 443 with no credentials and at most 2048 ASCII characters";
     let Some(rest) = url.strip_prefix("https://") else {
         return Err(invalid.into());
     };
@@ -124,4 +129,92 @@ pub(super) fn public_url(url: &str) -> Result<String, String> {
         return Err(invalid.into());
     }
     Ok(url.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{exit_code, public_url, quote};
+    use serde_json::json;
+
+    #[test]
+    fn any_finding_exits_1_as_lint_does() {
+        for (errors, findings, expected) in [
+            (json!(0), json!([]), Some(0)),
+            (json!(0), json!([{"severity": "warning"}]), Some(1)),
+            (json!(1), json!([{"severity": "error"}]), Some(1)),
+            (json!(0), json!(null), None),
+            (json!(null), json!([]), None),
+        ] {
+            let report = json!({"summary": {"errors": errors}, "findings": findings});
+            assert_eq!(exit_code(&report), expected, "{report}");
+        }
+    }
+
+    #[test]
+    fn quote_escapes_everything_but_unreserved_bytes() {
+        for (text, expected) in [
+            ("", ""),
+            ("azAZ09-._~", "azAZ09-._~"),
+            (
+                "https://example.org/a?b=c&d#e",
+                "https%3A%2F%2Fexample.org%2Fa%3Fb%3Dc%26d%23e",
+            ),
+            ("a b+c%20", "a%20b%2Bc%2520"),
+            ("\u{e9}\n", "%C3%A9%0A"),
+        ] {
+            assert_eq!(quote(text), expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn public_url_takes_only_public_https_hosts() {
+        let sized = |length: usize| format!("{:a<length$}", "https://example.org/");
+        for url in [
+            "https://example.org",
+            "https://example.org/codemeta.json?view=jsonld#top",
+            "https://example.org?view=jsonld",
+            "https://example.org:443/codemeta.json",
+            "https://EXAMPLE.org./codemeta.json",
+            "https://xn--bcher-kva.example/@ada:1",
+            "https://localhost.example.org/",
+            &sized(2048),
+        ] {
+            assert_eq!(public_url(url).as_deref(), Ok(url));
+        }
+        for url in [
+            "",
+            "https://",
+            "http://example.org/",
+            "HTTPS://example.org/",
+            "ftp://example.org/",
+            "example.org",
+            "https://ada@example.org/",
+            "https://ada:secret@example.org/",
+            "https://example.org:8443/",
+            "https://example.org\\@internal.example/",
+            "https://example.org/a b",
+            "https://example.org/\n",
+            "https://example.org/\u{e9}",
+            "https://b\u{fc}cher.example/",
+            "https://example..org/",
+            "https://.example.org/",
+            "https://example.org../",
+            "https://exa_mple.org/",
+            "https://intranet/",
+            "https://localhost/",
+            "https://citesync.localhost/",
+            "https://printer.local/",
+            "https://Printer.LOCAL./",
+            "https://db.internal/",
+            "https://nas.home.arpa/",
+            "https://192.0.2.1/",
+            "https://192.0.2.1./",
+            "https://192.0.2.0x1/",
+            "https://0xC0.0x0/",
+            "https://[2001:db8::1]/",
+            &sized(2049),
+        ] {
+            assert!(public_url(url).is_err(), "{url:?}");
+        }
+    }
 }

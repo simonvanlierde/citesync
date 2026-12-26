@@ -1,6 +1,6 @@
 use crate::{
     capture::{Capture, mapping, new_directory},
-    emit, hosted, terminal_diff,
+    emit, hosted, terminal_text,
 };
 use citesync_core::CiteStep;
 use clap::Args;
@@ -28,6 +28,7 @@ pub(super) struct Citation {
     /// DOI, arXiv ID, public GitHub repository URL, or OpenAlex work ID.
     #[arg(value_parser = identifier)]
     identifier: (&'static str, String),
+    /// Citation format to print.
     #[arg(long, default_value = "bibtex", value_parser = clap::builder::PossibleValuesParser::new(citesync_core::CITE_FORMATS))]
     format: String,
     /// Cite the repository's preferred citation instead of the repository itself.
@@ -87,7 +88,7 @@ impl Citation {
             if let Some(notes) = report["notes"].as_array() {
                 let mut err = io::stderr().lock();
                 for note in notes.iter().filter_map(Value::as_str) {
-                    let _ = writeln!(err, "{}", terminal_diff(note));
+                    let _ = writeln!(err, "{}", terminal_text(note));
                 }
             }
         }
