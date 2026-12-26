@@ -29,10 +29,15 @@ fn regular(metadata: &Metadata, directory: bool, path: &Path) -> io::Result<()> 
             !metadata.is_file()
         }
     {
-        return Err(invalid(format!(
+        let message = format!(
             "refuse symlink or unexpected file type at {}",
             path.display()
-        )));
+        );
+        return Err(if metadata.is_dir() {
+            io::Error::new(io::ErrorKind::IsADirectory, message)
+        } else {
+            invalid(message)
+        });
     }
     Ok(())
 }
@@ -98,7 +103,11 @@ fn file_input(file: File) -> Input {
 
 fn observe_input(root: &Path, path: &str) -> Observed {
     observe(root, path).unwrap_or_else(|error| Observed {
-        input: Input::Unreadable(error.to_string()),
+        input: if error.kind() == io::ErrorKind::IsADirectory {
+            Input::Directory(error.to_string())
+        } else {
+            Input::Unreadable(error.to_string())
+        },
         file: None,
         parent: None,
     })
@@ -130,6 +139,22 @@ impl ReadSet {
             .or_insert_with(|| observe_input(&self.root, path))
             .input
             .clone()
+    }
+
+    /// Refuse a project whose only CFF file is `citation.cff`: it would go unread without a word.
+    /// Where names ignore case, that file opens as `CITATION.cff` and passes.
+    pub fn refuse_unread_cff(&self) -> Result<(), String> {
+        let read = matches!(
+            self.observations["CITATION.cff"].input,
+            Input::Present(_) | Input::Unreadable(_)
+        );
+        if !read
+            && !self.observations.contains_key("citation.cff")
+            && self.root.join("citation.cff").is_file()
+        {
+            return Err("citation.cff is not read under that name; rename it to CITATION.cff, or name it as the source".into());
+        }
+        Ok(())
     }
 
     pub fn cargo_workspaces(&mut self) -> io::Result<BTreeMap<String, Vec<u8>>> {
@@ -225,7 +250,9 @@ impl ReadSet {
                 })?;
                 Ok(doc.contains_key("workspace").then(|| bytes.clone()))
             }
-            Input::Unreadable(reason) => Err(invalid(format!("{}: {reason}", path.display()))),
+            Input::Unreadable(reason) | Input::Directory(reason) => {
+                Err(invalid(format!("{}: {reason}", path.display())))
+            }
             Input::Missing => Ok(None),
         }
     }
@@ -764,7 +791,7 @@ mod tests {
         let mut observed = ReadSet::new(dir.path().canonicalize()?);
         for path in ["folder.json", "plain/child.json"] {
             assert!(
-                matches!(observed.add(path), Input::Unreadable(reason) if reason.contains("unexpected file type")),
+                matches!(observed.add(path), Input::Unreadable(reason) | Input::Directory(reason) if reason.contains("unexpected file type")),
                 "{path}"
             );
         }

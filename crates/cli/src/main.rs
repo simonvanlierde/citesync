@@ -189,6 +189,7 @@ fn run_project(
             "{old} is no longer read; move its settings to {CONFIG_PATH}"
         ));
     }
+    observed.refuse_unread_cff()?;
     let workspaces = if options.cargo_workspace.is_some() {
         Default::default()
     } else {

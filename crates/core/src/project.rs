@@ -9,6 +9,9 @@ pub enum Input {
     #[default]
     Missing,
     Unreadable(String),
+    /// A directory where a file was expected, with the reason to refuse it. It counts as missing
+    /// unless the project names the path.
+    Directory(String),
     Present(Vec<u8>),
 }
 
@@ -74,7 +77,9 @@ struct Config {
 fn config(input: &Input) -> Result<Config, String> {
     match input {
         Input::Missing => Ok(Config::default()),
-        Input::Unreadable(reason) => Err(format!("{CONFIG_PATH}: {reason}")),
+        Input::Unreadable(reason) | Input::Directory(reason) => {
+            Err(format!("{CONFIG_PATH}: {reason}"))
+        }
         Input::Present(bytes) => {
             let text = text(bytes)?;
             let raw: toml::Table =
@@ -285,7 +290,7 @@ fn evaluate(
                     && !managed.is_some_and(|m| m.contains_key(*path))
                     && options.cargo_workspace != Some(path.as_str())
                     && !unreleased(path, value)
-                    && !matches!(value, Input::Missing)
+                    && !matches!(value, Input::Missing | Input::Directory(_))
             })
             .map(|(path, _)| path.as_str())
             .collect();
@@ -330,7 +335,9 @@ fn evaluate(
         Input::Present(bytes) => metadata::read(source, bytes, None, workspace(source))
             .map_err(|reason| format!("authority {source:?}: {reason}"))?,
         Input::Missing => return Err(format!("authority {source:?} is missing")),
-        Input::Unreadable(reason) => return Err(format!("authority {source:?}: {reason}")),
+        Input::Unreadable(reason) | Input::Directory(reason) => {
+            return Err(format!("authority {source:?}: {reason}"));
+        }
     };
     let mut result = Plan {
         schema_version: 1,
@@ -364,14 +371,14 @@ fn evaluate(
                     .authored
                     .push(Finding::new(path, Rule::Unreadable, None, reason.clone()))
             }
-            Input::Missing => (),
+            Input::Missing | Input::Directory(_) => (),
         }
     }
     if let Some(paths) = managed {
         for (path, kind) in paths {
             let renderer = metadata::Renderer::parse(kind)?;
             let current = input(path);
-            if let Input::Unreadable(reason) = current {
+            if let Input::Unreadable(reason) | Input::Directory(reason) = current {
                 return Err(format!("managed output {path:?}: {reason}"));
             }
             if let Input::Present(bytes) = current
