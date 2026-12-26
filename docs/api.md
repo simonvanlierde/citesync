@@ -50,7 +50,7 @@ A successful operation returns 200 even if its findings include errors. HTTP req
 | 415 | The body has an unsupported media type or charset. Use UTF-8. |
 | 429 | Over 20 operations a minute from one IPv4 address or IPv6 /64. `Retry-After` says when to retry. |
 | 500 | The operation failed unexpectedly. |
-| 502 | Lint could not use the fetched record, for example one over 100 kB or a CITATION.cff over 20 kB, or a citation provider failed, rate-limited the service, returned a response citesync cannot read, or returned too much data, including a repository CITATION.cff over 20 kB. |
+| 502 | Lint could not use the fetched record, for example one over 100 kB or a CITATION.cff over 20 kB, or a citation provider failed, rate-limited the service, or sent a response citesync cannot read: not JSON or Atom, an OpenAlex record without the objects and lists it should hold, a GitHub answer without a commit, more than 4 MB, or a repository CITATION.cff over 20 kB. A provider record that parses but holds a field citesync cannot use, such as text where it expects a list of authors, gives 400. |
 | 504 | The lint fetch or citation lookup exceeded its 10-second network deadline. |
 
 ## Citations

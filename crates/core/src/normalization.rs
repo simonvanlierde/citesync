@@ -256,9 +256,38 @@ pub(super) fn keeps_whole(name: &str, organization: bool) -> bool {
 /// "AI" matches only in capitals, so the family name Ai still splits. A group without one of these
 /// last words ("Hugging Face") still splits: no source can tell.
 fn is_group_name(name: &str) -> bool {
-    let Some(word) = name.split_whitespace().last() else {
-        return false;
+    name.split_whitespace().last().is_some_and(is_group_word)
+}
+
+/// Whether a `comma_name` split reads as a person: no group word on either side and no academic degree
+/// or generational suffix in the given name, so "University of California, Berkeley" and
+/// "Ada Example, PhD" stay whole.
+pub(super) fn comma_split_is_person(given: &str, family: &str) -> bool {
+    let degree = |word: &str| {
+        matches!(
+            word.replace('.', "").to_lowercase().as_str(),
+            "ba" | "bsc"
+                | "dphil"
+                | "dsc"
+                | "jd"
+                | "llm"
+                | "ma"
+                | "mba"
+                | "md"
+                | "mphil"
+                | "msc"
+                | "phd"
+        )
     };
+    !given
+        .split_whitespace()
+        .any(|word| degree(word) || is_suffix(word))
+        && !format!("{given} {family}")
+            .split_whitespace()
+            .any(is_group_word)
+}
+
+fn is_group_word(word: &str) -> bool {
     word == "AI"
         || matches!(
             word.to_ascii_lowercase().as_str(),
