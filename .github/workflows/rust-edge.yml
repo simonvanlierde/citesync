@@ -44,7 +44,7 @@ jobs:
         run: |
           awk '/^name = "wasm-bindgen"$/ { getline; gsub(/"/, "", $3); print "version=" $3; found = 1 } END { exit !found }' Cargo.lock >>"$GITHUB_OUTPUT"
       # A prebuilt, checksummed binary: building it from source took about 80 s.
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: wasm-bindgen@${{ steps.binder.outputs.version }}
       - run: node api/rust/build.mjs
@@ -71,6 +71,6 @@ jobs:
             echo "::notice::The base branch has no api/rust/openapi-v1.json to compare with."
           fi
       - if: steps.base.outputs.found == 'true'
-        uses: docker://tufin/oasdiff:v1.43.0@sha256:ffd1d130c021f7bbde609ae96a2e037a2dba9ca765027aeb4b42a721f3ff4214
+        uses: docker://tufin/oasdiff:v1.46.0@sha256:67581554d27e2ea46d16723da327be473d4d5480541f57dabb91fee8a7ae06cf
         with:
           args: breaking base-openapi-v1.json api/rust/openapi-v1.json --fail-on ERR
