@@ -887,6 +887,33 @@ mod tests {
     }
 
     #[test]
+    fn keeps_an_organisation_author_of_a_github_repository() -> Result<(), String> {
+        let cff = "  - name: Example Lab\n  - given-names: Ada\n    family-names: Example\n";
+        let codemeta = r#"[{"@type":"Organization","name":"Example Lab"},{"@type":"Person","givenName":"Ada","familyName":"Example"}]"#;
+        for (provider, date, authors) in [
+            ("github", "2021-03-07", cff),
+            ("github-preferred", "2021-03-07", cff),
+            ("github-codemeta", r#""2021-03-07""#, codemeta),
+        ] {
+            let (work, notes) = cited(provider, &response(provider, date, authors))?;
+            assert_eq!(
+                work["author"][0]["name"], "Example Lab",
+                "{provider}: {work}"
+            );
+            assert_eq!(
+                work["author"][0]["organization"], true,
+                "{provider}: {work}"
+            );
+            assert_eq!(work["author"][1]["family"], "Example", "{provider}: {work}");
+            assert!(
+                !notes.iter().any(|note| note.contains("gives no name")),
+                "{provider}: {notes:?}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn omits_a_person_with_no_name_and_keeps_the_others() -> Result<(), String> {
         for provider in [
             "crossref",

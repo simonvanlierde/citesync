@@ -1,7 +1,7 @@
 # Vendored from simonvanlierde/codemeta-drift; the Rust core workflow checks the sha256 lines.
 # The tag field is the git describe label when the source has not been released.
 tag v0.12.0
-commit 303d53fe501beeb7f259a20dedbc586c95019318
+commit 99e599ae02b37b79ef7f07d01ef3b4f5868e3899
 sha256 382a9cfe698f4cf65e5e2c8849a5eb639b8c6b56b29c8c9fe92f1efa1d86e515 mapping-local.json examples/mapping-3.1.json
 sha256 b88cd1335bebfb3a21bd4faec9472558e9afaaac57f834afdf657463aff01d42 mapping-4.0.json examples/mapping-4.0.json
 sha256 0687cf24eb452f7007d73ad871b623d5cd2f4583111cab4b2cbcf6cfa963cf39 mapping.schema.json src/codemeta_drift/mapping.schema.json
