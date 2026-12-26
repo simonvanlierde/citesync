@@ -200,9 +200,18 @@ pub(super) fn resolve<'a>(root: &'a Value, path: &str) -> Result<Vec<&'a Value>,
     fn equals(value: &Value, expected: &str) -> bool {
         match value {
             Value::String(value) => value == expected,
-            Value::Number(value) => value.to_string() == expected,
-            Value::Bool(value) => expected == if *value { "True" } else { "False" },
-            _ => false,
+            // A whole number compares as its digits, so 2.0 matches "2"; a fraction never matches.
+            Value::Number(value) => value
+                .as_i64()
+                .or_else(|| {
+                    value
+                        .as_f64()
+                        .filter(|n| n.fract() == 0.0)
+                        .map(|n| n as i64)
+                })
+                .is_some_and(|n| n.to_string() == expected),
+            Value::Bool(value) => expected == if *value { "true" } else { "false" },
+            Value::Null | Value::Array(_) | Value::Object(_) => false,
         }
     }
 
@@ -319,14 +328,16 @@ mod tests {
         }
         let vectors: Vectors =
             serde_json::from_str(include_str!("../../../src/citesync/mapping-vectors.json"))?;
-        for case in vectors.cases {
-            assert_eq!(
-                resolve(&case.document, &case.path)?,
-                case.expected.iter().collect::<Vec<_>>(),
-                "{}",
-                case.name
-            );
-        }
+        let failures: Vec<_> = vectors
+            .cases
+            .iter()
+            .filter(|case| {
+                resolve(&case.document, &case.path).ok()
+                    != Some(case.expected.iter().collect::<Vec<_>>())
+            })
+            .map(|case| case.name.as_str())
+            .collect();
+        assert!(failures.is_empty(), "{failures:#?}");
         Ok(())
     }
 }
