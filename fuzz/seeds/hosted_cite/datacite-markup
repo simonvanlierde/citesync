@@ -1,0 +1,2 @@
+910.12345/Example
+{"data":{"attributes":{"doi":"10.12345/Example","titles":[{"title":"A <i>lens</i> &amp;amp; &#233; a < b"}],"types":{"resourceTypeGeneral":"Dataset"},"creators":[{"name":"Example, Ada","nameType":"Personal"},{"name":"University of Lenses, Delft"}],"publicationYear":2026,"descriptions":[{"descriptionType":"Abstract","description":"<p>One</p><p class=\"x\">two</p>"}]}}}

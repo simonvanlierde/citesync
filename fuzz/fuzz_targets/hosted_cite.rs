@@ -33,5 +33,16 @@ fuzz_target!(|data: &[u8]| {
         ),
         _ => "https://api.crossref.org/works/".into(),
     };
-    let _ = citesync_core::cite(provider, identifier, &source, body, format);
+    let Ok(result) = citesync_core::cite(provider, identifier, &source, body, format) else {
+        return;
+    };
+    if provider == "datacite" && format == "codemeta" {
+        let text = result["citation"]["text"].as_str().unwrap_or_default();
+        let codemeta: serde_json::Value = serde_json::from_str(text).unwrap();
+        for role in ["author", "contributor"] {
+            for person in codemeta[role].as_array().into_iter().flatten() {
+                assert!(person["@type"] == "Person" || person["@type"] == "Organization");
+            }
+        }
+    }
 });
