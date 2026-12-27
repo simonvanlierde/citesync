@@ -87,6 +87,8 @@ citesync lint CITATION.cff codemeta.json pyproject.toml
 | Cargo.toml, pyproject.toml | TOML syntax. |
 | .zenodo.json, package.json | That citesync can read the metadata. |
 | PKG-INFO, METADATA | That citesync can read the metadata, and whether it leaves out the licence. |
+| DESCRIPTION | That citesync can read the metadata, and which values it leaves out. |
+| pom.xml, Project.toml, composer.json, _extension.yml | That citesync can read the metadata. |
 
 A text finding names the file, the rule, the key when there is one, and the problem:
 

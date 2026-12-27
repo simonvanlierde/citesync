@@ -13,6 +13,11 @@ const NAMES: &[&str] = &[
     "package.json",
     "PKG-INFO",
     "METADATA",
+    "_extension.yml",
+    "DESCRIPTION",
+    "Project.toml",
+    "composer.json",
+    "pom.xml",
 ];
 
 fuzz_target!(|data: &[u8]| {

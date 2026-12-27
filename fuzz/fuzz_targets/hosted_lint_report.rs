@@ -12,6 +12,11 @@ const NAMES: &[Option<&str>] = &[
     Some("package.json"),
     Some("PKG-INFO"),
     Some("METADATA"),
+    Some("_extension.yml"),
+    Some("DESCRIPTION"),
+    Some("Project.toml"),
+    Some("composer.json"),
+    Some("pom.xml"),
     Some("citesync.toml"),
     None,
 ];

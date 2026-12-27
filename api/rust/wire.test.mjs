@@ -157,14 +157,14 @@ test("redirects to invalid destinations do not trigger another upstream fetch", 
 });
 
 test("lint distinguishes supported formats and retired names without changing source hints", async () => {
-  const pom = "<project><modelVersion>4.0.0</modelVersion></project>";
+  const typst = '[package]\nname = "river"\n';
   const cff = "cff-version: 1.2.0\ntitle: River notebook\n";
-  const raw = { method: "POST", headers: { "content-type": "application/xml" }, body: pom };
-  await problem(await request("/lint?filename=pom.xml", raw), 400, /supported metadata filename/);
-  await problem(await request(`/lint?${target("/pom.xml")}`), 400, /unsupported metadata format/);
-  const source = await request(`/source?${target("/pom.xml")}`);
+  const raw = { method: "POST", headers: { "content-type": "text/plain" }, body: typst };
+  await problem(await request("/lint?filename=typst.toml", raw), 400, /supported metadata filename/);
+  await problem(await request(`/lint?${target("/typst.toml")}`), 400, /unsupported metadata format/);
+  const source = await request(`/source?${target("/typst.toml")}`);
   assert.equal(source.status, 200);
-  assert.deepEqual(await source.json(), { filename: "pom.xml", text: pom });
+  assert.deepEqual(await source.json(), { filename: "typst.toml", text: typst });
 
   const accepted = await request("/lint?filename=CITATION.cff", {
     ...raw,
@@ -182,11 +182,11 @@ test("lint distinguishes supported formats and retired names without changing so
   assert.equal((await (await request(`/source?${target("/lower/citation.cff")}`)).json()).filename, "CITATION.cff");
   const many = Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`p${i}/codemeta.json`, "{}"]));
   await problem(await request("/validate", json({ files: many })), 400, /at most 64 files/);
-  const batch = await request("/validate", json({ files: { "project/pom.xml": pom, "CITATION.cff": cff } }));
+  const batch = await request("/validate", json({ files: { "project/typst.toml": typst, "CITATION.cff": cff } }));
   assert.equal(batch.status, 200);
   const { findings } = await batch.json();
   assert.equal(findings.length, 1);
-  assert.equal(findings[0].file, "project/pom.xml");
+  assert.equal(findings[0].file, "project/typst.toml");
   assert.match(findings[0].message, /unsupported metadata format/);
 });
 
