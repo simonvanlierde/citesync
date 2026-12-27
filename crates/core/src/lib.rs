@@ -22,7 +22,7 @@ pub use cite::{
 };
 pub use generation::{NameCorrection, details, draft, export, generate};
 pub use ids::{arxiv_id, arxiv_parts, citation_identifier, doi, openalex_id};
-pub use lint::{ReportFormat, rules, validate};
+pub use lint::{ReportFormat, rules, validate, validate_within};
 pub use project::{
     CONFIG_PATH, Edit, EditKind, Finding, Input, Options, Plan, Snapshot, discover_paths,
     managed_paths, plan, project_path, toml_error,
