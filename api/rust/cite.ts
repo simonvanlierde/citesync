@@ -10,8 +10,14 @@ const HOSTS = new Map<string, Provider>([
   ["api.openalex.org", "openalex"],
 ]);
 const MAX_BYTES = 4_000_000;
+// The engine holds a parsed response in Wasm memory, which never shrinks, at a cost per value rather than
+// per byte: 4 MB of tiny values takes over 200 MB where an isolate has 128 MB. A Crossref record of 5,000 authors has about 70,000 marks.
+const MAX_MARKS = 150_000;
+// The part of the lookup deadline an optional response may use.
+const OPTIONAL_SHARE = 0.3;
 // Engine messages for a provider response it cannot read (crates/core/src/cite.rs, cite/openalex.rs and
 // cite/resolve.rs). Fetched live, those are provider failures (502); from a replay they are the caller's input (400).
+// A file in the cited repository is input too, so its messages, which can quote the file, are not matched.
 const UNREADABLE =
   /invalid JSON|invalid Atom|unexpected XML declaration|expected a metadata object|is not (an object|a list|text or null)|contributor_roles\.id is missing|did not return a commit|response exceeds 4 MB/;
 
@@ -36,6 +42,15 @@ function isObject(value: unknown): value is Record<string, unknown> {
 function providerAt(raw: string): Provider | undefined {
   const host = /^https:\/\/([^/?#]+)(?:[/?][^#]*)?$/.exec(raw)?.[1];
   return (host && HOSTS.get(host)) || undefined;
+}
+
+// JSON punctuation and XML tags, which bound the number of values. Marks inside text count too.
+function marks(bytes: Uint8Array): number {
+  let count = 0;
+  for (const byte of bytes) {
+    if (byte === 0x2c || byte === 0x3a || byte === 0x3c || byte === 0x5b || byte === 0x7b) count += 1;
+  }
+  return count;
 }
 
 function asBase64(bytes: Uint8Array): string {
@@ -122,12 +137,13 @@ async function replay(
 
 export async function cite(
   input: Record<string, unknown>,
-  signal: AbortSignal,
+  caller: AbortSignal,
   upstream: FetchOne,
   userAgent: string,
   engine: CiteEngine,
   version: string,
   mapping: { tag: string; commit: string; sha256: string },
+  timeoutMs: number,
   githubToken?: string,
 ): Promise<unknown> {
   if (typeof input.identifier !== "string") throw new Problem(400, "give a citation identifier");
@@ -143,6 +159,7 @@ export async function cite(
   const fromReplay = Object.hasOwn(input, "replay");
   if (fromReplay && capture) throw new Problem(400, "choose capture or replay, not both");
 
+  const deadline = AbortSignal.any([caller, AbortSignal.timeout(timeoutMs)]);
   let run: Citation;
   try {
     // The engine checks the identifier, format, preferred and OpenAlex ID in that order.
@@ -157,7 +174,8 @@ export async function cite(
   }
   let responses = new Map<string, { row: Row; bytes: Uint8Array<ArrayBuffer> }>();
   let remaining = MAX_BYTES;
-  async function get(provider: Provider, url: string) {
+  let marksLeft = MAX_MARKS;
+  async function get(provider: Provider, url: string, signal: AbortSignal) {
     if (providerAt(url) !== provider) throw new Error("unexpected citation provider URL");
     let source = responses.get(url);
     if (!source) {
@@ -208,19 +226,29 @@ export async function cite(
         throw new Problem(502, "the citation provider could not be reached");
       }
     }
-    return source.row.status === 200 ? source.bytes : undefined;
+    if (source.row.status !== 200) return undefined;
+    const used = marks(source.bytes);
+    if (used > marksLeft) {
+      throw new Problem(
+        fromReplay ? 413 : 502,
+        `the ${provider} response holds more values than the hosted limit allows`,
+      );
+    }
+    marksLeft -= used;
+    return source.bytes;
   }
 
   let report: Record<string, unknown>;
   try {
     if (fromReplay) responses = await replay(input.replay, mapping.sha256);
+    let repositoryFile = false;
     for (;;) {
       let step: { fetch?: { provider: Provider; url: string; optional: boolean }; report?: Record<string, unknown> };
       try {
         step = JSON.parse(run.step(version));
       } catch (error) {
         const message = error instanceof Error ? error.message : "cannot read the citation metadata";
-        throw new Problem(!fromReplay && UNREADABLE.test(message) ? 502 : 400, message);
+        throw new Problem(!fromReplay && !repositoryFile && UNREADABLE.test(message) ? 502 : 400, message);
       }
       if (step.report) {
         report = step.report;
@@ -228,9 +256,14 @@ export async function cite(
       }
       if (!step.fetch) throw new Error("invalid citation step");
       const { provider, url, optional } = step.fetch;
+      // The engine reads responses in order, so an error is about the last one it was fed.
+      repositoryFile = new URL(url).hostname === "raw.githubusercontent.com";
       let bytes: Uint8Array | undefined;
       try {
-        bytes = await get(provider, url);
+        const signal = optional
+          ? AbortSignal.any([deadline, AbortSignal.timeout(timeoutMs * OPTIONAL_SHARE)])
+          : deadline;
+        bytes = await get(provider, url, signal);
       } catch (error) {
         // Name boundaries are optional, including for captures made before enrichment.
         if (!optional || !(error instanceof Problem)) throw error;
