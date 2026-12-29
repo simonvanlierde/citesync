@@ -16,7 +16,7 @@ To upgrade from 0.10.0:
 - **Breaking:** `[managed]` outputs are CITATION.cff, codemeta.json, `.zenodo.json`, BibTeX and RIS. Make APA, CSL-JSON, DataCite, EndNote and JSON-LD files with `citesync export --format` ([managed outputs](docs/config.md#managed-outputs)).
 - **Breaking:** `citesync lint` no longer reads composer.json, pom.xml, typst.toml, `_extension.yml`, DESCRIPTION, Project.toml, JuliaProject.toml, RO-Crate or Croissant files. It reports each as `unreadable` ([supported files](docs/formats.md)).
 - **Breaking:** `citesync lint` takes file names only: no directories, no `.` default and no `--files-from`. Pass the files, such as `citesync lint CITATION.cff codemeta.json` ([lint many files](docs/check.md#lint-many-files)).
-- **Breaking:** `citesync lint` exits 1 on any finding, warnings included. A file it can't read stops the run with exit 3 ([exit codes](docs/check.md#findings-and-exit-codes)).
+- **Breaking:** `citesync lint` and `lint-url` exit 1 on any finding, warnings included. A file it can't read stops the run with exit 3 ([exit codes](docs/check.md#findings-and-exit-codes)).
 - **Breaking:** `write --diff` is now `write --dry-run`. The `--color`, `-q`/`--quiet` and `-v`/`--verbose` options, `check --format` and `rules --format` are gone. Use `--json` for machine-readable reports.
 - **Breaking:** `check --json` and `write --json` print a new report, with `source`, `authored`, `managed` and `edits`, and the package no longer ships `output.schema.json` ([JSON output](docs/output.md)).
 - **Breaking:** The `init`, `config`, `explain` and `lookup` commands and the dataset checks are not in this release. Keep 0.10.0 where you need them ([rollback](README.md#roll-back-to-0100)).
@@ -49,6 +49,7 @@ To upgrade from 0.10.0:
 - The docs site uses the Playground's colours, masthead and Playground link, and its sidebar marks the current page on a tinted row.
 - The [hosted API](api/README.md#github-token-for-citation-lookup) sends an optional `GITHUB_TOKEN` secret to the GitHub API, so citing a GitHub repository is less likely to hit GitHub's anonymous rate limit (HTTP 403).
 - The Playground loads faster: its converter download is about 18% smaller (1.15 MB instead of 1.41 MB gzipped), and on a slow 4G connection the converter is ready in 8.0 s instead of 9.5 s. The native executable is 7.2 MB instead of 12 MB.
+- Every command and the HTTP API skip one byte order mark at the start of a JSON or TOML file, as they do for CITATION.cff. 0.10.0 reported such a file as `unreadable` ([supported files](docs/formats.md)).
 - Linting a `CITATION.cff` reads the YAML once instead of twice. A 400-author file takes about 10% less CPU time.
 
 ### Removed
@@ -63,6 +64,7 @@ To upgrade from 0.10.0:
 - `citesync generate` makes the other files when Zenodo can't take the licence, such as a Cargo crate's `MIT OR Apache-2.0`. It notes that `.zenodo.json` was not generated instead of failing ([export](docs/export.md)).
 - DataCite XML leaves out control characters, which made the XML invalid when one was in a keyword, name or licence. Keywords that are blank or repeat an earlier keyword once cleaned are left out.
 - `citesync generate` leaves the version out of the DESCRIPTION template, with a note, when a component is too large for R, such as `1.99999999999999999999999.0`. R read it as `NA.0`.
+- `citesync lint-url` says why it can't reach the API, such as a refused connection. It said only that the API did not return a lint report.
 - `citesync lint` text output names the key each finding is about, such as `"author.nick"`, as the JSON report's `term` does ([lint](docs/check.md#lint-many-files)).
 - APA citations, and the repository and DOI fields of BibTeX, drop control characters and bidirectional overrides, as the other plain-text formats already did. A metadata file can no longer send terminal escapes through `citesync export --format apa`.
 - `citesync lint` warns with [`metadata-omitted`](docs/rules.md#metadata-omitted) when it leaves a PKG-INFO or METADATA licence out: a legacy `License` that isn't SPDX, or a `LicenseRef-` expression.

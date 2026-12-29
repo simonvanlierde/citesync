@@ -168,9 +168,19 @@ pub(crate) fn text(bytes: &[u8]) -> Result<&str, String> {
     if bytes.len() > MAX_BYTES {
         return Err(format!("input exceeds {MAX_BYTES} bytes"));
     }
-    std::str::from_utf8(bytes)
-        .map(|text| text.strip_prefix('\u{feff}').unwrap_or(text))
-        .map_err(|_| "input is not UTF-8".into())
+    without_bom(std::str::from_utf8(bytes).map_err(|_| "input is not UTF-8")?)
+}
+
+/// Skip one byte order mark. The TOML and YAML parsers skip one themselves, so a second one
+/// has to be refused here.
+pub(crate) fn without_bom(text: &str) -> Result<&str, String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if text.starts_with('\u{feff}') {
+        return Err(
+            "starts with more than one byte order mark: save it as UTF-8 without one".into(),
+        );
+    }
+    Ok(text)
 }
 
 /// Whether every line feed in `bytes` follows a carriage return, and there is one.

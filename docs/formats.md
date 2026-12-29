@@ -1,7 +1,8 @@
 # Supported files
 
 citesync reads metadata files as data. It never runs package code or a build.
-Each file must be UTF-8 and at most 1 MB.
+Each file must be UTF-8 and at most 1 MB. One byte order mark at the start is
+skipped. citesync doesn't add one.
 
 | File | Read and compare | Can be a managed output | Found by `check` |
 | --- | --- | --- | --- |

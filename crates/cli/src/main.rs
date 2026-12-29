@@ -4,6 +4,7 @@ mod fs;
 mod hosted;
 
 use citesync_core::{CONFIG_PATH, Options, ReportFormat, discover_paths, plan, rules, validate};
+use clap::error::{ContextKind, ContextValue};
 use clap::{Args, Parser, Subcommand};
 use serde::Serialize;
 use serde_json::json;
@@ -16,9 +17,11 @@ use std::process::ExitCode;
 #[derive(Parser)]
 #[command(
     version,
-    about = "Check software metadata and regenerate explicitly managed files."
+    about = "Check software metadata and regenerate explicitly managed files.",
+    after_help = "Exit codes:\n  0  no findings\n  1  at least one finding\n  2  invalid command-line arguments\n  3  citesync couldn't run"
 )]
 struct Cli {
+    /// Print one JSON document on standard output, errors included.
     #[arg(long, global = true)]
     json: bool,
     #[command(subcommand)]
@@ -29,6 +32,7 @@ struct Cli {
 enum Command {
     /// Lint standalone documents without reading project config.
     Lint {
+        /// Metadata files. The filename picks the format, and other JSON reads as CodeMeta.
         #[arg(required = true)]
         files: Vec<PathBuf>,
         /// Report format: the v1 JSON envelope, one JSON line per file, or SARIF 2.1.0.
@@ -38,6 +42,7 @@ enum Command {
     /// Ask the public CiteSync API to fetch and lint an HTTPS URL.
     #[command(after_help = "Example: citesync lint-url https://example.org/codemeta.json")]
     LintUrl {
+        /// Public HTTPS URL of a metadata file.
         #[arg(value_parser = hosted::public_url)]
         url: String,
         /// Override the metadata filename inferred from the URL.
@@ -60,6 +65,7 @@ enum Command {
     Export {
         /// Metadata document, or - for CodeMeta on standard input.
         file: PathBuf,
+        /// Citation format to print.
         #[arg(long, value_parser = ["apa", "bibtex", "cff", "codemeta", "codemeta-3.0", "codemeta-4.0", "csl-json", "datacite", "endnote", "jsonld", "ris", "zenodo"])]
         format: String,
     },
@@ -99,14 +105,18 @@ fn path_argument(value: &str) -> Result<String, String> {
     Ok(value.into())
 }
 
-fn terminal_diff(text: &str) -> String {
-    use std::fmt::Write as _;
+/// Characters that can drive a terminal or reorder what it shows.
+fn unsafe_in_terminal(ch: char) -> bool {
+    ch.is_control()
+        || matches!(ch, '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// Escapes text from a file, path or the network, except line feeds and tabs.
+fn terminal_text(text: &str) -> String {
     let mut escaped = String::new();
     for ch in text.chars() {
-        if (ch.is_control() && !matches!(ch, '\n' | '\t'))
-            || matches!(ch, '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        {
-            let _ = write!(escaped, "{}", ch.escape_unicode());
+        if unsafe_in_terminal(ch) && !matches!(ch, '\n' | '\t') {
+            escaped.extend(ch.escape_unicode());
         } else {
             escaped.push(ch);
         }
@@ -114,17 +124,37 @@ fn terminal_diff(text: &str) -> String {
     escaped
 }
 
+/// Escapes serialized JSON. The value stays the same: these characters occur only in strings.
+fn terminal_json(json: &str) -> String {
+    let mut escaped = String::with_capacity(json.len());
+    for ch in json.chars() {
+        if unsafe_in_terminal(ch) && ch != '\n' {
+            escaped.push_str(&format!("\\u{:04x}", u32::from(ch)));
+        } else {
+            escaped.push(ch);
+        }
+    }
+    escaped
+}
+
+/// Quotes a path or message on one line.
+fn quoted(text: &str) -> String {
+    terminal_json(&json!(text).to_string())
+}
+
 fn emit(out: &mut impl Write, value: &impl Serialize) -> Result<(), String> {
-    serde_json::to_writer(&mut *out, value).map_err(|e| e.to_string())?;
-    writeln!(out).map_err(|e| e.to_string())
+    let json = serde_json::to_string(value).map_err(|e| e.to_string())?;
+    writeln!(out, "{}", terminal_json(&json)).map_err(|e| e.to_string())
 }
 
 fn show(out: &mut impl Write, findings: &[citesync_core::Finding]) -> Result<(), String> {
     for finding in findings {
         writeln!(
             out,
-            "{:?}: {}: {:?}",
-            finding.path, finding.rule, finding.message
+            "{}: {}: {}",
+            quoted(&finding.path),
+            finding.rule,
+            quoted(&finding.message)
         )
         .map_err(|e| e.to_string())?;
     }
@@ -154,11 +184,7 @@ fn old_config(root: &Path, pyproject: &citesync_core::Input) -> Option<&'static 
     let citesync_core::Input::Present(bytes) = pyproject else {
         return None;
     };
-    let doc: toml::Table = std::str::from_utf8(bytes)
-        .ok()?
-        .trim_start_matches('\u{feff}')
-        .parse()
-        .ok()?;
+    let doc: toml::Table = std::str::from_utf8(bytes).ok()?.parse().ok()?;
     doc.get("tool")?
         .get("citesync")
         .map(|_| "[tool.citesync] in pyproject.toml")
@@ -232,7 +258,7 @@ fn run_project(
                     _ => "".into(),
                 };
                 let new = String::from_utf8_lossy(&edit.bytes);
-                let safe_path = format!("{:?}", edit.path);
+                let safe_path = quoted(&edit.path);
                 let old_path = if edit.kind == citesync_core::EditKind::Create {
                     "/dev/null"
                 } else {
@@ -241,7 +267,7 @@ fn run_project(
                 write!(
                     out,
                     "{}",
-                    TextDiff::from_lines(terminal_diff(&old), terminal_diff(&new))
+                    TextDiff::from_lines(terminal_text(&old), terminal_text(&new))
                         .unified_diff()
                         .header(old_path, &safe_path)
                 )
@@ -250,7 +276,7 @@ fn run_project(
         }
         if let Some(report) = apply {
             for path in report.applied {
-                writeln!(out, "wrote {path:?}").map_err(|e| e.to_string())?;
+                writeln!(out, "wrote {}", quoted(&path)).map_err(|e| e.to_string())?;
             }
             if let Some(error) = report.error {
                 return Err(format!("{error}; not written: {:?}", report.pending));
@@ -286,7 +312,8 @@ fn run_lint(
     );
     if format == ReportFormat::Jsonl {
         let lines = report["jsonl"].as_str().ok_or("invalid lint report")?;
-        out.write_all(lines.as_bytes()).map_err(|e| e.to_string())?;
+        out.write_all(terminal_json(lines).as_bytes())
+            .map_err(|e| e.to_string())?;
         let found = lines.lines().any(|line| {
             serde_json::from_str::<serde_json::Value>(line)
                 .is_ok_and(|row| row["findings"].as_array().is_some_and(|f| !f.is_empty()))
@@ -307,14 +334,14 @@ fn run_lint(
                 serde_json::Value::Null => String::new(),
                 term => format!("{term}: "),
             };
-            writeln!(
-                out,
+            let line = format!(
                 "{}: {}: {term}{}",
                 found["file"],
                 found["rule"].as_str().unwrap_or_default(),
                 found["message"]
-            )
-            .map_err(|e| e.to_string())?;
+            );
+            // The values are JSON strings.
+            writeln!(out, "{}", terminal_json(&line)).map_err(|e| e.to_string())?;
         }
     }
     Ok(u8::from(!findings.is_empty()))
@@ -401,17 +428,11 @@ fn run_generation(
     Ok(0)
 }
 
-/// Escapes control characters, which upstream error text can use to drive the terminal.
+/// Escapes an error message, which can quote upstream text, onto one line.
 fn printable(message: &str) -> String {
-    let mut shown = String::with_capacity(message.len());
-    for c in message.chars() {
-        if c.is_control() {
-            shown.extend(c.escape_default());
-        } else {
-            shown.push(c);
-        }
-    }
-    shown
+    terminal_text(message)
+        .replace('\n', "\\n")
+        .replace('\t', "\\t")
 }
 
 /// `--json` before any `--`, read from the raw arguments for when clap's result isn't available.
@@ -429,25 +450,50 @@ fn report_error(
     json: bool,
     code: u8,
 ) -> ExitCode {
-    if json {
-        let _ = emit(
-            out,
-            &json!({
-                "schema_version": 1,
-                "tool": {"name": "citesync", "version": env!("CARGO_PKG_VERSION")},
-                "error": message,
-                "errors": [{"message": message, "help": help}],
-            }),
-        );
-        let _ = out.flush();
-    } else {
+    let reported = json && {
+        let report = json!({
+            "schema_version": 1,
+            "tool": {"name": "citesync", "version": env!("CARGO_PKG_VERSION")},
+            "error": message,
+            "errors": [{"message": message, "help": help}],
+        });
+        let written = writeln!(out, "{}", terminal_json(&report.to_string()));
+        // A closed pipe is the reader's choice. Any other failure falls back to stderr.
+        written
+            .and_then(|()| out.flush())
+            .map_or_else(|error| error.kind() == io::ErrorKind::BrokenPipe, |()| true)
+    };
+    if !reported {
         let mut stderr = io::stderr().lock();
         let _ = writeln!(stderr, "error: {}", printable(message));
         if let Some(help) = help {
-            let _ = writeln!(stderr, "help: {help}");
+            let _ = writeln!(stderr, "help: {}", printable(help));
         }
     }
     ExitCode::from(code)
+}
+
+/// A clap error as one message and its hint: the valid values or a suggestion.
+fn usage_error(error: &clap::Error) -> (String, Option<String>) {
+    let text = error.to_string();
+    let (help, message): (Vec<_>, Vec<_>) = text
+        .lines()
+        .take_while(|line| !line.starts_with("Usage:") && !line.starts_with("For more information"))
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .partition(|line| {
+            ["[possible values:", "[subcommands:", "tip:"]
+                .iter()
+                .any(|start| line.starts_with(start))
+        });
+    let message = message.join(" ");
+    (
+        message
+            .strip_prefix("error: ")
+            .unwrap_or(&message)
+            .to_owned(),
+        (!help.is_empty()).then(|| help.join(" ")),
+    )
 }
 
 /// Standard output that remembers a reader that went away, as with `citesync generate | head`.
@@ -488,20 +534,25 @@ fn main() -> ExitCode {
     };
     let Cli { json, command } = match Cli::try_parse() {
         Ok(cli) => cli,
-        Err(error) if error.use_stderr() => {
+        Err(mut error) if error.use_stderr() => {
+            // clap echoes a value as it is, and a refused URL can hold a password or a token.
+            for kind in [
+                ContextKind::InvalidValue,
+                ContextKind::InvalidArg,
+                ContextKind::InvalidSubcommand,
+            ] {
+                if let Some(ContextValue::String(value)) = error.get(kind) {
+                    let shown = if value.contains(['@', '?', '#']) {
+                        "<hidden>".into()
+                    } else {
+                        printable(value)
+                    };
+                    error.insert(kind, ContextValue::String(shown));
+                }
+            }
             if wants_json() {
-                let message = error.to_string();
-                let headline = message
-                    .lines()
-                    .next()
-                    .unwrap_or("invalid command-line arguments");
-                return report_error(
-                    &mut out,
-                    headline.trim_start_matches("error: "),
-                    None,
-                    true,
-                    2,
-                );
+                let (message, help) = usage_error(&error);
+                return report_error(&mut out, &message, help.as_deref(), true, 2);
             }
             error.exit();
         }
@@ -541,8 +592,34 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn printable_escapes_only_control_characters() {
+    fn every_argument_has_help() {
+        use clap::CommandFactory;
+        let mut cli = super::Cli::command();
+        cli.build();
+        for command in std::iter::once(&cli).chain(cli.get_subcommands()) {
+            for argument in command.get_arguments() {
+                assert!(
+                    argument.get_help().is_some(),
+                    "{}: {}",
+                    command.get_name(),
+                    argument.get_id()
+                );
+            }
+        }
+        assert!(cli.render_help().to_string().contains("Exit codes:"));
+    }
+
+    #[test]
+    fn printable_escapes_only_unsafe_characters() {
         assert_eq!(super::printable("it's \"fine\""), "it's \"fine\"");
         assert_eq!(super::printable("a\u{1b}[2Jb\n"), "a\\u{1b}[2Jb\\n");
+        assert_eq!(
+            super::printable("\u{7f}\u{9b}\u{2028}\u{202e}\t"),
+            r"\u{7f}\u{9b}\u{2028}\u{202e}\t"
+        );
+        // Persian spelling needs U+200C, which moves nothing on the screen.
+        let name = "\u{645}\u{6cc}\u{200c}\u{62e}";
+        assert_eq!(super::printable(name), name);
+        assert_eq!(super::quoted(name), format!("\"{name}\""));
     }
 }
