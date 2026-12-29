@@ -1,0 +1,2 @@
+P10.12345/Example
+{"message":{"DOI":"10.12345/Example","title":["<mml:math><mml:mi>x</mml:mi></mml:math> &lt;i&gt;lens&lt;/i&gt;"],"container-title":["J &amp; K"],"abstract":"<jats:title>Abstract</jats:title><jats:p>Text</jats:p>","type":"journal-article","author":[{"name":"Example Lab"}],"issued":{"date-parts":[[2026]]}}}

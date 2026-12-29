@@ -26,6 +26,13 @@ for structured names. If a name is still one string, citesync splits only
 two-word names and leaves known group names whole. It can still split a group
 name it does not recognize.
 
+A DataCite name without a name type, such as "Example, Ada", is split at the
+comma only when it reads as a person's.
+
+Titles, container titles, descriptions and publishers come out as plain text:
+citesync drops HTML, JATS and MathML tags and decodes entities. A superscript or
+subscript loses its position, so check titles with formulas or powers.
+
 ## Inspect authors and references
 
 ```sh
