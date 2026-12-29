@@ -1,0 +1,22 @@
+{
+  "@context": "https://w3id.org/codemeta/4.0",
+  "@type": "SoftwareSourceCode",
+  "name": "LensGrind",
+  "version": "1.2.0",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "Ada Example"
+    },
+    {
+      "@type": "Person",
+      "givenName": "Bo",
+      "familyName": "Helper",
+      "@id": "https://orcid.org/0000-0002-1825-0097"
+    },
+    {
+      "@type": "Organization",
+      "name": "Example Lab"
+    }
+  ]
+}

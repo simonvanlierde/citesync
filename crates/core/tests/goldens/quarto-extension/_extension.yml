@@ -1,0 +1,5 @@
+title: Lens Extension
+author: Ada Example
+version: 1.0.0
+contributes:
+  filters: [a.lua]

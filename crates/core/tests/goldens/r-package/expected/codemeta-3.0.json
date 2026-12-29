@@ -1,0 +1,24 @@
+{
+  "@context": "https://w3id.org/codemeta/3.0",
+  "@type": "SoftwareSourceCode",
+  "codeRepository": "https://github.com/example-lab/lensgrind",
+  "datePublished": "2026-03-01",
+  "description": "Grinds lenses for examples.",
+  "name": "lensgrind: Grind Example Lenses",
+  "version": "1.2.0",
+  "author": [
+    {
+      "@type": "Person",
+      "givenName": "Ada",
+      "familyName": "Example",
+      "@id": "https://orcid.org/0000-0002-1825-0097"
+    }
+  ],
+  "contributor": [
+    {
+      "@type": "Person",
+      "givenName": "Bo",
+      "familyName": "Helper"
+    }
+  ]
+}

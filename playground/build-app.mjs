@@ -76,9 +76,28 @@ async function exampleFiles(scratch) {
     "License-Expression: Apache-2.0",
     "",
   ].join("\n");
+  const person = "Marie Skłodowska-Curie";
+  const composer = JSON.stringify(
+    { name: `example/${name}`, description: record.description, version: record.version, authors: [{ name: person }] },
+    null,
+    2,
+  );
+  const pom = [
+    '<project xmlns="http://maven.apache.org/POM/4.0.0">',
+    "  <modelVersion>4.0.0</modelVersion>",
+    `  <artifactId>${name}</artifactId>`,
+    `  <version>${record.version}</version>`,
+    `  <developers><developer><name>${person}</name></developer></developers>`,
+    "</project>",
+    "",
+  ].join("\n");
   return {
     examples: {
       ...examples,
+      "composer.json": composer,
+      "pom.xml": pom,
+      "JuliaProject.toml": examples["Project.toml"],
+      "_extension.yaml": examples["_extension.yml"],
       auto: text,
       problems,
       "codemeta.json": text,

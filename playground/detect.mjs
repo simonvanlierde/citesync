@@ -51,6 +51,7 @@ export function detectFormats(text) {
   )
     found.push("Project.toml");
   if (cff.test(value)) found.push("CITATION.cff");
+  else if (/^contributes:\s*$/m.test(value)) found.push("_extension.yml");
   if (python.test(value)) found.push("pyproject.toml");
   if (cargo.test(value)) found.push("Cargo.toml");
   try {

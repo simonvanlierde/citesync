@@ -1,0 +1,9 @@
+cff-version: "1.2.0"
+message: "If you use this software, please cite it."
+type: "software"
+title: "Lens Extension"
+version: "1.0.0"
+authors:
+  -
+    given-names: "Ada"
+    family-names: "Example"

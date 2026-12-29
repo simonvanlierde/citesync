@@ -721,8 +721,13 @@ test("the file lists are grouped, sorted and searchable, and checked names stay 
   await search.click();
   await expect(page.locator("#source-format-list .picker-group")).toHaveText([
     "Citation files",
+    "Java",
     "JavaScript",
+    "Julia",
+    "PHP",
     "Python",
+    "Quarto",
+    "R",
     "Rust",
   ]);
   await search.fill("python");
@@ -912,7 +917,7 @@ test("every input format has a working example", async ({ page }) => {
     await sourceAction(page, "#example");
     await expect(page.locator("#input")).not.toHaveValue(/^(?:undefined)?$/);
     await expect(page.getByRole("button", { name: "Copy", exact: true })).toBeEnabled({ timeout: 90000 });
-    await expect(page.locator("#output")).toContainText(/title: *"?radiumatlas"? *$/m);
+    await expect(page.locator("#output")).toContainText(/title: *"?(?:example\/)?radiumatlas"? *$/m); // a Composer name has a vendor
     await expect(page.locator("#output")).toContainText(/family-names: *"?Skłodowska-Curie"? *$/m);
     await expect(page.locator("#findings-summary")).toHaveText(`No findings in ${filename}.`, { timeout: 90000 });
   }

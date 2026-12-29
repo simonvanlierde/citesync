@@ -1,0 +1,10 @@
+%0 Computer Program
+%T example-lab/lensgrind
+%7 1.2.0
+%A Example, Ada
+%A Example Lab
+%U https://github.com/example-lab/lensgrind
+%X Grinds lenses
+%K optics
+%K lenses
+%D 2026

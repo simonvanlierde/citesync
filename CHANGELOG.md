@@ -5,6 +5,10 @@ Releases before 1.0 may include breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- `lint`, `export`, `generate`, the hosted API and the Playground read R `DESCRIPTION`, Maven `pom.xml`, Julia `Project.toml` and `JuliaProject.toml`, Composer `composer.json` and Quarto `_extension.yml` again. `check` finds `_extension.yml` at the root and reads the others when named as the source ([supported files](docs/formats.md#other-package-files)).
+
 ## [0.11.0] - 2026-12-09
 
 To upgrade from 0.10.0:

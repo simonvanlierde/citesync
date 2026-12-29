@@ -1,0 +1,20 @@
+cff-version: "1.2.0"
+message: "If you use this software, please cite it."
+type: "software"
+repository-code: "https://github.com/example-lab/lensgrind"
+date-released: "2026-03-01"
+abstract: "Grinds lenses"
+license:
+  - "MIT"
+  - "Apache-2.0"
+title: "example-lab/lensgrind"
+version: "1.2.0"
+keywords:
+  - "optics"
+  - "lenses"
+authors:
+  -
+    given-names: "Ada"
+    family-names: "Example"
+  -
+    family-names: "Example Lab"

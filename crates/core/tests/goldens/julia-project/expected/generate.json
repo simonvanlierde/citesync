@@ -1,0 +1,47 @@
+{
+  "files": [
+    "CITATION.cff",
+    "codemeta.json",
+    ".zenodo.json",
+    "citation.bib",
+    "citation.csl.json",
+    "citation.apa.txt",
+    "schema.jsonld",
+    "citation.ris",
+    "citation.enw"
+  ],
+  "review": [
+    {
+      "index": 0,
+      "original": "Ada Example",
+      "given": "Ada",
+      "family": "Example"
+    }
+  ],
+  "notes": [
+    "citation.datacite.xml not generated: no file gives a DOI: set `doi` in CITATION.cff or `identifier` in codemeta.json, which DataCite requires"
+  ],
+  "findings": [],
+  "templates": {
+    "pyproject.toml": "# Incomplete metadata template: review build settings, sources and dependencies.\n[project]\nname = \"LensGrind\"\nversion = \"1.2.0\"\n\n[[project.authors]]\nname = \"Ada Example\"\n\n[[project.authors]]\nname = \"Bo Helper\"\n\n[[project.authors]]\nname = \"Example Lab\"\n",
+    "Cargo.toml": "# Incomplete metadata template: review build settings, sources and dependencies.\n[package]\nname = \"LensGrind\"\nversion = \"1.2.0\"\nauthors = [\"Ada Example\", \"Bo Helper\", \"Example Lab\"]\n",
+    "package.json": "{\n  \"version\": \"1.2.0\",\n  \"private\": true,\n  \"author\": {\n    \"name\": \"Ada Example\"\n  }\n}\n",
+    "DESCRIPTION": "Package: LensGrind\nVersion: 1.2.0\nAuthors@R: c(\n    person(\"Ada\", \"Example\", role = \"aut\"),\n    person(\"Bo\", \"Helper\", role = \"aut\", comment = c(ORCID = \"0000-0002-1825-0097\")),\n    person(\"Example Lab\", role = \"aut\")\n  )\nEncoding: UTF-8\n",
+    "Project.toml": "# Incomplete metadata template: review dependencies and compat bounds.\nname = \"LensGrind\"\nversion = \"1.2.0\"\n\n[[authors]]\ngiven-names = \"Ada\"\nfamily-names = \"Example\"\n\n[[authors]]\ngiven-names = \"Bo\"\nfamily-names = \"Helper\"\norcid = \"https://orcid.org/0000-0002-1825-0097\"\n\n[[authors]]\nfamily-names = \"Example Lab\"\n",
+    "typst.toml": "# Incomplete metadata template: review entrypoint, compiler and exclude.\n[package]\nversion = \"1.2.0\"\nauthors = [\"Ada Example\", \"Bo Helper\", \"Example Lab\"]\n",
+    "_extension.yml": "# Incomplete metadata template: review quarto-required and contributes.\ntitle: LensGrind\nversion: 1.2.0\nauthor: Ada Example\n"
+  },
+  "template_notes": [
+    "package.json: name omitted; choose an identifier that meets the package naming rules.",
+    "package.json: only the first author is carried over; npm has one author slot.",
+    "DESCRIPTION: add a Title, a one-line summary in title case.",
+    "DESCRIPTION: give the maintainer the role cre and an email, as CRAN asks.",
+    "Project.toml: add the uuid Pkg generates for a new package.",
+    "typst.toml: name omitted; use lower-case letters, numbers and hyphens, such as lensgrind.",
+    "typst.toml: add the entrypoint and compiler version.",
+    "typst.toml: add a handle or email to each author.",
+    "typst.toml: add license, description; typst/packages requires them.",
+    "_extension.yml: only the first author is carried over; Quarto has one author string.",
+    "_extension.yml: add quarto-required and contributes under _extensions/<name>/."
+  ]
+}

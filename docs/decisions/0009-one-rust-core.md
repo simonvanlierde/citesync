@@ -24,4 +24,4 @@ One Rust core reads, compares and renders metadata. The native CLI links it dire
 - A fix in the core reaches the CLI, Playground and API in the same release.
 - A managed file loses comments, key order and values the renderer can't derive. [How write works](../write.md) says so; keep such files out of `[managed]`.
 - The release ships one executable per target, as a wheel and an archive. citesync itself needs no Python. The hooks still install the wheel into a Python environment that pre-commit or prek manages.
-- Java, Julia, PHP, R, Typst, Quarto, RO-Crate and Croissant inputs are not read. Each needs a codemeta-drift mapping ([0006](0006-field-conversions-from-codemeta-drift-and-codemeta-3.md)) and a Rust reader before it comes back.
+- Typst, RO-Crate and Croissant inputs are not read. Java, Julia, PHP, R and Quarto inputs came back with codemeta-drift rows and Rust readers. Each of the rest needs a codemeta-drift mapping ([0006](0006-field-conversions-from-codemeta-drift-and-codemeta-3.md)) and a Rust reader before it comes back.

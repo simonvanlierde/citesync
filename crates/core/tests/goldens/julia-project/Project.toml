@@ -1,0 +1,4 @@
+name = "LensGrind"
+uuid = "12345678-1234-1234-1234-123456789012"
+version = "1.2.0"
+authors = ["Ada Example <ada@example.org>", {given-names = "Bo", family-names = "Helper", orcid = "https://orcid.org/0000-0002-1825-0097"}, {name = "Example Lab"}]

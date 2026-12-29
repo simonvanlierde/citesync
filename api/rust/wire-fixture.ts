@@ -215,9 +215,9 @@ const upstream: FetchOne = async (target, init) => {
         });
       case "/bad.json":
         return new Response(new Uint8Array([0x61, 0xff]), { headers });
-      case "/pom.xml":
-        return new Response("<project><modelVersion>4.0.0</modelVersion></project>", {
-          headers: { "content-type": "application/xml" },
+      case "/typst.toml":
+        return new Response('[package]\nname = "river"\n', {
+          headers: { "content-type": "text/plain" },
         });
       case "/redirect":
         return new Response(null, { status: 302, headers: { location: "/codemeta.json" } });

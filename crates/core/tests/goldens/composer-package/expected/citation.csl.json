@@ -1,0 +1,27 @@
+[
+  {
+    "id": "example-lab-lensgrind",
+    "type": "software",
+    "title": "example-lab/lensgrind",
+    "author": [
+      {
+        "family": "Example",
+        "given": "Ada"
+      },
+      {
+        "literal": "Example Lab"
+      }
+    ],
+    "URL": "https://github.com/example-lab/lensgrind",
+    "version": "1.2.0",
+    "issued": {
+      "date-parts": [
+        [
+          2026,
+          3,
+          1
+        ]
+      ]
+    }
+  }
+]

@@ -37,7 +37,8 @@ error: multiple eligible authorities (package.json, pyproject.toml), select one 
 ## Which files it reads
 
 At the root, citesync reads `CITATION.cff`, `codemeta.json`, `.zenodo.json`,
-`Cargo.toml`, `pyproject.toml`, `package.json`, `PKG-INFO` and `METADATA`. It also
+`Cargo.toml`, `pyproject.toml`, `package.json`, `PKG-INFO`, `METADATA`,
+`_extension.yml` and `_extension.yaml`. It also
 reads the source and each path under `[managed]`. A file in a subdirectory is read
 only when you name it as the source or a managed output.
 

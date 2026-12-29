@@ -10,6 +10,7 @@ test("identifies all supported metadata formats without a filename", () => {
     ['[project]\nname="lensgrind"', "pyproject.toml"],
     ['[workspace.package]\nversion="1.0.0"', "Cargo.toml"],
     ["cff-version: 1.2.0\ntitle: lensgrind", "CITATION.cff"],
+    ["title: lensgrind\ncontributes:\n  filters: [a.lua]\n", "_extension.yml"],
     [JSON.stringify({ "@context": "https://w3id.org/codemeta/3.0", name: "lensgrind" }), "codemeta.json"],
     [JSON.stringify({ title: "lensgrind", creators: [{ name: "Skłodowska-Curie, Marie" }] }), ".zenodo.json"],
     [JSON.stringify({ name: "lensgrind", author: "Marie Skłodowska-Curie" }), "package.json"],

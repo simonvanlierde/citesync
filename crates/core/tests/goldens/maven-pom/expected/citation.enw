@@ -1,0 +1,7 @@
+%0 Computer Program
+%T Lens Grind
+%7 2.0.0
+%A Example, Ada
+%A Example Lab
+%U scm:git:git@github.com:example-lab/lensgrind
+%X Grinds lenses & more

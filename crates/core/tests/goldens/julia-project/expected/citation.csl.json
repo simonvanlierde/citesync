@@ -1,0 +1,21 @@
+[
+  {
+    "id": "lensgrind",
+    "type": "software",
+    "title": "LensGrind",
+    "author": [
+      {
+        "family": "Example",
+        "given": "Ada"
+      },
+      {
+        "family": "Helper",
+        "given": "Bo"
+      },
+      {
+        "literal": "Example Lab"
+      }
+    ],
+    "version": "1.2.0"
+  }
+]

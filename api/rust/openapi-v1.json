@@ -1263,10 +1263,17 @@
           ".zenodo.json",
           "CITATION.cff",
           "Cargo.toml",
+          "DESCRIPTION",
+          "JuliaProject.toml",
           "METADATA",
           "PKG-INFO",
+          "Project.toml",
+          "_extension.yaml",
+          "_extension.yml",
           "codemeta.json",
+          "composer.json",
           "package.json",
+          "pom.xml",
           "pyproject.toml"
         ]
       },

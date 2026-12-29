@@ -1,0 +1,27 @@
+{
+  "@context": "https://w3id.org/codemeta/3.0",
+  "@type": "SoftwareSourceCode",
+  "codeRepository": "https://github.com/example-lab/lensgrind",
+  "datePublished": "2026-03-01",
+  "description": "Grinds lenses",
+  "license": [
+    "https://spdx.org/licenses/MIT",
+    "https://spdx.org/licenses/Apache-2.0"
+  ],
+  "name": "example-lab/lensgrind",
+  "version": "1.2.0",
+  "keywords": [
+    "optics",
+    "lenses"
+  ],
+  "author": [
+    {
+      "@type": "Person",
+      "name": "Ada Example"
+    },
+    {
+      "@type": "Person",
+      "name": "Example Lab"
+    }
+  ]
+}

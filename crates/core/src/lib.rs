@@ -7,6 +7,7 @@ mod format;
 mod generation;
 mod generation_templates;
 mod ids;
+mod imports;
 mod lint;
 mod metadata;
 mod normalization;

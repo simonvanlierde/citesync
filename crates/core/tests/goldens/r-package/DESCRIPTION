@@ -1,0 +1,12 @@
+Package: lensgrind
+Title: Grind Example Lenses
+Version: 1.2.0
+Date: 2026-03-01
+Description: Grinds lenses
+    for examples.
+Authors@R: c(person("Ada", "Example", role = c("aut", "cre"), comment = c(ORCID = "0000-0002-1825-0097")),
+    person("Bo", "Helper", role = "ctb"), person("Example Lab", role = "cph"))
+License: GPL (>= 3) | BSD_3_clause + file LICENSE
+URL: https://example.org/lensgrind, https://github.com/example-lab/lensgrind
+BugReports: https://github.com/example-lab/lensgrind/issues
+Encoding: UTF-8
