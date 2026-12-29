@@ -172,9 +172,20 @@ export function createWorker(engine: Engine, { version, mapping, upstream = fetc
     }
     if (path === "/cite") {
       const payload = await bodyJson(request, 6_000_000);
-      const signal = AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]);
       return jsonReply(
-        JSON.stringify(await cite(payload, signal, upstream, userAgent, engine, version, mapping, env.GITHUB_TOKEN)),
+        JSON.stringify(
+          await cite(
+            payload,
+            request.signal,
+            upstream,
+            userAgent,
+            engine,
+            version,
+            mapping,
+            timeoutMs,
+            env.GITHUB_TOKEN,
+          ),
+        ),
         NO_STORE,
       );
     }

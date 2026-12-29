@@ -67,6 +67,10 @@ struct Finding<'a> {
     column: Option<usize>,
 }
 
+fn severity_of(rule: Rule) -> &'static str {
+    RULES.get(rule.id()).map_or("error", |rule| rule.severity)
+}
+
 fn finding<'a>(file: &'a str, term: Option<String>, rule: Rule, message: String) -> Finding<'a> {
     let details = RULES.get(rule.id());
     Finding {
@@ -74,7 +78,7 @@ fn finding<'a>(file: &'a str, term: Option<String>, rule: Rule, message: String)
         term,
         rule,
         message,
-        severity: details.map_or("error", |rule| rule.severity),
+        severity: severity_of(rule),
         help: details.map_or("", |rule| rule.help),
         url: format!("https://simonvanlierde.com/citesync/docs/rules/#{rule}"),
         line: None,
@@ -104,65 +108,127 @@ impl std::str::FromStr for ReportFormat {
     }
 }
 
+impl Finding<'_> {
+    /// About the bytes it takes in a JSON report, before escaping.
+    fn size(&self) -> usize {
+        // The keys, severity, rule and position take about 150 bytes.
+        150 + self.file.len()
+            + self.term.as_ref().map_or(0, String::len)
+            + self.message.len()
+            + self.help.len()
+            + self.url.len()
+    }
+}
+
+/// The bytes of term findings a report may still hold, and the rule of each finding it left out.
+struct Budget {
+    left: usize,
+    omitted: Vec<Rule>,
+}
+
 /// Lint each `(label, filename hint, bytes)` file. The hint selects the parser and defaults to
 /// codemeta.json; the label is what findings name. Findings are sorted by file, rule and term,
-/// and a repeat of the same file, rule and term is dropped. JSON Lines comes back as
+/// and a repeat with the same message is dropped. JSON Lines comes back as
 /// `{"jsonl": text}`, with the files in the order given.
 pub fn validate<'a, B: AsRef<[u8]>>(
     files: impl IntoIterator<Item = (&'a str, Option<&'a str>, B)>,
     format: ReportFormat,
     version: &str,
 ) -> Value {
+    validate_within(files, format, version, usize::MAX)
+}
+
+/// [`validate`] with at most about `limit` bytes of CodeMeta key findings, for a caller that
+/// shares its memory between requests. A document can yield far more of these than its own size,
+/// as each repeats the label and the key path; the other rules give a few findings per file. The
+/// summary still counts what is left out, and `omitted` says how many: in the summary, on the JSON
+/// Lines record of the file, or in the properties of the SARIF run.
+pub fn validate_within<'a, B: AsRef<[u8]>>(
+    files: impl IntoIterator<Item = (&'a str, Option<&'a str>, B)>,
+    format: ReportFormat,
+    version: &str,
+    limit: usize,
+) -> Value {
+    let mut budget = Budget {
+        left: limit,
+        omitted: Vec::new(),
+    };
     let reports: Vec<_> = files
         .into_iter()
         .map(|(label, filename, bytes)| {
+            let before = budget.omitted.len();
             let mut report = lint_file(
                 label,
                 filename.unwrap_or("codemeta.json"),
                 bytes.as_ref(),
                 filename.is_some(),
+                &mut budget,
             );
             debug_assert_eq!(report.file, label);
             sort(&mut report.findings);
-            report
+            (report, budget.omitted.len() - before)
         })
         .collect();
     let count = reports.len();
     if format == ReportFormat::Jsonl {
         let lines: String = reports
             .iter()
-            .map(|report| {
-                json!({"file": report.file, "findings": report.findings}).to_string() + "\n"
+            .map(|(report, omitted)| {
+                let mut line = json!({"file": report.file, "findings": report.findings});
+                if *omitted > 0 {
+                    line["omitted"] = json!(omitted);
+                }
+                line.to_string() + "\n"
             })
             .collect();
         return json!({ "jsonl": lines });
     }
     let mut findings: Vec<_> = reports
         .into_iter()
-        .flat_map(|report| report.findings)
+        .flat_map(|(report, _)| report.findings)
         .collect();
     sort(&mut findings);
     if format == ReportFormat::Sarif {
-        return sarif(&findings, version);
+        let mut log = sarif(&findings, version);
+        if !budget.omitted.is_empty() {
+            log["runs"][0]["properties"] = json!({"omitted": budget.omitted.len()});
+        }
+        return log;
     }
     let total = |severity| {
         findings
             .iter()
-            .filter(|finding| finding.severity == severity)
+            .map(|finding| finding.severity)
+            .chain(budget.omitted.iter().map(|rule| severity_of(*rule)))
+            .filter(|&found| found == severity)
             .count()
     };
-    json!({
+    let mut report = json!({
         "schema_version": 1,
         "tool": {"name": "citesync", "version": version},
         "summary": {"files": count, "errors": total("error"), "warnings": total("warning"), "info": total("info")},
         "findings": findings,
         "errors": []
-    })
+    });
+    if !budget.omitted.is_empty() {
+        report["summary"]["omitted"] = json!(budget.omitted.len());
+    }
+    report
 }
 
 fn sort(findings: &mut Vec<Finding<'_>>) {
-    findings.sort_by(|a, b| (&a.file, a.rule.id(), &a.term).cmp(&(&b.file, b.rule.id(), &b.term)));
-    findings.dedup_by(|a, b| (a.file, a.rule, &a.term) == (b.file, b.rule, &b.term));
+    fn key<'a>(finding: &'a Finding<'_>) -> (&'a str, &'static str, &'a Option<String>, &'a str) {
+        let Finding {
+            file,
+            rule,
+            term,
+            message,
+            ..
+        } = finding;
+        (file, rule.id(), term, message)
+    }
+    findings.sort_by(|a, b| key(a).cmp(&key(b)));
+    findings.dedup_by(|a, b| key(a) == key(b));
 }
 
 fn sarif(findings: &[Finding<'_>], version: &str) -> Value {
@@ -280,7 +346,13 @@ pub(crate) fn cff_document(text: &str) -> Result<yaml_edit::Document, String> {
     })
 }
 
-fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) -> Report<'a> {
+fn lint_file<'a>(
+    file: &'a str,
+    filename: &str,
+    input: &[u8],
+    file_input: bool,
+    budget: &mut Budget,
+) -> Report<'a> {
     if input.len() > crate::MAX_BYTES {
         return unreadable(file, "use a metadata file smaller than 1 MB");
     }
@@ -463,6 +535,7 @@ fn lint_file<'a>(file: &'a str, filename: &str, input: &[u8], file_input: bool) 
             &inline,
             foreign,
             schema,
+            budget,
         ));
     }
     findings.extend(roles(file, data));

@@ -3,7 +3,7 @@
   "info": {
     "title": "citesync API",
     "version": "0.11.0",
-    "description": "Lint and fetch public metadata, or cite a DOI, arXiv work, public GitHub repository or OpenAlex work. Cite supports capturing provider responses and replaying them.",
+    "description": "Lint and fetch public metadata, or cite a DOI, arXiv work, public GitHub repository or OpenAlex work. Cite supports capturing provider responses and replaying them. Each GET endpoint also answers HEAD, and every endpoint answers OPTIONS. An unknown path gets the 404 in `components.responses.NotFound`, and an unsupported method the 405 in `components.responses.MethodNotAllowed`. A lint report holds about 200 kB of key findings; past that, it counts how many it leaves out.",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -38,7 +38,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The report `citesync lint --format json` prints.",
+            "description": "The report `citesync lint --format json` prints. It leaves out key findings past about 200 kB and counts them in `summary.omitted`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -49,6 +49,11 @@
             "headers": {
               "ETag": {
                 "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
               }
             }
           },
@@ -57,6 +62,11 @@
             "headers": {
               "ETag": {
                 "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
               }
             }
           },
@@ -199,7 +209,7 @@
         },
         "responses": {
           "200": {
-            "description": "The report `citesync lint --format json` prints.",
+            "description": "The report `citesync lint --format json` prints. It leaves out key findings past about 200 kB and counts them in `summary.omitted`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -210,6 +220,11 @@
             "headers": {
               "ETag": {
                 "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
               }
             }
           },
@@ -295,6 +310,13 @@
                   "$ref": "#/components/schemas/Source"
                 }
               }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                }
+              }
             }
           },
           "400": {
@@ -377,6 +399,9 @@
                 "schema": {
                   "const": "no-store"
                 }
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
               }
             },
             "content": {
@@ -388,7 +413,7 @@
             }
           },
           "400": {
-            "description": "The request is not a JSON object or the operation cannot use its inputs.",
+            "description": "The request is not a JSON object, or the operation cannot use its inputs, such as an identifier with no record or a repository CITATION.cff or codemeta.json that citesync cannot read.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -398,7 +423,7 @@
             }
           },
           "413": {
-            "description": "The request exceeds 6,000,000 bytes, or a replayed repository CITATION.cff exceeds 20,000 bytes.",
+            "description": "The request exceeds 6,000,000 bytes, a replayed repository CITATION.cff exceeds 20,000 bytes, or the replayed responses hold too many values.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -443,7 +468,7 @@
             }
           },
           "502": {
-            "description": "The citation provider failed, returned a response citesync cannot read, or returned too much data, including a repository CITATION.cff over 20,000 bytes.",
+            "description": "The citation provider failed, returned a response citesync cannot read, or returned too much data: over 4 MB or too many values in total, or a repository CITATION.cff over 20,000 bytes.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -482,12 +507,15 @@
         },
         "responses": {
           "200": {
-            "description": "The result. Returned even when there are error findings.",
+            "description": "The report, also when it has error findings. It leaves out key findings past about 200 kB and counts them in `omitted`: in `summary`, on the JSON Lines record, or in the properties of the SARIF run.",
             "headers": {
               "Cache-Control": {
                 "schema": {
                   "const": "no-store"
                 }
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
               }
             },
             "content": {
@@ -572,6 +600,11 @@
             "headers": {
               "ETag": {
                 "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "public, max-age=3600"
+                }
               }
             }
           },
@@ -580,6 +613,11 @@
             "headers": {
               "ETag": {
                 "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "public, max-age=3600"
+                }
               }
             }
           }
@@ -602,6 +640,11 @@
             "headers": {
               "ETag": {
                 "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "public, max-age=3600"
+                }
               }
             }
           },
@@ -610,6 +653,11 @@
             "headers": {
               "ETag": {
                 "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "public, max-age=3600"
+                }
               }
             }
           }
@@ -632,6 +680,11 @@
             "headers": {
               "ETag": {
                 "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "public, max-age=3600"
+                }
               }
             }
           },
@@ -640,6 +693,11 @@
             "headers": {
               "ETag": {
                 "$ref": "#/components/headers/ETag"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "public, max-age=3600"
+                }
               }
             }
           }
@@ -760,7 +818,20 @@
           "runs": {
             "type": "array",
             "items": {
-              "type": "object"
+              "type": "object",
+              "properties": {
+                "properties": {
+                  "type": "object",
+                  "description": "Present when the run leaves findings out to stay within the size limit.",
+                  "required": ["omitted"],
+                  "properties": {
+                    "omitted": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                }
+              }
             }
           }
         },
@@ -797,7 +868,8 @@
             "type": "object",
             "properties": {
               "jsonl": {
-                "type": "string"
+                "type": "string",
+                "description": "One JSON object per line and file, in the shape of `Output/$defs/jsonl_record`."
               }
             },
             "required": ["jsonl"]
@@ -808,49 +880,16 @@
         ]
       },
       "Output": {
-        "title": "citesync --json",
-        "description": "Output of `citesync check|lint|write|config|init|explain|rules|cite --json`. A minor release may add rule ids and optional fields; removing or retyping a field in a versioned report bumps `schema_version` and requires a Breaking entry, in a minor release before 1.0 and a major release from 1.0. A run that couldn't finish (exit 2, 3 or 130) has `errors` and no other body.",
+        "title": "citesync report",
+        "description": "What every JSON report has: `/lint` and `/validate` add `summary` and `findings`, `/rules` adds `rules`, and `/cite` adds the citation. A minor release may add rule ids and optional fields; removing or retyping a field bumps `schema_version`.",
         "type": "object",
         "required": ["schema_version", "tool", "errors"],
-        "if": {
-          "properties": {
-            "errors": {
-              "maxItems": 0
-            }
-          }
-        },
-        "then": {
-          "anyOf": [
-            {
-              "required": ["summary", "findings"]
-            },
-            {
-              "required": ["root", "origin", "config"]
-            },
-            {
-              "required": ["written", "skipped", "name_splits", "notes"]
-            },
-            {
-              "required": ["rule"]
-            },
-            {
-              "required": ["rules"]
-            },
-            {
-              "required": ["input", "work", "selected", "citation", "notes", "provenance"]
-            }
-          ]
-        },
-        "dependentRequired": {
-          "written_files": ["fixed"],
-          "fixed": ["written_files"]
-        },
         "properties": {
           "schema_version": {
             "const": 1
           },
           "errors": {
-            "description": "Why the run couldn't finish; empty when it did. The text output prints each as a `citesync:` line on stderr.",
+            "description": "Always empty in a 200 response. A failed request gets a Problem.",
             "type": "array",
             "items": {
               "type": "object",
@@ -879,7 +918,7 @@
             }
           },
           "summary": {
-            "description": "Counts after `ignore`. `files` is the number of files checked.",
+            "description": "Counts of every finding, those left out included. `files` is the number of files linted.",
             "type": "object",
             "required": ["files", "errors", "warnings", "info"],
             "properties": {
@@ -898,83 +937,23 @@
               "info": {
                 "type": "integer",
                 "minimum": 0
-              }
-            }
-          },
-          "root": {
-            "type": "string",
-            "description": "`config`: the repo root in use."
-          },
-          "origin": {
-            "type": "string",
-            "description": "`config`: where the settings came from, a file or `defaults`."
-          },
-          "config": {
-            "description": "`config`: the settings under their config keys, null where unset.",
-            "type": "object",
-            "required": ["source", "write-manifests", "exports", "required-fields", "fill-missing", "ignore"]
-          },
-          "written": {
-            "const": "CITATION.cff",
-            "description": "`init`: the file it wrote."
-          },
-          "written_files": {
-            "description": "`write`: paths of the files written, relative to the repo root. Empty on a no-op.",
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "uniqueItems": true
-          },
-          "fixed": {
-            "description": "`write`: the number of findings fixed, zero on a no-op.",
-            "type": "integer",
-            "minimum": 0
-          },
-          "skipped": {
-            "description": "`init`: each term left out, with the reason.",
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["term", "reason"],
-              "properties": {
-                "term": {
-                  "type": "string"
-                },
-                "reason": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "name_splits": {
-            "description": "`init`: each one-string author name it split into given and family names, to check.",
-            "type": "array",
-            "items": {
-              "type": "object",
-              "required": ["name", "given", "family"],
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "given": {
-                  "type": "string"
-                },
-                "family": {
-                  "type": "string"
-                }
+              },
+              "omitted": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "How many findings the report leaves out to stay within the size limit. Absent when `findings` is complete."
               }
             }
           },
           "notes": {
-            "description": "`init` and `cite`: other things to check.",
+            "description": "`/cite`: other things to check.",
             "type": "array",
             "items": {
               "type": "string"
             }
           },
           "input": {
-            "description": "`cite`: the identifier as parsed.",
+            "description": "`/cite`: the identifier as parsed.",
             "type": "object",
             "required": ["provider", "value"],
             "properties": {
@@ -987,7 +966,7 @@
             }
           },
           "work": {
-            "description": "`cite`: the resolved work, its normalized record, related identifiers and any preferred citation.",
+            "description": "`/cite`: the resolved work, its normalized record, related identifiers and any preferred citation.",
             "type": "object",
             "required": ["kind", "record", "source"],
             "properties": {
@@ -1004,10 +983,10 @@
           },
           "selected": {
             "enum": ["main", "preferred"],
-            "description": "`cite`: which citation was rendered."
+            "description": "`/cite`: which citation was rendered."
           },
           "citation": {
-            "description": "`cite`: the rendered citation.",
+            "description": "`/cite`: the rendered citation.",
             "type": "object",
             "required": ["format", "text"],
             "properties": {
@@ -1020,7 +999,7 @@
             }
           },
           "provenance": {
-            "description": "`cite`: the mapping pin and each provider response's URL, status, retrieval time and SHA-256.",
+            "description": "`/cite`: the mapping pin and each provider response's URL, status, retrieval time and SHA-256.",
             "$ref": "#/components/schemas/Output/$defs/citation_manifest",
             "required": ["mapping"],
             "properties": {
@@ -1039,41 +1018,15 @@
             }
           },
           "capture": {
-            "description": "`cite --capture`: recorded provider responses for offline replay.",
+            "description": "`/cite` with `capture`: recorded provider responses for offline replay.",
             "$ref": "#/components/schemas/Output/$defs/citation_capture"
           },
           "openalex": {
-            "description": "`cite --openalex`: the OpenAlex work's authorships and references.",
+            "description": "`/cite` with `openalex`: the OpenAlex work's authorships and references.",
             "type": "object"
           },
-          "rule": {
-            "description": "`explain`: one rule.",
-            "type": "object",
-            "required": ["rule", "severity", "summary", "details", "help", "url"],
-            "properties": {
-              "rule": {
-                "type": "string"
-              },
-              "severity": {
-                "enum": ["error", "warning", "info"]
-              },
-              "summary": {
-                "type": "string"
-              },
-              "details": {
-                "type": "string"
-              },
-              "help": {
-                "type": "string"
-              },
-              "url": {
-                "type": "string",
-                "format": "uri"
-              }
-            }
-          },
           "rules": {
-            "description": "`rules`: every rule, in the order `citesync rules` prints them.",
+            "description": "`/rules`: every rule, in the order `citesync rules` prints them.",
             "type": "array",
             "items": {
               "type": "object",
@@ -1096,7 +1049,7 @@
             }
           },
           "findings": {
-            "description": "Sorted by file, rule and term. Any error makes the exit code 1; info never changes it.",
+            "description": "Sorted by file, rule and term.",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Output/$defs/finding"
@@ -1180,7 +1133,7 @@
             "minimum": 1
           },
           "jsonl_record": {
-            "description": "One file's record from `lint --format jsonl`.",
+            "description": "One line of a `jsonl` report: a file's findings.",
             "type": "object",
             "required": ["file", "findings"],
             "properties": {
@@ -1192,6 +1145,11 @@
                 "items": {
                   "$ref": "#/components/schemas/Output/$defs/finding"
                 }
+              },
+              "omitted": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "How many of the file's findings are left out to stay within the size limit. Absent when `findings` is complete."
               }
             }
           },
@@ -1209,7 +1167,7 @@
               },
               "file": {
                 "type": ["string", "null"],
-                "description": "Relative to the repo root (for lint, as given on the command line)."
+                "description": "The name given in the request, or the URL."
               },
               "term": {
                 "type": ["string", "null"],
@@ -1336,6 +1294,39 @@
         "description": "Seconds to wait.",
         "schema": {
           "type": "integer"
+        }
+      },
+      "Allow": {
+        "description": "The methods the endpoint supports.",
+        "schema": {
+          "type": "string"
+        }
+      }
+    },
+    "responses": {
+      "NotFound": {
+        "description": "The path is not one of these endpoints.",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "MethodNotAllowed": {
+        "description": "The endpoint does not support the method.",
+        "headers": {
+          "Allow": {
+            "$ref": "#/components/headers/Allow"
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
         }
       }
     }

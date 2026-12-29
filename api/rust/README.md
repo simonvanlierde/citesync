@@ -16,7 +16,9 @@ node --test api/rust/wire.test.mjs
 
 The build pins the read mapping hash from `MAPPING_SOURCE` and takes the
 version from the Cargo CLI package. Requests are bounded before buffering.
-A single deadline covers upstream redirects and response reads. Citation
+A single deadline covers upstream redirects and response reads, and an optional response
+gets a shorter one inside it. Lint reports are cut while the engine builds them, because
+its memory never shrinks. Citation
 requests use fixed Crossref, DataCite, arXiv, GitHub and OpenAlex endpoints
 without following provider redirects. Replay uses the
 [v1 capture checks](../../docs/cite.md#replay-a-citation-offline), then renders

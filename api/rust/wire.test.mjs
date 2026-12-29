@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { assertMixedJsonl, assertMixedReport, assertMixedSarif, mixedFiles } from "../wire-cases.mjs";
+import { assertConforms } from "./conforms.mjs";
 
 const fromWrangler = createRequire(import.meta.resolve("wrangler/package.json"));
 const { build } = fromWrangler("esbuild");
@@ -63,7 +64,13 @@ before(async () => {
   });
 });
 after(async () => worker?.dispose());
-const request = (path, init) => worker.dispatchFetch(base + path, init);
+// Every response a test asks for is also checked against the OpenAPI description.
+async function request(path, init) {
+  const response = await worker.dispatchFetch(base + path, init);
+  const method = init?.method ?? "GET";
+  if (method !== "OPTIONS") await assertConforms(path.split("?")[0], method, response.clone());
+  return response;
+}
 
 async function problem(response, status, detail) {
   assert.equal(response.status, status);
@@ -505,6 +512,71 @@ test("mixed validation uses the deployed v1 wire contract", async () => {
     assert.equal(response.headers.get("cache-control"), "no-store");
     check(await response.json());
   }
+});
+
+test("a hosted lint report stays small, counts every finding and says how many it left out", async () => {
+  const keys = Array.from({ length: 3300 }, (_, i) => `"my${i}":0`).join(",");
+  const record = `{"@context":"https://w3id.org/codemeta/3.0",${keys}}`;
+  const small = async (response) => {
+    assert.equal(response.status, 200);
+    const text = await response.text();
+    assert.ok(text.length < 500_000, `${text.length} characters`);
+    return JSON.parse(text);
+  };
+  const long = `${target("/keys.json")}%3F${"a".repeat(1900)}`;
+  const files = { [`${"x".repeat(50_000)}/codemeta.json`]: record };
+  for (const response of [
+    await request(`/lint?${long}`),
+    await request("/lint", { ...json({}), body: record }),
+    await request("/validate", json({ files })),
+  ]) {
+    const { summary, findings } = await small(response);
+    assert.equal(summary.errors, 3300);
+    assert.ok(findings.length > 0);
+    assert.equal(findings.length + summary.omitted, 3300);
+  }
+  const jsonl = await small(await request("/validate", json({ files, format: "jsonl" })));
+  const line = JSON.parse(jsonl.jsonl);
+  assert.equal(line.findings.length + line.omitted, 3300);
+  const { runs } = await small(await request("/validate", json({ files, format: "sarif" })));
+  assert.equal(runs[0].results.length + runs[0].properties.omitted, 3300);
+});
+
+test("a response citesync cannot read is 502 from a provider and 400 from the cited repository", async () => {
+  for (const digit of [0, 1, 2, 3]) {
+    for (const [identifier, status] of [
+      [`10.1234/malformed-${digit}`, 502],
+      [`10.1234/datacite-malformed-${digit}`, 502],
+      [`arxiv:2612.0000${digit}`, 502],
+      [`W900${digit}`, 502],
+      [`https://github.com/river-lab/commits-malformed-${digit}`, 502],
+      [`https://github.com/river-lab/cff-malformed-${digit}`, 400],
+      [`https://github.com/river-lab/codemeta-malformed-${digit}`, 400],
+    ]) {
+      const response = await request("/cite", json({ identifier }));
+      assert.equal(response.status, status, `${identifier}: ${await response.clone().text()}`);
+    }
+  }
+});
+
+test("a hanging DataCite name lookup leaves time for the responses the citation needs", async () => {
+  for (const extra of [{}, { openalex: "W5679" }]) {
+    const response = await request("/cite", json({ identifier: "arxiv:2612.04321", ...extra }));
+    assert.equal(response.status, 200, await response.clone().text());
+    const { openalex, provenance } = await response.json();
+    assert.equal(openalex?.work_id, extra.openalex);
+    assert.ok(provenance.responses.every(({ provider }) => provider !== "datacite"));
+  }
+});
+
+test("cite refuses responses that would fill the engine's memory with tiny values, fetched or replayed", async () => {
+  await problem(await request("/cite", json({ identifier: "10.1234/dense" })), 502, /crossref .* more values/);
+  const identifier = "10.1234/river";
+  const { capture } = await (await request("/cite", json({ identifier, capture: true }))).json();
+  const body = Buffer.from(`{"message":[${'{"":0},'.repeat(560_000)}0]}`);
+  capture.manifest.responses[0].sha256 = createHash("sha256").update(body).digest("hex");
+  capture.files["response-1.bin"] = body.toString("base64");
+  await problem(await request("/cite", json({ identifier, replay: capture })), 413, /crossref .* more values/);
 });
 
 test("SARIF escapes URI delimiters without escaping path separators", async () => {

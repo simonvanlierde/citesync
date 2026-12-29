@@ -59,6 +59,8 @@ const atom = `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxi
   </entry>
 </feed>`;
 const revision = "a".repeat(40);
+// Bodies no provider reader accepts, the last with a message that quotes it. The digit that ends an identifier selects one.
+const malformed = ["{bad", "<html>", "[]", 'cff-version: "invalid JSON"'];
 const repoCitation = `cff-version: 1.2.0
 title: River notebook
 authors: [{given-names: Ada, family-names: Example}]
@@ -74,6 +76,21 @@ const upstream: FetchOne = async (target, init) => {
   if (init.redirect !== "manual" || !init.signal) throw new Error("expected bounded manual fetch");
   const authorization = new Headers(init.headers).get("authorization");
   if (authorization && (url.protocol !== "https:" || url.hostname !== "api.github.com")) leaked += 1;
+  const pathname = decodeURIComponent(url.pathname);
+  const bad =
+    /malformed-(\d)|W900(\d)$/.exec(pathname) ?? /2612\.0000(\d)$/.exec(url.searchParams.get("id_list") ?? "");
+  if (bad && url.hostname === "api.crossref.org" && pathname.includes("datacite"))
+    return new Response(null, { status: 404 });
+  if (
+    bad &&
+    url.hostname === "raw.githubusercontent.com" &&
+    pathname.includes("codemeta-") &&
+    pathname.endsWith(".cff")
+  )
+    return new Response(null, { status: 404 });
+  if (bad && !(url.hostname === "api.github.com" && !pathname.includes("commits-")))
+    return new Response(malformed[Number(bad[1] ?? bad[2])]);
+  if (url.hostname === "api.datacite.org" && pathname.endsWith("2612.04321")) await delay(init.signal);
   if (url.hostname === "api.crossref.org") {
     switch (decodeURIComponent(url.pathname)) {
       case "/works/10.1234/estuary":
@@ -92,6 +109,8 @@ const upstream: FetchOne = async (target, init) => {
         return new Response("{not json");
       case "/works/10.1234/overflow":
         return new Response(" ".repeat(4_000_001));
+      case "/works/10.1234/dense":
+        return new Response(`{"message":[${'{"":0},'.repeat(100_000)}0]}`);
       case "/works/10.1234/slow":
         await delay(init.signal);
         break;
@@ -136,12 +155,15 @@ const upstream: FetchOne = async (target, init) => {
         ],
       });
     }
-    if (url.pathname === "/works/W5678/references") return Response.json({ references: [] });
+    if (/^\/works\/W567[89]\/references$/.test(url.pathname)) return Response.json({ references: [] });
     if (url.pathname === `/works/${id}`) {
       return Response.json({
         id: `https://openalex.org/${id === "W90" ? "W1234" : id}`,
-        doi: id === "W5678" ? null : "https://doi.org/10.1234/RIVER",
-        primary_location: id === "W5678" ? { landing_page_url: "https://arxiv.org/abs/2612.01234v3" } : null,
+        doi: id === "W5678" || id === "W5679" ? null : "https://doi.org/10.1234/RIVER",
+        primary_location:
+          id === "W5678" || id === "W5679"
+            ? { landing_page_url: `https://arxiv.org/abs/2612.${id === "W5678" ? "01234" : "04321"}v3` }
+            : null,
         authorships: [
           {
             author: { id: "https://openalex.org/A1234", orcid: "https://orcid.org/0000-0002-1825-0097" },
@@ -169,7 +191,7 @@ const upstream: FetchOne = async (target, init) => {
     const body =
       url.searchParams.get("id_list") === "HEP-TH/9901001v1"
         ? atom.replaceAll("2612.01234v3", "hep-th/9901001v1")
-        : atom;
+        : atom.replaceAll("2612.01234", url.searchParams.get("id_list") === "2612.04321" ? "2612.04321" : "2612.01234");
     return new Response(body, { headers: { "content-type": "application/atom+xml" } });
   }
   if (url.hostname === "api.github.com" && url.pathname === "/repos/river-lab/limited/commits") {
@@ -213,6 +235,11 @@ const upstream: FetchOne = async (target, init) => {
         return new Response(`cff-version: 1.2.0\nabstract: "${"a".repeat(20_000)}"\n`, {
           headers: { "content-type": "application/yaml" },
         });
+      case "/keys.json":
+        return new Response(
+          `{"@context":"https://w3id.org/codemeta/3.0",${Array.from({ length: 3300 }, (_, i) => `"my${i}":0`).join(",")}}`,
+          { headers },
+        );
       case "/bad.json":
         return new Response(new Uint8Array([0x61, 0xff]), { headers });
       case "/pom.xml":

@@ -1,4 +1,4 @@
-use citesync_core::{ReportFormat, rules, validate};
+use citesync_core::{ReportFormat, rules, validate, validate_within};
 
 #[test]
 fn raw_and_named_wire_lint_preserve_the_filename_and_line_modes() {
@@ -348,5 +348,122 @@ fn role_targets_read_orcid_ids_as_check_does() {
             .flatten()
             .any(|finding| finding["rule"] == "role-dangling");
         assert_eq!(found, dangling, "{person:?}: {report}");
+    }
+}
+
+/// A limited report keeps its size and its true counts, and says what it left out; `validate`,
+/// which the CLI uses, reports every finding of the same files.
+#[test]
+fn a_report_limit_cuts_findings_but_not_the_summary() {
+    let context = r#""@context":"https://w3id.org/codemeta/3.0""#;
+    let keys = |count: usize| {
+        let keys: Vec<_> = (0..count).map(|i| format!(r#""my{i}":0"#)).collect();
+        keys.join(",")
+    };
+    let nested = r#""codemeta:softwareRequirements":{"#;
+    // Past the limit, the second author repeats a path and the last one turns a warning on
+    // `affiliation` into an error.
+    let person = |affiliation: &str| {
+        format!(r#"{{"@type":"Person","affiliation":{affiliation},"nick":"x"}}"#)
+    };
+    let label = format!("{}/codemeta.json", "x".repeat(20_000));
+    let cases = [
+        (label.as_str(), format!("{{{context},{}}}", keys(500))),
+        (
+            "nested/codemeta.json",
+            format!(
+                "{{{context},{}{}{}",
+                nested.repeat(100),
+                keys(500),
+                "}".repeat(101)
+            ),
+        ),
+        (
+            "people/codemeta.json",
+            format!(
+                r#"{{{context},{},"author":[{},{},{}]}}"#,
+                keys(500),
+                person(r#""Brown University""#),
+                person(r#""Brown University""#),
+                person("0"),
+            ),
+        ),
+    ];
+    let limit = 50_000;
+    for files in [&cases[..1], &cases[1..2], &cases[2..], &cases[..]] {
+        let files = || {
+            files
+                .iter()
+                .map(|(label, text)| (*label, None, text.as_bytes()))
+        };
+        let full = validate(files(), ReportFormat::Json, "test");
+        let all = full["findings"].as_array().map_or(0, Vec::len);
+        assert!(all >= 500, "{all}");
+        assert_eq!(full["summary"]["omitted"], serde_json::Value::Null);
+
+        let cut = |format| validate_within(files(), format, "test", limit);
+        let report = cut(ReportFormat::Json);
+        let kept = report["findings"].as_array().map_or(0, Vec::len);
+        let omitted = report["summary"]["omitted"].as_u64().unwrap_or_default() as usize;
+        assert!(kept > 0 && omitted > 0, "{kept} {omitted}");
+        assert_eq!(kept + omitted, all);
+        for count in ["files", "errors", "warnings", "info"] {
+            assert_eq!(report["summary"][count], full["summary"][count], "{count}");
+        }
+
+        let jsonl = cut(ReportFormat::Jsonl);
+        let lines: Vec<serde_json::Value> = jsonl["jsonl"]
+            .as_str()
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap_or_default())
+            .collect();
+        let left_out: u64 = lines
+            .iter()
+            .filter_map(|line| line["omitted"].as_u64())
+            .sum();
+        assert_eq!(left_out as usize, omitted);
+
+        let sarif = cut(ReportFormat::Sarif);
+        let run = &sarif["runs"][0];
+        assert_eq!(run["properties"]["omitted"], omitted);
+        assert_eq!(run["results"].as_array().map_or(0, Vec::len), kept);
+
+        for report in [report, jsonl, sarif] {
+            // One finding may pass the limit.
+            let size = report.to_string().len();
+            assert!(size < 2 * limit, "{size}");
+        }
+    }
+}
+
+#[test]
+fn each_wrong_prefix_gets_its_finding_and_a_repeated_file_does_not() {
+    let text = br#"{"@context":["https://w3id.org/codemeta/3.0",
+        {"codemeta":"https://example.org/a/","schema":"https://example.org/b/"}],"nick":1}"#;
+    let file = ("codemeta.json", None, text);
+    for files in [vec![file], vec![file, file]] {
+        let report = validate(files, ReportFormat::Json, "test");
+        let findings: Vec<_> = report["findings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|finding| (finding["rule"].as_str(), finding["message"].as_str()))
+            .collect();
+        let prefix = Some("context-prefix-mismatch");
+        assert_eq!(
+            findings,
+            [
+                (
+                    prefix,
+                    Some(r#"codemeta is "https://example.org/a/", not a CodeMeta term namespace"#)
+                ),
+                (
+                    prefix,
+                    Some(r#"schema is "https://example.org/b/", not schema.org"#)
+                ),
+                (Some("unknown-term"), Some("not a CodeMeta 3.0 term")),
+            ]
+        );
     }
 }

@@ -24,6 +24,14 @@ Both `/lint` methods accept JSON, JSON-LD, YAML, TOML, XML and plain text.
 GET also accepts media types ending in `+json` or `+xml`, except XHTML.
 `application/octet-stream` is accepted when the filename is supplied or inferred from the URL.
 
+A lint report holds about 200 kB of findings about CodeMeta keys and types. Past that it leaves the rest out, but still counts them, so `summary` gives the true number of errors, warnings and info findings. It also says how many it left out in `omitted`, which is absent from a complete report:
+
+- JSON: `summary.omitted`.
+- JSON Lines: `omitted` on the line of the file.
+- SARIF: `runs[0].properties.omitted`.
+
+[`citesync lint`](check.md#lint-many-files) and the Playground have no such limit.
+
 Except for raw `/lint`, send JSON POST bodies with `Content-Type: application/json`. Validation accepts at most 64 files.
 
 ## Examples
@@ -43,19 +51,19 @@ A successful operation returns 200 even if its findings include errors. HTTP req
 
 | Status | When |
 | ---: | --- |
-| 400 | A request is malformed or an operation cannot use its inputs. URL lint requires one HTTPS URL on a public DNS host with the default port and no credentials. |
+| 400 | A request is malformed or an operation cannot use its inputs. For cite, that includes a repository CITATION.cff or codemeta.json that citesync cannot read, an identifier with no record, and any unreadable response in a replay. URL lint requires one HTTPS URL on a public DNS host with the default port and no credentials. |
 | 404 | The path is not one of the endpoints above. |
 | 405 | The method is unsupported. `Allow` lists supported methods. |
-| 413 | A body exceeds 100 kB, or 6 MB for cite. A CITATION.cff sent to lint may be at most 20 kB, and the CITATION.cff files in one validate request at most 20 kB together, because linting them takes more CPU time than the hosting plan allows. The same applies to a repository CITATION.cff in a cite replay. Use [`citesync lint`](check.md#lint-many-files) or the [Playground](https://simonvanlierde.com/citesync/) for larger files; neither has this limit. |
+| 413 | A body exceeds 100 kB, or 6 MB for cite. A CITATION.cff sent to lint may be at most 20 kB, and the CITATION.cff files in one validate request at most 20 kB together, because linting them takes more CPU time than the hosting plan allows. The same applies to a repository CITATION.cff in a cite replay, and to replayed responses that hold more values than the hosted limit allows. Use [`citesync lint`](check.md#lint-many-files) or the [Playground](https://simonvanlierde.com/citesync/) for larger files; neither has this limit. |
 | 415 | The body has an unsupported media type or charset. Use UTF-8. |
 | 429 | Over 20 operations a minute from one IPv4 address or IPv6 /64. `Retry-After` says when to retry. |
 | 500 | The operation failed unexpectedly. |
-| 502 | Lint could not use the fetched record, for example one over 100 kB or a CITATION.cff over 20 kB, or a citation provider failed, rate-limited the service, or sent a response citesync cannot read: not JSON or Atom, an OpenAlex record without the objects and lists it should hold, a GitHub answer without a commit, more than 4 MB, or a repository CITATION.cff over 20 kB. A provider record that parses but holds a field citesync cannot use, such as text where it expects a list of authors, gives 400. |
+| 502 | Lint could not use the fetched record, for example one over 100 kB or a CITATION.cff over 20 kB, or a citation provider failed, rate-limited the service, or sent a response citesync cannot read: not JSON or Atom, an OpenAlex record without the objects and lists it should hold, a GitHub answer without a commit, more than 4 MB or more values than the hosted limit allows, or a repository CITATION.cff over 20 kB. A provider record that parses but holds a field citesync cannot use, such as text where it expects a list of authors, gives 400. |
 | 504 | The lint fetch or citation lookup exceeded its 10-second network deadline. |
 
 ## Citations
 
-Online citation fetches use the existing public providers only, with no redirects. The Worker reads up to 4 MB of provider responses in a request. GitHub limits unauthenticated calls per address, and Cloudflare shares its outgoing addresses, so a GitHub citation can fail with 502 and work on a retry. To replay a citation, submit the returned `capture` object as `replay` with the original identifier. Replay checks the mapping and response hashes. Cite returns the same versioned report as `citesync cite --json`. The [citation guide](cite.md) describes the equivalent CLI commands.
+Online citation fetches use the existing public providers only, with no redirects. The Worker reads up to 4 MB of provider responses in a request, with at most 150,000 JSON or XML marks (`,`, `:`, `[`, `{` and `<`), because small values take far more memory than their size. DataCite's name parts for an arXiv citation are optional: the Worker waits up to 3 seconds for them, then cites without them. GitHub limits unauthenticated calls per address, and Cloudflare shares its outgoing addresses, so a GitHub citation can fail with 502 and work on a retry. To replay a citation, submit the returned `capture` object as `replay` with the original identifier. Replay checks the mapping and response hashes. Cite returns the same versioned report as `citesync cite --json`. The [citation guide](cite.md) describes the equivalent CLI commands.
 
 ## Caching and privacy
 

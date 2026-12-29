@@ -4,12 +4,16 @@ import module from "./generated/citesync_wasm_bg.wasm";
 
 initSync({ module });
 
+// Wasm memory never shrinks and one engine serves every request of an isolate, so a report of
+// repeated labels and key paths is cut while it is built. The CLI and Playground have no limit.
+const REPORT_BYTES = 200_000;
+
 export const engine = {
   lint(files: [string, string | undefined, Uint8Array][], format: string, version: string) {
     const lint = new Lint();
     try {
       for (const [label, filename, bytes] of files) lint.add(label, filename, bytes);
-      return lint.report(format, version);
+      return lint.report(format, version, REPORT_BYTES);
     } finally {
       lint.free();
     }

@@ -65,17 +65,23 @@ impl Lint {
         self.files.push((label, filename, bytes));
     }
 
-    /// The report as `json`, `jsonl` or `sarif`.
-    pub fn report(&self, format: &str, version: &str) -> Result<String, JsError> {
+    /// The report as `json`, `jsonl` or `sarif`, with about `limit` bytes of key findings if given.
+    pub fn report(
+        &self,
+        format: &str,
+        version: &str,
+        limit: Option<usize>,
+    ) -> Result<String, JsError> {
         let format = format
             .parse()
             .map_err(|error: String| JsError::new(&error))?;
-        json(&citesync_core::validate(
+        json(&citesync_core::validate_within(
             self.files.iter().map(|(label, filename, bytes)| {
                 (label.as_str(), filename.as_deref(), bytes.as_slice())
             }),
             format,
             version,
+            limit.unwrap_or(usize::MAX),
         ))
     }
 }
