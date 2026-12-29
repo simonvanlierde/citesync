@@ -51,14 +51,22 @@ with exit 3. Replace them with `source` and `[managed]`. The
 - citesync refuses symlinks and paths outside the project root. The root
   itself may sit behind a symlink, such as `/tmp` on macOS: `--root` follows
   it, as `cd` does.
-- Use a filesystem that supports hard links, and close editors that write in
-  place. During a replacement, the old file moves aside before the new file
+- Close editors that write in place. On Linux and macOS the new file and the old one
+  swap places in one step, so the output is never missing. On Windows, and on a
+  filesystem that can't swap files, the old file moves aside before the new file
   appears.
+- A replaced file keeps its permissions.
 
-If write is interrupted or can't restore the old file, look for a
-`.citesync-write-*` directory beside the output. Its `destination` file names
-the original path. Recover the file named `previous` from it, without
-overwriting a newer file at that path.
+If write is interrupted, run `citesync write` again. If write reports that it can't
+restore a file, or a `.citesync-write-*` directory is left beside the output, look
+in that directory. Its `destination` file names the original path.
+
+- If it holds `previous`, that is the old file. Copy it back when the output is missing
+  and you want its contents or permissions, without overwriting a newer file at that path.
+- If it holds only `new`, the output itself is whole. `new` is either the
+  replacement or the file it replaced. Compare the two before you delete it.
+
+Then delete the directory. Write doesn't remove directories left by an earlier run.
 
 Before running write on a repository you received from someone else, review
 `citesync write --dry-run`.

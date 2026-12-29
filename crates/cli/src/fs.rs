@@ -29,10 +29,15 @@ fn regular(metadata: &Metadata, directory: bool, path: &Path) -> io::Result<()> 
             !metadata.is_file()
         }
     {
-        return Err(invalid(format!(
+        let message = format!(
             "refuse symlink or unexpected file type at {}",
             path.display()
-        )));
+        );
+        return Err(if metadata.is_dir() {
+            io::Error::new(io::ErrorKind::IsADirectory, message)
+        } else {
+            invalid(message)
+        });
     }
     Ok(())
 }
@@ -98,7 +103,11 @@ fn file_input(file: File) -> Input {
 
 fn observe_input(root: &Path, path: &str) -> Observed {
     observe(root, path).unwrap_or_else(|error| Observed {
-        input: Input::Unreadable(error.to_string()),
+        input: if error.kind() == io::ErrorKind::IsADirectory {
+            Input::Directory(error.to_string())
+        } else {
+            Input::Unreadable(error.to_string())
+        },
         file: None,
         parent: None,
     })
@@ -130,6 +139,22 @@ impl ReadSet {
             .or_insert_with(|| observe_input(&self.root, path))
             .input
             .clone()
+    }
+
+    /// Refuse a project whose only CFF file is `citation.cff`: it would go unread without a word.
+    /// Where names ignore case, that file opens as `CITATION.cff` and passes.
+    pub fn refuse_unread_cff(&self) -> Result<(), String> {
+        let read = matches!(
+            self.observations["CITATION.cff"].input,
+            Input::Present(_) | Input::Unreadable(_)
+        );
+        if !read
+            && !self.observations.contains_key("citation.cff")
+            && self.root.join("citation.cff").is_file()
+        {
+            return Err("citation.cff is not read under that name; rename it to CITATION.cff, or name it as the source".into());
+        }
+        Ok(())
     }
 
     pub fn cargo_workspaces(&mut self) -> io::Result<BTreeMap<String, Vec<u8>>> {
@@ -225,7 +250,9 @@ impl ReadSet {
                 })?;
                 Ok(doc.contains_key("workspace").then(|| bytes.clone()))
             }
-            Input::Unreadable(reason) => Err(invalid(format!("{}: {reason}", path.display()))),
+            Input::Unreadable(reason) | Input::Directory(reason) => {
+                Err(invalid(format!("{}: {reason}", path.display())))
+            }
             Input::Missing => Ok(None),
         }
     }
@@ -492,6 +519,125 @@ mod tests {
         Ok(())
     }
 
+    fn hook(run: impl FnMut(&str) -> io::Result<()> + 'static) {
+        install::HOOK.set(Some(Box::new(run)));
+    }
+
+    const EXCHANGES: bool = cfg!(any(target_os = "linux", target_vendor = "apple"));
+
+    /// Whatever step fails, the target ends up whole, with its permissions, and nothing is left
+    /// beside it. `exchange` and `link` failing stand for filesystems without them.
+    #[test]
+    fn a_failed_install_step_never_loses_the_target() -> io::Result<()> {
+        for failing in [
+            &[] as &[&str],
+            &["moved"],
+            &["link"],
+            &["exchange"],
+            &["exchange", "moved"],
+            &["exchange", "link"],
+            &["exchange", "link", "moved"],
+        ] {
+            let dir = tempfile::tempdir()?;
+            let root = dir.path().canonicalize()?;
+            let target = root.join("output.json");
+            fs::write(&target, b"old")?;
+            let mut permissions = fs::metadata(&target)?.permissions();
+            permissions.set_readonly(true);
+            fs::set_permissions(&target, permissions.clone())?;
+            let mut observed = ReadSet::new(root.clone());
+            observed.add("output.json");
+            observed.add("created.json");
+            let between = target.clone();
+            hook(move |step| {
+                // An exchange leaves no moment without a whole file at the target.
+                if step == "moved" && EXCHANGES && !failing.contains(&"exchange") {
+                    assert_eq!(fs::read(&between)?, b"new");
+                    assert!(fs::metadata(&between)?.permissions().readonly());
+                }
+                if failing.contains(&step) {
+                    return Err(invalid(format!("injected {step} failure")));
+                }
+                Ok(())
+            });
+            let report = observed.apply(&[
+                edit("output.json", EditKind::Replace),
+                edit("created.json", EditKind::Create),
+            ]);
+            let fails = failing.contains(&"moved");
+            assert_eq!(
+                report.error.is_some(),
+                fails,
+                "{failing:?} {:?}",
+                report.error
+            );
+            assert_eq!(
+                fs::read(&target)?,
+                if fails { b"old" } else { b"new" },
+                "{failing:?}"
+            );
+            assert_eq!(
+                fs::metadata(&target)?.permissions(),
+                permissions,
+                "{failing:?}"
+            );
+            let files = if fails { 1 } else { 2 };
+            assert_eq!(fs::read_dir(&root)?.count(), files, "{failing:?}");
+        }
+        Ok(())
+    }
+
+    /// Edits made between the swap and the check that refuses it: neither version may be lost.
+    #[test]
+    fn an_edit_during_a_refused_swap_is_kept() -> io::Result<()> {
+        for (exchange, late) in [
+            (true, Some(b"late")),
+            (true, None),
+            (false, Some(b"late")),
+            (false, None),
+        ] {
+            let dir = tempfile::tempdir()?;
+            let root = dir.path().canonicalize()?;
+            let target = root.join("output.json");
+            fs::write(&target, b"old")?;
+            let mut observed = ReadSet::new(root.clone());
+            observed.add("output.json");
+            let path = target.clone();
+            hook(move |step| match step {
+                "exchange" if !exchange => Err(invalid("injected exchange failure")),
+                "moved" => {
+                    match late {
+                        Some(bytes) => fs::write(&path, bytes)?,
+                        None => _ = fs::remove_file(&path),
+                    }
+                    Err(invalid("injected refusal"))
+                }
+                _ => Ok(()),
+            });
+            let report = observed.apply(&[edit("output.json", EditKind::Replace)]);
+            let error = report.error.unwrap_or_default();
+            assert!(error.contains("injected refusal"), "{error}");
+            let mut kept = vec![fs::read(&target)?];
+            for entry in fs::read_dir(&root)? {
+                let entry = entry?.path();
+                if entry.is_dir() {
+                    assert!(error.contains(&entry.display().to_string()), "{error}");
+                    for name in ["new", "previous"] {
+                        kept.extend(fs::read(entry.join(name)));
+                    }
+                }
+            }
+            kept.sort();
+            let expected: &[&[u8]] = if late.is_some() {
+                &[b"late", b"old"]
+            } else {
+                &[b"old"]
+            };
+            assert_eq!(kept, expected, "exchange: {exchange}, late: {late:?}");
+        }
+        Ok(())
+    }
+
     /// New outputs get the modes `File::create` and `create_dir` give, so the umask decides.
     #[cfg(unix)]
     #[test]
@@ -645,7 +791,7 @@ mod tests {
         let mut observed = ReadSet::new(dir.path().canonicalize()?);
         for path in ["folder.json", "plain/child.json"] {
             assert!(
-                matches!(observed.add(path), Input::Unreadable(reason) if reason.contains("unexpected file type")),
+                matches!(observed.add(path), Input::Unreadable(reason) | Input::Directory(reason) if reason.contains("unexpected file type")),
                 "{path}"
             );
         }

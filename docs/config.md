@@ -41,6 +41,11 @@ At the root, citesync reads `CITATION.cff`, `codemeta.json`, `.zenodo.json`,
 reads the source and each path under `[managed]`. A file in a subdirectory is read
 only when you name it as the source or a managed output.
 
+A directory with one of these names, such as `metadata/` on a filesystem that ignores
+case, counts as missing unless you name it as the source or a managed output. A
+project with `citation.cff` and no `CITATION.cff` stops with exit 3 where file names
+are case-sensitive: rename the file, or name it as the source.
+
 citesync skips manifests of packages nobody installs: a private package.json, a
 pyproject.toml without `[build-system]` or `[project]`, and a virtual Cargo
 workspace. It neither compares them nor picks one as the source, unless you name

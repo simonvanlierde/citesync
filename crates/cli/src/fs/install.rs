@@ -13,6 +13,38 @@ use std::fs;
 #[cfg(windows)]
 use std::os::windows::fs::{MetadataExt as _, OpenOptionsExt as _};
 
+/// How directory handles open. Search access is enough for the calls made through one, so an
+/// ancestor the user may enter but not list, such as a shared `/home`, still opens.
+#[cfg(unix)]
+fn directory_flags() -> OFlags {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let access = OFlags::PATH;
+    #[cfg(target_vendor = "apple")]
+    let access = OFlags::from_bits_retain(libc::O_SEARCH as _);
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
+    let access = OFlags::RDONLY;
+    access | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
+}
+
+#[cfg(test)]
+type Hook = Box<dyn FnMut(&str) -> io::Result<()>>;
+
+#[cfg(test)]
+thread_local! {
+    /// Runs at each named step of an install; an error makes that step fail.
+    pub(super) static HOOK: std::cell::RefCell<Option<Hook>> = const { std::cell::RefCell::new(None) };
+}
+
+fn step(name: &str) -> io::Result<()> {
+    #[cfg(test)]
+    return HOOK.with_borrow_mut(|hook| hook.as_mut().map_or(Ok(()), |hook| hook(name)));
+    #[cfg(not(test))]
+    {
+        let _ = name;
+        Ok(())
+    }
+}
+
 pub(super) struct Directory {
     path: PathBuf,
     #[cfg(unix)]
@@ -27,20 +59,17 @@ impl Directory {
         ancestors.reverse();
         #[cfg(unix)]
         {
-            fn flags() -> OFlags {
-                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
-            }
             let mut steps = ancestors.into_iter();
             let root = steps
                 .next()
                 .filter(|root| root.is_absolute())
                 .ok_or_else(|| invalid("expected an absolute directory"))?;
-            let mut file = File::from(fs::open(root, flags(), Mode::empty())?);
+            let mut file = File::from(fs::open(root, directory_flags(), Mode::empty())?);
             for step in steps {
                 let name = step
                     .file_name()
                     .ok_or_else(|| invalid("expected a directory name"))?;
-                file = File::from(fs::openat(&file, name, flags(), Mode::empty())?);
+                file = File::from(fs::openat(&file, name, directory_flags(), Mode::empty())?);
             }
             Ok(Self {
                 path: path.into(),
@@ -93,17 +122,18 @@ impl Directory {
         let path = self.path.join(name);
         #[cfg(unix)]
         {
-            let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
-            let file = fs::openat(&self.file, name, flags, Mode::empty()).map_err(|error| {
-                if matches!(error, rustix::io::Errno::NOTDIR | rustix::io::Errno::LOOP) {
-                    invalid(format!(
-                        "refuse symlink or unexpected file type at {}",
-                        path.display()
-                    ))
-                } else {
-                    error.into()
-                }
-            })?;
+            let file = fs::openat(&self.file, name, directory_flags(), Mode::empty()).map_err(
+                |error| {
+                    if matches!(error, rustix::io::Errno::NOTDIR | rustix::io::Errno::LOOP) {
+                        invalid(format!(
+                            "refuse symlink or unexpected file type at {}",
+                            path.display()
+                        ))
+                    } else {
+                        error.into()
+                    }
+                },
+            )?;
             Ok(Self {
                 path,
                 file: File::from(file),
@@ -135,12 +165,22 @@ impl Directory {
                     .ok_or_else(|| invalid("expected a staging name"))?;
                 self.mkdir(name, mode)?;
                 Ok(name.to_os_string())
+            })
+            .map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!(
+                        "cannot create a temporary directory in {}: {error}",
+                        self.path.display()
+                    ),
+                )
             })?;
         let (name, _) = reservation.into_parts();
         Ok(name)
     }
 
-    fn publish_directory(&self, stage: &OsStr, name: &OsStr) -> io::Result<()> {
+    /// Move a file or directory without replacing anything at the destination.
+    fn move_new(&self, name: &OsStr, other: &Self, new: &OsStr) -> io::Result<()> {
         #[cfg(any(
             target_os = "linux",
             target_os = "android",
@@ -150,25 +190,32 @@ impl Directory {
         {
             fs::renameat_with(
                 &self.file,
-                stage,
-                &self.file,
                 name,
+                &other.file,
+                new,
                 fs::RenameFlags::NOREPLACE,
             )?;
             Ok(())
         }
         #[cfg(windows)]
         {
-            let mut path = tempfile::TempPath::try_from_path(self.path.join(stage))?;
+            let source = self.path.join(name);
+            let permissions = fs::symlink_metadata(&source)?.permissions();
+            let mut path = tempfile::TempPath::try_from_path(source)?;
             path.disable_cleanup(true);
-            let destination = self.path.join(name);
+            let destination = other.path.join(new);
             path.persist_noclobber(&destination).map_err(|error| {
-                if fs::symlink_metadata(destination).is_ok() {
+                if fs::symlink_metadata(&destination).is_ok() {
                     io::ErrorKind::AlreadyExists.into()
                 } else {
                     error.error
                 }
-            })
+            })?;
+            // `persist_noclobber` clears the read-only attribute.
+            if permissions.readonly() {
+                fs::set_permissions(destination, permissions)?;
+            }
+            Ok(())
         }
         #[cfg(not(any(
             windows,
@@ -177,10 +224,13 @@ impl Directory {
             target_vendor = "apple",
             target_os = "redox"
         )))]
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "this platform has no supported no-replace directory move",
-        ))
+        {
+            let _ = (name, other, new);
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "this platform has no supported no-replace move",
+            ))
+        }
     }
 
     pub(super) fn read(&self, name: &OsStr) -> io::Result<File> {
@@ -248,7 +298,40 @@ impl Directory {
         Ok(())
     }
 
+    /// Swap two files in one step, so that neither name is ever missing. After an error, both
+    /// are where they were.
+    fn exchange(&self, name: &OsStr, other: &Self, new: &OsStr) -> io::Result<()> {
+        step("exchange")?;
+        #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+        {
+            fs::renameat_with(
+                &self.file,
+                name,
+                &other.file,
+                new,
+                fs::RenameFlags::EXCHANGE,
+            )?;
+            Ok(())
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
+        {
+            let _ = (name, other, new);
+            Err(io::ErrorKind::Unsupported.into())
+        }
+    }
+
+    /// Put a file at a free name, also on a filesystem without hard links.
+    fn place(&self, name: &OsStr, other: &Self, new: &OsStr) -> io::Result<()> {
+        match self.link_to(name, other, new) {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+                self.move_new(name, other, new)
+            }
+            result => result,
+        }
+    }
+
     fn link_to(&self, name: &OsStr, other: &Self, new: &OsStr) -> io::Result<()> {
+        step("link")?;
         #[cfg(unix)]
         fs::linkat(&self.file, name, &other.file, new, AtFlags::empty())?;
         #[cfg(windows)]
@@ -298,7 +381,7 @@ pub(crate) fn publish_capture(destination: &Path, files: &[(&str, &[u8])]) -> io
         }
         // Windows holds directory names in place while their guards are open.
         drop(stage);
-        parent.publish_directory(&stage_name, name)
+        parent.move_new(&stage_name, &parent, name)
     })();
     if result.is_err() {
         if let Ok(stage) = parent.subdirectory(&stage_name) {
@@ -316,7 +399,8 @@ pub(super) struct Staged {
     directory: Option<Directory>,
     temporary: OsString,
     name: OsString,
-    retain_previous: bool,
+    /// The staged name of the file that was at the target, while it must outlive this stage.
+    retained: Option<&'static str>,
 }
 
 impl Staged {
@@ -340,7 +424,7 @@ impl Staged {
             directory: None,
             temporary,
             name: name.into(),
-            retain_previous: false,
+            retained: None,
         };
         stage.directory = Some(directory?);
         let directory = stage.dir()?;
@@ -369,43 +453,69 @@ impl Staged {
         if Some(&Directory::open(path)?.identity()?) != observed.parent.as_ref() {
             return Err(invalid(format!("{:?} changed after planning", edit.path)));
         }
-        let previous = OsStr::new("previous");
         let new = OsStr::new("new");
         if edit.kind == EditKind::Create {
-            return self.dir()?.link_to(new, &self.parent, &self.name);
+            return self.dir()?.place(new, &self.parent, &self.name);
         }
 
         // Move whatever is actually there before checking it. Leave it recoverable if restore loses a race.
-        self.parent.move_to(&self.name, self.dir()?, previous)?;
-        self.retain_previous = true;
+        // Any exchange error leaves both files in place, so the two-step move can still try.
+        let exchanged = self.parent.exchange(&self.name, self.dir()?, new).is_ok();
+        let retained = if exchanged { "new" } else { "previous" };
+        let held = OsStr::new(retained);
+        if !exchanged {
+            self.parent.move_to(&self.name, self.dir()?, held)?;
+        }
+        self.retained = Some(retained);
         let result = (|| {
-            let file = self.dir()?.read(previous)?;
+            step("moved")?;
+            let file = self.dir()?.read(held)?;
             let identity = Handle::from_file(file.try_clone()?)?;
             let input: Input = super::file_input(file);
             if Some(&identity) != observed.file.as_ref() || input != observed.input {
                 return Err(invalid(format!("{:?} changed after planning", edit.path)));
             }
-            self.dir()?.link_to(new, &self.parent, &self.name)
+            if exchanged {
+                return Ok(());
+            }
+            self.dir()?.place(new, &self.parent, &self.name)
         })();
-        if result.is_err()
-            && let Err(restore) = self.dir()?.link_to(previous, &self.parent, &self.name)
+        if let Err(error) = &result
+            && let Err(restore) = self.restore(held, exchanged, edit)
         {
             return Err(invalid(format!(
-                "cannot restore {:?}: {restore}; prior contents are in {}",
+                "{error}; cannot restore {:?}: {restore}; the other version is in {}",
                 edit.path,
-                self.dir()?.path.join(previous).display()
+                self.dir()?.path.join(held).display()
             )));
         }
-        self.retain_previous = false;
+        self.retained = None;
         result
+    }
+
+    /// Put the held file back at the target. An error means `held` is a file nobody else has.
+    fn restore(&self, held: &OsStr, exchanged: bool, edit: &Edit) -> io::Result<()> {
+        let directory = self.dir()?;
+        if exchanged && self.parent.exchange(&self.name, directory, held).is_ok() {
+            // Another program may have saved over the new file before it came back out.
+            let input = super::file_input(directory.read(held)?);
+            if input != Input::Present(edit.bytes.clone()) {
+                return Err(invalid("the file changed again during the write"));
+            }
+            return Ok(());
+        }
+        // Not exchanged, or the target is gone: only an empty name may be filled.
+        directory.place(held, &self.parent, &self.name)
     }
 }
 
 impl Drop for Staged {
     fn drop(&mut self) {
         if let Some(directory) = self.directory.take() {
-            let _ = directory.remove(OsStr::new("new"), false);
-            if self.retain_previous {
+            if self.retained != Some("new") {
+                let _ = directory.remove(OsStr::new("new"), false);
+            }
+            if self.retained.is_some() {
                 return;
             }
             let _ = directory.remove(OsStr::new("previous"), false);

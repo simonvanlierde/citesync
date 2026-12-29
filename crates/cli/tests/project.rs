@@ -461,3 +461,119 @@ fn settings_left_in_an_old_config_place_are_an_error() {
         assert!(report["error"].as_str().unwrap().contains(path), "{report}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_parent_the_user_may_only_traverse_does_not_stop_a_run() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let directory = tempfile::tempdir().unwrap();
+    let parent = directory.path().join("home");
+    let root = parent.join("project");
+    fs::create_dir_all(&root).unwrap();
+    fixture(&root);
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o311)).unwrap();
+    let results = ["check", "write"].map(|command| run(&root, command, &[]));
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o755)).unwrap();
+    for (code, report) in results {
+        // The fixture's Cargo.toml has another version, so both runs end with a finding.
+        assert_eq!(code, 1, "{report}");
+    }
+    assert!(root.join("codemeta.json").is_file());
+}
+
+#[test]
+fn a_directory_counts_as_missing_only_where_no_setting_names_it() {
+    const NPM: &str = r#"{"name":"ripple","version":"1.2.0"}"#;
+    for (directory_name, config, args, expected) in [
+        ("METADATA", None, &[] as &[&str], Ok("package.json")),
+        ("CITATION.cff", None, &[], Ok("package.json")),
+        ("METADATA", None, &["--source", "METADATA"], Err("METADATA")),
+        (
+            "METADATA",
+            Some("source = 'METADATA'\n"),
+            &[],
+            Err("METADATA"),
+        ),
+        (
+            "codemeta.json",
+            Some("[managed]\n'codemeta.json' = 'codemeta-3.0'\n"),
+            &[],
+            Err("codemeta.json"),
+        ),
+        ("citesync.toml", None, &[], Err("citesync.toml")),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        fs::create_dir(root.join(directory_name)).unwrap();
+        fs::write(root.join("package.json"), NPM).unwrap();
+        if let Some(config) = config {
+            fs::write(root.join("citesync.toml"), config).unwrap();
+        }
+        let (code, report) = run(root, "check", args);
+        match expected {
+            Ok(source) => {
+                assert_eq!(code, 0, "{directory_name}: {report}");
+                assert_eq!(report["source"], source);
+            }
+            Err(path) => {
+                assert_eq!(code, 3, "{directory_name}: {report}");
+                let error = report["error"].as_str().unwrap();
+                assert!(
+                    error.contains(path) && error.contains("unexpected file type"),
+                    "{error}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_lowercase_citation_cff_is_not_skipped_without_a_word() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fs::write(root.join("citation.cff"), CFF).unwrap();
+    fs::write(root.join("package.json"), r#"{"version":"2.0.0"}"#).unwrap();
+    if root.join("CITATION.cff").exists() {
+        // Names ignore case here, so the file is read as CITATION.cff.
+        assert_eq!(run(root, "check", &[]).0, 1);
+        return;
+    }
+    let (code, report) = run(root, "check", &[]);
+    assert_eq!(code, 3, "{report}");
+    assert!(
+        report["error"]
+            .as_str()
+            .unwrap()
+            .contains("rename it to CITATION.cff"),
+        "{report}"
+    );
+    let (code, report) = run(root, "check", &["--source", "citation.cff"]);
+    assert_eq!((code, &report["source"]), (1, &"citation.cff".into()));
+    // A project may hold both names; the documented one is read.
+    fs::write(root.join("CITATION.cff"), CFF).unwrap();
+    let (code, report) = run(root, "check", &[]);
+    assert_eq!((code, &report["source"]), (1, &"CITATION.cff".into()));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_write_into_a_read_only_directory_names_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let directory = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(directory.path()).unwrap();
+    fixture(&root);
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o555)).unwrap();
+    let writable = fs::write(root.join("probe"), b"").is_ok();
+    let (code, report) = run(&root, "write", &[]);
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
+    if writable {
+        return; // Root ignores the mode.
+    }
+    assert_eq!(code, 3, "{report}");
+    let error = report["apply"]["error"].as_str().unwrap();
+    let expected = format!(
+        "cannot create a temporary directory in {}: ",
+        root.display()
+    );
+    assert!(error.contains(&expected), "{error}");
+}
